@@ -15,7 +15,7 @@ Wbudowany co-op gry **nie jest używany**.
 | Element | Stan |
 |---|---|
 | Serwer dedykowany (gracze, czat, przekazywanie pozycji) | działa w testach |
-| Szyfrowanie połączeń, rozpoznawanie serwera po kluczu, limity | działa w testach, także przy 20% strat i z wrogimi datagramami; DLL sprawdzona tylko w programie-atrapie, **w grze jeszcze nie**; przez internet niesprawdzone |
+| Szyfrowanie połączeń, rozpoznawanie serwera po kluczu, limity | działa w testach, także przy 20% strat i z wrogimi datagramami; sprawdzone też w prawdziwej grze na jednym komputerze; **przez internet niesprawdzone** |
 | Lua na serwerze | piaskownica z limitami, zasoby z zależnościami, gamemode, eksporty, ustawienia, własne zdarzenia i weta, `async`, JSON, pliki; sprawdzone w testach ([opis](docs/lua.md)). Kont, bazy i funkcji dotyczących świata gry jeszcze nie ma |
 | Pobieranie plików UI przez ENet, cache z sumami SHA-256 | działa w testach |
 | Sterowanie UI z serwera i zdarzenia od gracza | protokół działa w testach |

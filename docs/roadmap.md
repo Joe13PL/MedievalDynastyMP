@@ -269,7 +269,10 @@ w programie-atrapie.
 **Znalezione przez testy i poprawione:** dwa sposoby przerwania cudzego połączenia podrobionym datagramem (powtórzone
 przywitanie; zbędne bajty za rekordem) oraz za krótki czas na wejście przy stratach pakietów.
 
-**Niesprawdzone:** DLL w prawdziwej grze po tej zmianie, połączenie przez internet, większa liczba graczy.
+**W prawdziwej grze** (ten sam komputer): DLL połączyła się po DTLS, weszła do świata na Valley, bot widział przez
+serwer pozycję postaci z gry; po zatrzymaniu serwera blokady zapisu zostały; pliki zapisów bez zmian.
+
+**Niesprawdzone:** połączenie przez internet, większa liczba graczy.
 
 ## Etap 1. Tryb multiplayer w grze (po 0.1 i 0.2)
 
