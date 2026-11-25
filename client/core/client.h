@@ -6,6 +6,7 @@
 #include <deque>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <utility>
@@ -14,6 +15,7 @@
 #include "../../shared/assets.h"
 #include "../../shared/net.h"
 #include "../../shared/protocol.h"
+#include "../../shared/secure_transport.h"
 
 namespace mdmp {
 
@@ -39,6 +41,7 @@ struct ClientEvent {
 struct ServerInfo {
     uint16_t protocol = 0, players = 0, maxPlayers = 0;
     std::string name;
+    std::string fingerprint;  // of the server's certificate
 };
 
 // Asks a server who it is without joining (launcher). False = no answer in time.
@@ -46,11 +49,16 @@ bool QueryServer(const std::string& host, uint16_t port, uint32_t timeoutMs, Ser
 
 class Client {
 public:
-    explicit Client(std::filesystem::path cacheDirectory);
+    // trustFile: where the keys of known servers are remembered; by default known_servers.txt next to the cache folder.
+    explicit Client(std::filesystem::path cacheDirectory, std::filesystem::path trustFile = {});
     ~Client();
     Client(const Client&) = delete;
     Client& operator=(const Client&) = delete;
 
+    // The server must have this key (64 hex digits), whatever is remembered about it. Set before Connect; empty = no demand.
+    void ExpectFingerprint(std::string fingerprint) { expected_ = std::move(fingerprint); }
+    const std::filesystem::path& TrustFile() const { return trustFile_; }
+    // Connections are encrypted. A server is trusted the first time; later it must show the same key.
     bool Connect(const std::string& host, uint16_t port, const std::string& name, std::string* error);
     void Disconnect();
     void Poll(uint32_t timeoutMs);
@@ -81,7 +89,10 @@ private:
     void Fail(const std::string& why);
     void Close();
 
-    std::filesystem::path cache_;
+    std::filesystem::path cache_, trustFile_;
+    std::string server_;                        // "host:port" as it was asked for: what a key is remembered under
+    std::string expected_, known_;              // what the key has to be: asked for, or remembered
+    std::shared_ptr<std::string> shownKey_;     // what the server showed (filled by the transport)
     ENetHost* host_ = nullptr;
     ENetPeer* peer_ = nullptr;
     std::string name_;

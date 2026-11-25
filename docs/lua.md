@@ -177,7 +177,7 @@ Planowane działanie po stronie gry (**jeszcze niezaimplementowane**):
 - kliknięcie elementu z `data-action="x"` wysyła `onPlayerUIEvent(plik, "x", wartości_pól)`.
 
 Serwer przyjmuje zdarzenia tylko z dokumentów, które sam pokazał temu graczowi. Wartości od gracza
-są zawsze niezaufane: skrypt musi je sprawdzać. Pól na hasła na razie nie należy używać:
-połączenie nie jest szyfrowane.
+są zawsze niezaufane: skrypt musi je sprawdzać. Połączenie jest szyfrowane, ale pól na hasła na razie nie należy
+używać: skrypt dostałby hasło jawnym tekstem. Logowaniem zajmie się rdzeń (etap M3).
 
 Przykład: [`server/resources/welcome`](../server/resources/welcome/main.lua).

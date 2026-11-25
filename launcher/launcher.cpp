@@ -163,6 +163,7 @@ int wmain(int argc, wchar_t** argv) {
         return 1;
     }
     std::printf("Server: %s  (%u/%u players, protocol %u)\n", info.name.c_str(), info.players, info.maxPlayers, info.protocol);
+    std::printf("Server key: %s\n", info.fingerprint.c_str());
     if (info.protocol != mdmp::kProtocolVersion) {
         std::printf("This launcher speaks protocol %u: update the client or the server.\n", mdmp::kProtocolVersion);
         return 1;

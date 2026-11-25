@@ -44,6 +44,7 @@ struct Server::Session {
     Bucket messages{200, 400};
     Bucket chat{1, 5};
     Bucket uiEvents{20, 40};
+    Bucket excess{20, 600};  // messages over the limit that are forgiven; a client that goes on is removed
     std::map<std::string, std::string> shown;  // document id -> asset path
     bool joinedFired = false;
     bool readyFired = false;
@@ -71,6 +72,24 @@ bool Server::Start(const ServerConfig& config, std::string* error) {
     config_.tickRate = std::clamp(config_.tickRate, 1, 100);
     config_.viewPlayers = std::clamp(config_.viewPlayers, 1, 1000);
     config_.downloadKBps = std::clamp(config_.downloadKBps, 64, 1024 * 1024);
+    config_.perAddress = std::clamp(config_.perAddress, 1, 4096);
+    secure::Identity identity;
+    std::string why;
+    if (config_.identity.empty()) {
+        if (!secure::CreateIdentity(&identity, &why)) {
+            if (error) *error = why;
+            return false;
+        }
+    } else {
+        bool created = false;
+        if (!secure::LoadOrCreateIdentity(config_.identity, &identity, &created, &why)) {
+            if (error) *error = why;
+            return false;
+        }
+        if (created)
+            LogLine("[net] made this server's identity in " + config_.identity +
+                    ". Keep these files, and keep server.key to yourself: players know the server by them.");
+    }
     if (enet_initialize() != 0) {
         if (error) *error = "ENet could not start";
         return false;
@@ -91,6 +110,18 @@ bool Server::Start(const ServerConfig& config, std::string* error) {
         return false;
     }
     host_->maximumPacketSize = kMaxClientPacket;
+    secure::Limits limits;
+    limits.sessions = static_cast<size_t>(config_.maxPlayers) + 32;
+    limits.perAddress = static_cast<size_t>(config_.perAddress);
+    if (!secure::AttachServer(host_, identity, limits, &why)) {
+        if (error) *error = "encryption cannot start: " + why;
+        enet_host_destroy(host_);
+        host_ = nullptr;
+        enet_deinitialize();
+        return false;
+    }
+    fingerprint_ = identity.fingerprint;
+    LogLine("[net] DTLS 1.2, this server's key: " + fingerprint_);
     port_ = config_.port;
     if (!port_) {
         ENetAddress bound{};
@@ -255,7 +286,10 @@ void Server::HandleHello(ENetPeer* peer, Reader& r) {
 void Server::HandleMessage(Session& s, Msg type, Reader& r) {
     const uint32_t now = enet_time_get();
     const PlayerId id = s.player.serial;
-    if (!s.messages.Take(now)) return;  // a flood: ignored
+    if (!s.messages.Take(now)) {  // too fast: dropped, and somebody who does not stop is removed
+        if (!s.excess.Take(now)) Kick(id, "too many messages");
+        return;
+    }
 
     switch (type) {
     case Msg::Move: {
@@ -370,6 +404,7 @@ void Server::HandleEvent(ENetEvent& event) {
     case ENET_EVENT_TYPE_DISCONNECT_TIMEOUT:
         pending_.erase(peer);
         peer->data = nullptr;
+        secure::Forget(host_, peer->address);
         if (serial) RemovePlayer(serial, event.type == ENET_EVENT_TYPE_DISCONNECT ? "left" : "timed out");
         break;
     default:

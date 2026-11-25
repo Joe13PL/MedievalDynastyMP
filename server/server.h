@@ -13,6 +13,7 @@
 #include "../shared/assets.h"
 #include "../shared/net.h"
 #include "../shared/protocol.h"
+#include "../shared/secure_transport.h"
 
 namespace mdmp {
 
@@ -26,6 +27,10 @@ struct ServerConfig {
     float viewDistance = 20000.0f;     // game units (cm): how far a player is sent to another
     int viewPlayers = 64;              // the most players one client is sent
     int downloadKBps = 4096;           // asset download speed limit per player
+    // Every connection is encrypted (shared/secure_transport.h). The server's key and certificate live in this folder and
+    // are made the first time; players know the server by it. Empty = a new one for this run only (tests).
+    std::string identity = "identity";
+    int perAddress = 16;               // connections from one IP address
 };
 
 // A player is named by a serial number that is never used twice, so a stale handle cannot reach another player.
@@ -63,6 +68,8 @@ public:
     void Stop();
     void Poll(uint32_t timeoutMs);
     uint16_t Port() const { return port_; }
+    const std::string& Fingerprint() const { return fingerprint_; }  // of the server's certificate
+    const secure::Statistics* Connections() const { return host_ ? secure::StatisticsOf(host_) : nullptr; }
     const ServerConfig& Config() const { return config_; }
     ServerHooks hooks;
 
@@ -103,6 +110,7 @@ private:
     ServerConfig config_;
     ENetHost* host_ = nullptr;
     uint16_t port_ = 0;
+    std::string fingerprint_;
     std::map<PlayerId, std::unique_ptr<Session>> sessions_;
     std::map<ENetPeer*, Pending> pending_;  // connected, no Hello yet
     std::vector<std::pair<PlayerId, std::string>> kicks_;

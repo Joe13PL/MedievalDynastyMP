@@ -64,6 +64,7 @@ struct Platform {
     explicit Platform(mdmp::LuaOptions options = {}) {
         mdmp::ServerConfig config;
         config.port = 0;
+        config.identity = "";
         config.bind = "127.0.0.1";
         std::string error;
         CHECK(server.Start(config, &error));

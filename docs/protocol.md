@@ -1,6 +1,7 @@
 # Protokół (wersja 3)
 
 Jedna paczka ENet = jedna wiadomość: `u8` typ i treść, little-endian. Definicje: [`shared/protocol.h`](../shared/protocol.h).
+Pod ENet wszystko idzie w DTLS 1.2 ([bezpieczeństwo](security.md)); największy datagram ENet ma 1200 bajtów.
 
 | Kanał | Rodzaj | Zawartość |
 |---|---|---|
@@ -47,8 +48,8 @@ Uszkodzony plik w cache jest pobierany ponownie.
 
 ## Bezpieczeństwo: stan
 
-Jest: sprawdzanie długości każdego pola, limit wielkości wiadomości od klienta (64 KB), limity częstości
-(wiadomości, czat, zdarzenia UI), 10 s na `Hello`, unikalne nicki.
+Jest: szyfrowanie i rozpoznawanie serwera po kluczu, limity połączeń ([szczegóły](security.md)), sprawdzanie długości
+każdego pola, limit wielkości wiadomości od klienta (64 KB), limity częstości (wiadomości, czat, zdarzenia UI; kto stale
+przekracza limit wiadomości, jest rozłączany), 10 s na `Hello`, unikalne nicki.
 
-Nie ma: szyfrowania, kont i haseł, limitu połączeń z jednego adresu, weryfikacji ruchu (serwer wierzy
-w pozycję od klienta).
+Nie ma: kont i haseł, weryfikacji ruchu (serwer wierzy w pozycję od klienta).

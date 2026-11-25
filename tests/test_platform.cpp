@@ -189,6 +189,7 @@ int main() {
     World w;
     mdmp::ServerConfig config;
     config.port = 0;
+    config.identity = "";  // a key for this run only
     config.bind = "127.0.0.1";
     config.maxPlayers = 2;
     {
@@ -397,8 +398,26 @@ int main() {
 
     // ---- hostile input ----
     {
+        // somebody who talks without encryption is not heard at all
         enet_initialize();
+        ENetHost* plain = enet_host_create(nullptr, 1, mdmp::net::kChannelCount, 0, 0);
+        ENetAddress there{};
+        mdmp::net::SetIp(&there, "127.0.0.1");
+        there.port = port;
+        enet_host_connect(plain, &there, mdmp::net::kChannelCount, 0);
+        bool answered = false;
+        for (const uint32_t start = enet_time_get(); enet_time_get() - start < 1500;) {
+            ENetEvent event{};
+            if (enet_host_service(plain, &event, 1) > 0) answered = true;
+            w.server.Poll(0);
+        }
+        CHECK(!answered && w.server.Players().empty());
+        CHECK(w.server.Connections() && w.server.Connections()->ignored > 0);
+        enet_host_destroy(plain);
+
         ENetHost* raw = enet_host_create(nullptr, 1, mdmp::net::kChannelCount, 0, 0);
+        std::string why;
+        CHECK(mdmp::secure::AttachClient(raw, [](const std::string&) { return true; }, &why));
         ENetAddress address{};
         mdmp::net::SetIp(&address, "127.0.0.1");
         address.port = port;
@@ -438,7 +457,8 @@ int main() {
         }
         pump(500);
         CHECK(w.server.Port() == port);
-        CHECK(w.server.Players().size() <= 1);
+        CHECK(w.server.Players().empty());  // it did not stop sending: removed
+        CHECK(Logged("too many messages"));
         enet_peer_disconnect_now(peer, 0);
         enet_host_flush(raw);
         enet_host_destroy(raw);

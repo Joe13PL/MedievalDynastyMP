@@ -1,5 +1,8 @@
 build/
 dist/
+# a server's private key, made at its first start
+identity/
+known_servers.txt
 __pycache__/
 *.log
 secrets.cfg

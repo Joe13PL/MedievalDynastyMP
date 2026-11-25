@@ -8,13 +8,14 @@ Wbudowany co-op gry **nie jest używany**.
 - Skrypty Lua (5.5) działają **tylko na serwerze**. Klient nie wykonuje żadnych skryptów.
 - Interfejs to RmlUi: pliki (`.rml`, `.rcss`, obrazki, czcionki) gracz **pobiera z serwera**, a serwer decyduje,
   co i kiedy pokazać, i jakie dane dostaje dokument.
-- Transport: ENet.
+- Transport: ENet, zawsze szyfrowany (DTLS 1.2, [opis](docs/security.md)).
 
 ## Stan (2026-11-25)
 
 | Element | Stan |
 |---|---|
 | Serwer dedykowany (gracze, czat, przekazywanie pozycji) | działa w testach |
+| Szyfrowanie połączeń, rozpoznawanie serwera po kluczu, limity | działa w testach, także przy 20% strat i z wrogimi datagramami; DLL sprawdzona tylko w programie-atrapie, **w grze jeszcze nie**; przez internet niesprawdzone |
 | Lua na serwerze | piaskownica z limitami, zasoby z zależnościami, gamemode, eksporty, ustawienia, własne zdarzenia i weta, `async`, JSON, pliki; sprawdzone w testach ([opis](docs/lua.md)). Kont, bazy i funkcji dotyczących świata gry jeszcze nie ma |
 | Pobieranie plików UI przez ENet, cache z sumami SHA-256 | działa w testach |
 | Sterowanie UI z serwera i zdarzenia od gracza | protokół działa w testach |
@@ -43,7 +44,8 @@ tools\build.bat
 
 Skrypt kompiluje, uruchamia testy i składa paczki:
 
-- `dist\server\`: `mdmp_server.exe`, `server.cfg`, `resources\`
+- `dist\server\`: `mdmp_server.exe`, `server.cfg`, `resources\`; przy pierwszym starcie powstaje `identity\` (klucz serwera:
+  zachowaj przy aktualizacji i nikomu nie udostępniaj `server.key`)
 - `dist\client\`: `mdmp_launcher.exe`, `mdmp_client.dll`
 
 ## Uruchamianie
@@ -125,7 +127,9 @@ DLL można wyładować bez zamykania gry zdarzeniem `Local\MDMP_Unload_<pid>`, t
 - [Plan prac](docs/roadmap.md)
 - [Lua i interfejs](docs/lua.md)
 - [Protokół](docs/protocol.md)
+- [Bezpieczeństwo połączenia](docs/security.md)
 
 ## Biblioteki
 
-ENet (zpl-c/enet 2.7.0, MIT) i Lua 5.5.1 (MIT) w `third_party/`.
+W `third_party/`: ENet (zpl-c/enet 2.7.0, MIT, z jedną zmianą dla szyfrowania), Lua 5.5.1 (MIT) i Mbed TLS 4.1.2 LTS
+(Apache-2.0).

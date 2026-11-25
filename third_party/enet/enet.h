@@ -825,6 +825,19 @@ extern "C" {
      *  @sa enet_host_bandwidth_limit()
      *  @sa enet_host_bandwidth_throttle()
      */
+    struct _ENetHost;
+
+    /* MDMP: every datagram of a host goes through its transport when one is set (shared/secure_transport.cpp: DTLS). */
+    typedef struct _ENetTransport {
+        void *context;
+        /* as enet_socket_send: the bytes taken, 0 when it would block, below 0 on an error */
+        int (*send)(void *context, ENetSocket socket, const ENetAddress *address, const ENetBuffer *buffers, size_t bufferCount);
+        /* as enet_socket_receive: the length of one datagram put into the buffer, 0 nothing there, -2 look again, -1 error */
+        int (*receive)(void *context, ENetSocket socket, ENetAddress *address, ENetBuffer *buffer);
+        /* called by enet_host_destroy while the socket is still open */
+        void (*destroy)(void *context);
+    } ENetTransport;
+
     typedef struct _ENetHost {
         ENetSocket            socket;
         ENetAddress           address;           /**< Internet address of the host */
@@ -862,6 +875,7 @@ extern "C" {
         size_t                duplicatePeers;     /**< optional number of allowed peers from duplicate IPs, defaults to ENET_PROTOCOL_MAXIMUM_PEER_ID */
         size_t                maximumPacketSize;  /**< the maximum allowable packet size that may be sent or received on a peer */
         size_t                maximumWaitingData; /**< the maximum aggregate amount of buffer space a peer may use waiting for packets to be delivered */
+        ENetTransport         transport;          /**< MDMP: zeroed = plain UDP */
     } ENetHost;
 
     /**
@@ -2847,7 +2861,9 @@ extern "C" {
             // buffer.dataLength = sizeof (host->packetData[0]);
             buffer.dataLength = host->mtu;
 
-            receivedLength    = enet_socket_receive(host->socket, &host->receivedAddress, &buffer, 1);
+            receivedLength    = host->transport.receive != NULL
+                                    ? host->transport.receive(host->transport.context, host->socket, &host->receivedAddress, &buffer)
+                                    : enet_socket_receive(host->socket, &host->receivedAddress, &buffer, 1);
 
             if (receivedLength == -2)
                 continue;
@@ -3174,6 +3190,13 @@ extern "C" {
         return canPing;
     } /* enet_protocol_send_reliable_outgoing_commands */
 
+    static int enet_host_datagram_send(ENetHost *host, const ENetAddress *address, const ENetBuffer *buffers, size_t bufferCount) {
+        if (host->transport.send != NULL) {
+            return host->transport.send(host->transport.context, host->socket, address, buffers, bufferCount);
+        }
+        return enet_socket_send(host->socket, address, buffers, bufferCount);
+    }
+
     static int enet_protocol_send_outgoing_commands(ENetHost *host, ENetEvent *event, int checkForTimeouts) {
         enet_uint8 headerData[
             sizeof(ENetProtocolHeader) 
@@ -3324,7 +3347,7 @@ extern "C" {
                 }
 
                 currentPeer->lastSendTime = host->serviceTime;
-                sentLength = enet_socket_send(host->socket, &currentPeer->address, host->buffers, host->bufferCount);
+                sentLength = enet_host_datagram_send(host, &currentPeer->address, host->buffers, host->bufferCount);
                 enet_protocol_remove_sent_unreliable_commands(currentPeer, &sentUnreliableCommands);
 
                 if (sentLength < 0) {
@@ -4694,6 +4717,13 @@ extern "C" {
             return;
         }
 
+        if (host->transport.destroy != NULL) {
+            host->transport.destroy(host->transport.context);
+            host->transport.send = NULL;
+            host->transport.receive = NULL;
+            host->transport.destroy = NULL;
+        }
+
         enet_socket_destroy(host->socket);
 
         for (currentPeer = host->peers; currentPeer < &host->peers[host->peerCount]; ++currentPeer) {
@@ -4837,7 +4867,7 @@ extern "C" {
         ENetBuffer buffer;
         buffer.data = data;
         buffer.dataLength = dataLength;
-        return enet_socket_send(host->socket, address, &buffer, 1);
+        return enet_host_datagram_send(host, address, &buffer, 1);
     }
 
     /** Sends raw data to specified address with extended arguments. Allows to send only part of data, handy for other programming languages.
@@ -4855,7 +4885,7 @@ extern "C" {
         ENetBuffer buffer;
         buffer.data = data + skipBytes;
         buffer.dataLength = bytesToSend;
-        return enet_socket_send(host->socket, address, &buffer, 1);
+        return enet_host_datagram_send(host, address, &buffer, 1);
     }
 
     /** Sets intercept callback for the host.

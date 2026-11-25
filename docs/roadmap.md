@@ -253,6 +253,24 @@ haków. Funkcja obsługi `xpcall` zapętlona w tym momencie wieszała serwer na 
 **Czego nie ma:** `fetchRemote` (z planu; nic go jeszcze nie używa), przerywania pętli wewnątrz funkcji wzorców
 (`string.find` i podobne). Odmowę wejścia na serwer przez skrypt doda M4.
 
+### M2: szyfrowanie połączeń (2026-11-25)
+
+Cały ruch idzie w DTLS 1.2 pod ENet; serwer ma własny klucz, klient go pamięta. Szczegóły i to, czego to nie daje:
+[`security.md`](security.md).
+
+**Zmiana wobec planu:** zamiast Mbed TLS 3.6 LTS jest **4.1.2 LTS** (decyzja po sprawdzeniu, że wsparcie 3.6 kończy się
+w marcu 2027; 4.1 trwa do marca 2029).
+
+**Sprawdzone** (bez gry): `test_secure` — nic czytelnego na łączu, tożsamość serwera, inny klucz odrzucony, 20% strat od
+pierwszego datagramu, powtórki, 20 000 zepsutych i podrobionych datagramów (kilka ziaren losowości), limit na adres,
+zalew przywitań; dotychczasowe testy po szyfrowanym łączu; zbudowany serwer z botem, launcherem (zapytanie) i DLL
+w programie-atrapie.
+
+**Znalezione przez testy i poprawione:** dwa sposoby przerwania cudzego połączenia podrobionym datagramem (powtórzone
+przywitanie; zbędne bajty za rekordem) oraz za krótki czas na wejście przy stratach pakietów.
+
+**Niesprawdzone:** DLL w prawdziwej grze po tej zmianie, połączenie przez internet, większa liczba graczy.
+
 ## Etap 1. Tryb multiplayer w grze (po 0.1 i 0.2)
 
 Wyłączamy:

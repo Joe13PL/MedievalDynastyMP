@@ -7,8 +7,23 @@ namespace mdmp {
 namespace fs = std::filesystem;
 
 namespace {
-constexpr uint32_t kConnectTimeoutMs = 8000;
+constexpr uint32_t kConnectTimeoutMs = 12000;  // the encrypted handshake and the join, on a network that loses datagrams
 constexpr size_t kMaxServerPacket = 2 * 1024 * 1024;
+
+// known_servers.txt: "host:port fingerprint" lines.
+std::string RememberedKey(const fs::path& file, const std::string& server) {
+    std::ifstream in(file);
+    std::string name, key;
+    while (in >> name >> key)
+        if (name == server) return key;
+    return {};
+}
+void RememberKey(const fs::path& file, const std::string& server, const std::string& key) {
+    if (!RememberedKey(file, server).empty()) return;
+    std::error_code ec;
+    fs::create_directories(file.parent_path(), ec);
+    std::ofstream(file, std::ios::app) << server << ' ' << key << '\n';
+}
 
 bool Resolve(const std::string& host, uint16_t port, ENetAddress* address) {
     *address = ENetAddress{};
@@ -22,7 +37,14 @@ bool QueryServer(const std::string& host, uint16_t port, uint32_t timeoutMs, Ser
     bool answered = false;
     ENetHost* client = enet_host_create(nullptr, 1, net::kChannelCount, 0, 0);
     ENetAddress address{};
-    if (client && Resolve(host, port, &address)) {
+    auto shown = std::make_shared<std::string>();
+    std::string error;
+    // any key will do for asking who is there: nothing is sent that matters, and nothing is remembered
+    const bool secured = client && secure::AttachClient(client, [shown](const std::string& key) {
+        *shown = key;
+        return true;
+    }, &error);
+    if (secured && Resolve(host, port, &address)) {
         if (ENetPeer* peer = enet_host_connect(client, &address, net::kChannelCount, 0)) {
             const uint32_t start = enet_time_get();
             bool open = true;
@@ -40,6 +62,7 @@ bool QueryServer(const std::string& host, uint16_t port, uint32_t timeoutMs, Ser
                         info->players = r.U16();
                         info->maxPlayers = r.U16();
                         info->name = CleanText(r.Str(200));
+                        info->fingerprint = *shown;
                         answered = r.Done();
                     }
                     enet_packet_destroy(event.packet);
@@ -55,7 +78,9 @@ bool QueryServer(const std::string& host, uint16_t port, uint32_t timeoutMs, Ser
     return answered;
 }
 
-Client::Client(fs::path cacheDirectory) : cache_(std::move(cacheDirectory)) {}
+Client::Client(fs::path cacheDirectory, fs::path trustFile)
+    : cache_(std::move(cacheDirectory)),
+      trustFile_(trustFile.empty() ? cache_.parent_path() / "known_servers.txt" : std::move(trustFile)) {}
 Client::~Client() { Disconnect(); }
 
 bool Client::Connect(const std::string& host, uint16_t port, const std::string& name, std::string* error) {
@@ -70,11 +95,30 @@ bool Client::Connect(const std::string& host, uint16_t port, const std::string& 
     if (ec) return fail("cannot create the cache folder");
     if (enet_initialize() != 0) return fail("ENet could not start");
     host_ = enet_host_create(nullptr, 1, net::kChannelCount, 0, 0);
-    ENetAddress address{};
-    if (!host_ || !Resolve(host, port, &address) || !(peer_ = enet_host_connect(host_, &address, net::kChannelCount, 0))) {
+    auto abandon = [&] {
         if (host_) enet_host_destroy(host_);
         host_ = nullptr;
+        peer_ = nullptr;
         enet_deinitialize();
+    };
+    server_ = host + ":" + std::to_string(port);
+    for (char& ch : server_)
+        if (ch >= 'A' && ch <= 'Z') ch += 32;
+    known_ = RememberedKey(trustFile_, server_);
+    shownKey_ = std::make_shared<std::string>();
+    const std::string required = !expected_.empty() ? expected_ : known_;
+    std::string why;
+    if (host_ && !secure::AttachClient(host_, [required, shown = shownKey_](const std::string& key) {
+            *shown = key;
+            return required.empty() || key == required;
+        }, &why)) {
+        abandon();
+        if (error) *error = "encryption cannot start: " + why;
+        return false;
+    }
+    ENetAddress address{};
+    if (!host_ || !Resolve(host, port, &address) || !(peer_ = enet_host_connect(host_, &address, net::kChannelCount, 0))) {
+        abandon();
         return fail("cannot connect (bad address?)");
     }
     host_->maximumPacketSize = kMaxServerPacket;
@@ -145,6 +189,20 @@ void Client::Poll(uint32_t timeoutMs) {
         }
         result = host_ ? enet_host_service(host_, &event, 0) : 0;
     }
+    if (host_) {
+        std::string why = secure::Failure(host_);
+        if (!why.empty()) {
+            if (secure::Refused(host_))
+                why = "this is not the server this client knows as " + server_ + ": its key is " + *shownKey_ + ", expected " +
+                      (!expected_.empty() ? expected_ : known_) + ". If its owner set the server up again, delete its line in " +
+                      trustFile_.string();
+            ClientEvent e{ClientEvent::Type::Disconnected};
+            e.text = why;
+            Push(std::move(e));
+            Close();  // nothing was sent to it that it could read
+            return;
+        }
+    }
     if (host_ && !joined_ && enet_time_get() - connectStarted_ > kConnectTimeoutMs) {
         ClientEvent e{ClientEvent::Type::Disconnected};
         e.text = "the server does not answer";
@@ -172,6 +230,7 @@ void Client::Handle(const uint8_t* data, size_t size) {
         e.map = r.Str(kMaxMapName);
         if (!r.Done()) return;
         joined_ = true;
+        RememberKey(trustFile_, server_, *shownKey_);  // the first time; from now on it has to be this one
         Push(std::move(e));
         break;
     }

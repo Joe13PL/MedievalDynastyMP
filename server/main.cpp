@@ -63,6 +63,8 @@ bool LoadSettings(const std::string& path, Settings* s) {
         else if (key == "view_players") s->server.viewPlayers = static_cast<int>(n);
         else if (key == "download_kbps") s->server.downloadKBps = static_cast<int>(n);
         else if (key == "resources") s->resources = value;
+        else if (key == "identity" && !value.empty()) s->server.identity = value;
+        else if (key == "connections_per_address" && n >= 1 && n <= 4096) s->server.perAddress = static_cast<int>(n);
         else if (key == "gamemode") s->lua.gamemode = value.substr(0, value.find_first_of(" \t"));
         else if (key == "data") s->lua.dataDirectory = value;
         else if (key == "lua_memory_mb" && n >= 8 && n <= 4096) s->lua.memoryMB = static_cast<int>(n);
