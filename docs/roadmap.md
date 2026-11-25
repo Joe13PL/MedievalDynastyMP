@@ -234,6 +234,25 @@ zapis mógł być dostępny. Nie próbowaliśmy tego na starej wersji; wynika to
 „zawodzi w świecie”). Między załadowaniem funkcji przez grę a jej zablokowaniem mija do około 50 ms; w tym czasie jest
 otwarta. Czarny ekran i powrót do menu po rozłączeniu to etap S5.
 
+### M1: platforma Lua (2026-11-25)
+
+Kod w [`server/scripting/`](../server/scripting), opis dla twórców w [`lua.md`](lua.md). Jest: piaskownica z kopiami
+bibliotek dla każdego zasobu, limit pamięci, strażnik czasu, zasoby z `<include>`, jeden gamemode naraz, eksporty
+i zdarzenia przekazujące kopie danych, weta, ustawienia, `refresh`, `async`/`await`, JSON w obie strony, pliki we
+własnym folderze zasobu. Poprawione przy okazji: funkcje wołane z korutyny mieszały dwa stosy Lua; serwer po `quit` nie
+kończył procesu, gdy wejście konsoli zostawało otwarte.
+
+**Sprawdzone** (bez gry): `test_lua` (ucieczki z piaskownicy, 10 pętli próbujących ominąć strażnika, wypełnianie
+pamięci, zasoby, gamemode, zdarzenia, eksporty, `async`, JSON, ścieżki plików, wywołania z korutyn z prawdziwym
+klientem) i dotychczasowy `test_platform`.
+
+**Znalezione przez testy:** błąd strażnika jest zgłaszany z haka debugowania, a do przechwycenia go Lua działa bez
+haków. Funkcja obsługi `xpcall` zapętlona w tym momencie wieszała serwer na stałe. Tak samo mogłoby zadziałać
+`__close` korutyny zakończonej tym błędem. Obie drogi są zamknięte (opis skutków w `lua.md`).
+
+**Czego nie ma:** `fetchRemote` (z planu; nic go jeszcze nie używa), przerywania pętli wewnątrz funkcji wzorców
+(`string.find` i podobne). Odmowę wejścia na serwer przez skrypt doda M4.
+
 ## Etap 1. Tryb multiplayer w grze (po 0.1 i 0.2)
 
 Wyłączamy:

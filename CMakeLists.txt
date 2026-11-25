@@ -30,7 +30,8 @@ if(MSVC)
 endif()
 
 # ---- server ----
-add_library(mdmp_server_core STATIC server/server.cpp server/lua_host.cpp)
+add_library(mdmp_server_core STATIC server/server.cpp server/scripting/lua_host.cpp server/scripting/sandbox.cpp
+            server/scripting/resources.cpp server/scripting/values.cpp server/scripting/api.cpp)
 target_link_libraries(mdmp_server_core PUBLIC mdmp_enet mdmp_lua)
 add_executable(mdmp_server server/main.cpp)
 target_link_libraries(mdmp_server PRIVATE mdmp_server_core)
@@ -62,6 +63,9 @@ enable_testing()
 add_executable(test_platform tests/test_platform.cpp)
 target_link_libraries(test_platform PRIVATE mdmp_server_core mdmp_client_core)
 add_test(NAME platform COMMAND test_platform)
+add_executable(test_lua tests/test_lua.cpp)
+target_link_libraries(test_lua PRIVATE mdmp_server_core mdmp_client_core)
+add_test(NAME lua COMMAND test_lua)
 
 # ---- packages: cmake --install build --prefix dist ----
 install(TARGETS mdmp_server RUNTIME DESTINATION server)

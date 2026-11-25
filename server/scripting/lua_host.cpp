@@ -1,0 +1,344 @@
+// Running Lua: protected calls, events, commands, timers and what the server tells the scripts.
+#include <algorithm>
+#include <sstream>
+
+#include "internal.h"
+
+namespace mdmp {
+
+namespace scripting {
+
+bool IsBuiltInEvent(const std::string& name) {
+    static const char* const kEvents[] = {"onResourceStart", "onResourceStop",  "onSettingChange", "onPlayerJoin",
+                                          "onPlayerReady",   "onPlayerQuit",    "onPlayerChat",    "onPlayerUIEvent"};
+    return std::any_of(std::begin(kEvents), std::end(kEvents), [&](const char* e) { return name == e; });
+}
+
+}  // namespace scripting
+
+using scripting::EventState;
+
+namespace {
+
+int Traceback(lua_State* L) {
+    const char* message = lua_tostring(L, 1);
+    luaL_traceback(L, L, message ? message : "(error object is not a string)", 1);
+    return 1;
+}
+
+// Makes `state` the event cancelEvent() works on, and puts the previous one back however we leave.
+struct CurrentEvent {
+    EventState*& slot;
+    EventState* previous;
+    CurrentEvent(EventState*& slot_, EventState* state) : slot(slot_), previous(slot_) { slot = state; }
+    ~CurrentEvent() { slot = previous; }
+};
+
+}  // namespace
+
+void LuaHost::Impl::PushPlayer(lua_State* L, PlayerId id) {
+    luaL_checkstack(L, 4, "player");
+    lua_getfield(L, LUA_REGISTRYINDEX, "mdmp.players");
+    if (lua_rawgeti(L, -1, id) == LUA_TNIL) {
+        lua_pop(L, 1);
+        *static_cast<PlayerId*>(lua_newuserdatauv(L, sizeof(PlayerId), 0)) = id;
+        luaL_setmetatable(L, scripting::kPlayerMeta);
+        lua_pushvalue(L, -1);
+        lua_rawseti(L, -3, id);
+    }
+    lua_remove(L, -2);
+}
+
+LuaHost::Impl::RefPtr LuaHost::Impl::Keep(lua_State* L, int index) {
+    lua_pushvalue(L, index);
+    return std::make_shared<scripting::Ref>(main, luaL_ref(L, LUA_REGISTRYINDEX));
+}
+
+void LuaHost::Impl::ScriptError(Resource* resource, const std::string& what, const std::string& message) {
+    errors++;
+    Out("[lua] ERROR " + (resource ? resource->name : std::string("?")) + " (" + what + "): " + message);
+}
+
+bool LuaHost::Impl::Run(Resource* resource, lua_State* L, int arguments, int results, const std::string& what, std::string* failure) {
+    const int base = lua_gettop(L) - arguments;  // where the function is
+    lua_pushcfunction(L, Traceback);
+    lua_insert(L, base);
+    Resource* previous = current;
+    current = resource;
+    if (depth++ == 0) {
+        started = std::chrono::steady_clock::now();
+        tripped = false;
+    }
+    const int status = lua_pcall(L, arguments, results, base);
+    depth--;
+    current = previous;
+    lua_remove(L, base);
+    if (status == LUA_OK) return true;
+    const char* text = lua_tostring(L, -1);
+    std::string message = text ? text : "(no message)";
+    lua_pop(L, 1);
+    if (status == LUA_ERRMEM) {
+        message = "not enough memory: all scripts together may use " + std::to_string(options.memoryMB) + " MB";
+        lua_gc(L, LUA_GCCOLLECT);
+    }
+    if (failure) *failure = message;
+    else if (!(tripped && depth > 0)) ScriptError(resource, what, message);  // a stopped script is reported once, at the top
+    return false;
+}
+
+LuaHost::Impl::EventState LuaHost::Impl::Fire(lua_State* L, const std::string& name, PlayerId source, int arguments, Resource* only,
+                                              bool cancellable, bool copy) {
+    const int first = lua_gettop(L) - arguments + 1;
+    EventState state;
+    state.cancellable = cancellable;
+    const auto found = events.find(name);
+    if (found != events.end()) {
+        CurrentEvent scope(event, &state);
+        const std::vector<Handler> handlers = found->second;  // handlers may be added and removed while they run
+        for (const Handler& handler : handlers) {
+            if (*handler.removed || !handler.resource->running || (only && handler.resource != only)) continue;
+            luaL_checkstack(L, arguments + 10, "event");
+            // `source` of that resource, and what it was before: events can fire inside events
+            lua_rawgeti(L, LUA_REGISTRYINDEX, handler.resource->envRef);
+            const int env = lua_gettop(L);
+            lua_pushliteral(L, "source");
+            lua_rawget(L, env);
+            lua_pushliteral(L, "source");
+            if (source) PushPlayer(L, source);
+            else lua_pushnil(L);
+            lua_rawset(L, env);  // raw: a script may have given its globals a metatable
+            Push(L, handler.function);
+            for (int i = 0; i < arguments; i++) {
+                if (copy) scripting::PushCopy(L, first + i);
+                else lua_pushvalue(L, first + i);
+            }
+            Run(handler.resource, L, arguments, 0, name);
+            lua_pushliteral(L, "source");
+            lua_pushvalue(L, env + 1);
+            lua_rawset(L, env);
+            lua_settop(L, env - 1);
+            if (tripped && depth > 0) break;  // the script that caused all this is being stopped
+        }
+    }
+    lua_settop(L, first - 1);
+    return state;
+}
+
+bool LuaHost::Impl::RunCommand(PlayerId player, const std::string& line) {
+    std::istringstream in(line.substr(1));
+    std::string name, word;
+    std::vector<std::string> words;
+    if (!(in >> name)) return false;
+    while (in >> word && words.size() < 32) words.push_back(word);
+    const auto found = commands.find(name);
+    if (found == commands.end() || found->second.empty()) return false;
+    const std::vector<Handler> handlers = found->second;
+    for (const Handler& handler : handlers) {
+        if (*handler.removed || !handler.resource->running || !server.Get(player)) continue;
+        luaL_checkstack(main, static_cast<int>(words.size()) + 6, "command");
+        Push(main, handler.function);
+        PushPlayer(main, player);
+        lua_pushlstring(main, name.data(), name.size());
+        for (const auto& w : words) lua_pushlstring(main, w.data(), w.size());
+        Run(handler.resource, main, 2 + static_cast<int>(words.size()), 0, "/" + name);
+    }
+    return true;
+}
+
+void LuaHost::Impl::DropBindings(Resource* r) {
+    for (auto* table : {&events, &commands})
+        for (auto& [name, list] : *table) {
+            for (Handler& h : list)
+                if (h.resource == r) *h.removed = true;
+            list.erase(std::remove_if(list.begin(), list.end(), [r](const Handler& h) { return h.resource == r; }), list.end());
+        }
+    for (auto it = timers.begin(); it != timers.end();) it = it->second.resource == r ? timers.erase(it) : std::next(it);
+    for (auto it = customEvents.begin(); it != customEvents.end();) {
+        it->second.erase(r);
+        it = it->second.empty() ? customEvents.erase(it) : std::next(it);
+    }
+}
+
+void LuaHost::Impl::InstallServerHooks() {
+    server.hooks.join = [this](PlayerId id) { Fire(main, "onPlayerJoin", id, 0); };
+    server.hooks.ready = [this](PlayerId id) { Fire(main, "onPlayerReady", id, 0); };
+    server.hooks.quit = [this](PlayerId id, const std::string& reason) {
+        lua_pushlstring(main, reason.data(), reason.size());
+        Fire(main, "onPlayerQuit", id, 1);
+    };
+    server.hooks.chat = [this](PlayerId id, const std::string& text) {
+        if (text[0] == '/') {  // commands are never broadcast
+            if (!RunCommand(id, text)) server.Chat(id, "Unknown command: " + text);
+            return false;
+        }
+        lua_pushlstring(main, text.data(), text.size());
+        return !Fire(main, "onPlayerChat", id, 1, nullptr, true).cancelled;
+    };
+    server.hooks.uiEvent = [this](PlayerId id, const std::string& doc, const std::string& action, const UiValues& values) {
+        // only the resource that owns the document hears it (a login form is nobody else's business)
+        const size_t colon = doc.find(':');
+        if (colon == std::string::npos) return;
+        Resource* owner = Find(doc.substr(0, colon));
+        if (!owner || !owner->running) return;
+        const std::string file = doc.substr(colon + 1);
+        luaL_checkstack(main, 8, "interface event");
+        lua_pushlstring(main, file.data(), file.size());
+        lua_pushlstring(main, action.data(), action.size());
+        lua_createtable(main, 0, static_cast<int>(values.size()));
+        for (const auto& [key, value] : values) {
+            lua_pushlstring(main, key.data(), key.size());
+            lua_pushlstring(main, value.data(), value.size());
+            lua_rawset(main, -3);
+        }
+        Fire(main, "onPlayerUIEvent", id, 3, owner);
+    };
+}
+
+// ---------------------------------------------------------------- the public side
+
+LuaHost::LuaHost(Server& server, Server::Log log, LuaOptions options)
+    : impl_(std::make_unique<Impl>(server, std::move(log), std::move(options))) {
+    impl_->Open();
+    impl_->InstallServerHooks();
+}
+
+LuaHost::~LuaHost() {
+    StopAll();
+    impl_->server.hooks = ServerHooks{};
+    impl_->Close();
+}
+
+int LuaHost::StartAll(const std::string& resourcesDirectory) {
+    Impl& s = *impl_;
+    s.directory = fs::path(resourcesDirectory);
+    s.Scan();
+    if (s.resources.empty()) s.Out("[lua] no resources in " + resourcesDirectory);
+    std::vector<std::string> plain, gamemodes;
+    for (const auto& [name, r] : s.resources)
+        if (r->autostart) (r->gamemode ? gamemodes : plain).push_back(name);
+    for (const auto& name : plain) {
+        std::set<std::string> chain;
+        s.Start(name, chain);
+    }
+    // the gamemode last: what it builds on is there by then
+    std::string chosen = s.options.gamemode;
+    if (chosen.empty() && gamemodes.size() == 1) chosen = gamemodes.front();
+    if (chosen.empty() && gamemodes.size() > 1)
+        s.Out("[lua] there are several gamemodes and none was chosen: set 'gamemode <name>' in server.cfg");
+    if (!chosen.empty()) {
+        const auto found = s.resources.find(chosen);
+        if (found == s.resources.end()) s.Out("[lua] the gamemode '" + chosen + "' does not exist");
+        else if (!found->second->gamemode) s.Out("[lua] '" + chosen + "' is not a gamemode (its meta.xml needs <meta type=\"gamemode\">)");
+        else {
+            std::set<std::string> chain;
+            s.Start(chosen, chain);
+        }
+    }
+    return static_cast<int>(s.order.size());
+}
+
+bool LuaHost::StartResource(const std::string& name) {
+    const Impl::Resource* r = impl_->Find(name);
+    if (r && r->running) return false;
+    std::set<std::string> chain;
+    return impl_->Start(name, chain);
+}
+bool LuaHost::StopResource(const std::string& name) { return impl_->Stop(name); }
+bool LuaHost::RestartResource(const std::string& name) { return impl_->Restart(name); }
+
+bool LuaHost::ChangeGamemode(const std::string& name) {
+    Impl& s = *impl_;
+    if (!scripting::IsResourceName(name)) return false;
+    s.Scan();
+    Impl::Resource* next = s.Find(name);
+    std::string error;
+    if (!next || next->running) return false;
+    if (!s.ParseMeta(*next, &error) || !next->gamemode) {
+        s.Out("[lua] '" + name + "' cannot be the gamemode: " + (error.empty() ? "it is not one" : error));
+        return false;
+    }
+    if (const Impl::Resource* running = s.RunningGamemode()) s.Stop(running->name);
+    std::set<std::string> chain;
+    return s.Start(name, chain);
+}
+
+std::string LuaHost::Gamemode() const {
+    const Impl::Resource* r = impl_->RunningGamemode();
+    return r ? r->name : std::string();
+}
+
+std::string LuaHost::Refresh() {
+    Impl& s = *impl_;
+    std::string report;
+    std::set<std::string> before;
+    for (const auto& kv : s.resources) before.insert(kv.first);
+    std::error_code ec;
+    for (auto it = s.resources.begin(); it != s.resources.end();) {
+        if (!it->second->running && !fs::exists(it->second->directory / "meta.xml", ec)) {
+            report += "gone: " + it->first + "\n";
+            it = s.resources.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    s.Scan();
+    for (const auto& [name, r] : s.resources) {
+        if (!before.count(name)) report += "new: " + name + "\n";
+        else if (r->running && Impl::Stamp(*r) != r->stamp) report += "changed: " + name + " (restart " + name + " to use it)\n";
+        else if (!r->running) {
+            std::string error;
+            if (!s.ParseMeta(*r, &error)) report += "broken: " + name + ": " + error + "\n";
+        }
+    }
+    return report.empty() ? "nothing new\n" : report;
+}
+
+bool LuaHost::SetSetting(const std::string& name, const std::string& value, std::string* error) {
+    const size_t dot = name.find('.');
+    Impl::Resource* r = dot == std::string::npos ? nullptr : impl_->Find(name.substr(0, dot));
+    if (!r) {
+        if (error) *error = "write it as resource.name";
+        return false;
+    }
+    return impl_->ChangeSetting(impl_->main, *r, name.substr(dot + 1), value, error);
+}
+
+void LuaHost::StopAll() {
+    while (!impl_->order.empty()) impl_->Stop(impl_->order.back()->name);
+}
+
+void LuaHost::Tick(uint32_t nowMs) {
+    Impl& s = *impl_;
+    s.now = nowMs;
+    std::vector<lua_Integer> due;
+    for (const auto& kv : s.timers)
+        if (static_cast<int32_t>(nowMs - kv.second.next) >= 0) due.push_back(kv.first);
+    for (lua_Integer id : due) {
+        const auto found = s.timers.find(id);
+        if (found == s.timers.end()) continue;  // killed by an earlier one
+        Impl::Timer timer = found->second;      // holds the function and the arguments while it runs
+        if (timer.left == 1) {
+            s.timers.erase(found);
+        } else {
+            if (found->second.left > 1) found->second.left--;
+            found->second.next = nowMs + timer.interval;
+        }
+        const int arguments = static_cast<int>(timer.arguments.size());
+        luaL_checkstack(s.main, arguments + 6, "timer");
+        s.Push(s.main, timer.function);
+        for (const auto& argument : timer.arguments) s.Push(s.main, argument);
+        s.Run(timer.resource, s.main, arguments, 0, "timer");
+    }
+}
+
+std::string LuaHost::Describe() const {
+    std::string out;
+    for (const auto& [name, r] : impl_->resources)
+        out += name + (r->gamemode ? " [gamemode]" : "") + (r->running ? " (running)\n" : " (stopped)\n");
+    return out.empty() ? "no resources\n" : out;
+}
+
+int LuaHost::Errors() const { return impl_->errors; }
+size_t LuaHost::MemoryUsed() const { return impl_->memoryUsed; }
+
+}  // namespace mdmp

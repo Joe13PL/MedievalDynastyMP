@@ -15,7 +15,7 @@ Wbudowany co-op gry **nie jest używany**.
 | Element | Stan |
 |---|---|
 | Serwer dedykowany (gracze, czat, przekazywanie pozycji) | działa w testach |
-| Lua na serwerze: zasoby, zdarzenia, komendy, timery | działa w testach, wersja podstawowa |
+| Lua na serwerze | piaskownica z limitami, zasoby z zależnościami, gamemode, eksporty, ustawienia, własne zdarzenia i weta, `async`, JSON, pliki; sprawdzone w testach ([opis](docs/lua.md)). Kont, bazy i funkcji dotyczących świata gry jeszcze nie ma |
 | Pobieranie plików UI przez ENet, cache z sumami SHA-256 | działa w testach |
 | Sterowanie UI z serwera i zdarzenia od gracza | protokół działa w testach |
 | Launcher (konsolowy) | start przez Steam i ładowanie DLL sprawdzone z prawdziwą grą |
@@ -54,7 +54,8 @@ Serwer (w folderze `dist\server`):
 mdmp_server.exe
 ```
 
-Konsola: `help`, `players`, `resources`, `start`, `stop`, `restart <zasób>`, `say`, `kick`, `quit`.
+Konsola: `help`, `players`, `resources`, `start`, `stop`, `restart <zasób>`, `refresh`, `gamemode <nazwa>`,
+`set <zasób.nazwa> <wartość>`, `say`, `kick`, `quit`.
 
 Klient (w folderze `dist\client`):
 

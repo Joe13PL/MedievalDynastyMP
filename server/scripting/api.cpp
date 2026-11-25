@@ -1,0 +1,483 @@
+// The functions scripts call. Every one uses the state `L` it was called on: that may be a coroutine.
+#include <algorithm>
+#include <cstring>
+#include <fstream>
+
+#include "internal.h"
+
+namespace mdmp {
+
+namespace {
+
+using scripting::kMaxHandlers;
+using scripting::kMaxNesting;
+using scripting::kMaxTimers;
+using Impl = LuaHost::Impl;
+using Resource = scripting::Resource;
+using Handler = scripting::Handler;
+using Handlers = std::map<std::string, std::vector<Handler>>;
+
+constexpr size_t kMaxDataFile = 4 * 1024 * 1024;
+constexpr uintmax_t kMaxDataTotal = 64 * 1024 * 1024;  // of one resource
+constexpr size_t kMaxDataFiles = 1000;
+
+Impl* Self(lua_State* L) { return Impl::Of(L); }
+Resource* Current(lua_State* L) {
+    Resource* r = Self(L)->current;
+    if (!r || !r->running) luaL_error(L, "no running resource");
+    return r;
+}
+std::string Text(lua_State* L, int index) {
+    size_t n = 0;
+    const char* s = luaL_checklstring(L, index, &n);
+    return std::string(s, n);
+}
+int Bool(lua_State* L, bool value) {
+    lua_pushboolean(L, value);
+    return 1;
+}
+int Failed(lua_State* L, const std::string& why) {  // false, why
+    lua_pushboolean(L, 0);
+    lua_pushlstring(L, why.data(), why.size());
+    return 2;
+}
+PlayerId CheckSerial(lua_State* L, int index) {
+    return *static_cast<PlayerId*>(luaL_checkudata(L, index, scripting::kPlayerMeta));
+}
+const Player* CheckPlayer(lua_State* L, int index) { return Self(L)->server.Get(CheckSerial(L, index)); }  // nullptr = left
+
+// ---- events and commands ----
+
+int Add(lua_State* L, Handlers& table) {
+    const std::string name = Text(L, 1);
+    luaL_checktype(L, 2, LUA_TFUNCTION);
+    Resource* r = Current(L);
+    size_t held = 0;
+    for (const auto& kv : table)
+        held += static_cast<size_t>(std::count_if(kv.second.begin(), kv.second.end(), [r](const Handler& h) { return h.resource == r; }));
+    if (held >= kMaxHandlers) return luaL_error(L, "too many handlers: is one added again and again?");
+    table[name].push_back(Handler{r, Self(L)->Keep(L, 2)});
+    return Bool(L, true);
+}
+
+// Removes this resource's handlers of that name; with a function only those of that function.
+int Remove(lua_State* L, Handlers& table) {
+    const std::string name = Text(L, 1);
+    const bool one = !lua_isnoneornil(L, 2);
+    if (one) luaL_checktype(L, 2, LUA_TFUNCTION);
+    Resource* r = Current(L);
+    const auto found = table.find(name);
+    if (found == table.end()) return Bool(L, false);
+    bool removed = false;
+    auto& list = found->second;
+    for (size_t i = 0; i < list.size();) {
+        bool matches = list[i].resource == r;
+        if (matches && one) {
+            Self(L)->Push(L, list[i].function);
+            matches = lua_rawequal(L, -1, 2) != 0;
+            lua_pop(L, 1);
+        }
+        if (!matches) {
+            i++;
+            continue;
+        }
+        *list[i].removed = true;
+        list.erase(list.begin() + static_cast<std::ptrdiff_t>(i));
+        removed = true;
+    }
+    return Bool(L, removed);
+}
+
+int addEventHandler(lua_State* L) { return Add(L, Self(L)->events); }
+int removeEventHandler(lua_State* L) { return Remove(L, Self(L)->events); }
+int addCommandHandler(lua_State* L) { return Add(L, Self(L)->commands); }
+int removeCommandHandler(lua_State* L) { return Remove(L, Self(L)->commands); }
+
+int addEvent(lua_State* L) {
+    const std::string name = Text(L, 1);
+    luaL_argcheck(L,
+                  !name.empty() && name.size() <= 64 &&
+                      name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_:.-") == std::string::npos,
+                  1, "an event name of letters, digits and _ : . -");
+    luaL_argcheck(L, !scripting::IsBuiltInEvent(name), 1, "that is an event of the server");
+    Self(L)->customEvents[name].insert(Current(L));
+    return Bool(L, true);
+}
+
+// triggerEvent(name, player | nil, ...) -> true, or false and the reason when a handler cancelled it
+int triggerEvent(lua_State* L) {
+    Impl* self = Self(L);
+    const std::string name = Text(L, 1);
+    if (!self->customEvents.count(name)) return luaL_error(L, "triggerEvent: no resource has declared '%s' with addEvent", name.c_str());
+    PlayerId source = 0;
+    if (!lua_isnoneornil(L, 2)) source = CheckSerial(L, 2);
+    if (self->depth >= kMaxNesting) return luaL_error(L, "events and exports call each other too deep");
+    const int arguments = std::max(0, lua_gettop(L) - 2);
+    lua_settop(L, 2 + arguments);
+    luaL_checkstack(L, arguments + 4, "event");
+    for (int i = 0; i < arguments; i++) {  // refuse what cannot be passed on before anything has happened
+        scripting::PushCopy(L, 3 + i);
+        lua_pop(L, 1);
+    }
+    const auto state = self->Fire(L, name, source, arguments, nullptr, true, true);
+    if (self->tripped) return luaL_error(L, "the script ran for too long");
+    lua_pushboolean(L, !state.cancelled);
+    if (!state.cancelled) return 1;
+    lua_pushlstring(L, state.reason.data(), state.reason.size());
+    return 2;
+}
+
+int cancelEvent(lua_State* L) {
+    const std::string reason = luaL_optstring(L, 1, "");
+    auto* event = Self(L)->event;
+    if (!event || !event->cancellable) return Bool(L, false);
+    event->cancelled = true;
+    if (!reason.empty()) event->reason = reason;
+    return Bool(L, true);
+}
+int wasEventCancelled(lua_State* L) { return Bool(L, Self(L)->event && Self(L)->event->cancelled); }
+int getCancelReason(lua_State* L) {
+    const auto* event = Self(L)->event;
+    lua_pushstring(L, event ? event->reason.c_str() : "");
+    return 1;
+}
+
+// ---- timers ----
+
+int setTimer(lua_State* L) {
+    luaL_checktype(L, 1, LUA_TFUNCTION);
+    const lua_Integer interval = luaL_checkinteger(L, 2);
+    const lua_Integer times = luaL_optinteger(L, 3, 1);
+    luaL_argcheck(L, interval >= 10 && interval <= 86400000, 2, "10 ms to 24 h");
+    luaL_argcheck(L, times >= 0 && times <= 1000000000, 3, "0 (for ever) or more");
+    Impl* self = Self(L);
+    Resource* r = Current(L);
+    const auto held = std::count_if(self->timers.begin(), self->timers.end(), [r](const auto& kv) { return kv.second.resource == r; });
+    if (static_cast<size_t>(held) >= kMaxTimers) return luaL_error(L, "too many timers: is one set again and again?");
+    scripting::Timer timer;
+    timer.resource = r;
+    timer.function = self->Keep(L, 1);
+    timer.interval = static_cast<uint32_t>(interval);
+    timer.next = self->now + timer.interval;
+    timer.left = static_cast<int>(times);
+    for (int i = 4; i <= lua_gettop(L); i++) timer.arguments.push_back(self->Keep(L, i));
+    const lua_Integer id = self->nextTimer++;
+    self->timers.emplace(id, std::move(timer));
+    lua_pushinteger(L, id);
+    return 1;
+}
+int killTimer(lua_State* L) {
+    Impl* self = Self(L);
+    const auto found = self->timers.find(luaL_checkinteger(L, 1));
+    if (found == self->timers.end() || found->second.resource != Current(L)) return Bool(L, false);
+    self->timers.erase(found);
+    return Bool(L, true);
+}
+
+// ---- output ----
+
+int outputServerLog(lua_State* L) {
+    const std::string name = Current(L)->name;
+    Self(L)->Out("[" + name + "] " + luaL_tolstring(L, 1, nullptr));
+    return 0;
+}
+int print(lua_State* L) {
+    std::string line;
+    const int top = lua_gettop(L);
+    for (int i = 1; i <= top; i++) {
+        if (i > 1) line += '\t';
+        line += luaL_tolstring(L, i, nullptr);
+        lua_pop(L, 1);
+        if (line.size() > 8192) {
+            line.resize(8192);
+            break;
+        }
+    }
+    Self(L)->Out("[print] " + line);
+    return 0;
+}
+
+// ---- players ----
+
+int outputChatBox(lua_State* L) {
+    const char* text = luaL_checkstring(L, 1);
+    if (lua_isnoneornil(L, 2)) {
+        Self(L)->server.Chat(0, text);
+        return Bool(L, true);
+    }
+    const Player* p = CheckPlayer(L, 2);
+    if (!p) return Bool(L, false);
+    Self(L)->server.Chat(p->serial, text);
+    return Bool(L, true);
+}
+int getPlayers(lua_State* L) {
+    Impl* self = Self(L);
+    const auto ids = self->server.Players();
+    lua_createtable(L, static_cast<int>(ids.size()), 0);
+    int i = 1;
+    for (PlayerId id : ids) {
+        self->PushPlayer(L, id);
+        lua_rawseti(L, -2, i++);
+    }
+    return 1;
+}
+int isElement(lua_State* L) {
+    const void* p = luaL_testudata(L, 1, scripting::kPlayerMeta);
+    return Bool(L, p && Self(L)->server.Get(*static_cast<const PlayerId*>(p)));
+}
+int getPlayerName(lua_State* L) {
+    const Player* p = CheckPlayer(L, 1);
+    if (!p) return Bool(L, false);
+    lua_pushlstring(L, p->name.data(), p->name.size());
+    return 1;
+}
+int getPlayerID(lua_State* L) {
+    const Player* p = CheckPlayer(L, 1);
+    if (!p) return Bool(L, false);
+    lua_pushinteger(L, p->wireId);
+    return 1;
+}
+int getPlayerPosition(lua_State* L) {
+    const Player* p = CheckPlayer(L, 1);
+    if (!p || !p->hasPos) return Bool(L, false);
+    lua_pushnumber(L, p->state.x);
+    lua_pushnumber(L, p->state.y);
+    lua_pushnumber(L, p->state.z);
+    return 3;
+}
+int isPlayerReady(lua_State* L) {
+    const Player* p = CheckPlayer(L, 1);
+    return Bool(L, p && p->ready);
+}
+int kickPlayer(lua_State* L) {
+    const Player* p = CheckPlayer(L, 1);
+    const char* reason = luaL_optstring(L, 2, "kicked");
+    if (!p) return Bool(L, false);
+    Self(L)->server.Kick(p->serial, reason);
+    return Bool(L, true);
+}
+
+// ---- the interface. A resource shows only its own files; the document id is "<resource>:<file>". ----
+
+int showUI(lua_State* L) {
+    const Player* p = CheckPlayer(L, 1);
+    const std::string file = Text(L, 2);
+    Resource* r = Current(L);
+    bool modal = true;
+    std::string data = "{}";
+    if (!lua_isnoneornil(L, 3)) {
+        luaL_checktype(L, 3, LUA_TTABLE);
+        if (lua_getfield(L, 3, "modal") != LUA_TNIL) modal = lua_toboolean(L, -1) != 0;
+        lua_pop(L, 1);
+        if (lua_getfield(L, 3, "data") != LUA_TNIL) {
+            data.clear();
+            scripting::EncodeJson(L, -1, data, kMaxUiData);
+        }
+        lua_pop(L, 1);
+    }
+    const std::string path = r->name + "/" + file;
+    if (!Self(L)->server.HasAsset(path)) return luaL_error(L, "showUI: '%s' is not a <file> of this resource", file.c_str());
+    // reading the options may have run metamethods: the player is looked up again
+    p = CheckPlayer(L, 1);
+    return Bool(L, p && Self(L)->server.ShowUi(p->serial, r->name + ":" + file, path, modal, data));
+}
+int hideUI(lua_State* L) {
+    const std::string doc = Current(L)->name + ":" + Text(L, 2);
+    const Player* p = CheckPlayer(L, 1);
+    return Bool(L, p && Self(L)->server.HideUi(p->serial, doc));
+}
+int setUIData(lua_State* L) {
+    const std::string doc = Current(L)->name + ":" + Text(L, 2);
+    luaL_checktype(L, 3, LUA_TTABLE);
+    std::string data;
+    scripting::EncodeJson(L, 3, data, kMaxUiData);
+    const Player* p = CheckPlayer(L, 1);
+    return Bool(L, p && Self(L)->server.SetUiData(p->serial, doc, data));
+}
+
+// ---- resources: what they export and how they are set ----
+
+int getResourceName(lua_State* L) {
+    lua_pushstring(L, Current(L)->name.c_str());
+    return 1;
+}
+
+// call(resource, name, ...) -> what the export returns. Arguments and results are copies: no resource holds another's
+// tables or functions. An error inside becomes an error here.
+int call(lua_State* L) {
+    Impl* self = Self(L);
+    const std::string resource = Text(L, 1), name = Text(L, 2);
+    Resource* target = self->Find(resource);
+    if (!target || !target->running) return luaL_error(L, "call: the resource '%s' is not running", resource.c_str());
+    if (!target->exports.count(name))
+        return luaL_error(L, "call: '%s' does not export '%s' (<export function=\"%s\" /> in its meta.xml)", resource.c_str(),
+                          name.c_str(), name.c_str());
+    if (self->depth >= kMaxNesting) return luaL_error(L, "events and exports call each other too deep");
+    const int arguments = lua_gettop(L) - 2;
+    luaL_checkstack(L, arguments + 8, "call");
+    const int base = lua_gettop(L);
+    lua_rawgeti(L, LUA_REGISTRYINDEX, target->envRef);
+    lua_pushlstring(L, name.data(), name.size());
+    lua_rawget(L, -2);
+    lua_remove(L, -2);
+    if (!lua_isfunction(L, -1))
+        return luaL_error(L, "call: '%s' exports '%s' but has no such function", resource.c_str(), name.c_str());
+    for (int i = 0; i < arguments; i++) scripting::PushCopy(L, 3 + i);
+    std::string failure;
+    if (!self->Run(target, L, arguments, LUA_MULTRET, "export " + name, &failure))
+        return luaL_error(L, "call %s.%s: %s", resource.c_str(), name.c_str(), failure.c_str());
+    const int results = lua_gettop(L) - base;
+    luaL_checkstack(L, results + 4, "results");
+    for (int i = 0; i < results; i++) scripting::PushCopy(L, base + 1 + i);
+    return results;
+}
+
+// get("name") -> this resource's setting; get("other.name") -> another's. nil = there is no such setting.
+int get(lua_State* L) {
+    Impl* self = Self(L);
+    std::string name = Text(L, 1);
+    const Resource* r = Current(L);
+    const size_t dot = name.find('.');
+    if (dot != std::string::npos) {
+        r = self->Find(name.substr(0, dot));
+        name = name.substr(dot + 1);
+    }
+    std::string value;
+    if (!r || !self->Setting(*r, name, &value)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    Impl::PushSetting(L, value);
+    return 1;
+}
+
+// set("name", value): a new value of this resource's own setting, until the server stops -> true, or false and why
+int set(lua_State* L) {
+    const std::string name = Text(L, 1);
+    const int type = lua_type(L, 2);
+    luaL_argexpected(L, type == LUA_TSTRING || type == LUA_TNUMBER || type == LUA_TBOOLEAN, 2, "string, number or boolean");
+    const std::string value = luaL_tolstring(L, 2, nullptr);
+    lua_pop(L, 1);
+    std::string error;
+    if (!Self(L)->ChangeSetting(L, *Current(L), name, value, &error)) return Failed(L, error);
+    return Bool(L, true);
+}
+
+// ---- JSON ----
+
+int toJSON(lua_State* L) {
+    luaL_checkany(L, 1);
+    std::string out;
+    scripting::EncodeJson(L, 1, out, scripting::kMaxJson);
+    lua_pushlstring(L, out.data(), out.size());
+    return 1;
+}
+int fromJSON(lua_State* L) {
+    const std::string text = Text(L, 1);
+    if (text.size() > scripting::kMaxJson) return luaL_error(L, "fromJSON: the text is too large");
+    std::string error;
+    if (scripting::DecodeJson(L, text, &error)) return 1;
+    lua_pushnil(L);
+    lua_pushlstring(L, error.data(), error.size());
+    return 2;
+}
+
+// ---- files: every resource has its own data folder (data/<resource>/), which a new version of the resource leaves alone ----
+
+// A path that stays inside the folder on every system: lower case, no "..", nothing Windows treats specially.
+bool IsDataPath(const std::string& path) {
+    if (path.empty() || path.size() > 200 || path.front() == '/' || path.back() == '/') return false;
+    if (path.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-./") != std::string::npos) return false;
+    for (size_t start = 0; start <= path.size();) {
+        size_t end = path.find('/', start);
+        if (end == std::string::npos) end = path.size();
+        const std::string part = path.substr(start, end - start);
+        if (part.empty() || part.front() == '.' || part.back() == '.') return false;
+        const std::string stem = part.substr(0, part.find('.'));
+        if (stem == "con" || stem == "prn" || stem == "aux" || stem == "nul") return false;
+        if (stem.size() == 4 && (stem.rfind("com", 0) == 0 || stem.rfind("lpt", 0) == 0) && stem[3] >= '0' && stem[3] <= '9') return false;
+        start = end + 1;
+    }
+    return true;
+}
+fs::path DataFile(lua_State* L, const std::string& path) {
+    const Resource* r = Current(L);
+    if (!IsDataPath(path)) luaL_error(L, "'%s' is not a file of the data folder (lower case, relative, no \"..\")", path.c_str());
+    return fs::path(Self(L)->options.dataDirectory) / r->name / path;
+}
+
+int fileExists(lua_State* L) {
+    const fs::path file = DataFile(L, Text(L, 1));
+    std::error_code ec;
+    return Bool(L, fs::is_regular_file(file, ec));
+}
+int fileRead(lua_State* L) {
+    const fs::path file = DataFile(L, Text(L, 1));
+    std::string content;
+    if (!scripting::ReadWholeFile(file, kMaxDataFile, &content)) return Failed(L, "there is no such file, or it is too large");
+    lua_pushlstring(L, content.data(), content.size());
+    return 1;
+}
+// The new content replaces the old in one step: a stop in the middle leaves one of the two.
+int fileWrite(lua_State* L) {
+    const std::string name = Text(L, 1), content = Text(L, 2);
+    const fs::path file = DataFile(L, name);
+    if (content.size() > kMaxDataFile) return Failed(L, "a file may have at most 4 MB");
+    const fs::path folder = fs::path(Self(L)->options.dataDirectory) / Current(L)->name;
+    std::error_code ec;
+    fs::create_directories(file.parent_path(), ec);
+    if (ec) return Failed(L, "cannot create the folder");
+    uintmax_t total = content.size();
+    size_t count = 1;
+    for (const auto& entry : fs::recursive_directory_iterator(folder, ec)) {
+        if (!entry.is_regular_file(ec) || fs::equivalent(entry.path(), file, ec)) continue;
+        total += entry.file_size(ec);
+        count++;
+    }
+    if (total > kMaxDataTotal || count > kMaxDataFiles) return Failed(L, "the data folder of this resource is full");
+    fs::path partial = file;
+    partial += ".~new";  // not a name a script can use
+    {
+        std::ofstream out(partial, std::ios::binary | std::ios::trunc);
+        if (!out || !out.write(content.data(), static_cast<std::streamsize>(content.size())) || !out.flush()) {
+            return Failed(L, "cannot write the file");
+        }
+    }
+    fs::rename(partial, file, ec);
+    if (ec) {
+        fs::remove(partial, ec);
+        return Failed(L, "cannot replace the file");
+    }
+    return Bool(L, true);
+}
+int fileDelete(lua_State* L) {
+    const fs::path file = DataFile(L, Text(L, 1));
+    std::error_code ec;
+    return Bool(L, fs::is_regular_file(file, ec) && fs::remove(file, ec));
+}
+
+}  // namespace
+
+const luaL_Reg* LuaHost::Impl::Api() {
+#define MDMP_API(name) {#name, name}
+    static const luaL_Reg functions[] = {
+        // events and commands
+        MDMP_API(addEventHandler), MDMP_API(removeEventHandler), MDMP_API(addEvent), MDMP_API(triggerEvent),
+        MDMP_API(cancelEvent), MDMP_API(wasEventCancelled), MDMP_API(getCancelReason), MDMP_API(addCommandHandler),
+        MDMP_API(removeCommandHandler),
+        // timers and output
+        MDMP_API(setTimer), MDMP_API(killTimer), MDMP_API(outputServerLog), MDMP_API(print),
+        // players and the interface
+        MDMP_API(outputChatBox), MDMP_API(getPlayers), MDMP_API(isElement), MDMP_API(getPlayerName), MDMP_API(getPlayerID),
+        MDMP_API(getPlayerPosition), MDMP_API(isPlayerReady), MDMP_API(kickPlayer), MDMP_API(showUI), MDMP_API(hideUI),
+        MDMP_API(setUIData),
+        // resources
+        MDMP_API(getResourceName), MDMP_API(call), MDMP_API(get), MDMP_API(set),
+        // data
+        MDMP_API(toJSON), MDMP_API(fromJSON), MDMP_API(fileExists), MDMP_API(fileRead), MDMP_API(fileWrite), MDMP_API(fileDelete),
+        {nullptr, nullptr}};
+#undef MDMP_API
+    return functions;
+}
+
+}  // namespace mdmp

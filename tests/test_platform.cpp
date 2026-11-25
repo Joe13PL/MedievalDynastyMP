@@ -14,7 +14,7 @@
 #include "../client/core/interpolation.h"
 #include "../client/game/call_params.h"
 #include "../launcher/logo_skip.h"
-#include "../server/lua_host.h"
+#include "../server/scripting/lua_host.h"
 #include "../server/server.h"
 
 namespace fs = std::filesystem;

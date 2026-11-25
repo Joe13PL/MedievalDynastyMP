@@ -3,6 +3,7 @@
 #include <chrono>
 #include <csignal>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <deque>
 #include <fstream>
@@ -16,7 +17,7 @@
 #include <windows.h>
 #endif
 
-#include "lua_host.h"
+#include "scripting/lua_host.h"
 #include "server.h"
 
 namespace {
@@ -27,6 +28,7 @@ void OnSignal(int) { g_quit = true; }
 struct Settings {
     mdmp::ServerConfig server;
     std::string resources = "resources";
+    mdmp::LuaOptions lua;
 };
 
 bool LoadSettings(const std::string& path, Settings* s) {
@@ -61,14 +63,27 @@ bool LoadSettings(const std::string& path, Settings* s) {
         else if (key == "view_players") s->server.viewPlayers = static_cast<int>(n);
         else if (key == "download_kbps") s->server.downloadKBps = static_cast<int>(n);
         else if (key == "resources") s->resources = value;
+        else if (key == "gamemode") s->lua.gamemode = value.substr(0, value.find_first_of(" \t"));
+        else if (key == "data") s->lua.dataDirectory = value;
+        else if (key == "lua_memory_mb" && n >= 8 && n <= 4096) s->lua.memoryMB = static_cast<int>(n);
+        else if (key == "lua_watchdog_ms" && n >= 100 && n <= 60000) s->lua.watchdogMs = static_cast<int>(n);
+        else if (key == "setting") {  // setting resource.name value
+            const size_t space = value.find_first_of(" \t");
+            const size_t at = space == std::string::npos ? space : value.find_first_not_of(" \t", space);
+            if (value.substr(0, space).find('.') == std::string::npos)
+                std::printf("%s:%d: write it as: setting resource.name value\n", path.c_str(), number);
+            else s->lua.settings[value.substr(0, space)] = at == std::string::npos ? std::string() : value.substr(at);
+        }
         else std::printf("%s:%d: unknown or bad setting '%s'\n", path.c_str(), number, key.c_str());
     }
     return true;
 }
 
-}  // namespace
+// The console thread waits for a line for as long as the process lives: what it touches has to live as long.
+std::mutex g_inputMutex;
+std::deque<std::string> g_input;
 
-int main(int argc, char** argv) {
+int Serve(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
@@ -103,20 +118,18 @@ int main(int argc, char** argv) {
         log("cannot start: " + error);
         return 1;
     }
-    mdmp::LuaHost lua(server, log);
+    mdmp::LuaHost lua(server, log, settings.lua);
     const int started = lua.StartAll(settings.resources);
     log("'" + server.Config().name + "' on UDP " + std::to_string(server.Port()) + ", map " + server.Config().map + ", " +
-        std::to_string(started) + " resource(s). Type 'help'.");
+        std::to_string(started) + " resource(s), gamemode: " + (lua.Gamemode().empty() ? "none" : lua.Gamemode()) + ". Type 'help'.");
 
-    std::mutex inputMutex;
-    std::deque<std::string> input;
     if (console) {
         // blocks in getline; it is not joined, the process ends with it
-        std::thread([&inputMutex, &input] {
+        std::thread([] {
             std::string line;
             while (std::getline(std::cin, line)) {
-                std::lock_guard<std::mutex> lock(inputMutex);
-                input.push_back(line);
+                std::lock_guard<std::mutex> lock(g_inputMutex);
+                g_input.push_back(line);
             }
         }).detach();
     }
@@ -126,10 +139,10 @@ int main(int argc, char** argv) {
         lua.Tick(enet_time_get());
         std::string line;
         {
-            std::lock_guard<std::mutex> lock(inputMutex);
-            if (!input.empty()) {
-                line = std::move(input.front());
-                input.pop_front();
+            std::lock_guard<std::mutex> lock(g_inputMutex);
+            if (!g_input.empty()) {
+                line = std::move(g_input.front());
+                g_input.pop_front();
             }
         }
         if (line.empty()) continue;
@@ -139,14 +152,25 @@ int main(int argc, char** argv) {
         in >> command;
         std::getline(in >> std::ws, argument);
         if (command == "quit") g_quit = true;
-        else if (command == "help") log("help, quit, players, resources, start <name>, stop <name>, restart <name>, say <text>, kick <id> [reason]");
+        else if (command == "help")
+            log("help, quit, players, resources, start <name>, stop <name>, restart <name>, refresh, gamemode <name>, "
+                "set <resource.name> <value>, say <text>, kick <id> [reason]");
         else if (command == "players") {
             for (auto id : server.Players()) {
                 const mdmp::Player* p = server.Get(id);
                 log("  " + std::to_string(p->wireId) + "  " + p->name + (p->ready ? "" : "  (downloading)"));
             }
             log(std::to_string(server.Players().size()) + " player(s)");
-        } else if (command == "resources") log("\n" + lua.Describe());
+        } else if (command == "resources") {
+            log("\n" + lua.Describe() + "Lua memory: " + std::to_string(lua.MemoryUsed() / 1024) + " KB");
+        } else if (command == "refresh") log("\n" + lua.Refresh());
+        else if (command == "gamemode") log(lua.ChangeGamemode(argument) ? "ok" : "not changed");
+        else if (command == "set") {
+            const size_t space = argument.find(' ');
+            std::string why = "set <resource.name> <value>";
+            const bool done = space != std::string::npos && lua.SetSetting(argument.substr(0, space), argument.substr(space + 1), &why);
+            log(done ? "ok" : why);
+        }
         else if (command == "start") log(lua.StartResource(argument) ? "ok" : "not started");
         else if (command == "stop") log(lua.StopResource(argument) ? "ok" : "not running");
         else if (command == "restart") log(lua.RestartResource(argument) ? "ok" : "not started");
@@ -171,4 +195,13 @@ int main(int argc, char** argv) {
     server.Poll(0);
     server.Stop();
     return 0;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    const int code = Serve(argc, argv);  // everything is stopped and destroyed when it returns
+    // An ordinary exit would wait for the console thread's hold on the input, which ends only with the next line typed.
+    std::fflush(stdout);
+    std::_Exit(code);
 }
