@@ -1,0 +1,17 @@
+<rml>
+<head>
+    <title>Welcome</title>
+    <link type="text/rcss" href="style.rcss" />
+</head>
+<!-- data-model "server" is filled with the data the server sends (showUI / setUIData). In-game drawing is not built yet. -->
+<body data-model="server">
+    <div class="window">
+        <h1>Witaj, {{ name }}!</h1>
+        <p>Graczy online: {{ online }}</p>
+        <p>Pozdrowienia: {{ clicks }}</p>
+        <input type="text" name="message" />
+        <button data-action="hello">Przywitaj się</button>
+        <button data-action="close">Zamknij</button>
+    </div>
+</body>
+</rml>

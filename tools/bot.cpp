@@ -1,0 +1,135 @@
+// A player without a game, for tests: joins, downloads the files, walks in a circle, says what it is told to.
+//   mdmp_bot --server 127.0.0.1:7777 --name Bot [--seconds 10] [--say TEXT] [--press ACTION] [--cache DIR] [--watch 1]
+// --watch 1 prints once a second where the server says the others are (needs a view_distance that reaches them from the origin).
+// --follow 1 walks a circle (--radius cm, default 250) around the first other player it sees, to be seen in the game.
+// --gaits 1 (with --follow) takes turns every 8 s: stand (facing the player), walk, run, sprint, walk backwards.
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <string>
+
+#include "../client/core/client.h"
+#include "../client/core/clock.h"
+#include "../client/core/paths.h"
+
+int main(int argc, char** argv) {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    std::string server = "127.0.0.1:7777", name = "Bot", say, press;
+    std::filesystem::path cache = mdmp::ClientDirectory() / "bot-cache";
+    int seconds = 10;
+    bool watch = false, follow = false, gaits = false;
+    int phase = -1;
+    uint32_t lastWatch = 0;
+    float radius = 250.0f, angle = 0.0f;
+    int target = -1;
+    mdmp::MoveState centre;
+    for (int i = 1; i + 1 < argc; i += 2) {
+        const std::string a = argv[i], v = argv[i + 1];
+        if (a == "--server") server = v;
+        else if (a == "--name") name = v;
+        else if (a == "--say") say = v;
+        else if (a == "--press") press = v;
+        else if (a == "--seconds") seconds = std::atoi(v.c_str());
+        else if (a == "--cache") cache = v;
+        else if (a == "--watch") watch = v == "1";
+        else if (a == "--follow") follow = v == "1";
+        else if (a == "--gaits") gaits = v == "1";
+        else if (a == "--radius") radius = static_cast<float>(std::atof(v.c_str()));
+    }
+    std::string host;
+    uint16_t port = 7777;
+    if (!mdmp::SplitAddress(server, &host, &port)) return 2;
+    mdmp::Client client(cache);
+    std::string error;
+    if (!client.Connect(host, port, name, &error)) {
+        std::printf("connect: %s\n", error.c_str());
+        return 1;
+    }
+    using Type = mdmp::ClientEvent::Type;
+    const uint32_t start = enet_time_get();
+    double lastMove = 0;
+    size_t seen = 0;
+    bool joined = false;
+    while (!client.Closed() && enet_time_get() - start < static_cast<uint32_t>(seconds) * 1000) {
+        client.Poll(1);
+        mdmp::ClientEvent e;
+        while (client.NextEvent(&e)) {
+            switch (e.type) {
+            case Type::Welcome: joined = true; std::printf("joined '%s' as %u\n", e.text.c_str(), e.id); break;
+            case Type::Rejected: std::printf("rejected: %s\n", e.text.c_str()); break;
+            case Type::Disconnected: std::printf("disconnected %s\n", e.text.c_str()); break;
+            case Type::Chat: std::printf("chat: %s\n", e.text.c_str()); break;
+            case Type::AssetsReady:
+                std::printf("files ready: %zu, downloaded %llu bytes\n", client.Files().size(), static_cast<unsigned long long>(client.DownloadedBytes()));
+                if (!say.empty()) client.Chat(say);
+                break;
+            case Type::UiShow:
+                std::printf("UI show %s data=%s\n", e.doc.c_str(), e.data.c_str());
+                if (!press.empty()) client.UiEvent(e.doc, press, {{"message", "hej z bota"}});
+                break;
+            case Type::UiData: std::printf("UI data %s %s\n", e.doc.c_str(), e.data.c_str()); break;
+            case Type::UiHide: std::printf("UI hide %s\n", e.doc.c_str()); break;
+            case Type::Snapshot:
+                seen = e.players.size() > seen ? e.players.size() : seen;
+                for (const auto& p : e.players)
+                    if (follow && (target < 0 || p.id == target)) {
+                        target = p.id;
+                        centre = p.state;
+                    }
+                if (watch && enet_time_get() - lastWatch >= 1000) {
+                    lastWatch = enet_time_get();
+                    for (const auto& p : e.players)
+                        std::printf("player %u at %.0f %.0f %.0f yaw %.0f velocity %.0f %.0f %.0f flags %u\n", p.id, p.state.x, p.state.y,
+                                    p.state.z, p.state.yaw, p.state.vx, p.state.vy, p.state.vz, p.state.flags);
+                }
+                break;
+            case Type::Error: std::printf("error: %s\n", e.text.c_str()); break;
+            default: break;
+            }
+        }
+        const uint32_t now = enet_time_get();
+        const double clock = mdmp::NowMs();
+        if (clock - lastMove >= mdmp::kMoveIntervalMs + 1) {
+            // seconds that really passed: the circle is walked at the stated speed however unevenly we get to send
+            const float passed = lastMove > 0 ? static_cast<float>(std::min(clock - lastMove, 200.0) / 1000.0) : 0.0f;
+            lastMove = clock;
+            const float t = (now - start) / 1000.0f;
+            mdmp::MoveState s;
+            // The server tells a player about others only once it knows where that player is: until the bot sees somebody it
+            // reports the origin.
+            if (follow && target >= 0) {
+                float speed = 150.0f;  // cm/s along the circle, negative = backwards
+                if (gaits) {
+                    struct Phase {
+                        const char* name;
+                        float speed;
+                    };
+                    constexpr Phase kPhases[] = {{"stand", 0}, {"walk", 150}, {"run", 375}, {"sprint", 600}, {"walk backwards", -120}};
+                    const int now_ = static_cast<int>((now - start) / 8000) % 5;
+                    speed = kPhases[now_].speed;
+                    if (now_ != phase) {
+                        phase = now_;
+                        std::printf("now: %s\n", kPhases[now_].name);
+                    }
+                }
+                angle += std::fabs(speed) / radius * passed;  // always the same way round
+                const float walking = std::fabs(speed);
+                s.x = centre.x + radius * std::cos(angle);
+                s.y = centre.y + radius * std::sin(angle);
+                s.z = centre.z;
+                s.vx = -walking * std::sin(angle);
+                s.vy = walking * std::cos(angle);
+                // looks where it walks; backwards the other way; standing at the player
+                const float turn = speed > 0 ? 90.0f : speed < 0 ? -90.0f : 180.0f;
+                s.yaw = std::fmod(angle * 57.2958f + turn, 360.0f);
+            } else if (!follow) {
+                s.x = 500.0f * std::cos(t);
+                s.y = 500.0f * std::sin(t);
+                s.yaw = t * 57.3f;
+            }
+            client.Move(s, static_cast<uint32_t>(clock));
+        }
+    }
+    std::printf("most players seen at once in one snapshot packet: %zu\n", seen);
+    return joined ? 0 : 1;
+}

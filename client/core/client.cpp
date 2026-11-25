@@ -1,0 +1,404 @@
+#include "client.h"
+
+#include <fstream>
+
+namespace mdmp {
+
+namespace fs = std::filesystem;
+
+namespace {
+constexpr uint32_t kConnectTimeoutMs = 8000;
+constexpr size_t kMaxServerPacket = 2 * 1024 * 1024;
+
+bool Resolve(const std::string& host, uint16_t port, ENetAddress* address) {
+    *address = ENetAddress{};
+    address->port = port;
+    return net::SetHost(address, host.c_str());
+}
+}  // namespace
+
+bool QueryServer(const std::string& host, uint16_t port, uint32_t timeoutMs, ServerInfo* info) {
+    if (enet_initialize() != 0) return false;
+    bool answered = false;
+    ENetHost* client = enet_host_create(nullptr, 1, net::kChannelCount, 0, 0);
+    ENetAddress address{};
+    if (client && Resolve(host, port, &address)) {
+        if (ENetPeer* peer = enet_host_connect(client, &address, net::kChannelCount, 0)) {
+            const uint32_t start = enet_time_get();
+            bool open = true;
+            while (open && !answered && enet_time_get() - start < timeoutMs) {
+                ENetEvent event{};
+                if (enet_host_service(client, &event, 20) <= 0) continue;
+                if (event.type == ENET_EVENT_TYPE_CONNECT) {
+                    Writer w(Msg::Query);
+                    w.U32(kMagic);
+                    net::Send(peer, net::kChanEvents, w.Data());
+                } else if (event.type == ENET_EVENT_TYPE_RECEIVE) {
+                    Reader r(event.packet->data, event.packet->dataLength);
+                    if (static_cast<Msg>(r.U8()) == Msg::Info) {
+                        info->protocol = r.U16();
+                        info->players = r.U16();
+                        info->maxPlayers = r.U16();
+                        info->name = CleanText(r.Str(200));
+                        answered = r.Done();
+                    }
+                    enet_packet_destroy(event.packet);
+                } else if (event.type == ENET_EVENT_TYPE_DISCONNECT || event.type == ENET_EVENT_TYPE_DISCONNECT_TIMEOUT) {
+                    open = false;
+                }
+            }
+            if (open) enet_peer_reset(peer);
+        }
+    }
+    if (client) enet_host_destroy(client);
+    enet_deinitialize();
+    return answered;
+}
+
+Client::Client(fs::path cacheDirectory) : cache_(std::move(cacheDirectory)) {}
+Client::~Client() { Disconnect(); }
+
+bool Client::Connect(const std::string& host, uint16_t port, const std::string& name, std::string* error) {
+    Disconnect();
+    auto fail = [&](const char* why) {
+        if (error) *error = why;
+        return false;
+    };
+    if (!IsPlayerName(name)) return fail("bad player name");
+    std::error_code ec;
+    fs::create_directories(cache_, ec);
+    if (ec) return fail("cannot create the cache folder");
+    if (enet_initialize() != 0) return fail("ENet could not start");
+    host_ = enet_host_create(nullptr, 1, net::kChannelCount, 0, 0);
+    ENetAddress address{};
+    if (!host_ || !Resolve(host, port, &address) || !(peer_ = enet_host_connect(host_, &address, net::kChannelCount, 0))) {
+        if (host_) enet_host_destroy(host_);
+        host_ = nullptr;
+        enet_deinitialize();
+        return fail("cannot connect (bad address?)");
+    }
+    host_->maximumPacketSize = kMaxServerPacket;
+    name_ = name;
+    joined_ = false;
+    connectStarted_ = enet_time_get();
+    moveSeq_ = 0;
+    events_.clear();
+    heldUi_.clear();
+    manifest_.clear();
+    wanted_.clear();
+    partial_.clear();
+    retries_.clear();
+    revision_ = 0;
+    assetsComplete_ = false;
+    downloaded_ = 0;
+    return true;
+}
+
+void Client::Close() {
+    if (!host_) return;
+    enet_host_destroy(host_);
+    host_ = nullptr;
+    peer_ = nullptr;
+    joined_ = false;
+    enet_deinitialize();
+}
+
+void Client::Disconnect() {
+    if (!host_) return;
+    enet_peer_disconnect_now(peer_, 0);
+    enet_host_flush(host_);
+    Close();
+}
+
+void Client::Fail(const std::string& why) {
+    ClientEvent e{ClientEvent::Type::Error};
+    e.text = why;
+    Push(std::move(e));
+}
+
+bool Client::NextEvent(ClientEvent* event) {
+    if (events_.empty()) return false;
+    *event = std::move(events_.front());
+    events_.pop_front();
+    return true;
+}
+
+void Client::Poll(uint32_t timeoutMs) {
+    if (!host_) return;
+    ENetEvent event{};
+    int result = enet_host_service(host_, &event, timeoutMs);
+    for (int handled = 0; result > 0 && host_ && handled < 2000; handled++) {
+        if (event.type == ENET_EVENT_TYPE_CONNECT) {
+            enet_peer_timeout(peer_, 0, 5000, 15000);
+            Writer w(Msg::Hello);
+            w.U32(kMagic);
+            w.U16(kProtocolVersion);
+            w.Str(name_);
+            net::Send(peer_, net::kChanEvents, w.Data());
+        } else if (event.type == ENET_EVENT_TYPE_RECEIVE) {
+            Handle(event.packet->data, event.packet->dataLength);
+            enet_packet_destroy(event.packet);
+        } else if (event.type == ENET_EVENT_TYPE_DISCONNECT || event.type == ENET_EVENT_TYPE_DISCONNECT_TIMEOUT) {
+            Push(ClientEvent{ClientEvent::Type::Disconnected});
+            Close();
+            return;
+        }
+        result = host_ ? enet_host_service(host_, &event, 0) : 0;
+    }
+    if (host_ && !joined_ && enet_time_get() - connectStarted_ > kConnectTimeoutMs) {
+        ClientEvent e{ClientEvent::Type::Disconnected};
+        e.text = "the server does not answer";
+        Push(std::move(e));
+        Disconnect();
+        return;
+    }
+    if (host_) enet_host_flush(host_);
+}
+
+void Client::Ui(ClientEvent event) {
+    if (assetsComplete_) Push(std::move(event));
+    else heldUi_.push_back(std::move(event));
+}
+
+void Client::Handle(const uint8_t* data, size_t size) {
+    Reader r(data, size);
+    const auto type = static_cast<Msg>(r.U8());
+    switch (type) {
+    case Msg::Welcome: {
+        ClientEvent e{ClientEvent::Type::Welcome};
+        e.id = r.U16();
+        r.U16();
+        e.text = CleanText(r.Str(200));
+        if (!r.Done()) return;
+        joined_ = true;
+        Push(std::move(e));
+        break;
+    }
+    case Msg::Reject: {
+        ClientEvent e{ClientEvent::Type::Rejected};
+        r.U8();
+        e.text = CleanText(r.Str(400));
+        if (r.Done()) Push(std::move(e));
+        break;
+    }
+    case Msg::ChatLine: {
+        ClientEvent e{ClientEvent::Type::Chat};
+        e.text = CleanText(r.Str(kMaxChat * 2));
+        if (r.Done()) Push(std::move(e));
+        break;
+    }
+    case Msg::PlayerJoined: {
+        ClientEvent e{ClientEvent::Type::PlayerJoined};
+        e.id = r.U16();
+        e.text = CleanText(r.Str(kMaxName));
+        if (r.Done()) Push(std::move(e));
+        break;
+    }
+    case Msg::PlayerLeft: {
+        ClientEvent e{ClientEvent::Type::PlayerLeft};
+        e.id = r.U16();
+        if (r.Done()) Push(std::move(e));
+        break;
+    }
+    case Msg::Snapshot: {
+        ClientEvent e{ClientEvent::Type::Snapshot};
+        r.U32();
+        const uint8_t count = r.U8();
+        if (count > kSnapshotPerPacket) return;
+        for (uint8_t i = 0; i < count && r.Ok(); i++) {
+            const uint16_t id = r.U16();
+            const uint32_t time = r.U32();
+            const MoveState state = r.State();
+            if (IsFiniteState(state)) e.players.push_back({id, time, state});
+        }
+        if (r.Done()) Push(std::move(e));
+        break;
+    }
+    case Msg::Manifest: HandleManifest(r); break;
+    case Msg::FileData: HandleFileData(r); break;
+    case Msg::FileMissing: {
+        const std::string hash = r.Str(64);
+        if (!r.Done() || !partial_.erase(hash)) return;
+        // normally the file changed and a new list is on its way; if the list still names it, ask again a few times
+        if (wanted_.count(hash)) {
+            if (++retries_[hash] <= 3) RequestFiles({hash});
+            else Fail("the server cannot deliver a file it lists");
+        }
+        break;
+    }
+    case Msg::UiShow: {
+        ClientEvent e{ClientEvent::Type::UiShow};
+        e.doc = r.Str(kMaxDocId);
+        e.path = r.Str(assets::kMaxPath);
+        e.modal = r.U8() != 0;
+        e.data = r.Str(kMaxUiData);
+        if (!r.Done()) return;
+        if (!manifest_.count(e.path)) {
+            Fail("UI document is not in the file list: " + CleanText(e.path));
+            return;
+        }
+        Ui(std::move(e));
+        break;
+    }
+    case Msg::UiHide: {
+        ClientEvent e{ClientEvent::Type::UiHide};
+        e.doc = r.Str(kMaxDocId);
+        if (r.Done()) Ui(std::move(e));
+        break;
+    }
+    case Msg::UiData: {
+        ClientEvent e{ClientEvent::Type::UiData};
+        e.doc = r.Str(kMaxDocId);
+        e.data = r.Str(kMaxUiData);
+        if (r.Done()) Ui(std::move(e));
+        break;
+    }
+    default: break;
+    }
+}
+
+bool Client::Cached(const std::string& hash, uint32_t size) const {
+    std::ifstream file(cache_ / hash, std::ios::binary | std::ios::ate);
+    if (!file || static_cast<long long>(file.tellg()) != static_cast<long long>(size)) return false;
+    std::string bytes(size, '\0');
+    file.seekg(0);
+    return file.read(bytes.data(), size) && assets::HashOf(bytes) == hash;  // a damaged or edited file is fetched again
+}
+
+bool Client::Store(const std::string& hash, const std::string& bytes) {
+    const fs::path target = cache_ / hash, temporary = cache_ / (hash + "." + std::to_string(reinterpret_cast<uintptr_t>(this)) + ".tmp");
+    {
+        std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
+        if (!file || !file.write(bytes.data(), static_cast<std::streamsize>(bytes.size()))) return false;
+    }
+    std::error_code ec;
+    fs::rename(temporary, target, ec);
+    if (ec) {
+        fs::remove(temporary, ec);
+        return Cached(hash, static_cast<uint32_t>(bytes.size()));  // another client on this PC may have written it
+    }
+    return true;
+}
+
+void Client::RequestFiles(const std::vector<std::string>& hashes) {
+    if (hashes.empty()) return;
+    Writer w(Msg::FileRequest);
+    w.U16(static_cast<uint16_t>(hashes.size()));
+    for (const auto& hash : hashes) {
+        w.Str(hash);
+        partial_[hash].clear();
+    }
+    net::Send(peer_, net::kChanEvents, w.Data());
+}
+
+void Client::HandleManifest(Reader& r) {
+    const uint32_t revision = r.U32();
+    const uint32_t count = r.U32();
+    if (!r.Ok() || count > assets::kMaxFiles) return Fail("bad file list from the server");
+    assets::Manifest next;
+    uint64_t total = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        const std::string path = r.Str(assets::kMaxPath);
+        assets::File file;
+        file.hash = r.Str(64);
+        file.size = r.U32();
+        total += file.size;
+        if (!r.Ok() || !assets::IsPath(path) || !assets::IsAllowedType(path) || !assets::IsHash(file.hash) || !file.size ||
+            file.size > assets::kMaxFile || total > assets::kMaxTotal)
+            return Fail("bad file list from the server");
+        next[path] = std::move(file);
+    }
+    if (!r.Done()) return Fail("bad file list from the server");
+    manifest_ = std::move(next);
+    revision_ = revision;
+    assetsComplete_ = false;
+    wanted_.clear();
+    retries_.clear();
+    std::set<std::string> checked;
+    std::vector<std::string> request;
+    for (const auto& kv : manifest_) {
+        const assets::File& file = kv.second;
+        if (!checked.insert(file.hash).second || Cached(file.hash, file.size)) continue;
+        wanted_[file.hash] = file.size;
+        if (!partial_.count(file.hash)) request.push_back(file.hash);
+    }
+    RequestFiles(request);
+    CheckComplete();
+}
+
+void Client::HandleFileData(Reader& r) {
+    const std::string hash = r.Str(64);
+    const uint32_t offset = r.U32();
+    const uint32_t total = r.U32();
+    const uint16_t length = r.U16();
+    const uint8_t* bytes = r.Bytes(length);
+    if (!bytes || !r.Done()) return;
+    const auto found = partial_.find(hash);
+    if (found == partial_.end()) return;  // not asked for
+    std::string& buffer = found->second;
+    if (offset == 0) buffer.clear();
+    if (!total || total > assets::kMaxFile || offset != buffer.size() || buffer.size() + length > total) {
+        partial_.erase(found);
+        return Fail("broken file transfer");
+    }
+    buffer.append(reinterpret_cast<const char*>(bytes), length);
+    downloaded_ += length;
+    if (buffer.size() < total) return;
+    const std::string content = std::move(buffer);
+    partial_.erase(found);
+    if (assets::HashOf(content) != hash) return Fail("a downloaded file does not match its checksum");
+    if (!Store(hash, content)) return Fail("cannot write into the cache folder");
+    wanted_.erase(hash);
+    CheckComplete();
+}
+
+void Client::CheckComplete() {
+    if (assetsComplete_ || !wanted_.empty() || !peer_) return;
+    assetsComplete_ = true;
+    Writer w(Msg::AssetsReady);
+    w.U32(revision_);
+    net::Send(peer_, net::kChanEvents, w.Data());
+    Push(ClientEvent{ClientEvent::Type::AssetsReady});
+    while (!heldUi_.empty()) {
+        Push(std::move(heldUi_.front()));
+        heldUi_.pop_front();
+    }
+}
+
+std::filesystem::path Client::AssetFile(const std::string& virtualPath) const {
+    const auto found = manifest_.find(virtualPath);
+    if (found == manifest_.end() || wanted_.count(found->second.hash)) return {};
+    return cache_ / found->second.hash;
+}
+
+void Client::Chat(const std::string& text) {
+    if (!joined_ || text.empty() || text.size() > kMaxChat) return;
+    Writer w(Msg::Chat);
+    w.Str(text);
+    net::Send(peer_, net::kChanEvents, w.Data());
+}
+
+void Client::Move(const MoveState& state, uint32_t measuredMs) {
+    if (!joined_ || !IsFiniteState(state)) return;
+    Writer w(Msg::Move);
+    w.U32(++moveSeq_);
+    w.U32(measuredMs);
+    w.State(state);
+    net::Send(peer_, net::kChanMovement, w.Data());
+}
+
+void Client::UiEvent(const std::string& doc, const std::string& action, const std::vector<std::pair<std::string, std::string>>& values) {
+    if (!joined_ || doc.size() > kMaxDocId || action.empty() || action.size() > kMaxAction || values.size() > kMaxUiValues) return;
+    Writer w(Msg::UiEvent);
+    w.Str(doc);
+    w.Str(action);
+    w.U16(static_cast<uint16_t>(values.size()));
+    for (const auto& [key, value] : values) {
+        if (key.size() > kMaxUiKey || value.size() > kMaxUiValue) return;
+        w.Str(key);
+        w.Str(value);
+    }
+    if (w.Data().size() <= kMaxClientPacket) net::Send(peer_, net::kChanEvents, w.Data());
+}
+
+}  // namespace mdmp

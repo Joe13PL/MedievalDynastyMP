@@ -1,0 +1,7 @@
+<meta>
+    <!-- server scripts: they never leave the server -->
+    <script src="main.lua" />
+    <!-- interface files: players download them -->
+    <file src="ui/welcome.rml" />
+    <file src="ui/style.rcss" />
+</meta>

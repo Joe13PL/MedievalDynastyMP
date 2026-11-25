@@ -1,0 +1,361 @@
+#include "unreal.h"
+
+#include <cmath>
+#include <cstring>
+
+namespace mdmp::game {
+
+namespace {
+// UE 4.27, 64-bit
+constexpr uintptr_t kObjectIndex = 0x0C;      // UObjectBase::InternalIndex
+constexpr uintptr_t kObjectClass = 0x10;      // UObjectBase::ClassPrivate
+constexpr uintptr_t kObjectName = 0x18;       // UObjectBase::NamePrivate
+constexpr uintptr_t kStructSuper = 0x40;      // UStruct::SuperStruct
+constexpr uintptr_t kStructProperties = 0x50; // UStruct::ChildProperties
+constexpr uintptr_t kFieldNext = 0x20;        // FField::Next
+constexpr uintptr_t kFieldName = 0x28;        // FField::NamePrivate
+constexpr uintptr_t kPropertyOffset = 0x4C;   // FProperty::Offset_Internal
+constexpr uintptr_t kItemSize = 24;           // FUObjectItem
+constexpr int32_t kItemsPerChunk = 0x10000;
+constexpr uintptr_t kItemFlags = 0x08;                 // FUObjectItem::Flags
+constexpr int32_t kItemDying = (1 << 29) | (1 << 28);  // PendingKill | Unreachable
+constexpr uintptr_t kObjectOuter = 0x20;               // UObjectBase::OuterPrivate
+constexpr uintptr_t kFieldClass = 0x08;                // FField::ClassPrivate (FFieldClass starts with its FName)
+constexpr uintptr_t kPropertySize = 0x3C;              // FProperty::ElementSize
+constexpr uintptr_t kFunctionParamsSize = 0xB6;        // UFunction::ParmsSize
+constexpr int kProcessEventSlot = 68;                  // UObject::ProcessEvent in the vtable of UE 4.27
+
+// UObject::ProcessEvent tests UFunction::FunctionFlags (offset 0xB0) for FUNC_Native and for FUNC_HasOutParms:
+// "test dword ptr [reg+0B0h], 400h" and "..., 400000h".
+bool HasFlagTest(const uint8_t* code, size_t size, uint32_t flag) {
+    for (size_t i = 0; i + 10 <= size; i++) {
+        uint32_t displacement, immediate;
+        std::memcpy(&displacement, code + i + 2, 4);
+        std::memcpy(&immediate, code + i + 6, 4);
+        if (code[i] == 0xF7 && (code[i + 1] & 0xF8) == 0x80 && displacement == 0xB0 && immediate == flag) return true;
+    }
+    return false;
+}
+
+using ProcessEventFn = void (*)(void* object, void* function, void* params);
+// No C++ objects in here: structured exception handling does not mix with them.
+bool GuardedProcessEvent(ProcessEventFn call, void* object, void* function, void* params) {
+    __try {
+        call(object, function, params);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool LooksLikePointer(uintptr_t p) { return p >= 0x10000 && p < 0x7FFFFFFFFFFF; }
+
+bool IsSane(float v) { return std::isfinite(v) && std::fabs(v) < 1.0e8f; }
+
+// The writable ".data" section of the game's exe, where its global variables live.
+bool DataSection(const uint8_t** start, size_t* size) {
+    const auto* base = reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr));
+    if (!base) return false;
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
+    const IMAGE_SECTION_HEADER* section = IMAGE_FIRST_SECTION(nt);
+    for (WORD i = 0; i < nt->FileHeader.NumberOfSections; i++, section++)
+        if (std::memcmp(section->Name, ".data\0\0\0", 8) == 0) {
+            *start = base + section->VirtualAddress;
+            *size = section->Misc.VirtualSize;
+            return true;
+        }
+    return false;
+}
+
+struct ChunkedArray {  // FChunkedFixedUObjectArray
+    uintptr_t chunks, preallocated;
+    int32_t maxElements, numElements, maxChunks, numChunks;
+};
+}  // namespace
+
+bool Unreal::Read(uintptr_t address, void* out, size_t size) const {
+    SIZE_T got = 0;
+    return LooksLikePointer(address) &&
+           ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(address), out, size, &got) && got == size;
+}
+
+bool Unreal::Attach(std::string* why) {
+    nameBlocks_ = objectArray_ = engine_ = 0;
+    names_.clear();
+    offsets_.clear();
+    const uint8_t* start = nullptr;
+    size_t size = 0;
+    if (!DataSection(&start, &size)) {
+        *why = "no .data section";
+        return false;
+    }
+    const auto first = reinterpret_cast<uintptr_t>(start);
+
+    // FNamePool: lock, current block, cursor, block pointers. Block 0 starts with the entries "None" and "ByteProperty".
+    for (size_t at = 0; at + 8 <= size && !nameBlocks_; at += 8) {
+        const uintptr_t block = Pointer(first + at);
+        if (!LooksLikePointer(block) || (block & 1)) continue;
+        char head[24];
+        if (Read(block, head, sizeof(head)) && std::memcmp(head + 2, "None", 4) == 0 && std::memcmp(head + 8, "ByteProperty", 12) == 0)
+            nameBlocks_ = first + at;
+    }
+    if (!nameBlocks_) {
+        *why = "name pool not found";
+        return false;
+    }
+
+    // The object array: every object knows its own index, which proves a candidate.
+    for (size_t at = 0; at + sizeof(ChunkedArray) <= size && !objectArray_; at += 8) {
+        ChunkedArray a;
+        std::memcpy(&a, start + at, sizeof(a));
+        if (!LooksLikePointer(a.chunks) || a.numElements <= 1000 || a.numElements > a.maxElements || a.maxElements > 0x1000000 ||
+            a.numChunks <= 0 || a.numChunks > a.maxChunks || a.maxChunks > 1024 ||
+            (a.numElements + kItemsPerChunk - 1) / kItemsPerChunk != a.numChunks)
+            continue;
+        const uintptr_t items = Pointer(a.chunks);
+        int good = 0;
+        for (int32_t index = 1; index < 40; index++) {
+            const uintptr_t object = Pointer(items + kItemSize * index);
+            if (object && Value<int32_t>(object + kObjectIndex) == index) good++;
+        }
+        if (good >= 30) objectArray_ = first + at;
+    }
+    if (!objectArray_) {
+        *why = "object array not found";
+        return false;
+    }
+    engine_ = FindEngine();
+    if (!engine_) {
+        *why = "engine object not there yet";
+        return false;
+    }
+    return true;
+}
+
+int Unreal::ObjectCount() const { return objectArray_ ? Value<ChunkedArray>(objectArray_).numElements : 0; }
+
+std::string Unreal::Name(int32_t index) {
+    const auto cached = names_.find(index);
+    if (cached != names_.end()) return cached->second;
+    std::string text;
+    if (index >= 0 && (index >> 16) < 8192) {
+        const uintptr_t block = Pointer(nameBlocks_ + 8 * static_cast<uintptr_t>(index >> 16));
+        const uintptr_t entry = block + 2 * static_cast<uintptr_t>(index & 0xFFFF);
+        const uint16_t head = block ? Value<uint16_t>(entry) : 0;
+        const size_t length = head >> 6;
+        if (length && length <= 1023) {
+            if (head & 1) {  // wide
+                std::wstring wide(length, L'\0');
+                if (Read(entry + 2, wide.data(), length * 2))
+                    for (wchar_t c : wide) text += c < 128 ? static_cast<char>(c) : '?';
+            } else {
+                text.resize(length);
+                if (!Read(entry + 2, text.data(), length)) text.clear();
+            }
+        }
+    }
+    if (!text.empty()) names_.emplace(index, text);
+    return text;
+}
+
+std::string Unreal::ObjectName(uintptr_t object) { return object ? Name(Value<int32_t>(object + kObjectName)) : std::string(); }
+
+bool Unreal::IsInstanceOf(uintptr_t object, const char* className) {
+    uintptr_t cls = Pointer(object + kObjectClass);
+    for (int depth = 0; cls && depth < 32; depth++, cls = Pointer(cls + kStructSuper))
+        if (ObjectName(cls) == className) return true;
+    return false;
+}
+
+template <class Visit>
+void Unreal::ForEachObject(Visit visit) {
+    const auto array = Value<ChunkedArray>(objectArray_);
+    std::vector<uint8_t> items;
+    for (int32_t chunk = 0; chunk * kItemsPerChunk < array.numElements && chunk < 1024; chunk++) {
+        const int32_t count = std::min(kItemsPerChunk, array.numElements - chunk * kItemsPerChunk);
+        items.resize(static_cast<size_t>(count) * kItemSize);
+        if (!Read(Pointer(array.chunks + 8 * static_cast<uintptr_t>(chunk)), items.data(), items.size())) continue;
+        for (int32_t i = 0; i < count; i++) {
+            uintptr_t object;
+            std::memcpy(&object, items.data() + static_cast<size_t>(i) * kItemSize, 8);
+            if (object && !visit(object)) return;
+        }
+    }
+}
+
+uintptr_t Unreal::FindEngine() {
+    uintptr_t engine = 0;
+    ForEachObject([&](uintptr_t object) {
+        if (IsInstanceOf(object, "GameEngine") && ObjectName(object).rfind("Default__", 0) != 0) engine = object;
+        return !engine;
+    });
+    return engine;
+}
+
+std::vector<uintptr_t> Unreal::FindObjects(const std::vector<std::pair<std::string, std::string>>& wanted) {
+    std::vector<uintptr_t> found(wanted.size(), 0);
+    size_t missing = wanted.size();
+    ForEachObject([&](uintptr_t object) {
+        const std::string name = ObjectName(object);
+        for (size_t i = 0; i < wanted.size(); i++)
+            if (!found[i] && name == wanted[i].first && ObjectName(Pointer(object + kObjectOuter)) == wanted[i].second) {
+                found[i] = object;
+                missing--;
+            }
+        return missing != 0;
+    });
+    return found;
+}
+
+Function Unreal::Describe(uintptr_t function) {
+    Function f;
+    if (!function || ObjectName(Pointer(function + kObjectClass)) != "Function") return f;
+    f.object = function;
+    f.paramsSize = Value<uint16_t>(function + kFunctionParamsSize);
+    uintptr_t field = Pointer(function + kStructProperties);
+    for (int n = 0; field && n < 64; n++, field = Pointer(field + kFieldNext))
+        f.params[Name(Value<int32_t>(field + kFieldName))] = {Value<int32_t>(field + kPropertyOffset), Value<int32_t>(field + kPropertySize)};
+    return f;
+}
+
+bool Unreal::VerifyProcessEvent(std::string* why) {
+    processEventOk_ = false;
+    // the viewport client does not override ProcessEvent, so its slot is UObject's own function
+    const uintptr_t viewport = Member(engine_, "GameViewport");
+    const uintptr_t vtable = viewport ? Pointer(viewport) : 0;
+    const uintptr_t function = vtable ? Pointer(vtable + 8 * kProcessEventSlot) : 0;
+    std::vector<uint8_t> code(0x600);
+    if (!function || !Read(function, code.data(), code.size())) {
+        *why = "ProcessEvent cannot be read";
+        return false;
+    }
+    if (!HasFlagTest(code.data(), code.size(), 0x400) || !HasFlagTest(code.data(), code.size(), 0x400000)) {
+        *why = "vtable slot 68 does not look like ProcessEvent (another game version?)";
+        return false;
+    }
+    processEventOk_ = true;
+    return true;
+}
+
+bool Unreal::Invoke(uintptr_t object, Call& call) {
+    if (!processEventOk_ || !object || !call.Valid()) return false;
+    const uintptr_t vtable = Pointer(object);
+    const uintptr_t function = vtable ? Pointer(vtable + 8 * kProcessEventSlot) : 0;  // the object's own override, if it has one
+    if (!function) return false;
+    if (!GuardedProcessEvent(reinterpret_cast<ProcessEventFn>(function), reinterpret_cast<void*>(object),
+                             reinterpret_cast<void*>(call.Target().object), call.Data())) {
+        processEventOk_ = false;  // the engine may be in a bad state now: no further calls
+        return false;
+    }
+    return true;
+}
+
+uintptr_t Unreal::ItemAddress(int32_t index) const {
+    const auto array = Value<ChunkedArray>(objectArray_);
+    if (index < 0 || index >= array.numElements) return 0;
+    const uintptr_t chunk = Pointer(array.chunks + 8 * static_cast<uintptr_t>(index / kItemsPerChunk));
+    return chunk ? chunk + kItemSize * static_cast<uintptr_t>(index % kItemsPerChunk) : 0;
+}
+
+ObjectRef Unreal::Reference(uintptr_t object) const {
+    ObjectRef ref;
+    if (!object) return ref;
+    ref.object = object;
+    ref.index = Value<int32_t>(object + kObjectIndex);
+    ref.name = Value<uint64_t>(object + kObjectName);
+    return ref;
+}
+
+bool Unreal::Alive(const ObjectRef& ref) const {
+    if (!ref.object) return false;
+    const uintptr_t item = ItemAddress(ref.index);
+    return item && Pointer(item) == ref.object && !(Value<int32_t>(item + kItemFlags) & kItemDying) &&
+           Value<uint64_t>(ref.object + kObjectName) == ref.name;
+}
+
+int32_t Unreal::PropertyOffset(uintptr_t object, const char* property) {
+    const uintptr_t cls = object ? Pointer(object + kObjectClass) : 0;
+    if (!cls) return -1;
+    const auto key = std::make_pair(cls, std::string(property));
+    const auto cached = offsets_.find(key);
+    if (cached != offsets_.end()) return cached->second;
+    uintptr_t walk = cls;
+    for (int depth = 0; walk && depth < 32; depth++, walk = Pointer(walk + kStructSuper)) {
+        uintptr_t field = Pointer(walk + kStructProperties);
+        for (int n = 0; field && n < 4096; n++, field = Pointer(field + kFieldNext))
+            if (Name(Value<int32_t>(field + kFieldName)) == property) {
+                const int32_t offset = Value<int32_t>(field + kPropertyOffset);
+                if (offset <= 0 || offset > 0x100000) return -1;
+                offsets_.emplace(key, offset);
+                return offset;
+            }
+    }
+    return -1;  // not cached: a failed read must not stick
+}
+
+uintptr_t Unreal::Member(uintptr_t object, const char* property) {
+    const int32_t offset = PropertyOffset(object, property);
+    return offset < 0 ? 0 : Pointer(object + static_cast<uintptr_t>(offset));
+}
+
+bool Unreal::ReadLocalPlayer(LocalPlayer* out, PlayerObjects* objects) {
+    *out = LocalPlayer{};
+    if (objects) *objects = PlayerObjects{};
+    if (!engine_) return false;
+    // GameEngine.GameViewport.World.OwningGameInstance.LocalPlayers[0].PlayerController.Pawn.RootComponent
+    const uintptr_t viewport = Member(engine_, "GameViewport");
+    if (!viewport) return false;
+    const uintptr_t world = Member(viewport, "World");
+    if (!world) return true;  // between two maps
+    out->world = ObjectName(world);
+    if (objects) objects->world = world;
+    if (world != lastWorld_) {
+        // a new world can load other Blueprint classes at the addresses of old ones
+        offsets_.clear();
+        lastWorld_ = world;
+    }
+    const uintptr_t instance = Member(world, "OwningGameInstance");
+    const uintptr_t players = Member(instance, "LocalPlayers");  // TArray: the data pointer comes first
+    const uintptr_t local = players ? Pointer(players) : 0;
+    const uintptr_t controller = Member(local, "PlayerController");
+    uintptr_t pawn = Member(controller, "AcknowledgedPawn");
+    if (!pawn) pawn = Member(controller, "Pawn");
+    if (!pawn) return true;
+    if (objects) objects->pawn = pawn;
+    out->pawnClass = ObjectName(Pointer(pawn + kObjectClass));
+    uintptr_t root = Member(pawn, "RootComponent");
+    if (!root) return true;
+
+    // an attached component keeps its location relative to the parent: take the top one, whose relative is the world location
+    for (int depth = 0; depth < 8; depth++) {
+        const uintptr_t parent = Member(root, "AttachParent");
+        if (!parent) break;
+        root = parent;
+        out->attached = true;
+    }
+
+    struct Vector {
+        float x, y, z;
+    };
+    const int32_t location = PropertyOffset(root, "RelativeLocation");
+    const int32_t rotation = PropertyOffset(root, "RelativeRotation");
+    const int32_t velocity = PropertyOffset(root, "ComponentVelocity");
+    Vector p{}, r{}, v{};
+    if (location < 0 || rotation < 0 || !Read(root + location, &p, sizeof(p)) || !Read(root + rotation, &r, sizeof(r))) return true;
+    if (velocity >= 0 && !Read(root + velocity, &v, sizeof(v))) v = {};
+    for (float value : {p.x, p.y, p.z, r.x, r.y, r.z, v.x, v.y, v.z})
+        if (!IsSane(value)) return true;
+    out->x = p.x;
+    out->y = p.y;
+    out->z = p.z;
+    out->vx = v.x;
+    out->vy = v.y;
+    out->vz = v.z;
+    out->yaw = r.y;  // FRotator: pitch, yaw, roll
+    // the main menu has a placeholder pawn
+    out->inWorld = out->world != "Map_MainMenu" && out->pawnClass != "P_InitPawn_C";
+    return true;
+}
+
+}  // namespace mdmp::game

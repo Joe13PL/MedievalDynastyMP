@@ -1,0 +1,136 @@
+// The game layer: reads the local player out of the running Unreal Engine 4.27 game, and calls the game's own reflected
+// functions through UObject::ProcessEvent (only on the game thread). It patches no code and writes into no game memory.
+//
+// No fixed addresses: the name pool and the object array are recognised by their content, and the offsets of the properties on
+// the way to the player come from the engine's own reflection. What is fixed here is the layout of the engine's core types
+// (UObject, FField, FProperty, FNamePool, FUObjectArray) as UE 4.27 builds them for 64-bit Windows.
+// Reads go through ReadProcessMemory, so a pointer that went stale gives a failed read, never a crash. The reads run next to
+// the game's threads: a value can be torn, so everything is checked before it is used.
+#pragma once
+#include <windows.h>
+
+#include <cstdint>
+#include <cstring>
+#include <map>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+namespace mdmp::game {
+
+struct LocalPlayer {
+    std::string world;      // name of the loaded map
+    std::string pawnClass;  // empty = no pawn
+    bool inWorld = false;   // a character in a game map (not the main menu)
+    bool attached = false;  // the character is attached to something (a mount, a cart): the position is that of the top parent
+    float x = 0, y = 0, z = 0;
+    float vx = 0, vy = 0, vz = 0;
+    float yaw = 0;
+};
+
+// The objects the player chain went through; 0 = not there.
+struct PlayerObjects {
+    uintptr_t world = 0;
+    uintptr_t pawn = 0;
+};
+
+// A function of the game that can be called, with its parameters as the engine's reflection describes them.
+struct Function {
+    uintptr_t object = 0;
+    uint16_t paramsSize = 0;
+    std::map<std::string, std::pair<int32_t, int32_t>> params;  // name -> (offset, size)
+};
+
+// The parameter block of one call. A parameter that does not exist or has another size spoils the whole call.
+class Call {
+public:
+    explicit Call(const Function& function) : function_(function), data_(function.paramsSize + 16, 0) {}
+    template <class T>
+    Call& Set(const char* name, const T& value) {
+        if (void* at = Slot(name, sizeof(T))) std::memcpy(at, &value, sizeof(T));
+        return *this;
+    }
+    template <class T>
+    T Get(const char* name) {
+        T value{};
+        if (const void* at = Slot(name, sizeof(T))) std::memcpy(&value, at, sizeof(T));
+        return value;
+    }
+    bool Valid() const { return valid_ && function_.object; }
+    const Function& Target() const { return function_; }
+    void* Data() { return data_.data(); }
+
+private:
+    void* Slot(const char* name, size_t size) {
+        const auto found = function_.params.find(name);
+        if (found == function_.params.end() || found->second.second != static_cast<int32_t>(size) ||
+            found->second.first + size > function_.paramsSize) {
+            valid_ = false;
+            return nullptr;
+        }
+        return data_.data() + found->second.first;
+    }
+    const Function& function_;
+    std::vector<uint8_t> data_;
+    bool valid_ = true;
+};
+
+// What identifies an object for as long as it lives: its address can be used again by another one.
+struct ObjectRef {
+    uintptr_t object = 0;
+    int32_t index = -1;
+    uint64_t name = 0;  // FName: index and number
+};
+
+// Used by one thread at a time: first the thread that attaches, afterwards the game thread.
+class Unreal {
+public:
+    // False while the structures are not there (the game is still starting) or were not recognised; `why` says which.
+    bool Attach(std::string* why);
+    // False when the engine object is not there (yet).
+    bool ReadLocalPlayer(LocalPlayer* out, PlayerObjects* objects = nullptr);
+    int ObjectCount() const;
+
+    // ---- calling the game (game thread only) ----
+    // Finds objects by (name, name of the outer object); one pass over all objects. A result is 0 when not found.
+    std::vector<uintptr_t> FindObjects(const std::vector<std::pair<std::string, std::string>>& wanted);
+    Function Describe(uintptr_t function);
+    // Finds UObject::ProcessEvent in the vtable and checks that its code is what it should be. False = calls are refused.
+    bool VerifyProcessEvent(std::string* why);
+    // `object`->ProcessEvent(function, params). False when refused or when the game raised an exception: calls stay off then.
+    bool Invoke(uintptr_t object, Call& call);
+    bool CallsEnabled() const { return processEventOk_; }
+
+    ObjectRef Reference(uintptr_t object) const;
+    bool Alive(const ObjectRef& ref) const;
+    uintptr_t Member(uintptr_t object, const char* property);  // the pointer a property holds
+    int32_t PropertyOffset(uintptr_t object, const char* property);  // -1 = the class has no such property
+    bool Read(uintptr_t address, void* out, size_t size) const;
+    std::string ObjectName(uintptr_t object);
+
+private:
+    template <class T>
+    T Value(uintptr_t address) const {
+        T v{};
+        if (!Read(address, &v, sizeof(T))) v = T{};
+        return v;
+    }
+    uintptr_t Pointer(uintptr_t address) const { return Value<uintptr_t>(address); }
+    std::string Name(int32_t index);
+    uintptr_t ItemAddress(int32_t index) const;
+    template <class Visit>
+    void ForEachObject(Visit visit);  // visit(object) returns false to stop
+    uintptr_t FindEngine();
+    bool IsInstanceOf(uintptr_t object, const char* className);
+
+    uintptr_t nameBlocks_ = 0;
+    uintptr_t objectArray_ = 0;  // FChunkedFixedUObjectArray
+    uintptr_t engine_ = 0;
+    bool processEventOk_ = false;
+    uintptr_t lastWorld_ = 0;
+    std::unordered_map<int32_t, std::string> names_;
+    std::map<std::pair<uintptr_t, std::string>, int32_t> offsets_;  // (class, property)
+};
+
+}  // namespace mdmp::game

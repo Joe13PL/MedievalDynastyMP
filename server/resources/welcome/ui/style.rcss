@@ -1,0 +1,7 @@
+body { font-size: 18dp; color: #e8dcc0; }
+.window { display: block; width: 420dp; margin: 120dp auto; padding: 20dp; background-color: #1e1812ee; border: 2dp #8a6d3b; }
+h1 { display: block; font-size: 26dp; margin-bottom: 12dp; }
+p { display: block; margin-bottom: 8dp; }
+input.text { display: block; width: 100%; padding: 6dp; margin-bottom: 10dp; background-color: #0f0c09; }
+button { display: inline-block; padding: 8dp 16dp; margin-right: 8dp; background-color: #6b4f24; }
+button:hover { background-color: #8a6d3b; }

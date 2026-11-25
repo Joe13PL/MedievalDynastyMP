@@ -1,0 +1,111 @@
+# MDMP: platforma multiplayer dla Medieval Dynasty
+
+Nieoficjalny projekt: własny serwer dedykowany (bez gry i bez grafiki), launcher i klient w DLL.
+Wbudowany co-op gry **nie jest używany**.
+
+## Zasady
+
+- Skrypty Lua (5.5) działają **tylko na serwerze**. Klient nie wykonuje żadnych skryptów.
+- Interfejs to RmlUi: pliki (`.rml`, `.rcss`, obrazki, czcionki) gracz **pobiera z serwera**, a serwer decyduje,
+  co i kiedy pokazać, i jakie dane dostaje dokument.
+- Transport: ENet.
+
+## Stan (2026-11-25)
+
+| Element | Stan |
+|---|---|
+| Serwer dedykowany (gracze, czat, przekazywanie pozycji) | działa w testach |
+| Lua na serwerze: zasoby, zdarzenia, komendy, timery | działa w testach, wersja podstawowa |
+| Pobieranie plików UI przez ENet, cache z sumami SHA-256 | działa w testach |
+| Sterowanie UI z serwera i zdarzenia od gracza | protokół działa w testach |
+| Launcher (konsolowy) | start przez Steam i ładowanie DLL sprawdzone z prawdziwą grą |
+| DLL w grze | łączy się, pobiera pliki, **czyta** struktury gry (UE 4.27); niczego w niej nie zmienia |
+| Pozycja, kierunek i prędkość gracza z gry | sprawdzone w świecie gry (`Map_Persistent_Multi`, postać piesza); wierzchowiec **niesprawdzony** |
+| Widoczni inni gracze | wersja pierwsza, sprawdzona z botem: postać pojawia się, porusza i znika. Wygląd to kopia lokalnego gracza (ciało, tułów, włosy) |
+| Animacje innych graczy | stanie, chód, bieg, sprint, tył; bez płynnych przejść, bez chodu w bok, kucania, jazdy i walki |
+| Płynność ruchu (bot, ten sam komputer, 60 FPS) | nierówność kroku 3% (wcześniej 14–35% w dwóch pomiarach); **przez internet niesprawdzona** |
+| Dwie prawdziwe gry naraz | **niesprawdzone** |
+| Wpływ postaci innych graczy na zapisy gry | **niesprawdzony** (zapis z postacią w świecie i jego wczytanie) |
+| Rysowanie RmlUi w grze | brak |
+| Synchronizacja animacji, walki, ekwipunku, świata | brak |
+
+Nie sprawdzono: serwera pod Linuksem, połączeń przez internet i większej liczby graczy (obciążenia).
+
+## Budowanie
+
+Potrzebne: Visual Studio 2022 Build Tools (C++ x64) z CMake i Ninja.
+
+```
+tools\build.bat
+```
+
+Skrypt kompiluje, uruchamia testy i składa paczki:
+
+- `dist\server\`: `mdmp_server.exe`, `server.cfg`, `resources\`
+- `dist\client\`: `mdmp_launcher.exe`, `mdmp_client.dll`
+
+## Uruchamianie
+
+Serwer (w folderze `dist\server`):
+
+```
+mdmp_server.exe
+```
+
+Konsola: `help`, `players`, `resources`, `start`, `stop`, `restart <zasób>`, `say`, `kick`, `quit`.
+
+Klient (w folderze `dist\client`):
+
+```
+mdmp_launcher.exe --server 127.0.0.1:7777 --name Gracz
+```
+
+Launcher pyta serwer o status, zapisuje `session.cfg` obok DLL, uruchamia grę przez Steam
+(albo używa już działającej) i ładuje DLL. Nie zmienia plików gry. Log klienta: `%LOCALAPPDATA%\MDMP\client.log`.
+
+Bot bez gry, do testów:
+
+```
+build\mdmp_bot.exe --server 127.0.0.1:7777 --name Bot --press hello
+```
+
+## Odczyt gry
+
+[`client/game/unreal.cpp`](client/game/unreal.cpp) nie używa stałych adresów: tablicę nazw i obiektów rozpoznaje po zawartości,
+a przesunięcia pól bierze z refleksji silnika. Droga do pozycji:
+`GameEngine → GameViewport → World → OwningGameInstance → LocalPlayers[0] → PlayerController → Pawn → RootComponent`.
+
+## Pokazywanie innych graczy
+
+Wszystko, co dotyka gry, działa na jej wątku: [`game_thread.cpp`](client/game/game_thread.cpp) podstawia procedurę okna
+`UnrealWindow` i wysyła do niej własny komunikat (kod gry nie jest modyfikowany). [`avatars.cpp`](client/game/avatars.cpp)
+wywołuje funkcje gry przez `UObject::ProcessEvent` (pozycja 68 w tablicy wirtualnej, sprawdzana przed pierwszym
+wywołaniem). Rozmiary parametrów są porównywane z refleksją gry; po wyjątku w wywołaniu dalsze są wyłączone.
+
+Gracz to zwykłe `SkeletalMeshActor` (po jednym na część ciała), bez logiki, AI i kolizji. Animacje to pliki `ALS_N_*`
+z samej gry ([`gait.h`](client/core/gait.h) wybiera je po prędkości i kierunku).
+
+Bot do oglądania w grze (serwer testowy musi mieć duże `view_distance`, bo bot zaczyna w punkcie 0,0,0):
+
+```
+build\mdmp_bot.exe --server 127.0.0.1:7777 --name Bot --follow 1 --gaits 1 --radius 300 --seconds 600
+```
+
+## Narzędzia
+
+Narzędzie deweloperskie, które robi to samo co odczyt w DLL, ale z zewnątrz (bez ładowania DLL, tylko odczyt):
+
+```
+python -I tools\ue_probe.py --watch 20
+```
+
+Załadowaną DLL można wyładować bez zamykania gry: ustawić zdarzenie `Local\MDMP_Unload_<pid>`.
+
+## Dokumentacja
+
+- [Lua i interfejs](docs/lua.md)
+- [Protokół](docs/protocol.md)
+
+## Biblioteki
+
+ENet (zpl-c/enet 2.7.0, MIT) i Lua 5.5.1 (MIT) w `third_party/`.
