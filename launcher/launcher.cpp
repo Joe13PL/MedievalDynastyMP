@@ -1,5 +1,5 @@
 // Console launcher: asks the server who it is, starts the game through Steam (or finds it running) and loads mdmp_client.dll into it.
-// It changes no file of the game.
+// It changes no file of the game. For the length of the start it adds one setting to the user's Game.ini (logo_skip.h).
 #include <windows.h>
 
 #include <shellapi.h>
@@ -11,12 +11,12 @@
 
 #include "../client/core/client.h"
 #include "../client/core/paths.h"
+#include "logo_skip.h"
 
 namespace {
 
 constexpr wchar_t kGameExe[] = L"Medieval_Dynasty-Win64-Shipping.exe";
 constexpr wchar_t kSteamUrl[] = L"steam://rungameid/1129580";
-
 std::string Utf8(const std::wstring& text) {
     if (text.empty()) return {};
     const int n = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
@@ -118,6 +118,7 @@ int Usage() {
     std::puts("mdmp_launcher --server host[:port] --name NAME [options]\n"
               "  --query          only show what the server says\n"
               "  --no-start       do not start the game, only use a running one\n"
+              "  --no-autojoin    stay in the game's main menu instead of going straight into the world\n"
               "  --process EXE    target process name (default: the game)\n"
               "  --dll PATH       default: mdmp_client.dll next to the launcher\n"
               "  --wait SECONDS   how long to wait for the game (default 180)\n"
@@ -137,7 +138,7 @@ int wmain(int argc, wchar_t** argv) {
 
     std::string server = config["server"], name = config["name"];
     std::wstring processName = kGameExe, dll = (home / "mdmp_client.dll").wstring();
-    bool queryOnly = false, start = true;
+    bool queryOnly = false, start = true, autoJoin = config["autojoin"] != "0";
     int waitSeconds = 180;
     for (int i = 1; i < argc; i++) {
         const std::wstring a = argv[i];
@@ -149,6 +150,7 @@ int wmain(int argc, wchar_t** argv) {
         else if (a == L"--wait" && more) waitSeconds = _wtoi(argv[++i]);
         else if (a == L"--query") queryOnly = true;
         else if (a == L"--no-start") start = false;
+        else if (a == L"--no-autojoin") autoJoin = false;
         else return Usage();
     }
     std::string host;
@@ -178,7 +180,7 @@ int wmain(int argc, wchar_t** argv) {
     const auto directory = mdmp::ClientDirectory();  // where the DLL writes its log
     {
         std::ofstream session(std::filesystem::path(dll).parent_path() / "session.cfg", std::ios::trunc);
-        session << "server=" << host << ':' << port << "\nname=" << name << '\n';
+        session << "server=" << host << ':' << port << "\nname=" << name << "\nautojoin=" << (autoJoin ? 1 : 0) << '\n';
         if (!session) {
             std::puts("Cannot write session.cfg.");
             return 1;
@@ -186,12 +188,14 @@ int wmain(int argc, wchar_t** argv) {
     }
 
     DWORD pid = FindProcess(processName);
+    mdmp::LogoSkip logos(mdmp::LogoSkip::DefaultFile());  // puts Game.ini back when we leave, however we leave
     if (!pid) {
         if (!start) {
             std::printf("%s is not running.\n", Utf8(processName).c_str());
             return 1;
         }
         std::puts("Starting the game through Steam...");
+        if (std::string why; processName == kGameExe && !logos.Apply(&why)) std::printf("The company logos will play: %s.\n", why.c_str());
         if (reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", kSteamUrl, nullptr, nullptr, SW_SHOWNORMAL)) <= 32) {
             std::puts("Steam did not take the start request.");
             return 1;

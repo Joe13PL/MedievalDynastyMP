@@ -5,3 +5,6 @@ __pycache__/
 secrets.cfg
 launcher.cfg
 session.cfg
+hooks.cfg
+# the game's own data, exported from the owner's copy (tools/export_data.py): never committed
+gamedata/

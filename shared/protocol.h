@@ -11,7 +11,19 @@
 namespace mdmp {
 
 constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
-constexpr uint16_t kProtocolVersion = 2;  // 2: every movement state carries the time its sender measured it
+constexpr uint16_t kProtocolVersion = 3;  // 3: Welcome names the map. 2: every movement state carries the time its sender measured it
+constexpr size_t kMaxMapName = 32;
+// The maps a server can choose, and their number in the game's own list (E_Map).
+struct MapChoice {
+    const char* name;
+    uint8_t gameValue;
+};
+constexpr MapChoice kMaps[] = {{"valley", 2}, {"oxbow", 3}, {"backwood", 6}};
+inline const MapChoice* FindMap(std::string_view name) {
+    for (const MapChoice& map : kMaps)
+        if (name == map.name) return &map;
+    return nullptr;
+}
 
 constexpr size_t kMaxName = 24;
 constexpr size_t kMaxChat = 240;
@@ -37,7 +49,7 @@ enum class Msg : uint8_t {
     UiEvent,       // str doc, str action, u16 count, count * (str key, str value)
 
     // server -> client
-    Welcome = 64,  // u16 id, u16 maxPlayers, str serverName
+    Welcome = 64,  // u16 id, u16 maxPlayers, str serverName, str map
     Reject,        // u8 reason, str text
     Info,          // u16 protocol, u16 players, u16 maxPlayers, str serverName
     ChatLine,      // str text

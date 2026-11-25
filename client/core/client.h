@@ -28,6 +28,7 @@ struct ClientEvent {
     Type type;
     uint16_t id = 0;        // Welcome (own id), PlayerJoined / PlayerLeft
     std::string text;       // server name, reason, chat line, player name, error
+    std::string map;        // Welcome: the map the server runs
     std::string doc;        // Ui*
     std::string path;       // UiShow: virtual asset path
     std::string data;       // UiShow / UiData: JSON from the server

@@ -26,6 +26,8 @@ Wbudowany co-op gry **nie jest używany**.
 | Płynność ruchu (bot, ten sam komputer, 60 FPS) | nierówność kroku 3% (wcześniej 14–35% w dwóch pomiarach); **przez internet niesprawdzona** |
 | Dwie prawdziwe gry naraz | **niesprawdzone** |
 | Wpływ postaci innych graczy na zapisy gry | **niesprawdzony** (zapis z postacią w świecie i jego wczytanie) |
+| Zapis i wczytywanie w multiplayerze | zablokowane, przyciski usunięte z menu pod `Esc` (autozapis i menu główne niesprawdzone) |
+| Automatyczne wejście do świata po połączeniu | działa: nowa gra na mapie z `server.cfg` (Valley i Oxbow sprawdzone, Backwood nie), bez filmów z logo i intro (`--no-autojoin` wyłącza) |
 | Rysowanie RmlUi w grze | brak |
 | Synchronizacja animacji, walki, ekwipunku, świata | brak |
 
@@ -61,7 +63,8 @@ mdmp_launcher.exe --server 127.0.0.1:7777 --name Gracz
 ```
 
 Launcher pyta serwer o status, zapisuje `session.cfg` obok DLL, uruchamia grę przez Steam
-(albo używa już działającej) i ładuje DLL. Nie zmienia plików gry. Log klienta: `%LOCALAPPDATA%\MDMP\client.log`.
+(albo używa już działającej) i ładuje DLL. Nie zmienia plików w folderze gry. Żeby pominąć loga firm, na czas startu
+dopisuje jedno ustawienie w `%LOCALAPPDATA%\Medieval_Dynasty\Saved\Config\WindowsNoEditor\Game.ini` i potem je usuwa. Log klienta: `%LOCALAPPDATA%\MDMP\client.log`.
 
 Bot bez gry, do testów:
 
@@ -99,10 +102,21 @@ Narzędzie deweloperskie, które robi to samo co odczyt w DLL, ale z zewnątrz (
 python -I tools\ue_probe.py --watch 20
 ```
 
+Dane przedmiotów i receptur z własnej kopii gry (do `gamedata/`, poza gitem):
+
+```
+python -I tools\export_data.py gamedata
+```
+
+Zasady multiplayera (blokady i ukryte przyciski) są wbudowane w DLL i znikają po jej wyładowaniu. Do badań można
+dodać własne w pliku `hooks.cfg` obok DLL: `watch Klasa.Funkcja`, `block Klasa.Funkcja`, `hide Klasa.Widget`;
+opis w [`game_rules.h`](client/game/game_rules.h). Usunięcie pliku zdejmuje tylko te dodatkowe.
+
 Załadowaną DLL można wyładować bez zamykania gry: ustawić zdarzenie `Local\MDMP_Unload_<pid>`.
 
 ## Dokumentacja
 
+- [Plan prac](docs/roadmap.md)
 - [Lua i interfejs](docs/lua.md)
 - [Protokół](docs/protocol.md)
 

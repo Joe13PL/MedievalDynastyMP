@@ -42,7 +42,8 @@ add_executable(mdmp_bot tools/bot.cpp)
 target_link_libraries(mdmp_bot PRIVATE mdmp_client_core)
 
 if(WIN32)
-  add_library(mdmp_client SHARED client/dll/dllmain.cpp client/game/unreal.cpp client/game/avatars.cpp client/game/game_thread.cpp)
+  add_library(mdmp_client SHARED client/dll/dllmain.cpp client/game/unreal.cpp client/game/avatars.cpp client/game/game_thread.cpp
+              client/game/bp_hooks.cpp client/game/game_rules.cpp)
   target_link_libraries(mdmp_client PRIVATE mdmp_client_core user32)
   add_executable(mdmp_launcher launcher/launcher.cpp)
   target_link_libraries(mdmp_launcher PRIVATE mdmp_client_core shell32 user32)

@@ -1,5 +1,6 @@
 // The game layer: reads the local player out of the running Unreal Engine 4.27 game, and calls the game's own reflected
-// functions through UObject::ProcessEvent (only on the game thread). It patches no code and writes into no game memory.
+// functions through UObject::ProcessEvent (only on the game thread). It patches no machine code. What it writes into the
+// game is listed where it is done: the Blueprint hooks and the menu's button list.
 //
 // No fixed addresses: the name pool and the object array are recognised by their content, and the offsets of the properties on
 // the way to the player come from the engine's own reflection. What is fixed here is the layout of the engine's core types
@@ -32,6 +33,7 @@ struct LocalPlayer {
 // The objects the player chain went through; 0 = not there.
 struct PlayerObjects {
     uintptr_t world = 0;
+    uintptr_t gameInstance = 0;
     uintptr_t pawn = 0;
 };
 
@@ -95,18 +97,32 @@ public:
     // ---- calling the game (game thread only) ----
     // Finds objects by (name, name of the outer object); one pass over all objects. A result is 0 when not found.
     std::vector<uintptr_t> FindObjects(const std::vector<std::pair<std::string, std::string>>& wanted);
+    // The objects that appeared since the last call (a slot of the object array holds another pointer than then). The first
+    // call only remembers what is there. Cheap: it compares pointers, a few milliseconds at most.
+    std::vector<uintptr_t> NewObjects();
+    // Every object whose class has this name (not the class default object); one pass over all objects.
+    std::vector<uintptr_t> FindInstances(const std::string& className);
     Function Describe(uintptr_t function);
+    uintptr_t FindFunction(uintptr_t object, const std::string& name);  // in the object's class and its parents; 0 = none
+    // Calls a function by name with whole numbers (booleans, enums, integers) as its parameters, in their order. Refused
+    // unless the number of arguments fits and every parameter is 1, 4 or 8 bytes (nothing with memory of its own).
+    bool CallByName(uintptr_t object, const std::string& name, const std::vector<int64_t>& arguments, std::string* why);
     // Finds UObject::ProcessEvent in the vtable and checks that its code is what it should be. False = calls are refused.
     bool VerifyProcessEvent(std::string* why);
-    // `object`->ProcessEvent(function, params). False when refused or when the game raised an exception: calls stay off then.
+    // `object`->ProcessEvent(function, params). Refused unless the object's class has the function: a function run on an
+    // object of another class writes where that object has nothing, and the game crashes later (it did, on 2026-11-25).
+    // False when refused or when the game raised an exception: after an exception calls stay off.
     bool Invoke(uintptr_t object, Call& call);
     bool CallsEnabled() const { return processEventOk_; }
+    bool HasFunction(uintptr_t object, uintptr_t function) const;  // the function belongs to the object's class
 
     ObjectRef Reference(uintptr_t object) const;
     bool Alive(const ObjectRef& ref) const;
     uintptr_t Member(uintptr_t object, const char* property);  // the pointer a property holds
     int32_t PropertyOffset(uintptr_t object, const char* property);  // -1 = the class has no such property
     bool Read(uintptr_t address, void* out, size_t size) const;
+    // For the few values we set ourselves (client/game/game_rules.cpp). False when the memory cannot be written.
+    bool Write(uintptr_t address, const void* data, size_t size) const;
     std::string ObjectName(uintptr_t object);
 
 private:
@@ -129,6 +145,7 @@ private:
     uintptr_t engine_ = 0;
     bool processEventOk_ = false;
     uintptr_t lastWorld_ = 0;
+    std::vector<uintptr_t> seen_;  // NewObjects: what each slot of the object array held
     std::unordered_map<int32_t, std::string> names_;
     std::map<std::pair<uintptr_t, std::string>, int32_t> offsets_;  // (class, property)
 };

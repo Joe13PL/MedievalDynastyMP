@@ -1,4 +1,4 @@
-# Protokół (wersja 2)
+# Protokół (wersja 3)
 
 Jedna paczka ENet = jedna wiadomość: `u8` typ i treść, little-endian. Definicje: [`shared/protocol.h`](../shared/protocol.h).
 
@@ -10,7 +10,8 @@ Jedna paczka ENet = jedna wiadomość: `u8` typ i treść, little-endian. Defini
 
 ## Wejście
 
-`Hello` (magia, wersja, nick), potem `Welcome` i `Manifest` albo `Reject`.
+`Hello` (magia, wersja, nick), potem `Welcome` (identyfikator, limit graczy, nazwa serwera, **mapa**) i `Manifest`
+albo `Reject`.
 `Query` zwraca `Info` bez wchodzenia na serwer (launcher).
 
 ## Ruch

@@ -12,6 +12,7 @@
 #include "../client/core/client.h"
 #include "../client/core/gait.h"
 #include "../client/core/interpolation.h"
+#include "../launcher/logo_skip.h"
 #include "../server/lua_host.h"
 #include "../server/server.h"
 
@@ -146,6 +147,13 @@ int main() {
     config.port = 0;
     config.bind = "127.0.0.1";
     config.maxPlayers = 2;
+    {
+        mdmp::ServerConfig wrong = config;
+        wrong.map = "atlantis";
+        std::string why;
+        CHECK(!w.server.Start(wrong, &why) && why.find("atlantis") != std::string::npos);
+    }
+    config.map = "oxbow";
     config.downloadKBps = 20000;
     std::string error;
     CHECK(w.server.Start(config, &error));
@@ -165,6 +173,7 @@ int main() {
     CHECK(a.client.Connect("127.0.0.1", port, "Anna", &error));
     CHECK(w.Until([&] { return a.Find(Type::UiShow) != nullptr; }, 15000));
     CHECK(a.Find(Type::Welcome) != nullptr);
+    if (const ClientEvent* welcome = a.Find(Type::Welcome)) CHECK(welcome->map == "oxbow");
     CHECK(a.client.AssetsComplete());
     CHECK(a.client.Files().size() == 2);
     CHECK(ReadText(a.client.AssetFile("demo/ui/big.png")) == big);
@@ -518,6 +527,52 @@ int main() {
         CHECK(holds * 200 < frames);   // under 0.5 %
         CHECK(mean < 0.06);
         CHECK(track.Delay() < 150);
+    }
+
+    // ---- the launcher's change of the user's Game.ini goes away completely ----
+    {
+        const fs::path ini = root / "config" / "Game.ini";
+        std::string why;
+        for (const std::string before : {std::string("\r\n"), std::string("[/Script/Engine.GameSession]\r\nMaxPlayers=8\r\n")}) {
+            WriteText(ini, before);
+            {
+                mdmp::LogoSkip skip(ini);
+                CHECK(skip.Apply(&why));
+                CHECK(ReadText(ini) == before + mdmp::LogoSkip::Block());
+            }
+            CHECK(ReadText(ini) == before);
+            // a launcher that died left its block behind: it is not added twice and goes away too
+            WriteText(ini, before + mdmp::LogoSkip::Block());
+            {
+                mdmp::LogoSkip skip(ini);
+                CHECK(skip.Apply(&why));
+                CHECK(ReadText(ini) == before + mdmp::LogoSkip::Block());
+            }
+            CHECK(ReadText(ini) == before);
+            // the game rewrote the file meanwhile, without comments, with something new
+            {
+                mdmp::LogoSkip skip(ini);
+                CHECK(skip.Apply(&why));
+                std::string rewritten = ReadText(ini);
+                for (const std::string comment : {std::string("; mdmp-begin\r\n"), std::string("; mdmp-end\r\n")})
+                    rewritten.erase(rewritten.find(comment), comment.size());
+                WriteText(ini, rewritten + "[New]\r\nA=1\r\n");
+            }
+            CHECK(ReadText(ini) == before + "[New]\r\nA=1\r\n");
+        }
+        const std::string own = "[/Script/AsyncLoadingScreen.LoadingScreenSettings]\r\nbShuffle=True\r\n";
+        WriteText(ini, own);
+        {
+            mdmp::LogoSkip skip(ini);
+            CHECK(!skip.Apply(&why));  // somebody else's settings are not touched
+        }
+        CHECK(ReadText(ini) == own);
+        fs::remove(ini);
+        {
+            mdmp::LogoSkip skip(ini);
+            CHECK(skip.Apply(&why));
+        }
+        CHECK(!fs::exists(ini));
     }
 
     w.clients.clear();

@@ -1,5 +1,6 @@
 #include "unreal.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -12,6 +13,8 @@ constexpr uintptr_t kObjectClass = 0x10;      // UObjectBase::ClassPrivate
 constexpr uintptr_t kObjectName = 0x18;       // UObjectBase::NamePrivate
 constexpr uintptr_t kStructSuper = 0x40;      // UStruct::SuperStruct
 constexpr uintptr_t kStructProperties = 0x50; // UStruct::ChildProperties
+constexpr uintptr_t kStructChildren = 0x48;   // UStruct::Children (functions)
+constexpr uintptr_t kFieldNext2 = 0x28;       // UField::Next
 constexpr uintptr_t kFieldNext = 0x20;        // FField::Next
 constexpr uintptr_t kFieldName = 0x28;        // FField::NamePrivate
 constexpr uintptr_t kPropertyOffset = 0x4C;   // FProperty::Offset_Internal
@@ -78,6 +81,12 @@ bool Unreal::Read(uintptr_t address, void* out, size_t size) const {
     SIZE_T got = 0;
     return LooksLikePointer(address) &&
            ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(address), out, size, &got) && got == size;
+}
+
+bool Unreal::Write(uintptr_t address, const void* data, size_t size) const {
+    SIZE_T written = 0;
+    return LooksLikePointer(address) &&
+           WriteProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(address), data, size, &written) && written == size;
 }
 
 bool Unreal::Attach(std::string* why) {
@@ -208,6 +217,42 @@ std::vector<uintptr_t> Unreal::FindObjects(const std::vector<std::pair<std::stri
     return found;
 }
 
+std::vector<uintptr_t> Unreal::NewObjects() {
+    std::vector<uintptr_t> appeared;
+    const bool first = seen_.empty();
+    const auto array = Value<ChunkedArray>(objectArray_);
+    if (array.numElements <= 0 || array.numElements > array.maxElements) return appeared;
+    seen_.resize(static_cast<size_t>(array.numElements), 0);
+    std::vector<uint8_t> items;
+    for (int32_t chunk = 0; chunk * kItemsPerChunk < array.numElements && chunk < 1024; chunk++) {
+        const int32_t count = std::min(kItemsPerChunk, array.numElements - chunk * kItemsPerChunk);
+        items.resize(static_cast<size_t>(count) * kItemSize);
+        if (!Read(Pointer(array.chunks + 8 * static_cast<uintptr_t>(chunk)), items.data(), items.size())) continue;
+        for (int32_t i = 0; i < count; i++) {
+            uintptr_t object;
+            std::memcpy(&object, items.data() + static_cast<size_t>(i) * kItemSize, 8);
+            uintptr_t& before = seen_[static_cast<size_t>(chunk) * kItemsPerChunk + static_cast<size_t>(i)];
+            if (object == before) continue;
+            before = object;
+            if (object && !first) appeared.push_back(object);
+        }
+    }
+    return appeared;
+}
+
+std::vector<uintptr_t> Unreal::FindInstances(const std::string& className) {
+    std::vector<uintptr_t> found;
+    std::unordered_map<uintptr_t, bool> classes;  // class -> has the name
+    ForEachObject([&](uintptr_t object) {
+        const uintptr_t cls = Pointer(object + kObjectClass);
+        auto known = classes.find(cls);
+        if (known == classes.end()) known = classes.emplace(cls, ObjectName(cls) == className).first;
+        if (known->second && ObjectName(object).rfind("Default__", 0) != 0) found.push_back(object);
+        return found.size() < 64;
+    });
+    return found;
+}
+
 Function Unreal::Describe(uintptr_t function) {
     Function f;
     if (!function || ObjectName(Pointer(function + kObjectClass)) != "Function") return f;
@@ -217,6 +262,48 @@ Function Unreal::Describe(uintptr_t function) {
     for (int n = 0; field && n < 64; n++, field = Pointer(field + kFieldNext))
         f.params[Name(Value<int32_t>(field + kFieldName))] = {Value<int32_t>(field + kPropertyOffset), Value<int32_t>(field + kPropertySize)};
     return f;
+}
+
+uintptr_t Unreal::FindFunction(uintptr_t object, const std::string& name) {
+    uintptr_t cls = object ? Pointer(object + kObjectClass) : 0;
+    for (int depth = 0; cls && depth < 32; depth++, cls = Pointer(cls + kStructSuper)) {
+        uintptr_t child = Pointer(cls + kStructChildren);
+        for (int n = 0; child && n < 4000; n++, child = Pointer(child + kFieldNext2))
+            if (ObjectName(child) == name && ObjectName(Pointer(child + kObjectClass)) == "Function") return child;
+    }
+    return 0;
+}
+
+bool Unreal::CallByName(uintptr_t object, const std::string& name, const std::vector<int64_t>& arguments, std::string* why) {
+    const uintptr_t function = FindFunction(object, name);
+    const Function description = Describe(function);
+    if (!description.object) {
+        *why = "no such function on this object";
+        return false;
+    }
+    std::vector<std::pair<std::pair<int32_t, int32_t>, std::string>> ordered;  // ((offset, size), name)
+    for (const auto& [parameter, where] : description.params) ordered.push_back({where, parameter});
+    std::sort(ordered.begin(), ordered.end());
+    if (ordered.size() != arguments.size()) {
+        *why = "it takes " + std::to_string(ordered.size()) + " argument(s)";
+        return false;
+    }
+    Call call(description);
+    for (size_t i = 0; i < ordered.size(); i++) {
+        const char* parameter = ordered[i].second.c_str();
+        if (ordered[i].first.second == 1) call.Set(parameter, static_cast<uint8_t>(arguments[i]));
+        else if (ordered[i].first.second == 4) call.Set(parameter, static_cast<int32_t>(arguments[i]));
+        else if (ordered[i].first.second == 8) call.Set(parameter, arguments[i]);
+        else {
+            *why = "parameter " + ordered[i].second + " is not a plain number";
+            return false;
+        }
+    }
+    if (!Invoke(object, call)) {
+        *why = "the call was refused or raised an exception";
+        return false;
+    }
+    return true;
 }
 
 bool Unreal::VerifyProcessEvent(std::string* why) {
@@ -238,8 +325,16 @@ bool Unreal::VerifyProcessEvent(std::string* why) {
     return true;
 }
 
+bool Unreal::HasFunction(uintptr_t object, uintptr_t function) const {
+    const uintptr_t owner = Pointer(function + kObjectOuter);  // the class the function belongs to
+    uintptr_t cls = Pointer(object + kObjectClass);
+    for (int depth = 0; owner && cls && depth < 64; depth++, cls = Pointer(cls + kStructSuper))
+        if (cls == owner) return true;
+    return false;
+}
+
 bool Unreal::Invoke(uintptr_t object, Call& call) {
-    if (!processEventOk_ || !object || !call.Valid()) return false;
+    if (!processEventOk_ || !object || !call.Valid() || !HasFunction(object, call.Target().object)) return false;
     const uintptr_t vtable = Pointer(object);
     const uintptr_t function = vtable ? Pointer(vtable + 8 * kProcessEventSlot) : 0;  // the object's own override, if it has one
     if (!function) return false;
@@ -316,6 +411,7 @@ bool Unreal::ReadLocalPlayer(LocalPlayer* out, PlayerObjects* objects) {
         lastWorld_ = world;
     }
     const uintptr_t instance = Member(world, "OwningGameInstance");
+    if (objects) objects->gameInstance = instance;
     const uintptr_t players = Member(instance, "LocalPlayers");  // TArray: the data pointer comes first
     const uintptr_t local = players ? Pointer(players) : 0;
     const uintptr_t controller = Member(local, "PlayerController");
@@ -353,8 +449,8 @@ bool Unreal::ReadLocalPlayer(LocalPlayer* out, PlayerObjects* objects) {
     out->vy = v.y;
     out->vz = v.z;
     out->yaw = r.y;  // FRotator: pitch, yaw, roll
-    // the main menu has a placeholder pawn
-    out->inWorld = out->world != "Map_MainMenu" && out->pawnClass != "P_InitPawn_C";
+    // only a real character counts: the start-up map and the menu have placeholder pawns (DefaultPawn, P_InitPawn_C)
+    out->inWorld = out->world != "Map_MainMenu" && IsInstanceOf(pawn, "BP_BaseCharacter_C");
     return true;
 }
 

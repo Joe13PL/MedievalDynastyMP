@@ -63,6 +63,10 @@ Server::~Server() { Stop(); }
 bool Server::Start(const ServerConfig& config, std::string* error) {
     Stop();
     config_ = config;
+    if (!FindMap(config_.map)) {
+        if (error) *error = "unknown map '" + config_.map + "'";
+        return false;
+    }
     config_.maxPlayers = std::clamp(config_.maxPlayers, 1, 4000);
     config_.tickRate = std::clamp(config_.tickRate, 1, 100);
     config_.viewPlayers = std::clamp(config_.viewPlayers, 1, 1000);
@@ -230,6 +234,7 @@ void Server::HandleHello(ENetPeer* peer, Reader& r) {
     welcome.U16(wire);
     welcome.U16(static_cast<uint16_t>(config_.maxPlayers));
     welcome.Str(config_.name);
+    welcome.Str(config_.map);
     net::Send(peer, net::kChanEvents, welcome.Data());
     for (const auto& kv : sessions_) {
         Writer w(Msg::PlayerJoined);

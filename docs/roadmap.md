@@ -1,0 +1,346 @@
+# Plan: od działającej próby do tworzenia serwerów
+
+Stan wyjściowy: commit `b97c994` (serwer, launcher, ENet, Lua na serwerze, pobieranie plików UI, widoczni gracze
+z płynnym ruchem).
+
+## Cel („można zacząć tworzyć serwery”)
+
+Autor serwera bierze paczkę serwera i dokumentację, pisze tryb w Lua i RmlUi, a gracze wchodzą przez launcher. Przy tym:
+
+1. gra działa w trybie multiplayer: bez zapisu i wczytywania, pauzy, cheatów i systemów dla jednego gracza;
+2. postacie należą do serwera: to on przechowuje i zmienia wszystko, co się liczy;
+3. jest przykładowy tryb (GM), w którym Cheat Engine nie zmienia niczego, co należy do serwera.
+
+## Co gwarantuje serwer, a czego nie
+
+**Zasada:** klient wysyła tylko prośby („chcę podnieść przedmiot 17”, „uderzam gracza 3”), nigdy wyniki („mam 100 drewna”,
+„zadałem 500 obrażeń”). Serwer sprawdza prośbę na własnych danych i odsyła wynik. Wartości w pamięci gry to tylko
+obraz stanu serwera. Cały klient, razem z naszą DLL, traktujemy jak wrogi: zabezpieczenia w DLL utrudniają
+oszukiwanie, ale nie są granicą bezpieczeństwa.
+
+| Próba w Cheat Engine | Oczekiwany skutek |
+|---|---|
+| zmiana zdrowia, staminy, głodu | serwer ma swoją wartość; klient jest nadpisywany; o śmierci decyduje serwer |
+| zamrożenie wartości | gracz może widzieć u siebie co innego, w grze liczy się stan serwera |
+| dopisanie przedmiotów, pieniędzy, umiejętności | nie istnieją na serwerze: nie da się ich użyć, wyrzucić ani sprzedać; klient jest nadpisywany |
+| speedhack | prędkość liczona **zegarem serwera**: korekta pozycji, potem wyrzucenie |
+| teleport | odrzucony, gracz wraca |
+| mnożnik obrażeń, szybsze ataki, zasięg | obrażenia liczy serwer; sprawdza broń w swoim ekwipunku, odstęp między ciosami, odległość i kierunek |
+| menu cheatów gry | wyłączone; włączone na siłę działa najwyżej na obraz u oszusta |
+
+**Czego serwer sam nie zablokuje:**
+
+- **Podglądania** (ESP, wallhack): to, co klient dostał, można odczytać. Ograniczenie: wysyłamy tylko to, co blisko
+  i w tym samym wymiarze.
+- **Aimbota i automatów:** serwer sprawdzi tempo, zasięg i kąt, ale nie to, czy klika człowiek.
+- **Przechodzenia przez ściany z normalną prędkością:** serwer nie ma geometrii świata. Wymaga to eksportu danych
+  o kolizjach (badanie 0.6). Do tego czasu pilnujemy prędkości, skoków, wysokości i stref.
+- **Lokalnych zmian wyglądu gry** (widzenie w nocy, usunięte obiekty).
+
+**Do poprawy w obecnym kodzie:** serwer wierzy w pozycję, prędkość i flagi od klienta, a odtwarzanie ruchu ufa czasowi
+nadawcy. Speedhack zmienia zegar klienta, więc serwer musi porównywać czas nadawcy z własnym. Nie ma też
+szyfrowania ani kont.
+
+## Co pokazało rozpoznanie gry (2026-11-25, tylko odczyt)
+
+- Logika gracza jest w Blueprintach (`BP_PlayerCharacter_C`, `BP_BaseCharacter_C`, `PC_Player_C`).
+- 2674 sprawdzone funkcje Blueprint (postać, kontroler, ekwipunek, statystyki, walka, budowanie; liczone
+  z dziedziczeniem) mają ten sam punkt wejścia (`UFunction::Func`).
+- Gra ma wiele wywołań oznaczonych „uruchom na serwerze”: postać 261, kontroler 103, ekwipunek 17, statystyki 15,
+  budowanie 15 (m.in. dodanie i usunięcie przedmiotu, rzemiosło, zmniejszenie zdrowia, budowa). To naturalne miejsca
+  przechwytywania. Nie sprawdzono, czy **wszystkie** zmiany przechodzą przez nie.
+- Zapis i wczytywanie: tryb gry `GM_MedievalDynasty_C` (`BPI_QuickSave`, `BPI_QuickLoad`, `BPI_AutoSave`,
+  `BPI_SaveGameToSelectedSlot`, `BPI_LoadGameFromSelectedSlot`, `BPI_CreateNewSaveGame`), klasa `SAVE_Game_C`,
+  w `GameInstance` m.in. `AutosaveOnQuestEnd`.
+- **Gra ma wbudowane cheaty** w `PC_Player_C`: `UI_CheatMenu`, `ExecuteCheat` oraz klawisze teleportu, latania, wagi,
+  czasu, zmiany płci i inne. Są też przełączniki nielimitowanej staminy i udźwigu.
+- Przedmiot to struktura `ST_ItemInventorys` (ID, liczba, stan, świeżość, wytrzymałość, założony i inne). Znalezione są
+  szybkie sloty; **głównego magazynu przedmiotów jeszcze nie ustalono**.
+- `BP_CharacterStatsComponent` ma `health`, `Stamina` i wartości maksymalne; wszystkie odczytały się jako `1.0`.
+  **Znaczenie tej skali jest do ustalenia.**
+
+## Etap 0. Badania, które mogą zmienić plan
+
+Każde kończy się małą próbą w grze i zapisaną decyzją. Przed próbami: kopia zapisów, osobna gra testowa.
+
+| Nr | Pytanie | Gotowe, gdy |
+|---|---|---|
+| 0.1 | Czy da się **podejrzeć i zablokować** funkcję gry? Sama podmiana `Func` może nie objąć wywołań Blueprint → Blueprint; możliwy jest hak w maszynie wirtualnej Blueprintów. | DLL blokuje szybki zapis wywołany z klawiatury, z menu i automatycznie |
+| 0.2 | Jak wejść do świata **bez zapisu gracza** i nie ruszyć zapisów dla jednego gracza? | launcher doprowadza do czystego świata; pliki w `SaveGames` bez zmian (porównane sumami) |
+| 0.3 | Gdzie naprawdę są zdrowie, stamina i przedmioty i jak je **ustawić**? | DLL ustawia zdrowie i dodaje przedmiot; interfejs gry to pokazuje |
+| 0.4 | Jak wyeksportować dane gry (przedmioty, wagi, receptury, bronie)? | serwer wczytuje pliki z danymi utworzone przez nasze narzędzie |
+| 0.5 | RmlUi w DirectX 12 (gra ma własny łańcuch wyświetlania XeFG) | okno z `welcome.rml` w grze, mysz i klawiatura, zmiana rozdzielczości bez awarii |
+| 0.6 | Czy da się uzyskać wysokość terenu i kolizje dla serwera? (może poczekać) | decyzja: co serwer sprawdzi w ruchu |
+
+0.1 i 0.3 decydują o autorytatywności, 0.5 o interfejsie. UE4SS może przyspieszyć 0.3 jako narzędzie u nas
+(nie jako część klienta).
+
+### Wyniki (2026-11-25)
+
+| Nr | Stan |
+|---|---|
+| 0.1 | **zrobione dla zapisu, wczytywania i przycisków menu**; zasady multiplayera są wbudowane w DLL |
+| 0.2 | **automatyczne wejście działa, z wyborem mapy i bez filmów** (Valley 21 s, Oxbow 28 s od launchera); otwarte: stan postaci i świata z serwera, mapa Backwood niesprawdzona |
+| 0.3 | nierozpoczęte; wskazówka: pełne zdrowie to najpewniej `1.0` (obrażenia broni w `DT_WeaponDamage` to ułamki, np. 0,5) |
+| 0.4 | **eksport działa** dla załadowanych tabel; braki niżej |
+| 0.5 | nierozpoczęte |
+| 0.6 | nierozpoczęte |
+
+**0.1, jak to działa** ([`bp_hooks.cpp`](../client/game/bp_hooks.cpp)): funkcje Blueprint to bajtkod wykonywany przez
+tabelę 256 obsług instrukcji (`GNatives`). DLL zajmuje wolny numer instrukcji i wpisuje go w miejsce **pierwszego bajtu**
+funkcji. Jej obsługa zapisuje wywołanie i albo wykonuje podmienioną instrukcję (przepuszcza), albo kieruje maszynę do
+pustego powrotu (blokuje). Kod exe nie jest zmieniany. Przed użyciem DLL sprawdza własnym wywołaniem układ ramki i
+przepuszczanie. Przy wyładowaniu przywraca bajty i tabelę.
+
+Sprawdzone w grze, w świecie `Map_Persistent_Multi`:
+
+- autotest przeszedł; 5 funkcji zapisu i wczytywania objętych blokadą;
+- `BPI_QuickSave` i `BPI_AutoSave` wywołane przez DLL: zablokowane, pliki zapisu bez zmian;
+- wywołanie `BPI_SaveGameToSelectedSlot` spoza naszego testu zablokowane; według dziennika gry był to zapis z menu pod
+  nazwą `xdxd`; taki plik nie powstał.
+
+**Próby gracza (17:31):** szybki zapis zablokowany 8 razy, szybkie wczytanie 5 razy, zapis z menu raz; świat się nie
+przeładował, a pliki zapisów były identyczne z kopią sprzed prób. `BPI_LoadGameFromSelectedSlot` **nie zostało wywołane**,
+więc blokada wczytywania z menu nie została sprawdzona.
+
+**Drogi zapisu i wczytywania** ([`find_callers.py`](../tools/find_callers.py), przeszukanie bajtkodu załadowanych funkcji):
+
+- szybki zapis, autozapis, nowy zapis i menu zapisu prowadzą do `BPI_SaveGameToSelectedSlot` → `SaveGameToSlot`;
+  `SaveGameToSlot` wywołują też ustawienia, lista wyciszonych, naprawa starych zapisów i graf `GameInstance`;
+- autozapis uruchamiają `BP_TimeManager`, `BP_QuestManager`, kontroler gracza i `GameInstance`;
+- menu wczytywania ma wywołanie `BPI_LoadGameFromSelectedSlot`, ale też `SetFromSave_BPI`, `SetMapToLoad_BPI`
+  i `LoadMap_BPI`: **to prawdopodobnie druga droga**, przez przeładowanie mapy;
+- menu gry (`UI_GameMenu_C`) wywołuje m.in. `load`, `Save`, `Quicksave`, `HostGameFromSave`, `CheatMenuByGameMenu`,
+  `SetGamePaused`, `PhotoMode` i `ExecuteConsoleCommand`.
+
+Dodana druga warstwa: blokada `UI_GameMenu_C.load` / `Save` / `Quicksave` / `HostGameFromSave` / `CheatMenuByGameMenu`
+i `UI_LoadMenu_C.ConfirmSelection` (11 z 11 funkcji nałożonych, **kliknięcia jeszcze niesprawdzone**).
+
+**Próba gracza po dodaniu drugiej warstwy:** akcje przycisków zablokowane (`load` 7, `Save` 12, `Quicksave` 12 razy),
+pliki zapisów bez zmian.
+
+**Zasady multiplayera** ([`game_rules.cpp`](../client/game/game_rules.cpp), część etapu 1): 13 blokad (zapis,
+wczytywanie, hostowanie z zapisu, menu cheatów, tryb foto, ustawienia trudności) i ukryte przyciski menu pod `Esc`:
+szybki zapis, zapis, wczytaj, tryb foto, dostosuj, menu debugowania. Zostają: wznów, ukryj HUD, ustawienia,
+odblokuj postać (`Unstuck`, do decyzji: przesuwa postać, więc docelowo powinien o tym decydować serwer), menu główne,
+wyjście. Kopie menu już istniejące DLL znajduje przy nakładaniu zasad, nowe zgłaszają się same przez `Construct`.
+Sprawdzone w pamięci gry: przyciski zwinięte w 4 z 4 kopii, po wyładowaniu DLL wracają, po załadowaniu znów znikają.
+**Niesprawdzone:** wygląd i obsługa menu klawiaturą na ekranie, kopia menu utworzona dopiero po nałożeniu zasad.
+**Jeszcze nie ma:** rozłączenia klienta, gdy zasada się nie nałoży (dziś tylko wpis w logu); pauzy i klawiszy cheatów
+nie ruszano; po rozłączeniu zapis znów działa, a gracz zostaje w świecie.
+
+**Niesprawdzone:** prawdziwy autozapis, menu główne
+(blokady działają dziś tylko w świecie gry), ponowne nałożenie po zmianie świata, długie działanie, funkcje wywoływane
+co klatkę, to, co widzi gracz po zablokowanym zapisie. Nie wiadomo, czy gra ma inne drogi zapisu niż objęte blokadą.
+
+**Dla etapu 1:** blokadę trzeba nakładać, zanim funkcja może zostać wywołana (dziś około 3 s po wejściu do świata),
+a gdy się nie uda, klient ma się rozłączyć.
+
+**0.4** ([`export_data.py`](../tools/export_data.py)): 309 tabel i 13 508 wierszy z gry w świecie, m.in.
+`DT_ListOfItems` (619 przedmiotów: waga, cena, statystyki), `DT_CraftingRecipes` (392), `DT_WeaponDamage` (79),
+`DT_Armors` (28). W recepturach 1238 odwołań do przedmiotów, brakuje jednej nazwy (`Mushroom`).
+**Braki:** pola typu mapa i zbiór nie są eksportowane; nazwy i opisy z tłumaczeń wyszły puste; wyliczenia mają nazwy
+wewnętrzne (`NewEnumerator2`); tabele, których gra akurat nie załadowała, nie są w eksporcie. Pliki trafiają do
+`gamedata/` (poza gitem): to dane gry, nie publikujemy ich.
+
+**Nawigacja w menu pod `Esc`:** ukrycie przycisków to za mało, bo menu chodzi klawiaturą po własnej tablicy
+`Buttons` (pozycja `GameMenuIndex`, każdy przycisk zna swój numer `Index`; kliknięcie bierze przycisk z tablicy i działa
+według jego **nazwy**). DLL usuwa ukryte z tablicy i przenumerowuje resztę, a przy wyładowaniu przywraca. Sprawdzone
+w pamięci: 6 pozycji numerowanych 0–5 w 5 z 5 kopii. Obsługa na ekranie: **do potwierdzenia przez gracza**.
+
+**UE4SS** (v4.0.0, `zDEV`, suma SHA-256 zgodna z GitHubem) działa z tą grą jako narzędzie u nas: leży poza folderem gry
+i repozytorium (`..\MedievalDynastyMP-tools\ue4ss-4.0.0`), ładowany launcherem do działającej gry, bez `dwmapi.dll`.
+Własny mod `MdmpDump` zrobił listę obiektów i 2576 nagłówków C++ (to zawartość gry: nie trafia do gita). Nie jest
+częścią klienta. W tej sesji gry nie ładowaliśmy go razem z naszą DLL (obie ingerują w maszynę Blueprintów).
+
+**0.2, droga wejścia do świata** (nagłówki z UE4SS i `find_callers.py`; kolejność i wartości parametrów
+**niepotwierdzone w działaniu**):
+
+- szybkie wczytanie i menu wczytywania: `GameInstance.SetSkipIntro`, `SetSkipMainMenu`, potem
+  `GameMode.SetMapToLoad_BPI(E_Map)` i `LoadMap_BPI(bool Listen)`;
+- menu nowej gry: `SetMapToLoad_BPI`, `SetFromSave_BPI`, ustawienia rozgrywki, a dalej `StartGame` albo utworzenie
+  sesji (`CreateSessionAndLoadGame_BPI(FName, FName, FString SaveSlotName)`);
+- w `GameInstance` są też kroki, które trzeba ominąć: intro, kreator postaci (`ToggleCharacterCreator`), wybór imion.
+
+**Automatyczne dołączanie (w DLL).** Po przyjęciu przez serwer, w menu głównym (6 s), **tylko gdy wszystkie blokady
+są założone**, raz na uruchomienie: `GameInstance.SetSkipIntro(1)` → `GameMode.SetMapToLoad_BPI(2)` →
+`GameInstance.SetFromSave_BPI(0)` → `GameMode.StartGame()`. Launcher ma `--no-autojoin`.
+Próba od zera samym launcherem (2026-11-25): launcher 17:54:27, menu 17:54:45, wejście 17:54:51, postać w świecie
+17:56:31; pliki zapisów bez zmian. **Nie wiadomo**, czy po drodze gracz coś kliknął lub co było na ekranie przez
+~100 s ładowania (do potwierdzenia). Wartość mapy `3` (w grze: The Oxbow) też załadowała The Valley: wybór mapy tą
+drogą nie działa. Filmy z logo przed menu nie są pomijane. Powrót do menu nie dołącza ponownie. To zawsze **nowa gra**:
+stan postaci i świata nie jest jeszcze z serwera.
+
+**Awaria z 2026-11-25 (nasza wina) i zasady po niej.** DLL załadowana przy starcie gry uznała `Map_Init` za świat;
+autotest blokad wywołał funkcję `GM_MedievalDynasty_C` na obiekcie innej klasy i **wykonał jej treść**, co uszkodziło
+pamięć (`FMallocBinned2`, awaria przy sprzątaniu mapy). Zapisy zostały nietknięte. Od tej pory: każde wywołanie
+sprawdza, czy klasa obiektu ma tę funkcję; autotest nie wykonuje żadnego kodu gry; „w świecie” = jest prawdziwa postać
+(`BP_BaseCharacter_C`); na `Map_Init` nic nie ruszamy.
+
+**Mapa i filmy (2026-11-25, później; zastępuje powyższą sekwencję).** `StartGame` sam wywołuje `SetMapToLoad_BPI`,
+więc nadpisywał wybór. DLL woła teraz: `SetSkipIntro(1)`, `SetSkipMainMenu(1)`, `SetFromSave_BPI(0)`,
+`SetMapToLoad_BPI(n)`, `LoadMap_BPI(0)`. Mapę wybiera serwer (`server.cfg`: `map valley|oxbow|backwood`, protokół 3).
+Intro nowej gry: blokada
+`CreateValleyIntro` / `CreateOxbowIntro` i po 0,3 s własne pomijanie gry (`SkipIntroToChange` / `SkipOxbowIntro`);
+przerywniki (`CreateCutscene`) i filmy samouczka (`StartTutorialVideo`) zablokowane.
+Próby od zera: **Valley** 21 s od launchera do postaci, w logu zablokowane i pominięte intro; **Oxbow** 28 s,
+załadowana `GM_MedievalDynasty_Oxbow_C`, `CreateOxbowIntro` **nie zostało wywołane** i nie było odtwarzanego filmu
+(`BinkMediaPlayer` bez pliku). Pliki zapisów bez zmian. **Niesprawdzone:** Backwood, przerywniki fabularne, filmy
+samouczka, to, co widać na ekranie (m.in. utworzony `UI_CharacterCreator_C`: nie wiadomo, czy jest wyświetlany).
+
+**Loga firm przy starcie** odtwarza wtyczka gry `AsyncLoadingScreen` (`Logo_UE`, `Logo_Toplitz`, `Logo_RenderCube`,
+`Loading_Short`; ustawienie silnika `StartupMovies` jest puste). Pierwsza próba, `-nomoviestartup`, **nie działała**
+(exe nie zna takiego przełącznika; gracz nadal widział loga). Teraz launcher na czas startu dopisuje w `Game.ini`
+użytkownika pustą listę `MoviePaths`, a potem przywraca plik ([`logo_skip.h`](../launcher/logo_skip.h)). Sprawdzone przy
+starcie przez Steam: gra wczytała pustą listę, `Game.ini` wrócił co do bajtu, przejście `Map_Init` → menu trwało
+0,05 s (przy dwóch poprzednich startach 3 i 10 s), postać w świecie 20 s od launchera. **Potwierdzone przez gracza:**
+na ekranie nie pokazało się żadne logo, film ani okno do zamknięcia (start na The Valley).
+Gdy launcher zostanie zabity w trakcie startu, wpis zostaje do następnego uruchomienia launchera.
+
+**Klasy menu `Esc` gra ładuje dopiero przy pierwszym otwarciu w świecie.** Do tego czasu działa 5 blokad zapisu
+i wczytywania; DLL obserwuje nowe obiekty i dokłada resztę, gdy klasa się pojawi. Sprawdzone: w chwili otwarcia menu
+komplet zasad nałożył się, przyciski zniknęły, lista skrócona; gracz potwierdził, że zapisu i wczytywania nie ma.
+
+## Etap 1. Tryb multiplayer w grze (po 0.1 i 0.2)
+
+Wyłączamy:
+
+- zapis, wczytywanie, szybki zapis, autozapis, wybór slotu;
+- pauzę i zatrzymywanie czasu (menu i ekwipunek nie mogą zatrzymywać gry; także przerywniki);
+- menu i klawisze cheatów, przełączniki nielimitowanej staminy i udźwigu, tryb foto;
+- sen przewijający czas, ręczną zmianę czasu, pory roku i ustawień trudności;
+- szybką podróż;
+- fabułę, zadania i dialogi;
+- lokalne NPC, bandytów i zwierzęta (inaczej każdy gracz widzi inne);
+- na początek: jazdę konną, budowanie, małżeństwo i dynastię;
+- menu wbudowanego co-opu.
+
+Do tego: własna droga z launchera na serwer; **nietykalne zapisy dla jednego gracza**; zasada „wszystko albo nic”
+(jeśli po aktualizacji gry choć jedna blokada nie zadziała, klient się nie łączy); sprawdzanie wersji exe; porządne
+wyjście do menu po rozłączeniu.
+
+**Gotowe, gdy:** przez godzinę gry nie da się żadną drogą z listy zapisać, wczytać, zapauzować ani użyć cheatu.
+
+## Etap 2. Fundament serwera
+
+- szyfrowanie połączenia ze sprawdzoną biblioteką (bez własnej kryptografii) i sprawdzanie tożsamości serwera;
+- konta: rejestracja, logowanie, hasła przechowywane tylko jako wolne, solone skróty; bany;
+- baza danych: SQLite wbudowana i opcjonalnie MySQL, zapytania asynchroniczne (wzór: G3MP);
+- stan gracza na serwerze zapisywany cyklicznie i przy wyjściu, odporny na awarię; transakcje przy wymianie,
+  żeby nie dało się powielić przedmiotu;
+- limity na adres i na typ wiadomości, dziennik podejrzanych zdarzeń;
+- wymiary, testy ze złośliwymi wiadomościami (fuzzing).
+
+**Gotowe, gdy:** po restarcie i po zabiciu procesu serwera postać wraca z poprawnym stanem.
+
+## Etap 3. Postacie autorytatywne (po 0.3 i 0.4)
+
+Kolejność:
+
+1. **Ruch:** limity prędkości, przyspieszenia, skoku i wysokości według zegara serwera, z tolerancją na lagi;
+   wiadomość korygująca; teleport tylko z serwera.
+2. **Zdrowie, stamina, głód, pragnienie, śmierć i odrodzenie:** liczy serwer; lokalne obrażenia i regeneracja gry
+   wyłączone albo nadpisywane.
+3. **Ekwipunek i wyposażenie:** każda operacja to prośba; serwer sprawdza posiadanie, liczbę, wagę i odległość.
+4. **Wygląd:** serwer przechowuje wygląd i rozsyła go (dziś postać jest kopią lokalnego gracza), płeć, ubrania,
+   przedmiot w ręce.
+5. **Uzgadnianie:** klient regularnie nadaje grze stan serwera, także po lokalnej zmianie w pamięci.
+
+**Proponowana decyzja:** ekwipunek i pasek postaci zrobić w **RmlUi**, a ekwipunek gry zablokować. Okno zasilane tylko
+przez serwer łatwiej utrzymać autorytatywnym niż przechwytywać każdą ścieżkę oryginalnego (261+ wywołań postaci).
+Koszt: trzeba zbudować własny interfejs i przenieść ikony.
+
+**Gotowe, gdy:** wiersze o zdrowiu, przedmiotach, speedhacku i teleporcie z tabeli wyżej przechodzą próbę
+w prawdziwym Cheat Engine na lokalnym serwerze testowym.
+
+## Etap 4. Interfejs RmlUi (po 0.5; równolegle z 2 i 3)
+
+- rysowanie w DirectX 12, przechwytywanie myszy i klawiatury, polskie znaki, skalowanie;
+- model danych z `setUIData`, zdarzenia `data-action`, pliki z lokalnej pamięci;
+- okno błędów dokumentu dla autora serwera i przeładowanie bez restartu gry;
+- czat, nicki nad głowami, ukrywanie elementów interfejsu gry;
+- `bindKey`, blokada sterowania.
+
+**Gotowe, gdy:** logowanie, czat i ekwipunek przykładowego trybu działają tylko przez RmlUi.
+
+## Etap 5. Świat i interakcje (po 3)
+
+- leżące przedmioty i pojemniki należące do serwera;
+- zbieranie: drzewa, kamienie i rośliny jako węzły serwera z odnawianiem;
+- rzemiosło według receptur z etapu 0.4, z czasem liczonym przez serwer;
+- handel i pieniądze;
+- wspólny czas i pogoda z serwera;
+- później: budowanie, wierzchowce, NPC i zwierzęta **sterowane przez serwer** (nie przez któregoś z graczy;
+  serwer bez gry potrzebuje własnej, prostej AI).
+
+## Etap 6. Walka i animacje (po 3)
+
+- trafienie to prośba; serwer sprawdza broń, tempo, odległość, kierunek, żywotność celu i liczy obrażenia
+  oraz pancerz;
+- pozycje celu z krótkiej historii, żeby uczciwy gracz z lagiem nie tracił trafień (z limitem);
+- blok, atak wręcz, potem łuk (tor strzały sprawdza serwer);
+- animacje: płynne przejścia, ruch w bok, kucanie, skok, wyjmowanie, atak, blok, śmierć.
+
+## Etap 7. API Lua dla twórców (rośnie razem z etapami 2–6)
+
+Każda funkcja wchodzi z testem i opisem w dokumentacji.
+
+- gracze: dane, teleport, zamrożenie, wymiar, wygląd, zdrowie i potrzeby;
+- ekwipunek: definicje przedmiotów, dawanie, zabieranie, zdarzenia przed i po operacji (z możliwością anulowania);
+- świat: leżące przedmioty, pojemniki, obiekty, strefy, 3D teksty, czas i pogoda;
+- platforma: eksporty i `include`, ustawienia, baza danych, pliki, `fetchRemote`, `await`, uprawnienia i konsola
+  (dużo wzorów w G3MP);
+- narzędzia: definicje dla LuaLS, generator nowego zasobu, restart bez wyłączania serwera, błędy i wolne funkcje.
+
+## Etap 8. Przykładowy tryb: „Osada”
+
+Mały, ale kompletny; służy też jako szablon:
+
+logowanie i tworzenie postaci → pojawienie się w świecie → zbieranie → rzemiosło → handel i pieniądze →
+walka graczy → śmierć i odrodzenie → czat → administrator (wyrzucenie, ban, teleport) → zapis w bazie.
+
+**Test odbioru:**
+
+1. tabela Cheat Engine, każdy wiersz wykonany i opisany;
+2. **złośliwy bot** w testach automatycznych: fałszywe i powtórzone prośby, cudze ID, ujemne liczby, zalew,
+   wyścigi przy wymianie i wyrzucaniu (powielanie przedmiotów);
+3. dwie prawdziwe gry na dwóch komputerach i kontach, przez internet.
+
+## Etap 9. Otwarcie dla twórców serwerów
+
+- launcher z oknem: lista serwerów, status, aktualizacje klienta z podpisem i sumami kontrolnymi;
+- paczka serwera dla Windows i Linuksa;
+- dokumentacja: instalacja, konfiguracja, pierwszy zasób, API, interfejs, bezpieczeństwo;
+- logi, metryki, raporty awarii;
+- testy obciążenia botami i limit graczy podany **z pomiarów**.
+
+**Wersja dla twórców** = etapy 0–4 i 7 (w zakresie ruchu, postaci, ekwipunku i UI), przykładowy tryb w okrojonej
+wersji i paczka z dokumentacją. Etapy 5 i 6 można dokładać potem, ale pełne „Osada” wymaga ich w podstawowym zakresie.
+
+## Kolejność
+
+```
+0.1 ─┬─ 1 ─┐
+0.2 ─┘     │
+0.3, 0.4 ──┼─ 3 ─┬─ 5 ─┬─ 8 ─ 9
+2 ─────────┘     └─ 6 ─┘
+0.5 ─── 4 ─────────────┘
+7: razem z 2–6
+```
+
+## Zasady na każdym etapie
+
+- Nic od klienta nie jest zaufane. Nowa wiadomość = walidacja, limit i test z fałszywymi danymi.
+- Gdy blokada w grze zawodzi, klient się nie łączy.
+- „Działa” oznacza sprawdzone: test automatyczny, a dla gry próba w grze. Reszta jest opisana jako niesprawdzona.
+- Przed próbami, które mogą zmienić grę, robimy kopię zapisów.
+
+## Największe ryzyka
+
+1. **Przechwytywanie Blueprintów (0.1):** bez niezawodnego blokowania nie da się uczciwie wyłączyć systemów gry.
+2. **Zmiany stanu poza znanymi wywołaniami:** zabezpiecza przed tym zasada, że liczy się tylko stan serwera; błąd
+   przechwytywania psuje wtedy obraz u gracza, a nie dane serwera.
+3. **RmlUi w DirectX 12 z XeFG (0.5).**
+4. **Aktualizacje gry:** mogą wymagać poprawek klienta; serwer przypina obsługiwaną wersję.
+5. **Brak świata po stronie serwera:** ogranicza sprawdzanie ruchu i widoczności oraz oznacza własną AI dla NPC.
+6. **Testy dwóch graczy:** potrzebny drugi komputer, konto i kopia gry.

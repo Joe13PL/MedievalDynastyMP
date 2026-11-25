@@ -19,6 +19,7 @@ namespace mdmp {
 struct ServerConfig {
     std::string name = "MDMP server";
     std::string bind;                  // empty = every address
+    std::string map = "valley";        // the map every player is taken to: a name from kMaps (shared/protocol.h)
     uint16_t port = 7777;              // 0 = any free port (tests)
     int maxPlayers = 100;
     int tickRate = 30;                 // snapshots per second

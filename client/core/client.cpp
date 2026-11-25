@@ -169,6 +169,7 @@ void Client::Handle(const uint8_t* data, size_t size) {
         e.id = r.U16();
         r.U16();
         e.text = CleanText(r.Str(200));
+        e.map = r.Str(kMaxMapName);
         if (!r.Done()) return;
         joined_ = true;
         Push(std::move(e));

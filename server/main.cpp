@@ -44,6 +44,16 @@ bool LoadSettings(const std::string& path, Settings* s) {
         const long n = std::strtol(value.c_str(), nullptr, 10);
         if (key == "name") s->server.name = value;
         else if (key == "bind") s->server.bind = value;
+        else if (key == "map") {
+            while (!value.empty() && value.back() == ' ') value.pop_back();
+            if (mdmp::FindMap(value)) s->server.map = value;
+            else {
+                std::string known;
+                for (const auto& map : mdmp::kMaps) known += std::string(known.empty() ? "" : ", ") + map.name;
+                std::printf("%s:%d: unknown map '%s' (choose one of: %s); using '%s'\n", path.c_str(), number, value.c_str(),
+                            known.c_str(), s->server.map.c_str());
+            }
+        }
         else if (key == "port" && n >= 1 && n <= 65535) s->server.port = static_cast<uint16_t>(n);
         else if (key == "max_players") s->server.maxPlayers = static_cast<int>(n);
         else if (key == "tick_rate") s->server.tickRate = static_cast<int>(n);
@@ -95,7 +105,8 @@ int main(int argc, char** argv) {
     }
     mdmp::LuaHost lua(server, log);
     const int started = lua.StartAll(settings.resources);
-    log("'" + server.Config().name + "' on UDP " + std::to_string(server.Port()) + ", " + std::to_string(started) + " resource(s). Type 'help'.");
+    log("'" + server.Config().name + "' on UDP " + std::to_string(server.Port()) + ", map " + server.Config().map + ", " +
+        std::to_string(started) + " resource(s). Type 'help'.");
 
     std::mutex inputMutex;
     std::deque<std::string> input;
