@@ -433,6 +433,13 @@ public:
 
 public:
 	RenderInterface_DX12(void* p_window_handle, const Backend::RmlRendererSettings& settings);
+	// MDMP: host mode. Draws with a device and a direct queue of somebody else's, into textures of its own instead of a
+	// swapchain's buffers, cleared to fully transparent, and presents nothing: after EndFrame() the host reads the frame
+	// (premultiplied alpha, R8G8B8A8, in the COMMON state) from Get_HostOutput(). SetViewport() must be called first.
+	RenderInterface_DX12(ID3D12Device* p_host_device, ID3D12CommandQueue* p_host_queue, const Backend::RmlRendererSettings& settings);
+	ID3D12Resource* Get_HostOutput() const { return m_p_host_output; }
+	// MDMP: host mode, when the host starts to show its frames with another queue of the same device
+	void Set_HostQueue(ID3D12CommandQueue* p_host_queue) noexcept;
 	~RenderInterface_DX12();
 
 	// Returns true if the renderer was successfully constructed.
@@ -511,6 +518,11 @@ public:
 
 private:
 	void Initialize_Device() noexcept;
+	// MDMP: what both constructors do; with a window, or with a host's device and queue
+	void Initialize_Renderer(ID3D12Device* p_host_device, ID3D12CommandQueue* p_host_queue) noexcept;
+	void Create_Resource_HostTargets() noexcept;
+	bool m_is_host{};
+	ID3D12Resource* m_p_host_output{};
 	void Initialize_Adapter() noexcept;
 	void Initialize_DebugLayer() noexcept;
 

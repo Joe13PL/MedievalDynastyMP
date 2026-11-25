@@ -830,13 +830,36 @@ RenderInterface_DX12::RenderInterface_DX12(void* p_window_handle, const Backend:
 	m_p_user_rtv_present{}, m_p_user_dsv_present{}, m_p_window_handle{}, m_p_fence_event{}, m_p_fence_event_screenshot{}, m_fence_value{},
 	m_fence_screenshot_value{}, m_precompiled_fullscreen_quad_geometry{}
 {
+	m_p_window_handle = static_cast<HWND>(p_window_handle);
+	Initialize_Renderer(nullptr, nullptr);
+}
+
+// MDMP: host mode
+RenderInterface_DX12::RenderInterface_DX12(ID3D12Device* p_host_device, ID3D12CommandQueue* p_host_queue,
+	const Backend::RmlRendererSettings& settings) :
+	m_is_use_vsync{settings.vsync}, m_is_use_tearing{}, m_is_scissor_was_set{}, m_is_stencil_enabled{}, m_is_stencil_equal{}, m_is_use_msaa{true},
+	m_msaa_sample_count{settings.msaa_sample_count}, m_user_framebuffer_index{}, m_width{}, m_height{}, m_current_clip_operation{-1},
+	m_active_program_id{}, m_size_descriptor_heap_render_target_view{}, m_size_descriptor_heap_shaders{}, m_current_back_buffer_index{},
+	m_stencil_ref_value{}, m_p_device{}, m_p_command_queue{}, m_p_copy_queue{}, m_p_swapchain{}, m_p_command_graphics_list{},
+	m_p_command_graphics_list_screenshot{}, m_p_command_allocator_screenshot{}, m_p_descriptor_heap_render_target_view{},
+	m_p_descriptor_heap_render_target_view_for_texture_manager{}, m_p_descriptor_heap_depth_stencil_view_for_texture_manager{},
+	m_p_descriptor_heap_shaders{}, m_p_descriptor_heap_depthstencil{}, m_p_depthstencil_resource{}, m_p_backbuffer_fence{}, m_p_fence_screenshot{},
+	m_p_adapter{}, m_p_copy_allocator{}, m_p_copy_command_list{}, m_p_allocator{}, m_p_offset_allocator_for_descriptor_heap_shaders{},
+	m_p_user_rtv_present{}, m_p_user_dsv_present{}, m_p_window_handle{}, m_p_fence_event{}, m_p_fence_event_screenshot{}, m_fence_value{},
+	m_fence_screenshot_value{}, m_precompiled_fullscreen_quad_geometry{}
+{
+	m_is_host = true;
+	m_is_use_vsync = false;
+	if (p_host_device && p_host_queue)
+		Initialize_Renderer(p_host_device, p_host_queue);
+}
+
+void RenderInterface_DX12::Initialize_Renderer(ID3D12Device* p_host_device, ID3D12CommandQueue* p_host_queue) noexcept
+{
 	static_assert(RenderInterface_DX12::NumPrograms == static_cast<size_t>(ProgramId::Count),
 		"Please adjust the NumPrograms constant for consistency with the number of program IDs.");
 
 	RMLUI_ZoneScopedN("DirectX 12 - Constructor (non user)");
-	RMLUI_ASSERTMSG(p_window_handle, "you can't pass an empty window handle! (also it must be castable to HWND)");
-
-	m_p_window_handle = static_cast<HWND>(p_window_handle);
 
 	std::memset(m_pipelines, 0, sizeof(m_pipelines));
 	std::memset(m_root_signatures, 0, sizeof(m_root_signatures));
@@ -850,9 +873,30 @@ RenderInterface_DX12::RenderInterface_DX12(void* p_window_handle, const Backend:
 
 	RMLUI_ZoneScopedN("DirectX 12 - Initialize");
 
-	Initialize_DebugLayer();
-	Initialize_Adapter();
-	Initialize_Device();
+	if (m_is_host)
+	{
+		// MDMP: the host's device; the memory allocator also wants the adapter it runs on
+		m_p_device = p_host_device;
+		m_p_device->AddRef();
+		IDXGIFactory4* p_factory{};
+		if (SUCCEEDED(CreateDXGIFactory2(0, IID_PPV_ARGS(&p_factory))))
+		{
+			p_factory->EnumAdapterByLuid(m_p_device->GetAdapterLuid(), IID_PPV_ARGS(&m_p_adapter));
+			p_factory->Release();
+		}
+		if (!m_p_adapter)
+		{
+			m_p_device->Release();
+			m_p_device = nullptr;  // operator bool: not made
+			return;
+		}
+	}
+	else
+	{
+		Initialize_DebugLayer();
+		Initialize_Adapter();
+		Initialize_Device();
+	}
 
 	unsigned char max_msaa_supported_sample_count = GetMSAASupportedSampleCount(64);
 
@@ -871,7 +915,13 @@ RenderInterface_DX12::RenderInterface_DX12(void* p_window_handle, const Backend:
 	Rml::Log::Message(Rml::Log::LT_INFO, "[DirectX-12] MSAA: %s", m_is_use_msaa ? "supported and enabled" : "Not supported by hardware and disabled");
 #endif
 
-	m_p_command_queue = Create_CommandQueue(D3D12_COMMAND_LIST_TYPE_DIRECT);
+	if (m_is_host)  // MDMP: the host's queue, so that this work and the host's stay in order
+	{
+		m_p_command_queue = p_host_queue;
+		m_p_command_queue->AddRef();
+	}
+	else
+		m_p_command_queue = Create_CommandQueue(D3D12_COMMAND_LIST_TYPE_DIRECT);
 	m_p_copy_queue = Create_CommandQueue(D3D12_COMMAND_LIST_TYPE_COPY);
 
 	RMLUI_ASSERTMSG(m_p_command_queue, "must create command queue!");
@@ -881,7 +931,14 @@ RenderInterface_DX12::RenderInterface_DX12(void* p_window_handle, const Backend:
 	m_p_copy_queue->SetName(TEXT("Copy Queue (for texture manager)"));
 #endif
 
-	Initialize_Swapchain(0, 0);
+	if (!m_is_host)  // MDMP
+		Initialize_Swapchain(0, 0);
+	else
+	{
+		// MDMP: Initialize_Swapchain also sets the samples the pipelines and layers are made with
+		m_desc_sample.Count = m_msaa_sample_count;
+		m_desc_sample.Quality = 0;
+	}
 
 	m_p_descriptor_heap_render_target_view = Create_Resource_DescriptorHeap(D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
 		D3D12_DESCRIPTOR_HEAP_FLAGS::D3D12_DESCRIPTOR_HEAP_FLAG_NONE, RMLUI_RENDER_BACKEND_FIELD_SWAPCHAIN_BACKBUFFER_COUNT);
@@ -1356,7 +1413,10 @@ void RenderInterface_DX12::EndFrame()
 		UINT sync_interval = m_is_use_vsync ? 1 : 0;
 		UINT present_flags = (m_is_use_tearing && !m_is_use_vsync) ? DXGI_PRESENT_ALLOW_TEARING : 0;
 
-		RMLUI_DX_VERIFY_MSG(m_p_swapchain->Present(sync_interval, present_flags), "failed to Present");
+		if (!m_is_host)  // MDMP: the host shows its own frames
+			RMLUI_DX_VERIFY_MSG(m_p_swapchain->Present(sync_interval, present_flags), "failed to Present");
+		else
+			m_p_host_output = p_resource_backbuffer;
 
 		auto fence_value = Signal(m_current_back_buffer_index);
 
@@ -1367,7 +1427,8 @@ void RenderInterface_DX12::EndFrame()
 
 		m_constant_buffer_count_per_frame[m_current_back_buffer_index] = 0;
 
-		m_current_back_buffer_index = (uint32_t)m_p_swapchain->GetCurrentBackBufferIndex();
+		m_current_back_buffer_index = m_is_host ? (m_current_back_buffer_index + 1) % RMLUI_RENDER_BACKEND_FIELD_SWAPCHAIN_BACKBUFFER_COUNT
+												: (uint32_t)m_p_swapchain->GetCurrentBackBufferIndex();  // MDMP
 
 		WaitForFenceValue(m_current_back_buffer_index);
 		Update_PendingForDeletion_Geometry();
@@ -1402,7 +1463,8 @@ void RenderInterface_DX12::Clear()
 	m_p_command_graphics_list->ClearDepthStencilView(m_p_descriptor_heap_depthstencil->GetCPUDescriptorHandleForHeapStart(),
 		D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL, 1.0f, 0, 0, nullptr);
 
-	m_p_command_graphics_list->ClearRenderTargetView(rtv, clear_color, 0, nullptr);
+	constexpr FLOAT clear_color_host[] = {0.0f, 0.0f, 0.0f, 0.0f};  // MDMP
+	m_p_command_graphics_list->ClearRenderTargetView(rtv, m_is_host ? clear_color_host : clear_color, 0, nullptr);
 
 	auto& p_current_rtv = m_manager_render_layer.GetTopLayer().Get_DescriptorResourceView();
 	//	auto& p_current_dsv = m_manager_render_layer.GetTopLayer().Get_SharedDepthStencilTexture()->Get_DescriptorResourceView();
@@ -1450,6 +1512,15 @@ void RenderInterface_DX12::SetViewport(int viewport_width, int viewport_height)
 
 			m_current_back_buffer_index = m_p_swapchain->GetCurrentBackBufferIndex();
 
+			Create_Resources_DependentOnSize();
+			Create_Resource_DepthStencil();
+		}
+		else if (m_is_host)  // MDMP: the same, with our own textures
+		{
+			Destroy_Resources_DependentOnSize();
+			for (int i = 0; i < RMLUI_RENDER_BACKEND_FIELD_SWAPCHAIN_BACKBUFFER_COUNT; ++i)
+				m_backbuffers_fence_values[i] = m_backbuffers_fence_values[m_current_back_buffer_index];
+			m_p_host_output = nullptr;
 			Create_Resources_DependentOnSize();
 			Create_Resource_DepthStencil();
 		}
@@ -4342,7 +4413,7 @@ void RenderInterface_DX12::ReleaseShader(Rml::CompiledShaderHandle effect_handle
 bool RenderInterface_DX12::IsSwapchainValid() noexcept
 {
 	RMLUI_ZoneScopedN("DirectX 12 - IsSwapchainValid");
-	return (m_p_swapchain != nullptr);
+	return m_is_host || (m_p_swapchain != nullptr);  // MDMP
 }
 
 void RenderInterface_DX12::RecreateSwapchain() noexcept
@@ -5126,8 +5197,55 @@ ID3D12GraphicsCommandList* RenderInterface_DX12::Create_CommandList(ID3D12Comman
 	return p_result;
 }
 
+// MDMP: see the header
+void RenderInterface_DX12::Set_HostQueue(ID3D12CommandQueue* p_host_queue) noexcept
+{
+	if (!m_is_host || !p_host_queue || p_host_queue == m_p_command_queue)
+		return;
+	Flush();  // everything given to the old queue is done
+	p_host_queue->AddRef();
+	m_p_command_queue->Release();
+	m_p_command_queue = p_host_queue;
+}
+
+// MDMP: what stands for the swapchain's buffers in host mode
+void RenderInterface_DX12::Create_Resource_HostTargets() noexcept
+{
+	D3D12_HEAP_PROPERTIES heap{};
+	heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+	D3D12_RESOURCE_DESC desc{};
+	desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+	desc.Width = static_cast<UINT64>(m_width > 0 ? m_width : 1);
+	desc.Height = static_cast<UINT>(m_height > 0 ? m_height : 1);
+	desc.DepthOrArraySize = 1;
+	desc.MipLevels = 1;
+	desc.Format = RMLUI_RENDER_BACKEND_FIELD_COLOR_TEXTURE_FORMAT;
+	desc.SampleDesc.Count = 1;
+	desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+	D3D12_CLEAR_VALUE clear{};
+	clear.Format = desc.Format;  // all four zero: transparent
+
+	const UINT size = m_p_device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+	D3D12_CPU_DESCRIPTOR_HANDLE view(m_p_descriptor_heap_render_target_view->GetCPUDescriptorHandleForHeapStart());
+	for (int i = 0; i < RMLUI_RENDER_BACKEND_FIELD_SWAPCHAIN_BACKBUFFER_COUNT; ++i)
+	{
+		ID3D12Resource* p_texture{};
+		m_p_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_PRESENT, &clear,
+			IID_PPV_ARGS(&p_texture));
+		if (p_texture)
+			m_p_device->CreateRenderTargetView(p_texture, nullptr, view);
+		m_backbuffers_resources[i] = p_texture;
+		view.ptr += size;
+	}
+}
+
 void RenderInterface_DX12::Create_Resource_RenderTargetViews()
 {
+	if (m_is_host)  // MDMP
+	{
+		Create_Resource_HostTargets();
+		return;
+	}
 	RMLUI_ZoneScopedN("DirectX 12 - Create_Resource_RenderTargetViews");
 	RMLUI_ASSERTMSG(m_p_device, "early calling you have to initialize device first!");
 	RMLUI_ASSERTMSG(m_p_swapchain, "early calling you have to initialize swapchain first!");

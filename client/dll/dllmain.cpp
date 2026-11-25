@@ -1,12 +1,13 @@
 // mdmp_client.dll, loaded into the game by the launcher.
 // It sends the local player's position to the server, shows the other players as avatars, and applies the multiplayer rules
-// to the game (no saving or loading, client/game/game_rules.h). The interface is
-// not drawn yet: UI commands are only written into client.log.
+// to the game (no saving or loading, client/game/game_rules.h). The server's windows are drawn on the game's frames
+// (client/game/game_ui.h).
 //
 // Once the game has been in a multiplayer world, the DLL stays until the game is closed and keeps the rules in place,
 // also without a server: nothing of that world may end up in the player's own saves.
 //
-// Two threads: ours does the network; everything that touches the game runs on the game thread (client/game/game_thread).
+// Three threads: ours does the network; everything that touches the game runs on the game thread
+// (client/game/game_thread); RmlUi runs on the thread that shows the frames.
 #include <windows.h>
 
 #include <atomic>
@@ -23,6 +24,9 @@
 #include "../game/avatars.h"
 #include "../game/game_rules.h"
 #include "../game/game_thread.h"
+#include "../game/game_ui.h"
+#include "../game/overlay.h"
+#include "../game/present_hook.h"
 #include "../game/unreal.h"
 
 namespace {
@@ -213,7 +217,14 @@ private:
 // Finds the game's structures, then hands all game access to the game thread. Runs on our thread.
 class GameLink {
 public:
-    GameLink(Shared& shared, LogFile& log) : shared_(shared), log_(log) {}
+    GameLink(Shared& shared, LogFile& log)
+        : shared_(shared),
+          log_(log),
+          windows_([&log](const std::string& line) { log.Line(line); }),
+          overlay_(windows_, "UnrealWindow", [&log](const std::string& line) { log.Line(line); }) {}
+
+    // The server's windows on the game's frames (client/game/game_ui.h).
+    mdmp::game::GameUi& Windows() { return windows_; }
 
     void Tick() {
         if (side_) {
@@ -240,6 +251,19 @@ public:
             return Report("the game window is not there yet");
         }
         log_.Line("running on the game thread " + std::to_string(thread_.ThreadId()));
+        if (std::string why2; !display_.Install(&overlay_, &why2)) log_.Line("the game's frames cannot be watched: " + why2);
+    }
+
+    // What the game shows its frames with, into the log: needed before anything can be drawn there.
+    void LogDisplay() {
+        if (!display_.Installed()) return;
+        for (const std::string& line : display_.TakeNews()) log_.Line(line);
+        const ULONGLONG now = GetTickCount64();
+        if (!watchStarted_) watchStarted_ = now;
+        if (now - lastSummary_ < (now - watchStarted_ < 180000 ? 10000u : 60000u)) return;
+        lastSummary_ = now;
+        for (const std::string& line : display_.Summary()) log_.Line(line);
+        if (windows_.Painted()) log_.Line("windows: on " + std::to_string(windows_.Painted()) + " frames so far");
     }
 
     bool Latched() const { return side_ && side_->latched_; }
@@ -267,7 +291,9 @@ public:
         }
         if (!side_->removed_) log_.Line("the game thread did not answer: avatars may stay until the next map load");
         // hooks that were not taken out point into this DLL: then it has to stay
-        const bool hooksGone = side_->removed_ && side_->hooksGone_;
+        const bool displayGone = display_.Remove();
+        if (displayGone) overlay_.Release();
+        const bool hooksGone = side_->removed_ && side_->hooksGone_ && displayGone;
         if (thread_.Remove() && hooksGone) return Stopped::Unloadable;
         side_.release();  // the window procedure may still call it
         return Stopped::MustStay;
@@ -284,8 +310,11 @@ private:
     std::unique_ptr<GameSide> side_;
     Shared& shared_;
     LogFile& log_;
+    mdmp::game::GameUi windows_;
+    mdmp::game::Overlay overlay_;
+    mdmp::game::PresentHook display_;  // last: it goes first, and with it the calls to the overlay
     bool attached_ = false, canSpawn_ = false;
-    ULONGLONG nextTry_ = 0;
+    ULONGLONG nextTry_ = 0, watchStarted_ = 0, lastSummary_ = 0;
     std::string lastReport_;
 };
 
@@ -435,6 +464,7 @@ void Session() {
         }
         client.Poll(1);
         game.Tick();
+        game.LogDisplay();
         sender.Tick(client, shared, log);
 #ifdef MDMP_RESEARCH
         hookFile.Tick(shared, log);
@@ -460,13 +490,18 @@ void Session() {
                 shared.remotes.erase(e.id);
                 break;
             }
-            case Type::AssetsReady:
+            case Type::AssetsReady: {
                 log.Line("interface files ready: " + std::to_string(client.Files().size()) + " files, " +
                          std::to_string(client.DownloadedBytes()) + " bytes downloaded");
+                std::map<std::string, std::filesystem::path> files;
+                for (const auto& [path, file] : client.Files())
+                    if (const auto where = client.AssetFile(path); !where.empty()) files[path] = where;
+                game.Windows().SetFiles(std::move(files));
                 break;
-            case Type::UiShow: log.Line("UI show (not drawn yet): " + e.doc); break;
-            case Type::UiHide: log.Line("UI hide: " + e.doc); break;
-            case Type::UiData: log.Line("UI data: " + e.doc); break;
+            }
+            case Type::UiShow: game.Windows().Show(e.doc, e.path, e.modal, e.data); break;
+            case Type::UiHide: game.Windows().Hide(e.doc); break;
+            case Type::UiData: game.Windows().SetData(e.doc, e.data); break;
             case Type::Error: log.Line("error: " + e.text); break;
             case Type::Snapshot: {
                 std::lock_guard<std::mutex> lock(shared.mutex);
@@ -475,6 +510,11 @@ void Session() {
                 break;
             }
             }
+        }
+        // what was clicked in the windows (the values are not logged: they may be a password)
+        for (const auto& action : game.Windows().TakeActions()) {
+            log.Line("windows: " + action.doc + ": " + action.action);
+            client.UiEvent(action.doc, action.action, action.values);
         }
         if (const std::string failure = game.Failure(); !failureSeen && !failure.empty()) {
             failureSeen = true;
@@ -485,6 +525,7 @@ void Session() {
         }
         if (client.Closed() && !closedSeen) {
             closedSeen = true;
+            game.Windows().HideAll();  // without a server its windows mean nothing
             {
                 std::lock_guard<std::mutex> lock(shared.mutex);
                 shared.joinWorld = false;
