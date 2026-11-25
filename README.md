@@ -17,7 +17,7 @@ Wbudowany co-op gry **nie jest używany**.
 | Serwer dedykowany (gracze, czat, przekazywanie pozycji) | działa w testach |
 | Szyfrowanie połączeń, rozpoznawanie serwera po kluczu, limity | działa w testach, także przy 20% strat i z wrogimi datagramami; sprawdzone też w prawdziwej grze na jednym komputerze; **przez internet niesprawdzone** |
 | Lua na serwerze | piaskownica z limitami, zasoby z zależnościami, gamemode, eksporty, ustawienia, własne zdarzenia i weta, `async`, JSON, pliki; sprawdzone w testach ([opis](docs/lua.md)). Funkcji dotyczących świata gry jeszcze nie ma |
-| Konta, bany, uprawnienia, baza SQLite dla skryptów | działają w testach, także po zabiciu procesu w trakcie zapisu; przykład: zasób `login`. Okno logowania w grze pojawi się dopiero z RmlUi (M6); dziś loguje się tylko bot. MySQL: etap M14 |
+| Konta, bany, uprawnienia, baza SQLite dla skryptów | działają w testach, także po zabiciu procesu w trakcie zapisu; przykład: zasób `login`. Okno logowania w grze pojawi się dopiero z RmlUi (M6); dziś zalogować się można botem albo podglądem okien. MySQL: etap M14 |
 | Pobieranie plików UI przez ENet, cache z sumami SHA-256 | działa w testach |
 | Sterowanie UI z serwera i zdarzenia od gracza | protokół działa w testach |
 | Launcher (konsolowy) | start przez Steam i ładowanie DLL sprawdzone z prawdziwą grą |
@@ -30,7 +30,8 @@ Wbudowany co-op gry **nie jest używany**.
 | Wpływ postaci innych graczy na zapisy gry | **niesprawdzony** (zapis z postacią w świecie i jego wczytanie) |
 | Zapis i wczytywanie w multiplayerze | zablokowane **do zamknięcia gry**, także po utracie serwera; blokady są pilnowane i nakładane ponownie, gdy gra załaduje menu od nowa; przyciski usunięte z menu pod `Esc` (prawdziwy autozapis niesprawdzony) |
 | Automatyczne wejście do świata po połączeniu | działa: nowa gra na mapie z `server.cfg` (Valley i Oxbow sprawdzone, Backwood nie), bez filmów z logo i intro (`--no-autojoin` wyłącza) |
-| Rysowanie RmlUi w grze | brak |
+| Okna RmlUi w DirectX 12, **poza grą** | działają w programie podglądu `mdmp_ui_preview` (także jako gracz prawdziwego serwera) i w testach: dane z serwera, kliknięcia i formularze, polskie znaki, zmiana rozmiaru ([opis](docs/ui.md)) |
+| Rysowanie RmlUi w grze | brak (etapy S3b i M6) |
 | Synchronizacja animacji, walki, ekwipunku, świata | brak |
 
 Nie sprawdzono: serwera pod Linuksem, połączeń przez internet i większej liczby graczy (obciążenia).
@@ -48,6 +49,7 @@ Skrypt kompiluje, uruchamia testy i składa paczki:
 - `dist\server\`: `mdmp_server.exe`, `server.cfg`, `resources\`; przy pierwszym starcie powstaje `identity\` (klucz serwera:
   zachowaj przy aktualizacji i nikomu nie udostępniaj `server.key`)
 - `dist\client\`: `mdmp_launcher.exe`, `mdmp_client.dll`
+- `dist\tools\`: `mdmp_ui_preview.exe`, podgląd okien serwera bez gry ([jak](docs/ui.md#podgląd-bez-gry))
 
 ## Uruchamianie
 
@@ -130,10 +132,14 @@ DLL można wyładować bez zamykania gry zdarzeniem `Local\MDMP_Unload_<pid>`, t
 
 - [Plan prac](docs/roadmap.md)
 - [Lua i interfejs](docs/lua.md)
+- [Okna serwera (RmlUi) i podgląd](docs/ui.md)
 - [Protokół](docs/protocol.md)
 - [Bezpieczeństwo](docs/security.md)
 
 ## Biblioteki
 
 W `third_party/`: ENet (zpl-c/enet 2.7.0, MIT, z jedną zmianą dla szyfrowania), Lua 5.5.1 (MIT), Mbed TLS 4.1.2 LTS
-(Apache-2.0), SQLite 3.54.1 (domena publiczna) i Argon2 20190702 (CC0 / Apache-2.0).
+(Apache-2.0), SQLite 3.54.1 (domena publiczna), Argon2 20190702 (CC0 / Apache-2.0), RmlUi 6.3 (MIT) i FreeType 2.14.3
+(licencja FreeType, FTL; jej tekstu `docs/FTL.TXT` [jeszcze brakuje](third_party/freetype/MDMP.md)).
+
+Portions of this software are copyright © 2026 The FreeType Project (www.freetype.org). All rights reserved.

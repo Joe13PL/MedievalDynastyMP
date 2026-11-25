@@ -291,6 +291,20 @@ osoby blokowało logowanie właścicielowi.
 
 **Jeszcze nie ma:** MySQL/MariaDB (M14), zmiany i odzyskiwania hasła, weta przy wejściu na serwer (M4).
 
+### S3a: okna RmlUi poza grą (2026-11-25)
+
+- RmlUi 6.3 i FreeType 2.14.3 w `third_party/`, renderer DirectX 12 z RmlUi.
+- [`client/ui/`](../client/ui/ui_runtime.h): okna serwera z danymi z `showUI`/`setUIData`, akcje `data-action`
+  z polami formularza, pliki tylko z listy serwera, podstawowy styl, czcionki z Windows i z serwera, obrazki przez
+  Windows. [Opis](ui.md).
+- `mdmp_ui_preview`: podgląd zasobu z własnymi danymi albo jako gracz prawdziwego serwera.
+- Sprawdzone: `test_ui` (bez ekranu, 220 sprawdzeń) oraz w oknie DirectX 12 ze zrzutami: `welcome` w kilku
+  rozmiarach, `login`, okno próbne z PNG z przezroczystością, listą, przewijaniem i polami; minimalizacja, powiększenie
+  i seria zmian rozmiaru; z lokalnym serwerem: pobranie plików, kliknięcia do Lua, nowe dane, rejestracja konta.
+  Mysz i pisanie w tych próbach wysyłał skrypt jako komunikaty okna, nie człowiek. Przeciągania krawędzi myszą
+  i skalowania ekranu innego niż 100% w oknie DirectX 12 **nie sprawdzono**.
+- **Dalej:** S3b, czyli rysowanie w grze (swapchain, w tym XeFG) i dzielenie myszy oraz klawiatury z grą.
+
 ## Etap 1. Tryb multiplayer w grze (po 0.1 i 0.2)
 
 Wyłączamy:

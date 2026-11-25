@@ -56,6 +56,20 @@ biblioteką ([`secure_transport.cpp`](../shared/secure_transport.cpp)); testy w
 - Silny atak zalewający z wielu prawdziwych adresów może zapełnić limity i utrudnić wejście innym.
 - Nie było niezależnego przeglądu tego kodu. Testy sprawdzają to, co opisują, na jednym komputerze.
 
+## Okna serwera po stronie klienta
+
+Dziś dotyczy to podglądu `mdmp_ui_preview` i testów; w grze okna jeszcze się nie rysują.
+
+- Okno czyta wyłącznie pliki z listy serwera. Nie otworzy pliku z dysku gracza ani adresu w internecie i nie wykonuje
+  żadnych skryptów. Dane z serwera są pokazywane jako tekst, nie jako kod okna (wyjątek, którego trzeba unikać:
+  [`data-rml`](ui.md#dane)).
+- Serwer może jednak przysłać **dowolny plik** o dozwolonym typie. Czcionki czyta FreeType, obrazki dekodery Windows,
+  a okna RmlUi. Błąd w którejś z tych bibliotek wrogi serwer mógłby wykorzystać przeciwko graczowi, więc
+  **łącz się z serwerami, którym ufasz**, i trzymaj biblioteki w aktualnych wersjach. Te trzy nie były przez nas
+  sprawdzane pod tym kątem (np. fuzzingiem).
+- Wrogie okno może też zawiesić albo wyłączyć klienta samym rozmiarem lub zagnieżdżeniem; limity są tylko na pliki,
+  dane i liczbę okien.
+
 ## Konta i hasła
 
 - Hasła są przechowywane tylko jako **Argon2id** (19 MiB, 2 przebiegi, osobna losowa sól). Liczy je osobny wątek.
@@ -80,3 +94,5 @@ biblioteką ([`secure_transport.cpp`](../shared/secure_transport.cpp)); testy w
 - `third_party/mbedtls`: bez zmian w kodzie; usunięte części niepotrzebne do budowy
   ([opis](../third_party/mbedtls/MDMP.md)). Wsparcie linii 4.1 LTS trwa do marca 2029. Poprawki bezpieczeństwa trzeba
   samemu przenosić z nowych wydań.
+- [`third_party/rmlui`](../third_party/rmlui/MDMP.md) i [`third_party/freetype`](../third_party/freetype/MDMP.md):
+  bez zmian w kodzie, skopiowane tylko potrzebne części.

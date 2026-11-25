@@ -1,0 +1,530 @@
+// The server's windows without a screen: the JSON they are given, RmlUi laying them out with the example resources,
+// clicks and typing, and what a window must never do. Drawing is replaced by a renderer that does nothing; the DirectX 12
+// one is checked with tools/ui_preview, which takes pictures of its window.
+#include <RmlUi/Core.h>
+
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "../client/ui/json.h"
+#include "../client/ui/ui_runtime.h"
+#ifdef MDMP_TEST_DX12
+#include "../client/ui/ui_dx12.h"
+#endif
+
+namespace fs = std::filesystem;
+using mdmp::ui::Action;
+using mdmp::ui::Json;
+using mdmp::ui::Runtime;
+
+namespace {
+
+int g_checks = 0, g_failures = 0;
+#define CHECK(x)                                                         \
+    do {                                                                 \
+        g_checks++;                                                      \
+        if (!(x)) {                                                      \
+            g_failures++;                                                \
+            std::printf("FAILED line %d: %s\n", __LINE__, #x);           \
+        }                                                                \
+    } while (0)
+
+class NoPicture final : public Rml::RenderInterface {
+public:
+    Rml::CompiledGeometryHandle CompileGeometry(Rml::Span<const Rml::Vertex>, Rml::Span<const int>) override { return 1; }
+    void RenderGeometry(Rml::CompiledGeometryHandle, Rml::Vector2f, Rml::TextureHandle) override { drawn++; }
+    void ReleaseGeometry(Rml::CompiledGeometryHandle) override {}
+    Rml::TextureHandle LoadTexture(Rml::Vector2i& size, const Rml::String& source) override {
+        pictures.push_back(source);
+        size = {1, 1};
+        return 1;
+    }
+    Rml::TextureHandle GenerateTexture(Rml::Span<const Rml::byte>, Rml::Vector2i) override { return 1; }
+    void ReleaseTexture(Rml::TextureHandle) override {}
+    void EnableScissorRegion(bool) override {}
+    void SetScissorRegion(Rml::Rectanglei) override {}
+    int drawn = 0;
+    std::vector<std::string> pictures;
+};
+
+// An interface with the files in memory, plus whatever was asked for and logged.
+struct Harness {
+    NoPicture render;
+    std::map<std::string, std::string> files;
+    std::vector<std::string> asked, log;
+    Runtime ui;
+
+    Harness() {
+        mdmp::ui::Settings settings;
+        settings.read = [this](const std::string& path, std::string* bytes) {
+            asked.push_back(path);
+            const auto found = files.find(path);
+            if (found == files.end()) return false;
+            *bytes = found->second;
+            return true;
+        };
+        settings.log = [this](const std::string& line) { log.push_back(line); };
+        std::string error;
+        CHECK(ui.Start(&render, std::move(settings), &error));
+        CHECK(ui.LoadSystemFonts());
+        ui.Resize(1280, 720, 1.0f);
+    }
+
+    void AddResource(const std::string& name) {
+        const fs::path folder = fs::path(MDMP_SOURCE_DIR) / "server" / "resources" / name;
+        for (const auto& entry : fs::recursive_directory_iterator(folder)) {
+            if (!entry.is_regular_file()) continue;
+            std::ifstream in(entry.path(), std::ios::binary);
+            files[name + "/" + entry.path().lexically_relative(folder).generic_string()] =
+                std::string(std::istreambuf_iterator<char>(in), {});
+        }
+    }
+
+    bool Show(const std::string& doc, const std::string& path, const std::string& data = "{}", bool modal = true) {
+        std::string error;
+        const bool ok = ui.Show(doc, path, modal, data, &error);
+        if (!ok) log.push_back("show: " + error);
+        return ok;
+    }
+
+    Rml::Element* Find(const std::string& doc, const std::string& selector) {
+        Rml::ElementDocument* document = ui.Document(doc);
+        return document ? document->QuerySelector(selector) : nullptr;
+    }
+    std::string Text(const std::string& doc, const std::string& selector) {
+        Rml::Element* element = Find(doc, selector);
+        return element ? element->GetInnerRML() : "<no element>";
+    }
+    int Count(const std::string& doc, const std::string& selector) {
+        Rml::ElementList found;
+        if (Rml::ElementDocument* document = ui.Document(doc)) document->QuerySelectorAll(found, selector);
+        return static_cast<int>(found.size());
+    }
+
+    // A real click: the pointer goes to the middle of the element, and RmlUi finds what lies there.
+    bool Click(const std::string& selector) {
+        Rml::Context* context = ui.InputContext();
+        if (!context) return false;
+        for (int i = 0; i < context->GetNumDocuments(); i++) {
+            Rml::Element* element = context->GetDocument(i)->QuerySelector(selector);
+            if (!element) continue;
+            ui.Update();
+            const Rml::Vector2f at = element->GetAbsoluteOffset(Rml::BoxArea::Border) + element->GetBox().GetSize(Rml::BoxArea::Border) * 0.5f;
+            context->ProcessMouseMove(static_cast<int>(at.x), static_cast<int>(at.y), 0);
+            context->ProcessMouseButtonDown(0, 0);
+            context->ProcessMouseButtonUp(0, 0);
+            ui.Update();
+            return true;
+        }
+        return false;
+    }
+    void Type(const std::string& text) {
+        if (Rml::Context* context = ui.InputContext()) context->ProcessTextInput(text);
+        ui.Update();
+    }
+    std::vector<Action> Actions() {
+        std::vector<Action> all;
+        Action one;
+        while (ui.TakeAction(&one)) all.push_back(one);
+        return all;
+    }
+    std::string Logged() const {
+        std::string all;
+        for (const auto& line : log) all += line + "\n";
+        return all;
+    }
+};
+
+std::string Value(const Action& action, const std::string& name) {
+    for (const auto& [key, value] : action.values)
+        if (key == name) return value;
+    return "<missing>";
+}
+
+bool Has(const Action& action, const std::string& name) { return Value(action, name) != "<missing>"; }
+
+std::string Window(const std::string& body, const std::string& head = "") {
+    return "<rml><head>" + head + "</head><body data-model=\"server\">" + body + "</body></rml>";
+}
+
+// ---------------------------------------------------------------- JSON
+
+void TestJson() {
+    Json value;
+    std::string error;
+    // (raw strings stay outside CHECK: the compiler's preprocessor cannot quote them)
+    const char* good = R"( {"a":1,"b":-2.5e1,"c":"x\n\u0105\ud83d\ude00","d":[true,false,null,{}],"e":""} )";
+    CHECK(mdmp::ui::ParseJson(good, &value, &error));
+    CHECK(value.type == Json::Type::Object && value.items.size() == 5);
+    if (value.items.size() == 5) {
+        CHECK(value.Find("a")->type == Json::Type::Integer && value.Find("a")->integer == 1);
+        CHECK(value.Find("b")->type == Json::Type::Number && value.Find("b")->number == -25.0);
+        CHECK(value.Find("c")->text == "x\n\xC4\x85\xF0\x9F\x98\x80");
+        CHECK(value.Find("d")->items.size() == 4 && value.Find("d")->items[3].type == Json::Type::Object);
+        CHECK(value.Find("z") == nullptr);
+    }
+    CHECK(mdmp::ui::ParseJson("9223372036854775807", &value, &error) && value.integer == 9223372036854775807);
+    CHECK(mdmp::ui::ParseJson("92233720368547758080", &value, &error) && value.type == Json::Type::Number);
+    for (const char* bad : {"", "{", "[1,]", "{\"a\":1,}", "{\"a\" 1}", "{a:1}", "01", "1.", ".5", "+1", "NaN", "Infinity", "1e999",
+                            "\"\\x\"", "\"\\ud800\"", "\"\\udc00\"", "\"a", "\"\x01\"", "[1] 2", "tru", "{\"a\":1,\"a\":2}"}) {
+        const bool refused = !mdmp::ui::ParseJson(bad, &value, &error);
+        CHECK(refused);
+        if (!refused) std::printf("  accepted: %s\n", bad);
+    }
+    const std::string deep = std::string(200, '[') + std::string(200, ']');
+    CHECK(!mdmp::ui::ParseJson(deep, &value, &error) && error.find("deep") != std::string::npos);
+    std::string many = "[";
+    for (int i = 0; i < 100001; i++) many += "1,";
+    many += "1]";
+    CHECK(!mdmp::ui::ParseJson(many, &value, &error) && error.find("too many") != std::string::npos);
+}
+
+// ---------------------------------------------------------------- the example window
+
+void TestWelcome() {
+    Harness h;
+    h.AddResource("welcome");
+    CHECK(h.Show("welcome:ui/welcome.rml", "welcome/ui/welcome.rml", R"({"name":"Zbyszek Łęcki","online":3,"clicks":0})"));
+    const std::string doc = "welcome:ui/welcome.rml";
+    CHECK(h.Text(doc, "h1") == "Witaj, Zbyszek Łęcki!");
+    CHECK(h.Text(doc, "p") == "Graczy online: 3");
+
+    // laid out in the middle, also after the size changes: 420dp of text, 20dp inside and 2dp of border on each side
+    auto left = [&] { return h.Find(doc, ".window")->GetAbsoluteOffset(Rml::BoxArea::Border).x; };
+    auto width = [&] { return h.Find(doc, ".window")->GetBox().GetSize(Rml::BoxArea::Border).x; };
+    CHECK(width() == 464 && left() == (1280 - 464) / 2);
+    h.ui.Resize(800, 600, 1.0f);
+    CHECK(width() == 464 && left() == (800 - 464) / 2);
+    h.ui.Resize(1920, 1080, 1.5f);
+    CHECK(width() == 696 && left() == (1920 - 696) / 2);
+    h.ui.Resize(0, 0, 1.0f);  // minimised: nothing changes
+    CHECK(width() == 696);
+    h.ui.Resize(1280, 720, 1.0f);
+    h.ui.Update();
+    h.ui.Render();
+    CHECK(h.render.drawn > 0);
+
+    // typing with Polish letters, then a click: the action carries what was typed
+    CHECK(h.ui.InputContext() != nullptr);
+    CHECK(h.Click("input.text"));
+    h.Type("Zażółć gęślą jaźń");
+    CHECK(h.Actions().empty());
+    CHECK(h.Click("button[data-action=hello]"));
+    auto actions = h.Actions();
+    CHECK(actions.size() == 1);
+    if (actions.size() == 1) {
+        CHECK(actions[0].doc == doc && actions[0].action == "hello" && actions[0].values.size() == 1);
+        CHECK(Value(actions[0], "message") == "Zażółć gęślą jaźń");
+    }
+
+    // the server's answer: only the given names change, and what is typed stays
+    std::string error;
+    CHECK(h.ui.SetData(doc, R"({"clicks":1})", &error));
+    CHECK(h.Text(doc, "p:nth-of-type(2)") == "Pozdrowienia: 1");
+    CHECK(h.Text(doc, "h1") == "Witaj, Zbyszek Łęcki!");
+    CHECK(h.Click("button[data-action=close]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "close" && Value(actions[0], "message") == "Zażółć gęślą jaźń");
+
+    CHECK(h.log.empty());
+    if (!h.log.empty()) std::printf("%s", h.Logged().c_str());
+}
+
+void TestLogin() {
+    Harness h;
+    h.AddResource("login");
+    CHECK(h.Show("login:ui/login.rml", "login/ui/login.rml", R"({"message":""})"));
+    CHECK(h.Click("input.text"));
+    h.Type("Jagna");
+    CHECK(h.Click("input.password"));
+    h.Type("tajne hasło 1");
+    CHECK(h.Click("button[data-action=register]"));
+    const auto actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "register");
+    if (actions.size() == 1) CHECK(Value(actions[0], "name") == "Jagna" && Value(actions[0], "password") == "tajne hasło 1");
+    std::string error;
+    CHECK(h.ui.SetData("login:ui/login.rml", R"({"message":"Ta nazwa jest zajęta."})", &error));
+    CHECK(h.Text("login:ui/login.rml", "p.message") == "Ta nazwa jest zajęta.");
+    CHECK(h.log.empty());
+    if (!h.log.empty()) std::printf("%s", h.Logged().c_str());
+}
+
+// ---------------------------------------------------------------- data
+
+void TestData() {
+    Harness h;
+    h.files["shop/ui/list.rml"] = Window(R"(<h1>{{ title }}</h1>
+<div class="row" data-for="item : items"><span>{{ item.name }} x{{ item.count }}</span></div>
+<p class="count">{{ items.size }}</p>
+<div class="rich" data-if="open">{{ owner.name }}</div>
+<input type="text" name="amount" />
+<button data-action="buy">Kup</button>)");
+    const std::string doc = "shop:ui/list.rml";
+    CHECK(h.Show(doc, "shop/ui/list.rml",
+                 R"({"title":"Sklep","open":true,"owner":{"name":"Bogdan"},"items":[{"name":"chleb","count":2},{"name":"woda","count":7}]})"));
+    // data-for keeps its template element, hidden: the rows shown are the ones in the list
+    auto rows = [&] {
+        Rml::ElementList found;
+        h.ui.Document(doc)->QuerySelectorAll(found, ".row");
+        std::vector<std::string> shown;
+        for (Rml::Element* row : found)
+            if (row->IsVisible()) shown.push_back(row->QuerySelector("span")->GetInnerRML());
+        return shown;
+    };
+    CHECK(rows() == (std::vector<std::string>{"chleb x2", "woda x7"}));
+    CHECK(h.Text(doc, ".count") == "2");
+    CHECK(h.Text(doc, ".rich") == "Bogdan");
+
+    std::string error;
+    CHECK(h.ui.SetData(doc, R"({"items":[{"name":"ser","count":1},{"name":"mięso","count":3},{"name":"miód","count":9}]})", &error));
+    CHECK(rows() == (std::vector<std::string>{"ser x1", "mięso x3", "miód x9"}));
+    CHECK(h.ui.SetData(doc, R"({"items":{},"open":false})", &error));  // an empty Lua table
+    CHECK(rows().empty());
+    CHECK(h.Text(doc, ".count") == "0");
+    CHECK(!h.Find(doc, ".rich")->IsVisible());
+    // a value may change its kind
+    CHECK(h.ui.SetData(doc, R"({"title":42})", &error));
+    CHECK(h.Text(doc, "h1") == "42");
+    CHECK(h.log.empty());
+    if (!h.log.empty()) std::printf("%s", h.Logged().c_str());
+
+    // what the data says is text, never markup: a name that looks like a button is only shown
+    const char* markup = R"({"title":"<button data-action=\"steal\">x</button> {{ owner.name }}"})";
+    CHECK(h.ui.SetData(doc, markup, &error));
+    CHECK(h.Count(doc, "button") == 1);
+    CHECK(h.Text(doc, "h1").find("{{ owner.name }}") != std::string::npos);
+
+    // refused data changes nothing
+    for (const char* bad : {"[1,2]", "{", "5", "\"x\""}) CHECK(!h.ui.SetData(doc, bad, &error));
+    CHECK(!h.ui.SetData("shop:ui/other.rml", "{}", &error));
+    CHECK(h.ui.SetData(doc, "[]", &error));  // what an empty Lua table is encoded as in some places
+    CHECK(!h.ui.SetData(doc, "{\"x\":\"" + std::string(300000, 'a') + "\"}", &error));
+}
+
+// A name the window did not have when it was shown: it is loaded again, and what was typed stays.
+void TestNewNames() {
+    Harness h;
+    h.files["a/w.rml"] = Window(R"(<p>{{ later }}</p><input type="text" name="note" />
+<input type="checkbox" name="agree" /><button data-action="ok">OK</button>)");
+    CHECK(h.Show("a:w.rml", "a/w.rml", "{}"));
+    CHECK(h.Click("input.text"));
+    h.Type("pamiętaj");
+    CHECK(h.Click("input.checkbox"));
+    h.log.clear();  // RmlUi said it did not know "later" yet
+    std::string error;
+    CHECK(h.ui.SetData("a:w.rml", R"({"later":"teraz"})", &error));
+    CHECK(h.Text("a:w.rml", "p") == "teraz");
+    CHECK(h.Click("button"));
+    const auto actions = h.Actions();
+    CHECK(actions.size() == 1);
+    if (actions.size() == 1) CHECK(Value(actions[0], "note") == "pamiętaj" && Value(actions[0], "agree") == "on");
+    CHECK(h.log.empty());
+    if (!h.log.empty()) std::printf("%s", h.Logged().c_str());
+}
+
+// ---------------------------------------------------------------- forms and actions
+
+void TestForms() {
+    Harness h;
+    h.files["f/form.rml"] = Window(R"(<input type="text" name="long" id="long" />
+<input type="text" name="off" value="no" disabled />
+<input type="checkbox" name="yes" value="tak" checked />
+<input type="checkbox" name="no" />
+<input type="radio" name="side" value="left" />
+<input type="radio" name="side" value="right" checked />
+<select name="pick"><option value="a">A</option><option value="b" selected>B</option></select>
+<textarea name="story">raz
+dwa</textarea>
+<input type="text" value="no name" />
+<div data-action="outer" class="outer"><span class="inner">kliknij mnie</span></div>
+<button data-action="dead" disabled class="dead">nic</button>
+<button data-action="" class="empty">pusty</button>
+<button data-action="this-action-name-is-far-too-long-to-be-sent-to-any-server-because-it-is-over-64" class="huge">x</button>
+<button class="plain">bez akcji</button>)",
+                                    "<style>.outer { width: 200dp; height: 30dp; } button { display: block; }</style>");
+    CHECK(h.Show("f:form.rml", "f/form.rml"));
+    // 2047 letters and then one that takes two bytes: it does not fit in 2048 and must not be cut in half
+    auto* longField = rmlui_dynamic_cast<Rml::ElementFormControl*>(h.Find("f:form.rml", "#long"));
+    CHECK(longField != nullptr);
+    if (longField) longField->SetValue(std::string(2047, 'a') + "\xC5\x82" + "xx");
+    CHECK(h.Click(".inner"));  // a click inside an element with data-action counts for it
+    auto actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "outer");
+    if (actions.size() == 1) {
+        const Action& a = actions[0];
+        CHECK(Value(a, "long") == std::string(2047, 'a'));
+        CHECK(!Has(a, "off") && !Has(a, "no"));
+        CHECK(Value(a, "yes") == "tak" && Value(a, "side") == "right" && Value(a, "pick") == "b");
+        CHECK(Value(a, "story") == "raz\ndwa");
+        CHECK(a.values.size() == 5);
+    }
+    // a disabled button, an empty name, a name too long, no name at all: none of them is an action
+    CHECK(h.Click(".dead"));
+    CHECK(h.Click(".empty"));
+    CHECK(h.Click(".huge"));
+    CHECK(h.Click(".plain"));
+    CHECK(h.Actions().empty());
+    // clicks that nobody takes do not pile up without end
+    for (int i = 0; i < 200; i++) h.Click(".inner");
+    CHECK(h.Actions().size() == 64);
+    // a window that is hidden takes its waiting clicks with it
+    CHECK(h.Click(".inner"));
+    CHECK(h.ui.Hide("f:form.rml"));
+    CHECK(h.Actions().empty());
+}
+
+void TestWindows() {
+    Harness h;
+    h.files["hud/hud.rml"] = Window("<p>zdrowie</p><button data-action=\"hud\">x</button>");
+    h.files["menu/menu.rml"] = Window("<button data-action=\"menu\">menu</button>");
+    h.files["menu/ask.rml"] = Window("<button data-action=\"ask\">na pewno?</button>");
+    CHECK(h.ui.InputContext() == nullptr);
+    CHECK(h.Show("menu:menu.rml", "menu/menu.rml"));
+    CHECK(h.Show("hud:hud.rml", "hud/hud.rml", "{}", false));
+    // a window that is not modal lies under the modal ones and gets no input
+    CHECK(h.ui.Windows() == (std::vector<std::string>{"hud:hud.rml", "menu:menu.rml"}));
+    CHECK(h.Show("menu:ask.rml", "menu/ask.rml"));
+    CHECK(h.Click("button"));
+    auto actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "ask");
+    CHECK(h.Show("menu:menu.rml", "menu/menu.rml"));  // shown again: on top
+    CHECK(h.ui.Windows() == (std::vector<std::string>{"hud:hud.rml", "menu:ask.rml", "menu:menu.rml"}));
+    CHECK(h.Click("button"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "menu");
+    CHECK(h.ui.Hide("menu:menu.rml") && h.ui.Hide("menu:ask.rml"));
+    CHECK(!h.ui.Hide("menu:ask.rml"));
+    CHECK(h.ui.InputContext() == nullptr);
+    CHECK(h.ui.Windows() == std::vector<std::string>{"hud:hud.rml"});
+    h.ui.HideAll();
+    CHECK(h.ui.Windows().empty());
+    for (int i = 0; i < 32; i++) CHECK(h.Show("menu:" + std::to_string(i), "menu/menu.rml"));
+    CHECK(!h.Show("menu:one-more", "menu/menu.rml"));
+    h.ui.HideAll();
+}
+
+// ---------------------------------------------------------------- files
+
+void TestFiles() {
+    Harness h;
+    h.files["res/ui/main.rml"] = Window(R"(<p class="styled">x</p><img src="icon.png" /><img src="../../../windows/win.ini.png" />
+<img src="C:/secret.png" /><img src="http://example.com/a.png" /><img src="\\server\share\a.png" />)",
+                                        R"(<link type="text/rcss" href="style.rcss" /><link type="text/rcss" href="C:/Windows/evil.rcss" />
+<link type="text/rcss" href="../../../../evil.rcss" />)");
+    h.files["res/ui/style.rcss"] = ".styled { width: 123px; }";
+    h.files["res/ui/icon.png"] = "not really a picture";
+    CHECK(!h.Show("res:ui/none.rml", "res/ui/none.rml"));
+    CHECK(!h.Show("res:bad", "C:/Windows/system.rml"));
+    CHECK(!h.Show("res:bad", "res/../ui/main.rml"));
+    CHECK(!h.Show("res:bad", "res/ui/style.rcss"));
+    CHECK(!h.Show("", "res/ui/main.rml"));
+    CHECK(h.Show("res:ui/main.rml", "res/ui/main.rml"));
+    h.ui.Update();
+    h.ui.Render();
+    CHECK(h.Find("res:ui/main.rml", ".styled")->GetBox().GetSize(Rml::BoxArea::Border).x == 123);
+    // whatever a window names, only plain relative paths with the types of the interface ever reach the files
+    for (const std::string& path : h.asked) {
+        const bool plain = path.find(':') == std::string::npos && path.find("..") == std::string::npos && path.find('\\') == std::string::npos &&
+                           !path.empty() && path[0] != '/';
+        CHECK(plain);
+        if (!plain) std::printf("  asked for: %s\n", path.c_str());
+    }
+
+    // a style that changed on the server is read again once the files are forgotten
+    h.files["res/ui/style.rcss"] = ".styled { width: 321px; }";
+    h.ui.ForgetCachedFiles();
+    CHECK(h.Show("res:ui/main.rml", "res/ui/main.rml"));
+    CHECK(h.Find("res:ui/main.rml", ".styled")->GetBox().GetSize(Rml::BoxArea::Border).x == 321);
+
+    // a broken window does not take the interface down
+    h.files["res/ui/broken.rml"] = "<rml><body><div><p>no end";
+    h.Show("res:ui/broken.rml", "res/ui/broken.rml");
+    h.files["res/ui/noise.rml"] = std::string("\x00\x01\xff<<<>>>\"", 10);
+    h.Show("res:ui/noise.rml", "res/ui/noise.rml");
+    h.ui.Update();
+    h.ui.Render();
+    CHECK(h.ui.Document("res:ui/main.rml") != nullptr);
+}
+
+// A font that comes with the server's files. Consolas stands in for it: every one of its letters is equally wide.
+void TestFonts() {
+    std::ifstream in("C:/Windows/Fonts/consola.ttf", std::ios::binary);
+    const std::string consolas(std::istreambuf_iterator<char>(in), {});
+    CHECK(!consolas.empty());
+    Harness h;
+    h.files["res/ui/mono.ttf"] = consolas;
+    h.files["res/ui/broken.ttf"] = "this is not a font";
+    h.files["res/ui/w.rml"] = Window("<span class=\"thin\">iiiiiiiiii</span><br/><span class=\"wide\">WWWWWWWWWW</span>",
+                                     "<style>span { font-family: Consolas; }</style>");
+    auto width = [&](const char* which) { return h.Find("res:w", which)->GetBox().GetSize(Rml::BoxArea::Content).x; };
+    CHECK(h.Show("res:w", "res/ui/w.rml"));
+    h.ui.Update();
+    CHECK(!h.log.empty());  // the font is not there yet: RmlUi says so
+    h.log.clear();
+    h.ui.LoadFonts({"res/ui/mono.ttf", "res/ui/broken.ttf", "res/ui/w.rml", "res/ui/none.ttf"});
+    CHECK(h.Logged().find("the font cannot be loaded: res/ui/broken.ttf") != std::string::npos);
+    CHECK(h.Logged().find("mono.ttf") == std::string::npos);
+    h.log.clear();
+    CHECK(h.Show("res:w", "res/ui/w.rml"));
+    h.ui.Update();
+    CHECK(width(".thin") > 0 && std::fabs(width(".thin") - width(".wide")) < 0.5f);
+    CHECK(h.log.empty());
+    if (!h.log.empty()) std::printf("%s", h.Logged().c_str());
+}
+
+// The interface can be stopped and started again in one process.
+void TestAgain() {
+    for (int i = 0; i < 3; i++) {
+        Harness h;
+        h.AddResource("welcome");
+        CHECK(h.Show("welcome:ui/welcome.rml", "welcome/ui/welcome.rml", R"({"name":"a","online":1,"clicks":0})"));
+        h.ui.Render();
+        h.ui.Stop();
+        CHECK(h.ui.Windows().empty() && h.ui.Document("welcome:ui/welcome.rml") == nullptr);
+        std::string error;
+        CHECK(!h.ui.Show("welcome:ui/welcome.rml", "welcome/ui/welcome.rml", true, "{}", &error));
+    }
+}
+
+#ifdef MDMP_TEST_DX12
+void TestPictures() {
+    // 2 x 1: half-transparent red and opaque green
+    const unsigned char png[] = {137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 1, 8, 6, 0, 0, 0,
+                                 244, 34, 127, 138, 0, 0, 0, 17, 73, 68, 65, 84, 120, 218, 99, 248, 207, 192, 208, 192, 240, 159, 225,
+                                 63, 0, 14, 125, 3, 126, 151, 25, 12, 222, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130};
+    int width = 0, height = 0;
+    std::vector<uint8_t> pixels;
+    CHECK(mdmp::ui::DecodePicture(std::string(reinterpret_cast<const char*>(png), sizeof(png)), &width, &height, &pixels));
+    CHECK(width == 2 && height == 1 && pixels.size() == 8);
+    // the colours come multiplied by alpha, as RmlUi blends them
+    if (pixels.size() == 8) CHECK(pixels == (std::vector<uint8_t>{128, 0, 0, 128, 0, 255, 0, 255}));
+    CHECK(!mdmp::ui::DecodePicture("", &width, &height, &pixels));
+    CHECK(!mdmp::ui::DecodePicture("not a picture at all", &width, &height, &pixels));
+    CHECK(!mdmp::ui::DecodePicture(std::string(reinterpret_cast<const char*>(png), 40), &width, &height, &pixels));
+}
+#endif
+
+}  // namespace
+
+int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    const std::pair<const char*, void (*)()> tests[] = {
+        {"json", TestJson},       {"welcome", TestWelcome}, {"login", TestLogin},     {"data", TestData},
+        {"new names", TestNewNames}, {"forms", TestForms},  {"windows", TestWindows}, {"files", TestFiles},
+        {"fonts", TestFonts},     {"again", TestAgain},
+#ifdef MDMP_TEST_DX12
+        {"pictures", TestPictures},
+#endif
+    };
+    for (const auto& [name, test] : tests) {
+        std::printf("-- %s\n", name);
+        test();
+    }
+    std::printf("%d checks, %d failed\n", g_checks, g_failures);
+    return g_failures ? 1 : 0;
+}

@@ -243,12 +243,11 @@ gry, ekwipunku i statystyk (M5–M12), MySQL/MariaDB (M14).
 
 Zasób pokazuje tylko własne pliki. Dokument ma identyfikator `nazwa_zasobu:ścieżka`.
 
-`data` i `setUIData` są wysyłane jako JSON (limit 256 KB).
+`data` i `setUIData` są wysyłane jako JSON (limit 256 KB). `setUIData` zastępuje tylko podane nazwy.
 
-Planowane działanie po stronie gry (**jeszcze niezaimplementowane**):
-
-- JSON zasila model danych RmlUi (`data-model="server"`, `{{ pole }}`, `data-for`);
-- kliknięcie elementu z `data-action="x"` wysyła `onPlayerUIEvent(plik, "x", wartości_pól)`.
+JSON zasila model danych okna (`data-model="server"`, `{{ pole }}`, `data-for`), a kliknięcie elementu
+z `data-action="x"` wywołuje `onPlayerUIEvent(plik, "x", wartości_pól)`. Jak pisać okna i oglądać je bez gry:
+[okna serwera](ui.md). **W grze okna jeszcze się nie rysują.**
 
 Serwer przyjmuje zdarzenia tylko z dokumentów, które sam pokazał temu graczowi. Wartości od gracza
 są zawsze niezaufane: skrypt musi je sprawdzać. Hasła zbiera tylko okno logowania (`auth = true`, patrz wyżej).

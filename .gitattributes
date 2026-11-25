@@ -1,0 +1,3 @@
+# Copied from their releases and kept byte for byte (each file was checked against the release's checksum).
+third_party/rmlui/** -text
+third_party/freetype/** -text

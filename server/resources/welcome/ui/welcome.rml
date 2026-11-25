@@ -3,7 +3,8 @@
     <title>Welcome</title>
     <link type="text/rcss" href="style.rcss" />
 </head>
-<!-- data-model "server" is filled with the data the server sends (showUI / setUIData). In-game drawing is not built yet. -->
+<!-- data-model "server" is filled with the data the server sends (showUI / setUIData). See docs/ui.md; look at this window
+     without the game with mdmp_ui_preview. It is not drawn in the game yet. -->
 <body data-model="server">
     <div class="window">
         <h1>Witaj, {{ name }}!</h1>
