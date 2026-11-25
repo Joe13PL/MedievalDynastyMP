@@ -140,6 +140,7 @@ DLL można wyładować bez zamykania gry zdarzeniem `Local\MDMP_Unload_<pid>`, t
 
 W `third_party/`: ENet (zpl-c/enet 2.7.0, MIT, z jedną zmianą dla szyfrowania), Lua 5.5.1 (MIT), Mbed TLS 4.1.2 LTS
 (Apache-2.0), SQLite 3.54.1 (domena publiczna), Argon2 20190702 (CC0 / Apache-2.0), RmlUi 6.3 (MIT) i FreeType 2.14.3
-(licencja FreeType, FTL; jej tekstu `docs/FTL.TXT` [jeszcze brakuje](third_party/freetype/MDMP.md)).
+([licencja FreeType, FTL](third_party/freetype/docs/FTL.TXT)).
 
-Portions of this software are copyright © 2026 The FreeType Project (www.freetype.org). All rights reserved.
+This software is based in part on the work of the FreeType Team (https://freetype.org).
+Portions of this software are copyright © 2026 The FreeType Project (https://freetype.org). All rights reserved.

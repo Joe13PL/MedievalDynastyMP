@@ -1,1 +1,3 @@
-Portions of this software are copyright (c) 2026 The FreeType Project (www.freetype.org). All rights reserved.
+This software is based in part on the work of the FreeType Team (https://freetype.org).
+Portions of this software are copyright (c) 2026 The FreeType Project (https://freetype.org). All rights reserved.
+FreeType is used under the FreeType License: freetype-FTL.txt
