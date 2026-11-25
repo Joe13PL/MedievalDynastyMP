@@ -18,6 +18,8 @@
 #include <utility>
 #include <vector>
 
+#include "call_params.h"
+
 namespace mdmp::game {
 
 struct LocalPlayer {
@@ -41,7 +43,7 @@ struct PlayerObjects {
 struct Function {
     uintptr_t object = 0;
     uint16_t paramsSize = 0;
-    std::map<std::string, std::pair<int32_t, int32_t>> params;  // name -> (offset, size)
+    std::map<std::string, Param> params;  // by name; return and output values included, local variables not
 };
 
 // The parameter block of one call. A parameter that does not exist or has another size spoils the whole call.
@@ -66,12 +68,12 @@ public:
 private:
     void* Slot(const char* name, size_t size) {
         const auto found = function_.params.find(name);
-        if (found == function_.params.end() || found->second.second != static_cast<int32_t>(size) ||
-            found->second.first + size > function_.paramsSize) {
+        if (found == function_.params.end() || found->second.size != static_cast<int32_t>(size) || found->second.offset < 0 ||
+            static_cast<size_t>(found->second.offset) + size > function_.paramsSize) {
             valid_ = false;
             return nullptr;
         }
-        return data_.data() + found->second.first;
+        return data_.data() + found->second.offset;
     }
     const Function& function_;
     std::vector<uint8_t> data_;
@@ -104,8 +106,8 @@ public:
     std::vector<uintptr_t> FindInstances(const std::string& className);
     Function Describe(uintptr_t function);
     uintptr_t FindFunction(uintptr_t object, const std::string& name);  // in the object's class and its parents; 0 = none
-    // Calls a function by name with whole numbers (booleans, enums, integers) as its parameters, in their order. Refused
-    // unless the number of arguments fits and every parameter is 1, 4 or 8 bytes (nothing with memory of its own).
+    // Calls a function by name with numbers as its input parameters, in their order, each written as the parameter's own
+    // type. Refused unless the number of arguments fits and every input is a plain number (nothing with memory of its own).
     bool CallByName(uintptr_t object, const std::string& name, const std::vector<int64_t>& arguments, std::string* why);
     // Finds UObject::ProcessEvent in the vtable and checks that its code is what it should be. False = calls are refused.
     bool VerifyProcessEvent(std::string* why);
@@ -124,6 +126,8 @@ public:
     // For the few values we set ourselves (client/game/game_rules.cpp). False when the memory cannot be written.
     bool Write(uintptr_t address, const void* data, size_t size) const;
     std::string ObjectName(uintptr_t object);
+    std::string OuterName(uintptr_t object);  // of what it belongs to: for a function, its class
+    std::string ClassName(uintptr_t object);
 
 private:
     template <class T>

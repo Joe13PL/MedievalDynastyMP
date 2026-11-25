@@ -21,12 +21,9 @@ struct ArrayHeader {
 };
 constexpr int32_t kMaxListed = 64;
 
-// docs/roadmap.md, stage 1. Saving and loading are blocked twice: at the menu's actions and where every path ends.
-constexpr const char* kMultiplayerRules = R"(
-skip GM_MedievalDynasty_C.CreateValleyIntro SkipIntroToChange
-skip GI_MedievalDynasty_C.CreateOxbowIntro SkipOxbowIntro
-block GI_MedievalDynasty_C.CreateCutscene
-block GI_MedievalDynasty_C.StartTutorialVideo
+// docs/roadmap.md, stage 1. The core: saving, loading and hosting from a save, blocked twice (at the menu's actions and
+// where every path ends). It protects the player's own saves, and no server will be able to switch it off.
+constexpr const char* kCoreRules = R"(
 block GM_MedievalDynasty_C.BPI_QuickSave
 block GM_MedievalDynasty_C.BPI_AutoSave
 block GM_MedievalDynasty_C.BPI_SaveGameToSelectedSlot
@@ -36,10 +33,17 @@ block UI_GameMenu_C.Quicksave
 block UI_GameMenu_C.Save
 block UI_GameMenu_C.load
 block UI_GameMenu_C.HostGameFromSave
+block UI_LoadMenu_C.ConfirmSelection
+)";
+// The rest of what multiplayer changes: no intros, no cheats, no photo mode or world settings, no buttons for any of it.
+constexpr const char* kSessionRules = R"(
+skip GM_MedievalDynasty_C.CreateValleyIntro SkipIntroToChange
+skip GI_MedievalDynasty_C.CreateOxbowIntro SkipOxbowIntro
+block GI_MedievalDynasty_C.CreateCutscene
+block GI_MedievalDynasty_C.StartTutorialVideo
 block UI_GameMenu_C.CheatMenuByGameMenu
 block UI_GameMenu_C.PhotoMode
 block UI_GameMenu_C.CustomizeGameSettings
-block UI_LoadMenu_C.ConfirmSelection
 hide UI_GameMenu_C.btn_QuickSave
 hide UI_GameMenu_C.btn_Save
 hide UI_GameMenu_C.btn_Load
@@ -48,6 +52,8 @@ hide UI_GameMenu_C.btn_Customize
 hide UI_GameMenu_C.btn_DebugMenu
 )";
 bool IsHook(Rule::Kind kind) { return kind == Rule::Kind::Watch || kind == Rule::Kind::Block || kind == Rule::Kind::Skip; }
+std::string Label(const Rule& rule) { return rule.owner + "." + rule.name; }
+constexpr uint64_t kPatchGraceMs = 2000;  // a function that has just appeared gets this long until its script is there
 }  // namespace
 
 std::vector<Rule> ParseRules(const std::string& text) {
@@ -78,7 +84,104 @@ std::vector<Rule> ParseRules(const std::string& text) {
     return rules;
 }
 
-GameRules::GameRules() : builtIn_(ParseRules(kMultiplayerRules)) {}
+GameRules::GameRules() : builtIn_(ParseRules(kCoreRules)) {
+    for (Rule& rule : builtIn_) rule.core = true;
+    for (Rule& rule : ParseRules(kSessionRules)) builtIn_.push_back(std::move(rule));
+}
+
+bool GameRules::Complete() const {
+    // the active rules begin with the built-in ones, in their order
+    if (!appliedWorld_ || !failure_.empty() || done_.size() < builtIn_.size()) return false;
+    for (size_t i = 0; i < builtIn_.size(); i++)
+        if (IsHook(builtIn_[i].kind) && !done_[i]) return false;
+    return true;
+}
+
+int GameRules::Missing() const {
+    int missing = 0;
+    for (size_t i = 0; i < active_.size() && i < done_.size(); i++)
+        if (IsHook(active_[i].kind) && !done_[i]) missing++;
+    return missing;
+}
+
+bool GameRules::TryPatch(Unreal& unreal, size_t rule, uintptr_t function, std::string* why) {
+    const auto mode = active_[rule].kind == Rule::Kind::Block  ? BlueprintHooks::Mode::Block
+                      : active_[rule].kind == Rule::Kind::Skip ? BlueprintHooks::Mode::BlockAndCollect
+                                                               : BlueprintHooks::Mode::Watch;
+    if (!hooks_.Patch(unreal, function, mode, Label(active_[rule]), why)) return false;
+    done_[rule] = true;
+    return true;
+}
+
+void GameRules::AddPending(Unreal& unreal, size_t rule, uintptr_t function, const std::string& why) {
+    for (const Pending& p : pending_)
+        if (p.rule == rule && p.function.object == function) return;
+    const ObjectRef ref = unreal.Reference(function);
+    if (unreal.Alive(ref)) pending_.push_back({ref, rule, GetTickCount64(), why});
+}
+
+void GameRules::RetryPending(Unreal& unreal, const Log& log) {
+    const uint64_t now = GetTickCount64();
+    for (size_t i = 0; i < pending_.size();) {
+        Pending& p = pending_[i];
+        if (!done_[p.rule] && unreal.Alive(p.function)) {
+            const Rule& rule = active_[p.rule];
+            if (TryPatch(unreal, p.rule, p.function.object, &p.why)) {
+                log("hooks: " + Label(rule) + " patched as soon as it was ready");
+            } else if (now - p.since < kPatchGraceMs) {
+                i++;
+                continue;
+            } else {
+                const std::string text = "cannot patch " + Label(rule) + " although it is loaded (" + p.why + ")";
+                log("hooks: " + text);
+                if (rule.core && failure_.empty()) failure_ = text;
+            }
+        }
+        pending_.erase(pending_.begin() + static_cast<std::ptrdiff_t>(i));
+    }
+}
+
+void GameRules::Verify(Unreal& unreal, const Log& log) {
+    for (const std::string& label : hooks_.DropStale(unreal)) {
+        log("hooks: " + label + " is no longer in place (unloaded, or loaded anew)");
+        for (size_t i = 0; i < active_.size(); i++)
+            if (done_[i] && IsHook(active_[i].kind) && Label(active_[i]) == label) {
+                done_[i] = false;
+                awaited_.insert(active_[i].owner);
+                retryAt_ = GetTickCount64() + 1;  // it may be there again already
+            }
+        if (menusDone_.erase(label)) {  // a menu's Construct is labelled with the menu's class
+            awaited_.insert(label);
+            retryAt_ = GetTickCount64() + 1;
+        }
+    }
+}
+
+void GameRules::Guard(Unreal& unreal, const Log& log) {
+    if (!watching_ || failed_ || !hooks_.Ready()) return;
+    const uint64_t now = GetTickCount64();
+    if (now - lastVerify_ >= 250) {
+        lastVerify_ = now;
+        Verify(unreal, log);
+    }
+    // The game loads some classes only when they are first needed, and may load one anew with a map. Follow what appears:
+    // a blocked function is patched at once, a menu class is looked at again by Tick.
+    if (now - lastWatch_ >= (Missing() ? 50u : 100u)) {
+        lastWatch_ = now;
+        for (uintptr_t object : unreal.NewObjects()) {
+            const std::string name = unreal.ObjectName(object);
+            if (awaited_.count(name)) {
+                retryAt_ = now + 1;
+                retries_ = 2;
+            }
+            for (size_t i = 0; i < active_.size(); i++)
+                if (!done_[i] && IsHook(active_[i].kind) && active_[i].name == name && unreal.ClassName(object) == "Function" &&
+                    unreal.OuterName(object) == active_[i].owner)
+                    AddPending(unreal, i, object, "it has just appeared");
+        }
+    }
+    RetryPending(unreal, log);
+}
 
 void GameRules::SetExtraRules(std::vector<Rule> rules) {
     extra_ = std::move(rules);
@@ -107,18 +210,22 @@ void GameRules::Apply(Unreal& unreal, uintptr_t world, const Log& log, bool agai
 
         // the built-in rules first; the file cannot name a function twice
         active_.clear();
+        pending_.clear();
         std::set<std::string> named;
         for (const auto* list : {&builtIn_, &extra_})
             for (const Rule& rule : *list)
                 if (rule.kind == Rule::Kind::Invoke || rule.kind == Rule::Kind::Call || named.insert(rule.owner + "." + rule.name).second)
                     active_.push_back(rule);
         done_.assign(active_.size(), false);
-        missing_ = missingBuiltIn_ = 0;
+        missingLogged_ = -1;
     }
     if (failed_ || active_.empty()) return;
+    if (!watching_) {
+        unreal.NewObjects();  // before the search below: Guard is told about whatever appears after this
+        watching_ = true;
+    }
 
     const ULONGLONG started = GetTickCount64();
-    const uintptr_t mode = unreal.Member(world, "AuthorityGameMode");
 
     std::set<std::string> menuClasses;
     for (const Rule& rule : active_)
@@ -137,34 +244,31 @@ void GameRules::Apply(Unreal& unreal, uintptr_t world, const Log& log, bool agai
         const uintptr_t instance = unreal.Member(world, "OwningGameInstance");
         if (!instance || !hooks_.Prepare(unreal, instance, &why)) {
             failed_ = true;
-            log("RULES NOT ACTIVE: " + (why.empty() ? std::string("no game instance") : why));
+            if (why.empty()) why = "no game instance";
+            failure_ = "the blocks cannot be set up: " + why;
+            log("RULES NOT ACTIVE: " + why);
             return;
         }
         log("hooks: self-test passed (the handler is reached, the VM frame fits, an instruction is handed on)");
     }
     setVisibility_ = unreal.Describe(found[0]);
 
-    const int missingBefore = missing_;
     int added = 0;
-    missing_ = missingBuiltIn_ = 0;
     awaited_.clear();
     std::string absent;
     for (size_t i = 0; i < active_.size(); i++) {
         const Rule& rule = active_[i];
         if (!IsHook(rule.kind) || done_[i]) continue;
         std::string why = "no such function is loaded";
-        const auto hookMode = rule.kind == Rule::Kind::Block  ? BlueprintHooks::Mode::Block
-                              : rule.kind == Rule::Kind::Skip ? BlueprintHooks::Mode::BlockAndCollect
-                                                              : BlueprintHooks::Mode::Watch;
-        if (found[fixed + i] && hooks_.Patch(unreal, found[fixed + i], hookMode, rule.owner + "." + rule.name, &why)) {
-            done_[i] = true;
-            added++;
-            continue;
+        if (found[fixed + i]) {
+            if (TryPatch(unreal, i, found[fixed + i], &why)) {
+                added++;
+                continue;
+            }
+            AddPending(unreal, i, found[fixed + i], why);
         }
-        missing_++;
         awaited_.insert(rule.owner);
-        if (i < builtIn_.size()) missingBuiltIn_++;
-        absent += (absent.empty() ? "" : ", ") + rule.owner + "." + rule.name + " (" + why + ")";
+        absent += (absent.empty() ? "" : ", ") + Label(rule) + " (" + why + ")";
     }
     // menus made later tell us themselves, when they are put on the screen; those that exist already are looked up now
     size_t next = fixed + active_.size();
@@ -174,9 +278,12 @@ void GameRules::Apply(Unreal& unreal, uintptr_t world, const Log& log, bool agai
             menusDone_.insert(owner);
             for (uintptr_t instance : unreal.FindInstances(owner)) AddMenu(unreal, instance, owner);
         }
+        if (!menusDone_.count(owner)) awaited_.insert(owner);
         next++;
     }
-    if (!again || added || missing_ != missingBefore) {
+    const int missing = Missing();
+    if (!again || added || missing != missingLogged_) {
+        missingLogged_ = missing;
         int blocks = 0, patched = 0;
         for (size_t i = 0; i < active_.size(); i++)
             if (IsHook(active_[i].kind)) blocks++, patched += done_[i];
@@ -186,9 +293,10 @@ void GameRules::Apply(Unreal& unreal, uintptr_t world, const Log& log, bool agai
     }
     lastHide_ = 0;
     HideWidgets(unreal, log);
-    if (!again && missing_) unreal.NewObjects();  // from here on we are told what is new
 
+#ifdef MDMP_RESEARCH
     if (!invoke_) return;
+    const uintptr_t mode = unreal.Member(world, "AuthorityGameMode");
     invoke_ = false;
     for (const Rule& rule : active_) {
         if (rule.kind != Rule::Kind::Call) continue;
@@ -216,6 +324,7 @@ void GameRules::Apply(Unreal& unreal, uintptr_t world, const Log& log, bool agai
         log("hooks: invoking " + name + (unreal.Invoke(mode, call) ? "" : " FAILED"));
         hooks_.Report(log);
     }
+#endif
 }
 
 void GameRules::ShortenList(Unreal& unreal, Menu& menu, const Log& log) {
@@ -324,22 +433,19 @@ void GameRules::ShowWidgetsAgain(Unreal& unreal) {
 
 void GameRules::Tick(Unreal& unreal, uintptr_t world, const Log& log) {
     const uint64_t now = GetTickCount64();
-    if (changed_ || world != appliedWorld_) Apply(unreal, world, log, false);
-    else if (missing_ && !failed_) {
-        // The game loads some classes only when they are first needed (the Esc menu: when it is first opened). Watch what
-        // appears and finish the rules as soon as such a class is there; once in a while look through everything anyway.
-        if (now - lastWatch_ >= 50) {
-            lastWatch_ = now;
-            for (uintptr_t object : unreal.NewObjects())
-                if (!retryAt_ && awaited_.count(unreal.ObjectName(object))) retryAt_ = now + 1;
-        }
-        if ((retryAt_ && now >= retryAt_) || now - lastApply_ >= 60000) {
-            const bool fromWatch = retryAt_ != 0;
-            const int before = missing_;
-            retryAt_ = 0;
-            Apply(unreal, world, log, true);
-            // the class can appear a moment before its functions are ready: one more look shortly
-            if (fromWatch && missing_ == before) retryAt_ = now + 100;
+    if (changed_ || world != appliedWorld_) {
+        Apply(unreal, world, log, false);
+    } else if (!failed_ && ((retryAt_ && now >= retryAt_) || (Missing() && now - lastApply_ >= 60000))) {
+        // a class a rule waits for has appeared; once in a while look through everything anyway
+        const bool fromWatch = retryAt_ != 0;
+        const int before = Missing();
+        const size_t menusBefore = menusDone_.size();
+        retryAt_ = 0;
+        Apply(unreal, world, log, true);
+        // the class can appear a moment before its functions are ready: another look shortly
+        if (fromWatch && retries_ > 0 && Missing() == before && menusDone_.size() == menusBefore) {
+            retries_--;
+            retryAt_ = now + 100;
         }
     }
     bool fresh = false;
@@ -380,6 +486,8 @@ void GameRules::Tick(Unreal& unreal, uintptr_t world, const Log& log) {
 bool GameRules::Remove(Unreal& unreal, const Log& log) {
     ShowWidgetsAgain(unreal);
     menus_.clear();
+    pending_.clear();
+    watching_ = false;
     return hooks_.Remove(unreal, log);
 }
 

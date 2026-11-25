@@ -288,6 +288,23 @@ bool BlueprintHooks::Blocks(Unreal& unreal, uintptr_t function) const {
     return false;
 }
 
+std::vector<std::string> BlueprintHooks::DropStale(Unreal& unreal) {
+    std::vector<std::string> dropped;
+    for (Slot& slot : g_slots) {
+        uint8_t* data = slot.script.load();
+        if (!data || slot.label == "self-test") continue;
+        Script script{};
+        uint8_t first = 0;
+        if (unreal.Alive(slot.function) && unreal.Read(slot.function.object + kStructScript, &script, sizeof(script)) &&
+            script.data == reinterpret_cast<uintptr_t>(data) && script.num == slot.length && unreal.Read(script.data, &first, 1) &&
+            first == kOurInstruction)
+            continue;
+        slot.script.store(nullptr, std::memory_order_release);  // nothing is written: that memory is not ours any more
+        dropped.push_back(slot.label);
+    }
+    return dropped;
+}
+
 void BlueprintHooks::RestorePatches(Unreal& unreal, const Log& log) {
     Report(log);
     for (Slot& slot : g_slots) {

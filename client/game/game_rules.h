@@ -1,7 +1,11 @@
 // What multiplayer changes in the game: Blueprint functions that must not run (client/game/bp_hooks.h) and menu buttons
-// that must not be there. The built-in rules apply as long as the client is loaded, and are undone when it leaves.
+// that must not be there. The built-in rules apply as long as the client is loaded. They are undone only when it leaves
+// a game that never entered a multiplayer world; after that the DLL stays, and they last until the game is closed
+// (client/dll/dllmain.cpp). The "core" rules are those that protect the player's own saves: when one of them cannot be
+// kept in place, Failure() says so and the client leaves the server.
 //
-// For research, hooks.cfg next to the DLL adds rules of its own; it is read again whenever it changes ('#' comments):
+// In a research build (CMake -DMDMP_RESEARCH=ON), hooks.cfg next to the DLL adds rules of its own; it is read again
+// whenever it changes ('#' comments):
 //     watch  Class.Function      log every call
 //     block  Class.Function      the function's body does not run
 //     hide   Class.Widget        keep that widget (a property of every instance of Class) out of sight
@@ -11,6 +15,7 @@
 //     call gi.Function 1 2 ...   call it once on the game instance (gm. = the game mode) with whole numbers
 // Everything runs on the game thread.
 #pragma once
+#include <cstdint>
 #include <functional>
 #include <set>
 #include <string>
@@ -27,6 +32,7 @@ struct Rule {
     std::string owner, name;  // Class, function or widget; for a call: "gi" or "gm" and the function
     std::vector<int64_t> arguments{};
     std::string then{};       // Skip: what to call instead
+    bool core = false;        // built in, and it protects the player's own saves
 };
 
 std::vector<Rule> ParseRules(const std::string& text);
@@ -39,8 +45,13 @@ public:
     // Call every frame while a map (the menu or a game world, not the start-up map) has been there for a moment.
     // The rules are put on again for every new map, because maps load and unload classes.
     void Tick(Unreal& unreal, uintptr_t world, const Log& log);
-    // Every built-in block is in place on the current map.
-    bool Complete() const { return appliedWorld_ && !failed_ && missingBuiltIn_ == 0; }
+    // Call every frame, also while a map is loading (it does nothing before the first Tick): patches a blocked function as
+    // soon as the game loads it, and patches again what is no longer in place. It only reads the game and writes single bytes.
+    void Guard(Unreal& unreal, const Log& log);
+    // Every built-in block is in place.
+    bool Complete() const;
+    // Empty, or why a core block cannot be kept. It stays set.
+    const std::string& Failure() const { return failure_; }
     // Gives the game its buttons and functions back. False = the DLL must stay loaded.
     bool Remove(Unreal& unreal, const Log& log);
 
@@ -56,6 +67,17 @@ private:
         uintptr_t listData = 0;          // the game's list of buttons we shortened ...
         std::vector<uintptr_t> before;   // ... and what it held
     };
+    struct Pending {  // a function that is loaded but could not be patched yet (its script may still be arriving)
+        ObjectRef function;
+        size_t rule;
+        uint64_t since;
+        std::string why;
+    };
+    bool TryPatch(Unreal& unreal, size_t rule, uintptr_t function, std::string* why);
+    void AddPending(Unreal& unreal, size_t rule, uintptr_t function, const std::string& why);
+    void RetryPending(Unreal& unreal, const Log& log);
+    void Verify(Unreal& unreal, const Log& log);
+    int Missing() const;  // hooks of the active rules that are not in place
     void ShortenList(Unreal& unreal, Menu& menu, const Log& log);
     void RestoreList(Unreal& unreal, Menu& menu);
     // `again`: same map, only what could not be done before (classes a map loads a little later)
@@ -71,15 +93,19 @@ private:
     Function setVisibility_;
     std::vector<bool> done_;      // per active rule: patched (block / watch)
     std::set<std::string> menusDone_;
-    int missing_ = 0, missingBuiltIn_ = 0;
     std::set<std::string> awaited_;  // classes some rule still waits for
+    std::vector<Pending> pending_;
+    std::string failure_;
+    bool watching_ = false;  // new objects are being followed
+    int retries_ = 0;        // further looks after a class has appeared
+    int missingLogged_ = -1;
     struct Follow {
         ObjectRef object;
         std::string function;
         uint64_t due;
     };
     std::vector<Follow> follows_;
-    uint64_t lastApply_ = 0, lastWatch_ = 0, retryAt_ = 0;
+    uint64_t lastApply_ = 0, lastWatch_ = 0, lastVerify_ = 0, retryAt_ = 0;
     bool changed_ = true, invoke_ = false, failed_ = false;
     uintptr_t appliedWorld_ = 0;
     uint64_t lastReport_ = 0, lastHide_ = 0;

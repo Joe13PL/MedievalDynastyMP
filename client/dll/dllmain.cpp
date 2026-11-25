@@ -3,6 +3,9 @@
 // to the game (no saving or loading, client/game/game_rules.h). The interface is
 // not drawn yet: UI commands are only written into client.log.
 //
+// Once the game has been in a multiplayer world, the DLL stays until the game is closed and keeps the rules in place,
+// also without a server: nothing of that world may end up in the player's own saves.
+//
 // Two threads: ours does the network; everything that touches the game runs on the game thread (client/game/game_thread).
 #include <windows.h>
 
@@ -60,7 +63,8 @@ struct Shared {
     bool localFresh = false;
     std::vector<mdmp::game::Rule> hooks;      // network thread -> game (hooks.cfg)
     bool hooksChanged = false;
-    bool joinWorld = false;                   // network -> game: the server has let us in, take the player into the world
+    bool welcomed = false;                    // network -> game: a server has let this session in (stays true)
+    bool joinWorld = false;                   // network -> game: take the player into the world
     std::string map;                          // ... on this map
 };
 
@@ -81,8 +85,10 @@ public:
         if (where != lastWhere_) log_.Line("player: " + (lastWhere_ = where));
 
         std::map<uint16_t, mdmp::MoveState> wanted;
+        bool welcomed = false;
         {
             std::lock_guard<std::mutex> lock(shared_.mutex);
+            welcomed = shared_.welcomed;
             shared_.local = player;
             shared_.localTime = frameTime;
             shared_.localFresh = true;
@@ -96,13 +102,20 @@ public:
             }
         }
         const auto logLine = [this](const std::string& text) { log_.Line(text); };
+        if (welcomed && player.inWorld) Latch("the player is in a world while this client is on a server");
         if (removing_) {
             if (removed_) return;
-            if (canSpawn_) avatars_.RemoveAll(unreal_, logLine);
-            hooksGone_ = hooks_.Remove(unreal_, logLine);
-            removed_ = true;
-            return;
+            if (!latched_) {
+                if (canSpawn_) avatars_.RemoveAll(unreal_, logLine);
+                hooksGone_ = hooks_.Remove(unreal_, logLine);
+                removed_ = true;
+                return;
+            }
+            removing_ = false;  // too late to take the rules out: they stay
+            refused_ = true;
         }
+        hooks_.Guard(unreal_, logLine);  // also while a map is loading
+        CheckProtection();
         if (!player.inWorld) avatars_.Forget();  // leaving the world destroys its actors
         // nothing is touched while the engine starts up, or in the first moments of a map
         if (!objects.world || !objects.gameInstance || player.world == "Map_Init") {
@@ -116,6 +129,7 @@ public:
         }
         if (now - worldSince_ < kWorldSettleMs) return;
         hooks_.Tick(unreal_, objects.world, logLine);
+        CheckProtection();
         JoinWorld(player, objects, now);
         if (canSpawn_ && player.inWorld) avatars_.Update(unreal_, objects, wanted, logLine);
     }
@@ -142,6 +156,7 @@ public:
             return;
         }
         joinDone_ = true;
+        Latch("entering the multiplayer world");  // before the first step: from here on there is no way back
         const uintptr_t mode = unreal_.Member(objects.world, "AuthorityGameMode");
         // Not the game mode's StartGame: it sets the map itself and so overrides the choice.
         struct Step {
@@ -166,9 +181,23 @@ public:
 
     std::atomic<bool> removing_{false};
     std::atomic<bool> removed_{false};
+    std::atomic<bool> refused_{false};  // asked to remove, but latched
     std::atomic<bool> hooksGone_{false};
+    std::atomic<bool> latched_{false};  // the game entered a multiplayer world: the rules stay until it is closed
+    std::atomic<bool> protectionFailed_{false};
+    std::string failure_;  // written once, before protectionFailed_ is set
 
 private:
+    void Latch(const char* why) {
+        if (latched_.exchange(true)) return;
+        log_.Line(std::string("saving and loading now stay blocked until the game is closed: ") + why);
+    }
+    void CheckProtection() {
+        if (protectionFailed_ || hooks_.Failure().empty()) return;
+        failure_ = hooks_.Failure();
+        protectionFailed_ = true;
+    }
+
     mdmp::game::Unreal& unreal_;
     mdmp::game::Avatars& avatars_;
     mdmp::game::GameRules& hooks_;
@@ -213,20 +242,35 @@ public:
         log_.Line("running on the game thread " + std::to_string(thread_.ThreadId()));
     }
 
-    // Destroys the avatars and gives the window back. False = the DLL must not be unloaded.
-    bool Stop() {
-        if (!side_) return true;
+    bool Latched() const { return side_ && side_->latched_; }
+    // Empty, or why the saves are not protected any more.
+    std::string Failure() const { return side_ && side_->protectionFailed_ ? side_->failure_ : std::string(); }
+
+    enum class Stopped {
+        Unloadable,  // everything is given back
+        MustStay,    // something in the game still points into the DLL
+        Latched,     // not stopped: the rules have to stay until the game is closed
+    };
+    // Destroys the avatars, takes the rules out and gives the window back.
+    Stopped Stop() {
+        if (!side_) return Stopped::Unloadable;
+        if (side_->latched_) return Stopped::Latched;
+        side_->refused_ = false;
         side_->removing_ = true;
-        for (int i = 0; i < 300 && !side_->removed_; i++) {
+        for (int i = 0; i < 300 && !side_->removed_ && !side_->refused_; i++) {
             thread_.Request();
             Sleep(10);
+        }
+        if (side_->latched_) {  // it entered a world just now
+            side_->removing_ = false;
+            return Stopped::Latched;
         }
         if (!side_->removed_) log_.Line("the game thread did not answer: avatars may stay until the next map load");
         // hooks that were not taken out point into this DLL: then it has to stay
         const bool hooksGone = side_->removed_ && side_->hooksGone_;
-        if (thread_.Remove() && hooksGone) return true;
+        if (thread_.Remove() && hooksGone) return Stopped::Unloadable;
         side_.release();  // the window procedure may still call it
-        return false;
+        return Stopped::MustStay;
     }
 
 private:
@@ -245,6 +289,7 @@ private:
     std::string lastReport_;
 };
 
+#ifdef MDMP_RESEARCH
 // Hands hooks.cfg (client/game/game_rules.h) to the game thread whenever the file changes.
 class HookFile {
 public:
@@ -273,6 +318,17 @@ private:
     std::string last_;
     ULONGLONG checked_ = 0;
 };
+#endif
+
+// The saves are no longer protected and the game is in a multiplayer world. There is no interface of our own yet, so
+// the player is told with a Windows message box, on a thread of its own.
+DWORD WINAPI WarningThread(LPVOID) {
+    MessageBoxW(nullptr,
+                L"MDMP: nie udało się utrzymać blokady zapisu. Zamknij grę bez zapisywania.\n\n"
+                L"The save protection failed. Close the game without saving.",
+                L"Medieval Dynasty MP", MB_OK | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND);
+    return 0;
+}
 
 // Tells the server where the local player is: about 30 times a second in the game world, once a second "not in the world" elsewhere.
 class PositionSender {
@@ -360,18 +416,36 @@ void Session() {
     GameLink game(shared, log);
     PositionSender sender;
     const bool autoJoin = config["autojoin"] != "0";
+#ifdef MDMP_RESEARCH
     HookFile hookFile(home / "hooks.cfg");
-    while (!client.Closed() && !(unload && WaitForSingleObject(unload, 0) == WAIT_OBJECT_0)) {
+    log.Line("research build: hooks.cfg is read");
+#endif
+    GameLink::Stopped stopped = GameLink::Stopped::Latched;
+    bool closedSeen = false, failureSeen = false;
+    for (;;) {
+        const bool unloadAsked = unload && WaitForSingleObject(unload, 0) == WAIT_OBJECT_0;
+        if (!game.Latched() && (client.Closed() || unloadAsked)) {
+            stopped = game.Stop();
+            if (stopped != GameLink::Stopped::Latched) break;
+        }
+        // From here on, without a server, we only keep the rules in place until the game is closed.
+        if (unloadAsked && game.Latched()) {
+            ResetEvent(unload);
+            log.Line("not unloading: the game has been in a multiplayer world, so the DLL stays until it is closed");
+        }
         client.Poll(1);
         game.Tick();
         sender.Tick(client, shared, log);
+#ifdef MDMP_RESEARCH
         hookFile.Tick(shared, log);
+#endif
         mdmp::ClientEvent e;
         while (client.NextEvent(&e)) {
             switch (e.type) {
             case Type::Welcome: {
                 log.Line("joined '" + e.text + "' as player " + std::to_string(e.id) + ", map " + e.map);
                 std::lock_guard<std::mutex> lock(shared.mutex);
+                shared.welcomed = true;
                 shared.joinWorld = autoJoin;
                 shared.map = e.map;
                 break;
@@ -402,9 +476,27 @@ void Session() {
             }
             }
         }
+        if (const std::string failure = game.Failure(); !failureSeen && !failure.empty()) {
+            failureSeen = true;
+            log.Line("SAVE PROTECTION FAILED: " + failure + "; leaving the server");
+            client.Disconnect();
+            if (game.Latched())
+                if (HANDLE thread = CreateThread(nullptr, 0, WarningThread, nullptr, 0, nullptr)) CloseHandle(thread);
+        }
+        if (client.Closed() && !closedSeen) {
+            closedSeen = true;
+            {
+                std::lock_guard<std::mutex> lock(shared.mutex);
+                shared.joinWorld = false;
+                shared.remotes.clear();
+            }
+            if (game.Latched())
+                log.Line("no server any more. Saving and loading stay blocked until the game is closed; "
+                         "restart the game to connect again");
+        }
         Sleep(1);  // short, so that every game frame finds a request waiting (ENet has set the 1 ms timer)
     }
-    if (!game.Stop()) {
+    if (stopped == GameLink::Stopped::MustStay) {
         g_stayLoaded = true;
         log.Line("the window procedure cannot be given back: the DLL stays loaded");
     }

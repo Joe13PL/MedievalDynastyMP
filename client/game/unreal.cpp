@@ -25,6 +25,8 @@ constexpr int32_t kItemDying = (1 << 29) | (1 << 28);  // PendingKill | Unreacha
 constexpr uintptr_t kObjectOuter = 0x20;               // UObjectBase::OuterPrivate
 constexpr uintptr_t kFieldClass = 0x08;                // FField::ClassPrivate (FFieldClass starts with its FName)
 constexpr uintptr_t kPropertySize = 0x3C;              // FProperty::ElementSize
+constexpr uintptr_t kPropertyFlags = 0x40;             // FProperty::PropertyFlags
+constexpr int kMaxFunctionFields = 4096;               // parameters and local variables
 constexpr uintptr_t kFunctionParamsSize = 0xB6;        // UFunction::ParmsSize
 constexpr int kProcessEventSlot = 68;                  // UObject::ProcessEvent in the vtable of UE 4.27
 
@@ -169,6 +171,8 @@ std::string Unreal::Name(int32_t index) {
 }
 
 std::string Unreal::ObjectName(uintptr_t object) { return object ? Name(Value<int32_t>(object + kObjectName)) : std::string(); }
+std::string Unreal::OuterName(uintptr_t object) { return object ? ObjectName(Pointer(object + kObjectOuter)) : std::string(); }
+std::string Unreal::ClassName(uintptr_t object) { return object ? ObjectName(Pointer(object + kObjectClass)) : std::string(); }
 
 bool Unreal::IsInstanceOf(uintptr_t object, const char* className) {
     uintptr_t cls = Pointer(object + kObjectClass);
@@ -259,8 +263,16 @@ Function Unreal::Describe(uintptr_t function) {
     f.object = function;
     f.paramsSize = Value<uint16_t>(function + kFunctionParamsSize);
     uintptr_t field = Pointer(function + kStructProperties);
-    for (int n = 0; field && n < 64; n++, field = Pointer(field + kFieldNext))
-        f.params[Name(Value<int32_t>(field + kFieldName))] = {Value<int32_t>(field + kPropertyOffset), Value<int32_t>(field + kPropertySize)};
+    for (int n = 0; field && n < kMaxFunctionFields; n++, field = Pointer(field + kFieldNext)) {
+        Param p;
+        p.flags = Value<uint64_t>(field + kPropertyFlags);
+        if (!IsParam(p)) continue;  // a local variable of a Blueprint function
+        p.name = Name(Value<int32_t>(field + kFieldName));
+        p.type = Name(Value<int32_t>(Pointer(field + kFieldClass)));
+        p.offset = Value<int32_t>(field + kPropertyOffset);
+        p.size = Value<int32_t>(field + kPropertySize);
+        f.params[p.name] = std::move(p);
+    }
     return f;
 }
 
@@ -281,24 +293,17 @@ bool Unreal::CallByName(uintptr_t object, const std::string& name, const std::ve
         *why = "no such function on this object";
         return false;
     }
-    std::vector<std::pair<std::pair<int32_t, int32_t>, std::string>> ordered;  // ((offset, size), name)
-    for (const auto& [parameter, where] : description.params) ordered.push_back({where, parameter});
-    std::sort(ordered.begin(), ordered.end());
-    if (ordered.size() != arguments.size()) {
-        *why = "it takes " + std::to_string(ordered.size()) + " argument(s)";
+    std::vector<const Param*> inputs;
+    for (const auto& [parameter, p] : description.params)
+        if (IsInput(p)) inputs.push_back(&p);
+    std::sort(inputs.begin(), inputs.end(), [](const Param* a, const Param* b) { return a->offset < b->offset; });
+    if (inputs.size() != arguments.size()) {
+        *why = "it takes " + std::to_string(inputs.size()) + " argument(s)";
         return false;
     }
     Call call(description);
-    for (size_t i = 0; i < ordered.size(); i++) {
-        const char* parameter = ordered[i].second.c_str();
-        if (ordered[i].first.second == 1) call.Set(parameter, static_cast<uint8_t>(arguments[i]));
-        else if (ordered[i].first.second == 4) call.Set(parameter, static_cast<int32_t>(arguments[i]));
-        else if (ordered[i].first.second == 8) call.Set(parameter, arguments[i]);
-        else {
-            *why = "parameter " + ordered[i].second + " is not a plain number";
-            return false;
-        }
-    }
+    for (size_t i = 0; i < inputs.size(); i++)
+        if (!PutNumber(*inputs[i], arguments[i], static_cast<uint8_t*>(call.Data()), description.paramsSize, why)) return false;
     if (!Invoke(object, call)) {
         *why = "the call was refused or raised an exception";
         return false;

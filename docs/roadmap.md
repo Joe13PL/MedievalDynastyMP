@@ -201,6 +201,39 @@ Gdy launcher zostanie zabity w trakcie startu, wpis zostaje do następnego uruch
 i wczytywania; DLL obserwuje nowe obiekty i dokłada resztę, gdy klasa się pojawi. Sprawdzone: w chwili otwarcia menu
 komplet zasad nałożył się, przyciski zniknęły, lista skrócona; gracz potwierdził, że zapisu i wczytywania nie ma.
 
+### M0: ochrona zapisu (2026-11-25)
+
+**Znaleziona luka w poprzedniej wersji.** Gra nie tylko ładuje klasy menu `Esc` przy pierwszym otwarciu, ale też
+**usuwa je z pamięci** (przy przejściu do świata i kilkanaście sekund po zamknięciu menu) i ładuje od nowa, już bez
+blokad. Poprzedni kod po nałożeniu kompletu zasad nie sprawdzał ich do zmiany mapy, więc przy późniejszym otwarciu menu
+zapis mógł być dostępny. Nie próbowaliśmy tego na starej wersji; wynika to z kodu i z zachowania gry widocznego w logu.
+
+**Teraz:**
+
+- zasady dzielą się na rdzeń (zapis, wczytywanie, hostowanie z zapisu: 10 funkcji) i resztę;
+- co 250 ms DLL sprawdza w pamięci, czy każda blokada jest na miejscu; nowo załadowaną funkcję blokuje od razu,
+  także w trakcie ładowania mapy;
+- po wejściu do świata multiplayera zasady zostają do zamknięcia gry (utrata serwera i wyładowanie DLL ich nie zdejmują);
+- gdy załadowanej funkcji rdzenia nie da się zablokować przez 2 s, klient się rozłącza i pokazuje okno z ostrzeżeniem;
+  przy niepełnych zasadach w ogóle nie wchodzi do świata;
+- `hooks.cfg` działa tylko w kompilacji badawczej; wywołania funkcji gry zapisują liczby według typu parametru
+  i nie liczą zmiennych lokalnych jako parametrów.
+
+**Sprawdzone w grze** (odczyt pamięci i log klienta; pliki zapisów identyczne z kopią po wszystkich próbach):
+
+| Próba | Wynik |
+|---|---|
+| serwer zatrzymany, gdy gra była w menu głównym | DLL wyładowana, 10 z 10 funkcji z oryginalnym kodem |
+| wejście do świata | 5 funkcji `GameMode` zablokowanych; klasy menu usunięte przez grę i zgłoszone |
+| jednej blokadzie przywrócony oryginalny bajt | wykryte i nałożone ponownie w mniej niż 200 ms |
+| pierwsze i drugie otwarcie menu `Esc` (drugie bez serwera) | 8 funkcji zablokowanych, gdy tylko się pojawiły; 10 z 10; bez przycisków zapisu |
+| serwer zatrzymany w świecie, potem zdarzenie wyładowania | blokady zostały, DLL odmówiła wyładowania; launcher każe zrestartować grę |
+| funkcja wczytywania celowo zepsuta (nie da się jej zablokować) | rozłączenie po 2 s i okno z ostrzeżeniem |
+
+**Niesprawdzone:** prawdziwy autozapis; odmowa wejścia, gdy zasad nie da się nałożyć już w menu (sprawdzona tylko droga
+„zawodzi w świecie”). Między załadowaniem funkcji przez grę a jej zablokowaniem mija do około 50 ms; w tym czasie jest
+otwarta. Czarny ekran i powrót do menu po rozłączeniu to etap S5.
+
 ## Etap 1. Tryb multiplayer w grze (po 0.1 i 0.2)
 
 Wyłączamy:

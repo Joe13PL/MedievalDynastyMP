@@ -26,7 +26,7 @@ Wbudowany co-op gry **nie jest używany**.
 | Płynność ruchu (bot, ten sam komputer, 60 FPS) | nierówność kroku 3% (wcześniej 14–35% w dwóch pomiarach); **przez internet niesprawdzona** |
 | Dwie prawdziwe gry naraz | **niesprawdzone** |
 | Wpływ postaci innych graczy na zapisy gry | **niesprawdzony** (zapis z postacią w świecie i jego wczytanie) |
-| Zapis i wczytywanie w multiplayerze | zablokowane, przyciski usunięte z menu pod `Esc` (autozapis i menu główne niesprawdzone) |
+| Zapis i wczytywanie w multiplayerze | zablokowane **do zamknięcia gry**, także po utracie serwera; blokady są pilnowane i nakładane ponownie, gdy gra załaduje menu od nowa; przyciski usunięte z menu pod `Esc` (prawdziwy autozapis niesprawdzony) |
 | Automatyczne wejście do świata po połączeniu | działa: nowa gra na mapie z `server.cfg` (Valley i Oxbow sprawdzone, Backwood nie), bez filmów z logo i intro (`--no-autojoin` wyłącza) |
 | Rysowanie RmlUi w grze | brak |
 | Synchronizacja animacji, walki, ekwipunku, świata | brak |
@@ -108,11 +108,16 @@ Dane przedmiotów i receptur z własnej kopii gry (do `gamedata/`, poza gitem):
 python -I tools\export_data.py gamedata
 ```
 
-Zasady multiplayera (blokady i ukryte przyciski) są wbudowane w DLL i znikają po jej wyładowaniu. Do badań można
-dodać własne w pliku `hooks.cfg` obok DLL: `watch Klasa.Funkcja`, `block Klasa.Funkcja`, `hide Klasa.Widget`;
-opis w [`game_rules.h`](client/game/game_rules.h). Usunięcie pliku zdejmuje tylko te dodatkowe.
+Zasady multiplayera (blokady i ukryte przyciski) są wbudowane w DLL. Dopóki gra nie weszła do świata multiplayera,
+wyładowanie DLL (także po utracie serwera) przywraca grze jej funkcje. Po wejściu do świata DLL **zostaje i pilnuje
+blokad do zamknięcia gry**, żeby nic z tego świata nie trafiło do Twoich zapisów; żeby połączyć się ponownie, trzeba
+uruchomić grę od nowa. Jeśli blokady zapisu nie da się utrzymać, klient rozłącza się, a w świecie multiplayera
+pokazuje okno z ostrzeżeniem.
 
-Załadowaną DLL można wyładować bez zamykania gry: ustawić zdarzenie `Local\MDMP_Unload_<pid>`.
+Do badań służy osobna kompilacja `tools\build.bat research`: czyta plik `hooks.cfg` obok DLL (`watch`, `block`,
+`hide`, `invoke`, `call`; opis w [`game_rules.h`](client/game/game_rules.h)). **Nie dawaj jej graczom.**
+
+DLL można wyładować bez zamykania gry zdarzeniem `Local\MDMP_Unload_<pid>`, tylko zanim gra wejdzie do świata.
 
 ## Dokumentacja
 

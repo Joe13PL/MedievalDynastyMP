@@ -45,6 +45,11 @@ if(WIN32)
   add_library(mdmp_client SHARED client/dll/dllmain.cpp client/game/unreal.cpp client/game/avatars.cpp client/game/game_thread.cpp
               client/game/bp_hooks.cpp client/game/game_rules.cpp)
   target_link_libraries(mdmp_client PRIVATE mdmp_client_core user32)
+  # research only: the DLL reads hooks.cfg, which can call functions of the game
+  option(MDMP_RESEARCH "The client reads hooks.cfg (never for a build that players get)" OFF)
+  if(MDMP_RESEARCH)
+    target_compile_definitions(mdmp_client PRIVATE MDMP_RESEARCH)
+  endif()
   add_executable(mdmp_launcher launcher/launcher.cpp)
   target_link_libraries(mdmp_launcher PRIVATE mdmp_client_core shell32 user32)
   if(MSVC)

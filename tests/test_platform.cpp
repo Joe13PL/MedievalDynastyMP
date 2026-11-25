@@ -12,6 +12,7 @@
 #include "../client/core/client.h"
 #include "../client/core/gait.h"
 #include "../client/core/interpolation.h"
+#include "../client/game/call_params.h"
 #include "../launcher/logo_skip.h"
 #include "../server/lua_host.h"
 #include "../server/server.h"
@@ -118,6 +119,49 @@ end)
 addCommandHandler("spin", function() while true do end end)
 addCommandHandler("oops", function() error("broken on purpose") end)
 )LUA";
+
+// The parameters of the game's functions. The flags are what the running game showed on 2026-11-25.
+void TestCallParams() {
+    using mdmp::game::Param;
+    const Param visibility{"InVisibility", "EnumProperty", 0x0018001040000280, 0, 1};
+    const Param result{"ReturnValue", "ObjectProperty", 0x0018001040000780, 80, 8};
+    const Param hit{"SweepHitResult", "StructProperty", 0x0010009040000180, 28, 136};     // a pure output
+    const Param where{"SpawnTransform", "StructProperty", 0x0010001048000182, 16, 48};   // const T&: an input
+    const Param map{"MapToLoad", "ByteProperty", 0x0008001040000294, 0, 1};              // of a Blueprint function
+    const Param local{"Temp_int_Variable", "IntProperty", 0x0000000000000200, 4, 4};
+    CHECK(mdmp::game::IsInput(visibility) && mdmp::game::IsInput(map) && mdmp::game::IsInput(where));
+    CHECK(mdmp::game::IsParam(result) && !mdmp::game::IsInput(result));
+    CHECK(mdmp::game::IsParam(hit) && !mdmp::game::IsInput(hit));
+    CHECK(!mdmp::game::IsParam(local) && !mdmp::game::IsInput(local));
+
+    uint8_t block[16];
+    std::string why;
+    auto put = [&](const char* type, int32_t size, int64_t value, int32_t offset = 4) {
+        std::memset(block, 0xAA, sizeof(block));
+        return mdmp::game::PutNumber(Param{"p", type, mdmp::game::kParm, offset, size}, value, block, sizeof(block), &why);
+    };
+    float number = 0;
+    CHECK(put("FloatProperty", 4, 3));
+    std::memcpy(&number, block + 4, 4);
+    CHECK(number == 3.0f);  // as a number, not as the bits of the integer 3
+    double wide = 0;
+    CHECK(put("DoubleProperty", 8, -2));
+    std::memcpy(&wide, block + 4, 8);
+    CHECK(wide == -2.0);
+    CHECK(put("BoolProperty", 1, 1) && block[4] == 1 && block[3] == 0xAA && block[5] == 0xAA);
+    CHECK(!put("BoolProperty", 1, 2) && block[4] == 0xAA);
+    CHECK(put("ByteProperty", 1, 255) && !put("ByteProperty", 1, 256) && !put("EnumProperty", 1, -1));
+    int32_t whole = 0;
+    CHECK(put("IntProperty", 4, -7));
+    std::memcpy(&whole, block + 4, 4);
+    CHECK(whole == -7 && block[8] == 0xAA);
+    CHECK(!put("IntProperty", 4, 1ll << 40));
+    CHECK(!put("ObjectProperty", 8, 0) && why.find("not a plain number") != std::string::npos);
+    CHECK(!put("NameProperty", 8, 0) && !put("StrProperty", 16, 0) && !put("StructProperty", 4, 0));
+    CHECK(!put("IntProperty", 8, 1));      // the size does not fit the type
+    CHECK(!put("IntProperty", 4, 1, 14));  // outside the block
+    CHECK(!put("IntProperty", 4, 1, -4));
+}
 
 }  // namespace
 
@@ -574,6 +618,8 @@ int main() {
         }
         CHECK(!fs::exists(ini));
     }
+
+    TestCallParams();
 
     w.clients.clear();
     w.lua.reset();

@@ -34,6 +34,9 @@ public:
     bool Patch(Unreal& unreal, uintptr_t function, Mode mode, const std::string& label, std::string* why);
     // True when the function is patched to be blocked, right now (checked in the game's memory).
     bool Blocks(Unreal& unreal, uintptr_t function) const;
+    // Forgets the patches that are no longer in place (the game unloaded the function or loaded its script anew) and
+    // returns their labels: whatever they did has to be done again.
+    std::vector<std::string> DropStale(Unreal& unreal);
     // Puts every function back (those the game has unloaded meanwhile are only forgotten).
     void RestorePatches(Unreal& unreal, const Log& log);
     // RestorePatches and the table slot. False = something still points into the DLL: it must stay loaded.
