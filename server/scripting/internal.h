@@ -10,6 +10,7 @@
 #pragma once
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <set>
@@ -21,6 +22,8 @@
 #include "../../third_party/lua/lua.h"
 #include "../../third_party/lua/lualib.h"
 
+#include "../db/database.h"
+#include "../db/worker.h"
 #include "lua_host.h"
 
 namespace mdmp {
@@ -35,6 +38,7 @@ constexpr int kMaxNesting = 16;            // events and exports calling each ot
 constexpr size_t kMaxHandlers = 10000;     // per resource
 constexpr size_t kMaxTimers = 10000;       // per resource
 constexpr size_t kMaxJson = 4 * 1024 * 1024;
+constexpr size_t kMaxCalls = 1000;  // questions of one resource still waiting for their answer
 
 struct Resource {
     std::string name;
@@ -101,12 +105,27 @@ bool DecodeJson(lua_State* L, const std::string& text, std::string* error);
 
 }  // namespace scripting
 
+struct LuaHost::Impl;
+
+namespace scripting {
+// ---- for the functions scripts call ----
+LuaHost::Impl* Self(lua_State* L);
+Resource* CurrentResource(lua_State* L);  // raises without one
+std::string CheckText(lua_State* L, int index);
+const Player* CheckPlayer(lua_State* L, int index);  // null = that player has left; raises for anything else
+}  // namespace scripting
+
 struct LuaHost::Impl {
     using Resource = scripting::Resource;
     using Handler = scripting::Handler;
     using Timer = scripting::Timer;
     using EventState = scripting::EventState;
     using RefPtr = scripting::RefPtr;
+    // Something a resource asked for and is answered later (the database, the accounts).
+    struct Call {
+        Resource* resource;
+        RefPtr callback;  // may be null
+    };
 
     Server& server;
     Server::Log log;
@@ -120,6 +139,11 @@ struct LuaHost::Impl {
     std::map<std::string, std::vector<Handler>> commands;
     std::map<std::string, std::set<Resource*>> customEvents;  // declared with addEvent
     std::map<lua_Integer, Timer> timers;
+    std::map<lua_Integer, Call> calls;
+    lua_Integer nextCall = 1;
+    db::Database database;                 // the scripts' own; after opening only its worker touches it
+    std::unique_ptr<db::Worker> databaseWorker;
+    std::shared_ptr<int> alive = std::make_shared<int>(0);  // answers from the server must not reach a host that is gone
     lua_Integer nextTimer = 1;
     uint32_t now = 0;
 
@@ -173,6 +197,15 @@ struct LuaHost::Impl {
 
     // ---- api.cpp ----
     static const luaL_Reg* Api();
+
+    // ---- data_api.cpp: accounts and the database ----
+    static const luaL_Reg* DataApi();
+    // Remembers who asked; `index` is the callback or nil. Raises when the resource has too many questions waiting.
+    lua_Integer Remember(lua_State* L, Resource* resource, int index);
+    // The answer: pushes ok and what `push` adds (it returns how many values) to the callback, if its resource still runs.
+    // A failure nobody waits for is reported as a script error.
+    void Answer(lua_Integer id, bool ok, const std::string& what, const std::string& problem,
+                const std::function<int(lua_State*)>& push);
 };
 
 }  // namespace mdmp

@@ -1,13 +1,23 @@
 #include "server.h"
 
 #include <algorithm>
+#include <ctime>
 #include <set>
+
+#include "core/passwords.h"
 
 namespace mdmp {
 
 namespace {
 constexpr uint32_t kHelloTimeoutMs = 10000;
 constexpr size_t kFileWindow = 256 * 1024;  // file bytes handed to ENet and not yet acknowledged, per player
+constexpr size_t kMaxPendingAuth = 32;      // logins waiting to be hashed, all players together
+constexpr size_t kMaxLimited = 4096;        // addresses and names whose attempts are counted
+
+std::string AddressText(const ENetAddress& address) {
+    const auto* b = reinterpret_cast<const uint8_t*>(&address.host);  // IPv4 (shared/net.h)
+    return std::to_string(b[0]) + "." + std::to_string(b[1]) + "." + std::to_string(b[2]) + "." + std::to_string(b[3]);
+}
 
 // A simple token bucket: `Take` is false when the sender is faster than allowed.
 struct Bucket {
@@ -24,6 +34,10 @@ struct Bucket {
         tokens -= n;
         return true;
     }
+    bool Has(uint32_t now) {
+        Refill(now);
+        return tokens >= 1;
+    }
 };
 
 struct FileTicket {
@@ -38,6 +52,20 @@ void ENET_CALLBACK FreeFileTicket(void* p) {
 }
 }  // namespace
 
+// Guessing passwords has to be slow: so many tries from an address; so many failures for an account from one address,
+// and a looser limit from all together, so that a stranger's wrong guesses do not shut the owner out at once.
+struct Server::Attempts {
+    std::map<std::string, Bucket> addresses, failures, everywhere;
+    static Bucket& Of(std::map<std::string, Bucket>& map, const std::string& key, double perSecond, double burst) {
+        if (map.size() >= kMaxLimited && !map.count(key)) map.clear();
+        return map.try_emplace(key, perSecond, burst).first->second;
+    }
+    Bucket& Address(const std::string& address) { return Of(addresses, address, 6.0 / 60, 20); }  // 20 at once, then 6 a minute
+    // 5 failures from one address, then 1 a minute; 50 from all addresses together, then 10 a minute
+    Bucket& AccountFrom(const std::string& name, const std::string& address) { return Of(failures, name + " " + address, 1.0 / 60, 5); }
+    Bucket& Account(const std::string& name) { return Of(everywhere, name, 10.0 / 60, 50); }
+};
+
 struct Server::Session {
     Player player;
     ENetPeer* peer = nullptr;
@@ -46,6 +74,8 @@ struct Server::Session {
     Bucket uiEvents{20, 40};
     Bucket excess{20, 600};  // messages over the limit that are forgiven; a client that goes on is removed
     std::map<std::string, std::string> shown;  // document id -> asset path
+    std::set<std::string> authDocuments;       // the shown ones that are login windows
+    bool authPending = false;
     bool joinedFired = false;
     bool readyFired = false;
     uint32_t moveSeq = 0;
@@ -58,7 +88,7 @@ struct Server::Session {
     uint32_t fileLast = 0;
 };
 
-Server::Server(Log log) : log_(std::move(log)) {}
+Server::Server(Log log) : log_(std::move(log)), attempts_(std::make_unique<Attempts>()) {}
 Server::~Server() { Stop(); }
 
 bool Server::Start(const ServerConfig& config, std::string* error) {
@@ -75,6 +105,18 @@ bool Server::Start(const ServerConfig& config, std::string* error) {
     config_.perAddress = std::clamp(config_.perAddress, 1, 4096);
     secure::Identity identity;
     std::string why;
+    config_.passwordMin = std::clamp(config_.passwordMin, 4, 64);
+    accounts_.reset();
+    attempts_ = std::make_unique<Attempts>();
+    if (!config_.accounts.empty()) {
+        auto accounts = std::make_unique<core::Accounts>();
+        if (!accounts->Open(config_.accounts, &why)) {
+            // without its accounts the server must not run: bans would be forgotten
+            if (error) *error = "cannot open the accounts database " + config_.accounts + ": " + why;
+            return false;
+        }
+        accounts_ = std::move(accounts);
+    }
     if (config_.identity.empty()) {
         if (!secure::CreateIdentity(&identity, &why)) {
             if (error) *error = why;
@@ -144,6 +186,7 @@ void Server::Stop() {
     enet_host_destroy(host_);
     host_ = nullptr;
     enet_deinitialize();
+    accounts_.reset();  // finishes writing what is still waiting
 }
 
 void Server::Reject(ENetPeer* peer, RejectReason reason, const std::string& text) {
@@ -251,6 +294,13 @@ void Server::HandleHello(ENetPeer* peer, Reader& r) {
     }
     uint16_t wire = 1;
     while (used.count(wire)) wire++;
+    const std::string address = AddressText(peer->address);
+    if (accounts_) {
+        if (const core::Ban* ban = accounts_->AddressBan(address, std::time(nullptr))) {
+            Reject(peer, RejectReason::Kicked, "you are banned from this server: " + ban->reason);
+            return;
+        }
+    }
 
     const PlayerId serial = nextSerial_++;
     auto session = std::make_unique<Session>();
@@ -258,6 +308,7 @@ void Server::HandleHello(ENetPeer* peer, Reader& r) {
     session->player.serial = serial;
     session->player.wireId = wire;
     session->player.name = name;
+    session->player.address = address;
     peer->data = reinterpret_cast<void*>(static_cast<uintptr_t>(serial));
 
     FlushManifest();  // pending changes go to the others before the newcomer gets the current list
@@ -360,6 +411,26 @@ void Server::HandleMessage(Session& s, Msg type, Reader& r) {
         // only from a document this server has shown to this player
         if (!r.Done() || action.empty() || !s.shown.count(doc)) return;
         if (!s.uiEvents.Take(now)) return;
+        auto isPassword = [](const std::string& key) {
+            std::string start = key.substr(0, 8);
+            for (char& ch : start)
+                if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch + 32);
+            return start == "password";
+        };
+        if (s.authDocuments.count(doc) && (action == "login" || action == "register")) {
+            std::string name, password;
+            for (auto& [key, value] : values) {
+                if (key == "name") name = value;
+                if (key == "password") password = value;
+                if (isPassword(key)) core::Wipe(value);
+            }
+            Authenticate(id, action, name, std::move(password));
+            return;
+        }
+        // no field called password ever reaches a script, whatever window it came from
+        for (auto& [key, value] : values)
+            if (isPassword(key)) core::Wipe(value);
+        values.erase(std::remove_if(values.begin(), values.end(), [&](const auto& v) { return isPassword(v.first); }), values.end());
         if (hooks.uiEvent) hooks.uiEvent(id, doc, action, values);
         break;
     }
@@ -424,6 +495,7 @@ void Server::Poll(uint32_t timeoutMs) {
         result = enet_host_service(host_, &event, 0);
     }
     if (!host_) return;
+    if (accounts_) accounts_->Poll();
     const uint32_t now = enet_time_get();
     for (auto it = pending_.begin(); it != pending_.end();) {
         if (now - it->second.since > kHelloTimeoutMs) {
@@ -525,6 +597,150 @@ void Server::SendFiles(uint32_t now) {
     }
 }
 
+// ---------------------------------------------------------------- accounts
+
+void Server::AuthEnded(PlayerId id, const std::string& action, const std::string& code, const std::string& account,
+                       const std::string& reason) {
+    const Player* p = Get(id);
+    if (!p) return;
+    // The name is written down only when it is known to be an account's: what somebody typed there may be their password.
+    const bool known = code == "ok" || code == "banned" || code == "already-logged-in" || code == "name-taken";
+    LogLine("[auth] " + p->name + ": " + action + " " + code + (known && !account.empty() ? " (account " + account + ")" : ""));
+    if (hooks.authResult) hooks.authResult(id, action, code, account, reason);
+}
+
+void Server::Authenticate(PlayerId id, const std::string& action, const std::string& name, std::string password) {
+    struct Wiped {
+        std::string& secret;
+        ~Wiped() { core::Wipe(secret); }
+    } wiped{password};
+    Session* s = Find(id);
+    if (!s) return;
+    const bool registering = action == "register";
+    // what was typed may be anything, a password in the wrong field too: only a proper name is repeated anywhere
+    const std::string account = core::IsAccountName(name) ? name : std::string();
+    auto end = [&](const char* code, const std::string& reason = {}) { AuthEnded(id, action, code, account, reason); };
+    if (!accounts_) return end("unavailable");
+    if (s->player.account) return end("already-signed-in");
+    if (s->authPending || accounts_->Pending() >= kMaxPendingAuth) return end("busy");
+    const uint32_t now = enet_time_get();
+    const std::string address = s->player.address;
+    if (!attempts_->Address(address).Take(now)) return end("too-many-attempts");
+    if (account.empty()) return end(registering ? "bad-name" : "wrong-credentials");
+    if (password.size() > core::kMaxPassword || (registering && password.size() < static_cast<size_t>(config_.passwordMin)))
+        return end(registering ? "bad-password" : "wrong-credentials");
+    const std::string key = core::Key(account);
+    // A login is told of a ban only after the password: otherwise anybody could ask whose account is banned and why.
+    if (registering) {
+        if (const core::Ban* ban = accounts_->AccountBan(key, std::time(nullptr))) {
+            const std::string why = ban->reason;
+            return end("banned", why);
+        }
+    } else if (!attempts_->AccountFrom(key, address).Has(now) || !attempts_->Account(key).Has(now)) {
+        return end("too-many-attempts");
+    }
+    std::string reason;
+    if (hooks.authRequest && !hooks.authRequest(id, action, account, &reason)) return end("refused", reason);
+    s = Find(id);  // a script may have removed the player
+    if (!s) return;
+    s->authPending = true;
+    auto done = [this, id, action, account, key, address, registering](const core::AuthResult& result) {
+        Session* session = Find(id);
+        if (!session) return;  // gone meanwhile
+        session->authPending = false;
+        if (result.code != core::AuthCode::Ok) {
+            if (result.code == core::AuthCode::WrongCredentials) {
+                attempts_->AccountFrom(key, address).Take(enet_time_get());
+                attempts_->Account(key).Take(enet_time_get());
+            }
+            const char* code = result.code == core::AuthCode::WrongCredentials ? "wrong-credentials"
+                               : result.code == core::AuthCode::NameTaken      ? "name-taken"
+                                                                               : "failed";
+            AuthEnded(id, action, code, account);
+            return;
+        }
+        if (const core::Ban* ban = accounts_->AccountBan(key, std::time(nullptr))) {  // banned while it was checked
+            const std::string why = ban->reason;
+            AuthEnded(id, action, "banned", account, why);
+            return;
+        }
+        for (const auto& kv : sessions_)
+            if (kv.second->player.account == result.account.id) {
+                AuthEnded(id, action, "already-logged-in", result.account.name);
+                return;
+            }
+        session->player.account = result.account.id;
+        session->player.accountName = result.account.name;
+        session->player.groups = result.account.groups;
+        AuthEnded(id, action, "ok", result.account.name);
+    };
+    if (registering) accounts_->Register(account, std::move(password), std::move(done));
+    else accounts_->Login(account, std::move(password), std::move(done));
+}
+
+PlayerId Server::PlayerOfAccount(const std::string& name) const {
+    const std::string key = core::Key(name);
+    for (const auto& kv : sessions_)
+        if (kv.second->player.account && core::Key(kv.second->player.accountName) == key) return kv.first;
+    return 0;
+}
+
+bool Server::Logout(PlayerId id) {
+    Session* s = Find(id);
+    if (!s || !s->player.account) return false;
+    const std::string account = s->player.accountName;
+    s->player.account = 0;
+    s->player.accountName.clear();
+    s->player.groups.clear();
+    LogLine("[auth] " + s->player.name + ": logout (account " + account + ")");
+    if (hooks.logout) hooks.logout(id, account);
+    return true;
+}
+
+bool Server::Allowed(PlayerId id, const std::string& permission) const {
+    const Player* p = Get(id);
+    return p && p->account && accounts_ && accounts_->Allows(p->groups, permission);
+}
+
+bool Server::Ban(const std::string& account, const std::string& address, int64_t minutes, const std::string& reason,
+                 const std::string& author) {
+    if (!accounts_ || (account.empty() && address.empty()) || minutes < 0 || minutes > 100LL * 366 * 24 * 60) return false;
+    core::Ban ban;
+    ban.account = core::Key(account);
+    ban.address = address;
+    ban.reason = CleanText(reason).substr(0, 200);
+    ban.author = CleanText(author).substr(0, 64);
+    ban.created = static_cast<int64_t>(std::time(nullptr));
+    ban.until = minutes ? ban.created + minutes * 60 : 0;
+    accounts_->AddBan(ban);
+    LogLine("[ban] " + (account.empty() ? std::string() : "account " + account + " ") +
+            (address.empty() ? std::string() : "address " + address + " ") +
+            (minutes ? "for " + std::to_string(minutes) + " min" : std::string("for ever")) + " by " + ban.author + ": " + ban.reason);
+    for (const auto& kv : sessions_) {
+        const Player& p = kv.second->player;
+        if ((!ban.account.empty() && p.account && core::Key(p.accountName) == ban.account) || (!address.empty() && p.address == address))
+            Kick(kv.first, "banned: " + ban.reason);
+    }
+    return true;
+}
+
+size_t Server::Unban(const std::string& accountOrAddress) {
+    return accounts_ ? accounts_->RemoveBans(accountOrAddress) : 0;
+}
+
+void Server::ChangeGroup(const std::string& account, const std::string& group, bool add, core::Accounts::GroupDone done) {
+    if (!accounts_ || !core::IsGroupName(group)) {
+        if (done) done(false, account, {}, accounts_ ? "bad group name" : "this server has no accounts");
+        return;
+    }
+    accounts_->ChangeGroup(account, group, add,
+                           [this, done](bool ok, const std::string& name, const std::vector<std::string>& groups, const std::string& why) {
+                               if (ok)
+                                   if (Session* s = Find(PlayerOfAccount(name))) s->player.groups = groups;
+                               if (done) done(ok, name, groups, why);
+                           });
+}
+
 // ---------------------------------------------------------------- assets
 
 bool Server::SetAssets(const std::string& owner, std::vector<std::pair<std::string, std::string>> files, std::string* error) {
@@ -563,6 +779,7 @@ void Server::RemoveAssets(const std::string& owner) {
                 Writer w(Msg::UiHide);
                 w.Str(it->first);
                 net::Send(kv.second->peer, net::kChanEvents, w.Data());
+                kv.second->authDocuments.erase(it->first);
                 it = shown.erase(it);
             } else {
                 ++it;
@@ -618,11 +835,14 @@ bool Server::HasAsset(const std::string& path) const { return manifest_.count(pa
 
 // ---------------------------------------------------------------- interface
 
-bool Server::ShowUi(PlayerId id, const std::string& doc, const std::string& assetPath, bool modal, const std::string& dataJson) {
+bool Server::ShowUi(PlayerId id, const std::string& doc, const std::string& assetPath, bool modal, const std::string& dataJson,
+                    bool auth) {
     Session* s = Find(id);
     if (!s || doc.empty() || doc.size() > kMaxDocId || dataJson.size() > kMaxUiData || !HasAsset(assetPath)) return false;
     FlushManifest();  // the client must know the file before it is told to show it
     s->shown[doc] = assetPath;
+    if (auth) s->authDocuments.insert(doc);
+    else s->authDocuments.erase(doc);
     Writer w(Msg::UiShow);
     w.Str(doc);
     w.Str(assetPath);
@@ -634,6 +854,7 @@ bool Server::ShowUi(PlayerId id, const std::string& doc, const std::string& asse
 bool Server::HideUi(PlayerId id, const std::string& doc) {
     Session* s = Find(id);
     if (!s || !s->shown.erase(doc)) return false;
+    s->authDocuments.erase(doc);
     Writer w(Msg::UiHide);
     w.Str(doc);
     return net::Send(s->peer, net::kChanEvents, w.Data());

@@ -14,6 +14,7 @@
 #include "../shared/net.h"
 #include "../shared/protocol.h"
 #include "../shared/secure_transport.h"
+#include "core/accounts.h"
 
 namespace mdmp {
 
@@ -31,6 +32,9 @@ struct ServerConfig {
     // are made the first time; players know the server by it. Empty = a new one for this run only (tests).
     std::string identity = "identity";
     int perAddress = 16;               // connections from one IP address
+    // ---- accounts, bans and permissions (server/core/accounts.h). Their database is not one scripts can reach. ----
+    std::string accounts;              // the database file, ":memory:", or empty = no accounts
+    int passwordMin = 8;               // characters a new password has at least
 };
 
 // A player is named by a serial number that is never used twice, so a stale handle cannot reach another player.
@@ -44,6 +48,11 @@ struct Player {
     std::string name;
     bool ready = false;   // has every file of the current manifest
     bool hasPos = false;
+    std::string address;  // IP address
+    // set while logged in
+    int64_t account = 0;
+    std::string accountName;
+    std::vector<std::string> groups;
     MoveState state;
     uint32_t stateTime = 0;  // when the player measured it, by their own clock
 };
@@ -54,6 +63,14 @@ struct ServerHooks {
     std::function<void(PlayerId, const std::string& reason)> quit;
     std::function<bool(PlayerId, const std::string& text)> chat;  // false = do not broadcast
     std::function<void(PlayerId, const std::string& doc, const std::string& action, const UiValues&)> uiEvent;
+    // Somebody asks to "login" or "register". False refuses it, with `reason` for the player. No password is handed out.
+    std::function<bool(PlayerId, const std::string& action, const std::string& account, std::string* reason)> authRequest;
+    // How it ended: "ok", or "wrong-credentials", "name-taken", "bad-name", "bad-password", "banned", "already-logged-in",
+    // "already-signed-in", "too-many-attempts", "busy", "refused", "unavailable", "failed".
+    std::function<void(PlayerId, const std::string& action, const std::string& code, const std::string& account,
+                       const std::string& reason)>
+        authResult;
+    std::function<void(PlayerId, const std::string& account)> logout;
 };
 
 class Server {
@@ -78,6 +95,18 @@ public:
     void Chat(PlayerId to, const std::string& text);  // to = 0: everybody
     void Kick(PlayerId id, const std::string& reason);  // takes effect at the end of the current Poll step
 
+    // ---- accounts ----
+    core::Accounts* Accounts() { return accounts_.get(); }  // null = this server has none
+    PlayerId PlayerOfAccount(const std::string& name) const;  // 0 = nobody online has it
+    bool Logout(PlayerId id);
+    bool Allowed(PlayerId id, const std::string& permission) const;  // by the groups of the account
+    // minutes 0 = for ever. Bans an account, an IP address or both, and removes whoever it hits. False = nothing to ban.
+    bool Ban(const std::string& account, const std::string& address, int64_t minutes, const std::string& reason,
+             const std::string& author);
+    size_t Unban(const std::string& accountOrAddress);
+    // Online players of the account get their new groups at once.
+    void ChangeGroup(const std::string& account, const std::string& group, bool add, core::Accounts::GroupDone done = {});
+
     // ---- client asset files, grouped by owner (a resource). Paths are "<owner>/<file>". ----
     bool SetAssets(const std::string& owner, std::vector<std::pair<std::string, std::string>> files, std::string* error);
     void RemoveAssets(const std::string& owner);  // also closes the owner's documents
@@ -85,7 +114,10 @@ public:
     void FlushManifest();  // sends the new file list now (also done by Poll and before ShowUi)
 
     // ---- interface. A document id is "<owner>:<file>". ----
-    bool ShowUi(PlayerId id, const std::string& doc, const std::string& assetPath, bool modal, const std::string& dataJson);
+    // auth: a login window. Its "login" and "register" events go to the accounts, with the fields "name" and "password",
+    // and never to scripts.
+    bool ShowUi(PlayerId id, const std::string& doc, const std::string& assetPath, bool modal, const std::string& dataJson,
+                bool auth = false);
     bool HideUi(PlayerId id, const std::string& doc);
     bool SetUiData(PlayerId id, const std::string& doc, const std::string& dataJson);
 
@@ -97,6 +129,9 @@ private:
     void HandleMessage(Session& s, Msg type, Reader& r);
     void RemovePlayer(PlayerId id, const std::string& reason);
     void ProcessKicks();
+    void Authenticate(PlayerId id, const std::string& action, const std::string& name, std::string password);
+    void AuthEnded(PlayerId id, const std::string& action, const std::string& code, const std::string& account,
+                   const std::string& reason = {});
     void SendSnapshots(uint32_t now);
     void SendFiles(uint32_t now);
     void Reject(ENetPeer* peer, RejectReason reason, const std::string& text);
@@ -111,6 +146,9 @@ private:
     ENetHost* host_ = nullptr;
     uint16_t port_ = 0;
     std::string fingerprint_;
+    std::unique_ptr<core::Accounts> accounts_;
+    struct Attempts;                        // limits on logging in
+    std::unique_ptr<Attempts> attempts_;
     std::map<PlayerId, std::unique_ptr<Session>> sessions_;
     std::map<ENetPeer*, Pending> pending_;  // connected, no Hello yet
     std::vector<std::pair<PlayerId, std::string>> kicks_;

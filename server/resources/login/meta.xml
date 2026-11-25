@@ -1,0 +1,6 @@
+<!-- Example: accounts without writing a gamemode. Off by default; start it with "start login" in the console, or take
+     the autostart attribute out. -->
+<meta autostart="false">
+    <script src="main.lua" />
+    <file src="ui/login.rml" />
+</meta>

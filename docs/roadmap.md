@@ -274,6 +274,23 @@ serwer pozycję postaci z gry; po zatrzymaniu serwera blokady zapisu zostały; p
 
 **Niesprawdzone:** połączenie przez internet, większa liczba graczy.
 
+### M3: konta, bany, uprawnienia, baza (2026-11-25)
+
+Rdzeń: [`server/core/`](../server/core) (konta, Argon2id, bany, grupy), [`server/db/`](../server/db) (SQLite na osobnym
+wątku, migracje, piaskownica SQL). Dla skryptów: [`lua.md`](lua.md); zasady i ograniczenia:
+[`security.md`](security.md). Pobrane: SQLite 3.54.1 i wzorcowy Argon2 20190702 (sumy w `third_party/*/MDMP.md`).
+
+**Sprawdzone** (bez gry): `test_accounts` — piaskownica SQL (21 zakazanych instrukcji, zapytanie bez końca), skróty
+haseł, logowanie przez prawdziwy serwer i Lua, hasła nieobecne w Lua, logach i bazie, trwałość po restarcie,
+ograniczenie zgadywania, uprawnienia, bany konta i adresu, baza ze skryptów, **trzykrotne zabicie procesu w trakcie
+zapisów** (baza cała, żaden potwierdzony zapis nie zginął, żaden przelew w połowie); zbudowany serwer z botem
+i konsolą. Zabicie procesu to nie to samo co utrata zasilania: tej nie sprawdzano.
+
+**Poprawione przy przeglądzie:** ban konta był zdradzany każdemu, kto podał jego nazwę; pięć błędnych prób od obcej
+osoby blokowało logowanie właścicielowi.
+
+**Jeszcze nie ma:** MySQL/MariaDB (M14), zmiany i odzyskiwania hasła, weta przy wejściu na serwer (M4).
+
 ## Etap 1. Tryb multiplayer w grze (po 0.1 i 0.2)
 
 Wyłączamy:

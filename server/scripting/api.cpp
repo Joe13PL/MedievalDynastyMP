@@ -21,17 +21,10 @@ constexpr size_t kMaxDataFile = 4 * 1024 * 1024;
 constexpr uintmax_t kMaxDataTotal = 64 * 1024 * 1024;  // of one resource
 constexpr size_t kMaxDataFiles = 1000;
 
-Impl* Self(lua_State* L) { return Impl::Of(L); }
-Resource* Current(lua_State* L) {
-    Resource* r = Self(L)->current;
-    if (!r || !r->running) luaL_error(L, "no running resource");
-    return r;
-}
-std::string Text(lua_State* L, int index) {
-    size_t n = 0;
-    const char* s = luaL_checklstring(L, index, &n);
-    return std::string(s, n);
-}
+using scripting::CheckPlayer;
+using scripting::Self;
+Resource* Current(lua_State* L) { return scripting::CurrentResource(L); }
+std::string Text(lua_State* L, int index) { return scripting::CheckText(L, index); }
 int Bool(lua_State* L, bool value) {
     lua_pushboolean(L, value);
     return 1;
@@ -44,7 +37,6 @@ int Failed(lua_State* L, const std::string& why) {  // false, why
 PlayerId CheckSerial(lua_State* L, int index) {
     return *static_cast<PlayerId*>(luaL_checkudata(L, index, scripting::kPlayerMeta));
 }
-const Player* CheckPlayer(lua_State* L, int index) { return Self(L)->server.Get(CheckSerial(L, index)); }  // nullptr = left
 
 // ---- events and commands ----
 
@@ -263,11 +255,14 @@ int showUI(lua_State* L) {
     const Player* p = CheckPlayer(L, 1);
     const std::string file = Text(L, 2);
     Resource* r = Current(L);
-    bool modal = true;
+    bool modal = true, auth = false;
     std::string data = "{}";
     if (!lua_isnoneornil(L, 3)) {
         luaL_checktype(L, 3, LUA_TTABLE);
         if (lua_getfield(L, 3, "modal") != LUA_TNIL) modal = lua_toboolean(L, -1) != 0;
+        lua_pop(L, 1);
+        lua_getfield(L, 3, "auth");  // a login window: its passwords go to the accounts, never to scripts
+        auth = lua_toboolean(L, -1) != 0;
         lua_pop(L, 1);
         if (lua_getfield(L, 3, "data") != LUA_TNIL) {
             data.clear();
@@ -279,7 +274,8 @@ int showUI(lua_State* L) {
     if (!Self(L)->server.HasAsset(path)) return luaL_error(L, "showUI: '%s' is not a <file> of this resource", file.c_str());
     // reading the options may have run metamethods: the player is looked up again
     p = CheckPlayer(L, 1);
-    return Bool(L, p && Self(L)->server.ShowUi(p->serial, r->name + ":" + file, path, modal, data));
+    if (auth && !Self(L)->server.Accounts()) return luaL_error(L, "showUI: auth = true, but this server has no accounts");
+    return Bool(L, p && Self(L)->server.ShowUi(p->serial, r->name + ":" + file, path, modal, data, auth));
 }
 int hideUI(lua_State* L) {
     const std::string doc = Current(L)->name + ":" + Text(L, 2);

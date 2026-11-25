@@ -22,6 +22,7 @@ struct Identity {
     std::string fingerprint;       // SHA-256 of the certificate, 64 lower case hex digits
 };
 bool CreateIdentity(Identity* out, std::string* error);  // only in memory
+bool RandomBytes(void* out, size_t size);  // for keys and salts
 // <folder>/server.crt and <folder>/server.key; both are made the first time. A damaged or half there identity is an
 // error and is never replaced: that would silently turn the server into another one.
 bool LoadOrCreateIdentity(const std::filesystem::path& folder, Identity* out, bool* created, std::string* error);

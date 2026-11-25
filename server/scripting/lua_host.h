@@ -21,6 +21,7 @@ struct LuaOptions {
     int watchdogMs = 3000;              // a script that runs longer in one go is stopped with an error
     int memoryMB = 256;                 // for all scripts together
     std::map<std::string, std::string> settings;  // "resource.name" -> value, over the defaults in meta.xml
+    std::string database;               // the SQLite file scripts write SQL for; empty = <dataDirectory>/game.db
 };
 
 class LuaHost {

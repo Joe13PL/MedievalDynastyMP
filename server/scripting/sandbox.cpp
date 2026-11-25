@@ -242,6 +242,23 @@ env.sleep = function(milliseconds)
     setTimer(resolve, milliseconds, 1)
     return env.await(promise)
 end
+
+-- the database from inside async(): wait for the answer; a failure becomes an error
+local createPromise, await = env.createPromise, env.await
+local dbQuery, dbBatch, dbMigrate = env.dbQuery, env.dbBatch, env.dbMigrate
+local function answered(ask, ...)
+    if not tasks[running()] then error("the database can be waited for only inside async()", 3) end
+    local promise, resolve, reject = createPromise()
+    local arguments = pack(...)
+    arguments[arguments.n + 1] = function(ok, result, info)
+        if ok then resolve(result, info) else reject(result) end
+    end
+    ask(unpack(arguments, 1, arguments.n + 1))
+    return await(promise)
+end
+env.dbAwait = function(sql, parameters) return answered(dbQuery, sql, parameters) end
+env.dbBatchAwait = function(statements) return answered(dbBatch, statements) end
+env.dbMigrateAwait = function(steps) return answered(dbMigrate, steps) end
 )LUA";
 
 // A copy of the table at `index`, one level deep: the libraries hold only functions and numbers.
@@ -375,6 +392,7 @@ void LuaHost::Impl::PushEnvironment(lua_State* L, Resource& r) {
 
     lua_pushvalue(L, env);
     luaL_setfuncs(L, Api(), 0);
+    luaL_setfuncs(L, DataApi(), 0);
     lua_pop(L, 1);
     lua_pushvalue(L, env);
     lua_setfield(L, env, "_G");

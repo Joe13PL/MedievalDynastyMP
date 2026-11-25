@@ -1,5 +1,7 @@
 // A player without a game, for tests: joins, downloads the files, walks in a circle, says what it is told to.
 //   mdmp_bot --server 127.0.0.1:7777 --name Bot [--seconds 10] [--say TEXT] [--press ACTION] [--cache DIR] [--watch 1]
+// --auth login:ACCOUNT:PASSWORD (or register:...) answers the first window of the "login" resource. For test accounts only:
+// a password on a command line can be seen by others on this computer.
 // --watch 1 prints once a second where the server says the others are (needs a view_distance that reaches them from the origin).
 // --follow 1 walks a circle (--radius cm, default 250) around the first other player it sees, to be seen in the game.
 // --gaits 1 (with --follow) takes turns every 8 s: stand (facing the player), walk, run, sprint, walk backwards.
@@ -14,7 +16,7 @@
 
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
-    std::string server = "127.0.0.1:7777", name = "Bot", say, press;
+    std::string server = "127.0.0.1:7777", name = "Bot", say, press, auth;
     std::filesystem::path cache = mdmp::ClientDirectory() / "bot-cache";
     int seconds = 10;
     bool watch = false, follow = false, gaits = false;
@@ -29,6 +31,7 @@ int main(int argc, char** argv) {
         else if (a == "--name") name = v;
         else if (a == "--say") say = v;
         else if (a == "--press") press = v;
+        else if (a == "--auth") auth = v;
         else if (a == "--seconds") seconds = std::atoi(v.c_str());
         else if (a == "--cache") cache = v;
         else if (a == "--watch") watch = v == "1";
@@ -66,6 +69,13 @@ int main(int argc, char** argv) {
             case Type::UiShow:
                 std::printf("UI show %s data=%s\n", e.doc.c_str(), e.data.c_str());
                 if (!press.empty()) client.UiEvent(e.doc, press, {{"message", "hej z bota"}});
+                if (!auth.empty() && e.doc.rfind("login:", 0) == 0) {
+                    const size_t first = auth.find(':'), second = auth.find(':', first + 1);
+                    if (second != std::string::npos)
+                        client.UiEvent(e.doc, auth.substr(0, first),
+                                       {{"name", auth.substr(first + 1, second - first - 1)}, {"password", auth.substr(second + 1)}});
+                    auth.clear();  // once: a refusal shows the window again
+                }
                 break;
             case Type::UiData: std::printf("UI data %s %s\n", e.doc.c_str(), e.data.c_str()); break;
             case Type::UiHide: std::printf("UI hide %s\n", e.doc.c_str()); break;

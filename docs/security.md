@@ -1,4 +1,4 @@
-# Bezpieczeństwo połączenia
+# Bezpieczeństwo
 
 ## Co jest
 
@@ -55,7 +55,23 @@ biblioteką ([`secure_transport.cpp`](../shared/secure_transport.cpp)); testy w
   autorytatywność serwera (kolejne etapy).
 - Silny atak zalewający z wielu prawdziwych adresów może zapełnić limity i utrudnić wejście innym.
 - Nie było niezależnego przeglądu tego kodu. Testy sprawdzają to, co opisują, na jednym komputerze.
-- **Jeszcze nie ma** kont i haseł (M3).
+
+## Konta i hasła
+
+- Hasła są przechowywane tylko jako **Argon2id** (19 MiB, 2 przebiegi, osobna losowa sól). Liczy je osobny wątek.
+- Hasło idzie szyfrowanym łączem z okna logowania do rdzenia. **Nie trafia do Lua ani do logów.** Nazwa konta jest
+  zapisywana w logu tylko wtedy, gdy należy do prawdziwego konta, bo ktoś mógł wpisać w nią hasło.
+- Kopie hasła w pamięci serwera są nadpisywane po użyciu na tyle, na ile się da; to nie jest gwarancja (np. bufory sieci).
+- O banie konta dowiaduje się tylko ten, kto zna hasło. Nieznane konto i złe hasło dają tę samą odpowiedź i podobny czas.
+  Rejestracja zdradza, że nazwa jest zajęta.
+- **Zgadywanie:** z jednego adresu 20 prób naraz, potem 6 na minutę. Na jedno konto: 5 błędów z jednego adresu, potem
+  1 na minutę; ze wszystkich adresów razem 50, potem 10 na minutę. Kto ma wiele adresów, może nadal na chwilę zablokować
+  logowanie na cudze konto. Liczniki zerują się po restarcie serwera.
+- Na jedno konto może być zalogowany jeden gracz.
+- Baza kont (`data/core.db`) jest osobna; SQL skryptów nie może jej otworzyć, a pliki zasobów nie wychodzą poza ich
+  foldery. Zatwierdzone zapisy są na dysku (`synchronous=FULL`). **Rób jej kopie** i chroń ją: skróty haseł można
+  próbować zgadywać po wycieku pliku.
+- **Czego nie ma:** zmiany i odzyskiwania hasła, drugiego składnika, usuwania kont, wymuszania silnych haseł poza długością.
 
 ## Zmiany w cudzym kodzie
 

@@ -140,7 +140,81 @@ end)
   `fileDelete(ścieżka)`.
 - Pliki leżą w `data/<zasób>/` (`data` w `server.cfg`). Nowa wersja zasobu ich nie rusza; inne zasoby ich nie widzą.
 - Ścieżki: małe litery, cyfry, `_ - . /`, bez `..` i nazw zastrzeżonych w Windows. Do 4 MB na plik i 64 MB na zasób.
-- `fileWrite` podmienia plik w jednym kroku. To nie jest baza danych: konta i ekonomia dostaną SQLite/MySQL (etap M3).
+- `fileWrite` podmienia plik w jednym kroku. To nie jest baza danych: do postaci i pieniędzy służy baza poniżej.
+
+## Baza danych
+
+Jedna baza SQLite dla skryptów (`data/game.db`, `database` w `server.cfg`), wspólna dla wszystkich zasobów, żeby jedna
+transakcja mogła objąć np. bank i gotówkę. Zapytania idą na osobnym wątku **po kolei**; serwer na nie nie czeka.
+
+```lua
+dbMigrate({ "CREATE TABLE bank(owner TEXT PRIMARY KEY, money INTEGER NOT NULL CHECK(money >= 0))" })
+
+dbQuery("SELECT money FROM bank WHERE owner = ?", { account }, function(ok, rows, info)
+    if ok and rows[1] then outputChatBox("Stan: " .. rows[1].money, player) end
+end)
+
+async(function()
+    -- wszystko albo nic: gdy któraś instrukcja zawiedzie, żadna nie zostaje
+    dbBatchAwait({
+        { "UPDATE bank SET money = money - ? WHERE owner = ?", { 10, from } },
+        { "UPDATE bank SET money = money + ? WHERE owner = ?", { 10, to } },
+    })
+end)
+```
+
+| Funkcja | Opis |
+|---|---|
+| `dbQuery(sql [, parametry] [, fn(ok, wiersze\|błąd, info)])` | jedna instrukcja; `info` = `{ changes, lastId }` |
+| `dbBatch({ {sql, parametry}, ... } [, fn])` | jedna transakcja |
+| `dbMigrate({ krok1, krok2, ... } [, fn])` | tabele zasobu; krok *n* wykonuje się raz w życiu bazy. Nowe zmiany **dopisuj na końcu** |
+| `dbAwait`, `dbBatchAwait`, `dbMigrateAwait` | wewnątrz `async`: zwracają `wiersze, info`; błąd staje się błędem Lua |
+
+- **Wartości od graczy zawsze przez parametry `?`**, nigdy przez sklejanie tekstu SQL.
+- Parametry to lista. Gdy ostatnie są `nil`, podaj ich liczbę: `table.pack(a, nil)` albo `{ n = 2, a }`.
+- Wiersz to tabela `{ kolumna = wartość }`; pustej wartości (`NULL`) w niej nie ma.
+- Zapytanie bez funkcji zwrotnej, które się nie powiodło, trafia do logu jako błąd skryptu.
+- Zatrzymany zasób nie dostaje już odpowiedzi, ale zlecone zapisy (także z `onResourceStop`) są wykonywane.
+- **Piaskownica SQL:** nie działają `ATTACH`, `VACUUM INTO`, `PRAGMA`, `BEGIN`/`COMMIT`, tabele `mdmp_*` ani tabele
+  wirtualne. Zapytanie dłuższe niż 5 s jest przerywane; wynik może mieć do 100 000 wierszy i 16 MB.
+- Zasoby widzą nawzajem swoje tabele. Kont w tej bazie nie ma.
+
+## Konta, uprawnienia, bany
+
+Konta prowadzi rdzeń serwera w osobnym pliku (`accounts` w `server.cfg`), do którego skrypty nie mają dostępu.
+Hasła są tam tylko jako skróty Argon2id. Przykład bez własnego gamemode'u: zasób
+[`login`](../server/resources/login/main.lua) (`start login` w konsoli).
+
+**Okno logowania** to zwykłe okno pokazane z `auth = true`:
+
+```lua
+showUI(player, "ui/login.rml", { auth = true })
+```
+
+Akcje `login` i `register` z takiego okna, z polami `name` i `password`, **nie trafiają do `onPlayerUIEvent`**:
+obsługuje je rdzeń. Z żadnego okna i pod żadną akcją skrypt nie dostanie pola, którego nazwa zaczyna się od
+`password`. Pole o innej nazwie dostanie, więc haseł nie zbieraj pod innymi nazwami. Wartość pola `name` skrypt widzi.
+
+| Zdarzenie | Argumenty | Uwagi |
+|---|---|---|
+| `onPlayerAuthRequest` | `"login"`/`"register"`, nazwa | `cancelEvent(powód)` odmawia (np. zamknięta rejestracja) |
+| `onPlayerRegister`, `onPlayerLogin` | nazwa | po rejestracji gracz jest od razu zalogowany |
+| `onPlayerAuthFailed` | akcja, kod, nazwa, powód | kody: `wrong-credentials name-taken bad-name bad-password banned already-logged-in already-signed-in too-many-attempts busy refused unavailable failed` |
+| `onPlayerLogout` | nazwa | po `logoutPlayer` (nie przy wyjściu z serwera) |
+
+| Funkcja | Wynik |
+|---|---|
+| `getPlayerAccount(g)`, `getAccountPlayer(nazwa)` | nazwa konta / gracz albo `false` |
+| `logoutPlayer(g)` | |
+| `hasPermission(g, "admin.kick")` | czy któraś grupa konta (albo `everyone`) ma uprawnienie; gość: zawsze `false` |
+| `getPlayerGroups(g)` | grupy zalogowanego |
+| `addAccountGroup(konto, grupa [, fn])`, `removeAccountGroup(...)` | `fn(ok, grupy\|błąd)`; gracz online dostaje je od razu |
+| `setGroupPermission(grupa, uprawnienie, true\|false)`, `getGroupPermissions(grupa)` | `admin.*` obejmuje `admin.kick`; `*` wszystko |
+| `banPlayer(g, minuty, powód [, { address = true }])` | konto, a z `address` także adres IP; 0 minut = na zawsze |
+| `banAccount(konto, minuty, powód)`, `unban(konto\|adres)` | |
+| `getBans()` | `{ account, address, reason, author, until_ }`; zawiera adresy IP |
+
+Każdy uruchomiony zasób może banować i zmieniać grupy. Instaluj tylko zasoby, którym ufasz.
 
 ## Pozostałe funkcje
 
@@ -162,8 +236,8 @@ end)
 | `setUIData(g, plik, tabela)` | tylko dla pokazanego dokumentu |
 | `getResourceName()` | |
 
-**Jeszcze nie ma** (kolejne etapy planu): kont, uprawnień i bazy danych (M3), weta przy wejściu na serwer (M4),
-zapytań HTTP, funkcji dotyczących świata gry, ekwipunku i statystyk (M5–M12).
+**Jeszcze nie ma** (kolejne etapy planu): weta przy wejściu na serwer (M4), zapytań HTTP, funkcji dotyczących świata
+gry, ekwipunku i statystyk (M5–M12), MySQL/MariaDB (M14).
 
 ## Interfejs
 
@@ -177,7 +251,6 @@ Planowane działanie po stronie gry (**jeszcze niezaimplementowane**):
 - kliknięcie elementu z `data-action="x"` wysyła `onPlayerUIEvent(plik, "x", wartości_pól)`.
 
 Serwer przyjmuje zdarzenia tylko z dokumentów, które sam pokazał temu graczowi. Wartości od gracza
-są zawsze niezaufane: skrypt musi je sprawdzać. Połączenie jest szyfrowane, ale pól na hasła na razie nie należy
-używać: skrypt dostałby hasło jawnym tekstem. Logowaniem zajmie się rdzeń (etap M3).
+są zawsze niezaufane: skrypt musi je sprawdzać. Hasła zbiera tylko okno logowania (`auth = true`, patrz wyżej).
 
 Przykład: [`server/resources/welcome`](../server/resources/welcome/main.lua).

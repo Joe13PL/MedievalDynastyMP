@@ -9,8 +9,10 @@ namespace mdmp {
 namespace scripting {
 
 bool IsBuiltInEvent(const std::string& name) {
-    static const char* const kEvents[] = {"onResourceStart", "onResourceStop",  "onSettingChange", "onPlayerJoin",
-                                          "onPlayerReady",   "onPlayerQuit",    "onPlayerChat",    "onPlayerUIEvent"};
+    static const char* const kEvents[] = {"onResourceStart",    "onResourceStop", "onSettingChange",     "onPlayerJoin",
+                                          "onPlayerReady",      "onPlayerQuit",   "onPlayerChat",        "onPlayerUIEvent",
+                                          "onPlayerAuthRequest", "onPlayerRegister", "onPlayerLogin",    "onPlayerAuthFailed",
+                                          "onPlayerLogout"};
     return std::any_of(std::begin(kEvents), std::end(kEvents), [&](const char* e) { return name == e; });
 }
 
@@ -153,6 +155,7 @@ void LuaHost::Impl::DropBindings(Resource* r) {
             list.erase(std::remove_if(list.begin(), list.end(), [r](const Handler& h) { return h.resource == r; }), list.end());
         }
     for (auto it = timers.begin(); it != timers.end();) it = it->second.resource == r ? timers.erase(it) : std::next(it);
+    for (auto it = calls.begin(); it != calls.end();) it = it->second.resource == r ? calls.erase(it) : std::next(it);
     for (auto it = customEvents.begin(); it != customEvents.end();) {
         it->second.erase(r);
         it = it->second.empty() ? customEvents.erase(it) : std::next(it);
@@ -161,6 +164,36 @@ void LuaHost::Impl::DropBindings(Resource* r) {
 
 void LuaHost::Impl::InstallServerHooks() {
     server.hooks.join = [this](PlayerId id) { Fire(main, "onPlayerJoin", id, 0); };
+    auto text = [this](const std::string& s) { lua_pushlstring(main, s.data(), s.size()); };
+    server.hooks.authRequest = [this, text](PlayerId id, const std::string& action, const std::string& account, std::string* reason) {
+        text(action);
+        text(account);
+        const EventState state = Fire(main, "onPlayerAuthRequest", id, 2, nullptr, true);
+        if (state.cancelled) *reason = state.reason;
+        return !state.cancelled;
+    };
+    server.hooks.authResult = [this, text](PlayerId id, const std::string& action, const std::string& code, const std::string& account,
+                                           const std::string& reason) {
+        if (code == "ok") {
+            if (action == "register") {
+                text(account);
+                Fire(main, "onPlayerRegister", id, 1);
+            }
+            if (!server.Get(id)) return;  // a script may have removed the player
+            text(account);
+            Fire(main, "onPlayerLogin", id, 1);
+        } else {
+            text(action);
+            text(code);
+            text(account);
+            text(reason);
+            Fire(main, "onPlayerAuthFailed", id, 4);
+        }
+    };
+    server.hooks.logout = [this, text](PlayerId id, const std::string& account) {
+        text(account);
+        Fire(main, "onPlayerLogout", id, 1);
+    };
     server.hooks.ready = [this](PlayerId id) { Fire(main, "onPlayerReady", id, 0); };
     server.hooks.quit = [this](PlayerId id, const std::string& reason) {
         lua_pushlstring(main, reason.data(), reason.size());
@@ -203,8 +236,11 @@ LuaHost::LuaHost(Server& server, Server::Log log, LuaOptions options)
 }
 
 LuaHost::~LuaHost() {
-    StopAll();
+    StopAll();  // onResourceStop may still save things
     impl_->server.hooks = ServerHooks{};
+    impl_->alive.reset();
+    impl_->databaseWorker.reset();  // writes everything that was asked for before the database closes
+    impl_->database.Close();
     impl_->Close();
 }
 
@@ -310,6 +346,7 @@ void LuaHost::StopAll() {
 void LuaHost::Tick(uint32_t nowMs) {
     Impl& s = *impl_;
     s.now = nowMs;
+    if (s.databaseWorker) s.databaseWorker->Poll();
     std::vector<lua_Integer> due;
     for (const auto& kv : s.timers)
         if (static_cast<int32_t>(nowMs - kv.second.next) >= 0) due.push_back(kv.first);

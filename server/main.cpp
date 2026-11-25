@@ -26,6 +26,7 @@ std::atomic<bool> g_quit{false};
 void OnSignal(int) { g_quit = true; }
 
 struct Settings {
+    Settings() { server.accounts = "data/core.db"; }
     mdmp::ServerConfig server;
     std::string resources = "resources";
     mdmp::LuaOptions lua;
@@ -63,6 +64,9 @@ bool LoadSettings(const std::string& path, Settings* s) {
         else if (key == "view_players") s->server.viewPlayers = static_cast<int>(n);
         else if (key == "download_kbps") s->server.downloadKBps = static_cast<int>(n);
         else if (key == "resources") s->resources = value;
+        else if (key == "accounts" && !value.empty()) s->server.accounts = value == "off" ? std::string() : value;
+        else if (key == "password_min_length" && n >= 4 && n <= 64) s->server.passwordMin = static_cast<int>(n);
+        else if (key == "database" && !value.empty()) s->lua.database = value;
         else if (key == "identity" && !value.empty()) s->server.identity = value;
         else if (key == "connections_per_address" && n >= 1 && n <= 4096) s->server.perAddress = static_cast<int>(n);
         else if (key == "gamemode") s->lua.gamemode = value.substr(0, value.find_first_of(" \t"));
@@ -156,18 +160,70 @@ int Serve(int argc, char** argv) {
         if (command == "quit") g_quit = true;
         else if (command == "help")
             log("help, quit, players, resources, start <name>, stop <name>, restart <name>, refresh, gamemode <name>, "
-                "set <resource.name> <value>, say <text>, kick <id> [reason]");
+                "set <resource.name> <value>, say <text>, kick <id> [reason], bans, ban <account|address> <minutes, 0 = ever> "
+                "<reason>, unban <account|address>, group <account> add|remove <group>, grant|revoke <group> <permission>");
         else if (command == "players") {
             for (auto id : server.Players()) {
                 const mdmp::Player* p = server.Get(id);
-                log("  " + std::to_string(p->wireId) + "  " + p->name + (p->ready ? "" : "  (downloading)"));
+                log("  " + std::to_string(p->wireId) + "  " + p->name + "  " + p->address +
+                    (p->account ? "  account " + p->accountName : "") + (p->ready ? "" : "  (downloading)"));
             }
             log(std::to_string(server.Players().size()) + " player(s)");
         } else if (command == "resources") {
             log("\n" + lua.Describe() + "Lua memory: " + std::to_string(lua.MemoryUsed() / 1024) + " KB");
         } else if (command == "refresh") log("\n" + lua.Refresh());
         else if (command == "gamemode") log(lua.ChangeGamemode(argument) ? "ok" : "not changed");
-        else if (command == "set") {
+        else if (command == "bans" || command == "ban" || command == "unban" || command == "group" || command == "grant" ||
+                 command == "revoke") {
+            mdmp::core::Accounts* accounts = server.Accounts();
+            std::istringstream args(argument);
+            if (!accounts) {
+                log("this server has no accounts (accounts off in server.cfg)");
+            } else if (command == "bans") {
+                for (const auto& ban : accounts->Bans(std::time(nullptr)))
+                    log("  " + (ban.account.empty() ? ban.address : "account " + ban.account) +
+                        (ban.until ? " for another " + std::to_string((ban.until - std::time(nullptr) + 59) / 60) + " min" : " for ever") +
+                        " by " + ban.author + ": " + ban.reason);
+                log(std::to_string(accounts->Bans(std::time(nullptr)).size()) + " ban(s)");
+            } else if (command == "ban") {
+                std::string target, reason;
+                long long minutes = -1;
+                args >> target >> minutes;
+                std::getline(args >> std::ws, reason);
+                ENetAddress parsed{};
+                const bool address = mdmp::net::SetIp(&parsed, target.c_str());
+                const bool done = !target.empty() && !reason.empty() && (address || mdmp::core::IsAccountName(target)) &&
+                                  server.Ban(address ? "" : target, address ? target : "", minutes, reason, "console");
+                log(done ? "ok" : "ban <account|address> <minutes, 0 = for ever> <reason>");
+            } else if (command == "unban") {
+                log("removed " + std::to_string(server.Unban(argument)) + " ban(s)");
+            } else if (command == "group") {
+                std::string account, how, group;
+                args >> account >> how >> group;
+                if ((how != "add" && how != "remove") || group.empty()) {
+                    log("group <account> add|remove <group>");
+                } else {
+                    server.ChangeGroup(account, group, how == "add",
+                                       [log](bool ok, const std::string& name, const std::vector<std::string>& groups,
+                                             const std::string& why) {
+                                           std::string list;
+                                           for (const auto& g : groups) list += (list.empty() ? "" : ", ") + g;
+                                           log(ok ? name + " is in: " + (list.empty() ? "no group" : list) : "not changed: " + why);
+                                       });
+                }
+            } else {
+                std::string group, permission;
+                args >> group >> permission;
+                if (!mdmp::core::IsGroupName(group) || !mdmp::core::IsPermission(permission)) {
+                    log(command + " <group> <permission>   (a permission: admin.kick, admin.*, *)");
+                } else {
+                    accounts->SetPermission(group, permission, command == "grant");
+                    std::string list;
+                    for (const auto& p : accounts->Permissions(group)) list += (list.empty() ? "" : ", ") + p;
+                    log(group + " may: " + (list.empty() ? "nothing" : list));
+                }
+            }
+        } else if (command == "set") {
             const size_t space = argument.find(' ');
             std::string why = "set <resource.name> <value>";
             const bool done = space != std::string::npos && lua.SetSetting(argument.substr(0, space), argument.substr(space + 1), &why);

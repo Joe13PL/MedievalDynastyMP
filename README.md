@@ -16,7 +16,8 @@ Wbudowany co-op gry **nie jest używany**.
 |---|---|
 | Serwer dedykowany (gracze, czat, przekazywanie pozycji) | działa w testach |
 | Szyfrowanie połączeń, rozpoznawanie serwera po kluczu, limity | działa w testach, także przy 20% strat i z wrogimi datagramami; sprawdzone też w prawdziwej grze na jednym komputerze; **przez internet niesprawdzone** |
-| Lua na serwerze | piaskownica z limitami, zasoby z zależnościami, gamemode, eksporty, ustawienia, własne zdarzenia i weta, `async`, JSON, pliki; sprawdzone w testach ([opis](docs/lua.md)). Kont, bazy i funkcji dotyczących świata gry jeszcze nie ma |
+| Lua na serwerze | piaskownica z limitami, zasoby z zależnościami, gamemode, eksporty, ustawienia, własne zdarzenia i weta, `async`, JSON, pliki; sprawdzone w testach ([opis](docs/lua.md)). Funkcji dotyczących świata gry jeszcze nie ma |
+| Konta, bany, uprawnienia, baza SQLite dla skryptów | działają w testach, także po zabiciu procesu w trakcie zapisu; przykład: zasób `login`. Okno logowania w grze pojawi się dopiero z RmlUi (M6); dziś loguje się tylko bot. MySQL: etap M14 |
 | Pobieranie plików UI przez ENet, cache z sumami SHA-256 | działa w testach |
 | Sterowanie UI z serwera i zdarzenia od gracza | protokół działa w testach |
 | Launcher (konsolowy) | start przez Steam i ładowanie DLL sprawdzone z prawdziwą grą |
@@ -57,7 +58,10 @@ mdmp_server.exe
 ```
 
 Konsola: `help`, `players`, `resources`, `start`, `stop`, `restart <zasób>`, `refresh`, `gamemode <nazwa>`,
-`set <zasób.nazwa> <wartość>`, `say`, `kick`, `quit`.
+`set <zasób.nazwa> <wartość>`, `say`, `kick`, `bans`, `ban`, `unban`, `group`, `grant`, `revoke`, `quit`.
+
+Konta bez pisania gamemode'u: `start login`. Pierwszy administrator (po zarejestrowaniu konta):
+`grant admin admin.*`, potem `group <konto> add admin`. Dane serwera są w `data\` (kopiuj je przed aktualizacją).
 
 Klient (w folderze `dist\client`):
 
@@ -127,9 +131,9 @@ DLL można wyładować bez zamykania gry zdarzeniem `Local\MDMP_Unload_<pid>`, t
 - [Plan prac](docs/roadmap.md)
 - [Lua i interfejs](docs/lua.md)
 - [Protokół](docs/protocol.md)
-- [Bezpieczeństwo połączenia](docs/security.md)
+- [Bezpieczeństwo](docs/security.md)
 
 ## Biblioteki
 
-W `third_party/`: ENet (zpl-c/enet 2.7.0, MIT, z jedną zmianą dla szyfrowania), Lua 5.5.1 (MIT) i Mbed TLS 4.1.2 LTS
-(Apache-2.0).
+W `third_party/`: ENet (zpl-c/enet 2.7.0, MIT, z jedną zmianą dla szyfrowania), Lua 5.5.1 (MIT), Mbed TLS 4.1.2 LTS
+(Apache-2.0), SQLite 3.54.1 (domena publiczna) i Argon2 20190702 (CC0 / Apache-2.0).

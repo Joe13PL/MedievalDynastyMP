@@ -573,6 +573,10 @@ void Attach(ENetHost* host, std::unique_ptr<Transport> transport) {
 
 }  // namespace
 
+bool RandomBytes(void* out, size_t size) {
+    return CryptoReady(nullptr) && psa_generate_random(static_cast<uint8_t*>(out), size) == PSA_SUCCESS;
+}
+
 bool CreateIdentity(Identity* out, std::string* error) {
     if (!CryptoReady(error)) return false;
     auto fail = [error](const std::string& why) {
