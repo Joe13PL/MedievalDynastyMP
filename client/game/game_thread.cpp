@@ -7,6 +7,7 @@ namespace mdmp::game {
 namespace {
 // one per process: the window procedure has no context argument
 std::function<void()> g_tick;
+GameThread::Filter g_filter;
 std::atomic<WNDPROC> g_original{nullptr};
 std::atomic<UINT> g_message{0};
 std::atomic<bool> g_pending{false};
@@ -56,17 +57,20 @@ LRESULT CALLBACK GameThread::Procedure(HWND window, UINT message, WPARAM wParam,
         g_lastEnd = Microseconds();
         g_pending = false;
     } else {
-        result = CallWindowProcW(g_original, window, message, wParam, lParam);
+        LRESULT filtered = 0;
+        if (g_active && g_filter && g_filter(window, message, wParam, lParam, &filtered)) result = filtered;
+        else result = CallWindowProcW(g_original, window, message, wParam, lParam);
     }
     g_inside--;
     return result;
 }
 
-bool GameThread::Install(std::function<void()> tick) {
+bool GameThread::Install(std::function<void()> tick, Filter filter) {
     Search search{GetCurrentProcessId(), nullptr};
     EnumWindows(OnWindow, reinterpret_cast<LPARAM>(&search));
     if (!search.window) return false;
     g_tick = std::move(tick);
+    g_filter = std::move(filter);
     g_message = RegisterWindowMessageW(L"MDMP.GameThreadTick");
     g_original = reinterpret_cast<WNDPROC>(GetWindowLongPtrW(search.window, GWLP_WNDPROC));
     if (!g_message || !g_original.load()) return false;

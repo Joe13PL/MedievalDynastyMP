@@ -12,6 +12,8 @@
 #include "../client/game/present_hook.h"
 #include "dx12_screen.h"
 
+#include <windowsx.h>
+
 using namespace screen_test;
 namespace fs = std::filesystem;
 
@@ -28,6 +30,7 @@ int g_checks = 0, g_failures = 0;
     } while (0)
 
 std::vector<std::string> g_log;
+bool g_systemPointer = false;  // whether "Windows" shows a pointer, as the test says
 bool Logged(const std::string& part) {
     for (const auto& line : g_log)
         if (line.find(part) != std::string::npos) return true;
@@ -79,6 +82,119 @@ Picture OneFrame(Screen& screen, Runner& runner, mdmp::game::Overlay& overlay) {
     return picture;
 }
 
+
+// ---- the mouse and keyboard, as the game's window gets them ----
+
+struct Sent {
+    bool taken;
+    long long result;
+};
+Sent Send(mdmp::game::GameUi& ui, HWND window, unsigned message, unsigned long long wParam = 0, long long lParam = 0) {
+    long long result = 123;
+    const bool taken = ui.OnWindowMessage(window, message, wParam, lParam, &result);
+    return {taken, result};
+}
+long long At(int x, int y) { return static_cast<long long>(MAKELPARAM(x, y)); }
+
+// The window's inside is 1920 x 1080 while the frames are 1280 x 720 by now, as when the game renders smaller than its
+// window: points of the window have to be carried over to the frame. The positions below are of the window.
+void Click(mdmp::game::GameUi& ui, HWND window, int x, int y, int* ups) {
+    CHECK(Send(ui, window, WM_MOUSEMOVE, 0, At(x, y)).taken);
+    CHECK(Send(ui, window, WM_LBUTTONDOWN, MK_LBUTTON, At(x, y)).taken);
+    // the release is for the windows and for the game
+    if (!Send(ui, window, WM_LBUTTONUP, 0, At(x, y)).taken) (*ups)++;
+}
+
+void TestInput(Screen& screen, Runner& runner, mdmp::game::Overlay& overlay, mdmp::game::GameUi& ui, const std::string& doc) {
+    const HWND window = screen.window;
+    // no window: nothing is taken from the game
+    for (const unsigned message : {WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_KEYDOWN, WM_CHAR, WM_INPUT, WM_SYSKEYDOWN})
+        CHECK(!Send(ui, window, message, 'W', 1).taken);
+
+    // a window that is not modal takes nothing either
+    ui.Show(doc, "welcome/ui/welcome.rml", false, R"({"name":"a","online":1,"clicks":0})");
+    OneFrame(screen, runner, overlay);
+    CHECK(!Send(ui, window, WM_LBUTTONDOWN).taken && !Send(ui, window, WM_KEYDOWN, 'W').taken);
+
+    ui.Show(doc, "welcome/ui/welcome.rml", true, R"({"name":"a","online":1,"clicks":0})");
+    OneFrame(screen, runner, overlay);
+    int releases = 0;
+    // the text field: in the middle of the window, under the three lines of text
+    Click(ui, window, 960, 262, &releases);
+    CHECK(releases == 1);
+    for (const wchar_t letter : std::wstring(L"Zażółć!")) {
+        CHECK(Send(ui, window, WM_KEYDOWN, 'A').taken);
+        CHECK(Send(ui, window, WM_CHAR, letter).taken);
+        CHECK(!Send(ui, window, WM_KEYUP, 'A').taken);
+    }
+    // a character of two units, control characters that are not text, and a key that edits
+    CHECK(Send(ui, window, WM_CHAR, 0xD83D).taken && Send(ui, window, WM_CHAR, 0xDE00).taken);
+    CHECK(Send(ui, window, WM_CHAR, 8).taken && Send(ui, window, WM_CHAR, 27).taken);
+    CHECK(Send(ui, window, WM_KEYDOWN, VK_BACK).taken);
+    OneFrame(screen, runner, overlay);
+    CHECK(ui.TakeActions().empty());
+    // "Przywitaj sie", under the field to the left
+    Click(ui, window, 790, 310, &releases);
+    OneFrame(screen, runner, overlay);
+    const auto actions = ui.TakeActions();
+    CHECK(actions.size() == 1);
+    if (actions.size() == 1) {
+        CHECK(actions[0].doc == doc && actions[0].action == "hello");
+        CHECK(actions[0].values.size() == 1 && actions[0].values[0].second == "Za\xC5\xBC\xC3\xB3\xC5\x82\xC4\x87!");
+        if (!actions[0].values.empty()) std::printf("  typed: %s\n", actions[0].values[0].second.c_str());
+    }
+
+    // what keeps the game's camera and pointer still
+    CHECK(Send(ui, window, WM_MOUSEWHEEL, static_cast<unsigned long long>(MAKEWPARAM(0, WHEEL_DELTA))).taken);
+    CHECK(Send(ui, window, WM_INPUT, 0, 0).taken);
+    // the game's own handling of Windows' pointer is left alone
+    CHECK(!Send(ui, window, WM_SETCURSOR, 0, At(HTCLIENT, WM_MOUSEMOVE)).taken);
+
+    // the windows' own pointer: where the mouse is, while Windows shows none. Point 1500,900 of the window is 1000,600
+    // of the frame; the arrow is 2/3 of its size on a frame 720 high.
+    CHECK(Send(ui, window, WM_MOUSEMOVE, 0, At(1500, 900)).taken);
+    {
+        const Rgb white{255, 255, 255};
+        const Picture with = OneFrame(screen, runner, overlay);
+        CHECK(Near(with.at(1002, 606), white, 12));   // inside the arrow
+        CHECK(Colour(with.at(1000, 605)).b < 120);    // its dark rim, over the blue
+        CHECK(Near(with.at(1014, 602), kBlue, 0) && Near(with.at(1000, 620), kBlue, 0) && Near(with.at(990, 606), kBlue, 0));
+        g_systemPointer = true;  // Windows shows its own: no second one
+        CHECK(Near(OneFrame(screen, runner, overlay).at(1002, 606), kBlue, 0));
+        g_systemPointer = false;
+        CHECK(Near(OneFrame(screen, runner, overlay).at(1002, 606), white, 12));
+        Send(ui, window, WM_MOUSELEAVE);  // gone from the window
+        CHECK(Near(OneFrame(screen, runner, overlay).at(1002, 606), kBlue, 0));
+        Send(ui, window, WM_MOUSEMOVE, 0, At(1500, 900));
+        CHECK(Near(OneFrame(screen, runner, overlay).at(1002, 606), white, 12));
+    }
+    // what stays the system's
+    CHECK(!Send(ui, window, WM_SYSKEYDOWN, VK_TAB).taken && !Send(ui, window, WM_SYSKEYDOWN, VK_F4).taken);
+    CHECK(!Send(ui, window, WM_ACTIVATEAPP, 0).taken && !Send(ui, window, WM_SIZE, 0).taken && !Send(ui, window, WM_CLOSE).taken);
+
+    // F10: the game gets its mouse and keyboard back and the windows are out of the way; again brings them back
+    CHECK(Send(ui, window, WM_SYSKEYDOWN, VK_F10, 1).taken);
+    Picture picture = OneFrame(screen, runner, overlay);
+    CHECK(picture.width == 1280 && Near(picture.at(640, 80), kBlue, 0) && Logged("hidden with F10"));
+    CHECK(!Send(ui, window, WM_LBUTTONDOWN).taken && !Send(ui, window, WM_KEYDOWN, 'W').taken && !Send(ui, window, WM_INPUT).taken);
+    CHECK(Near(picture.at(1002, 606), kBlue, 0));  // hidden with the windows
+    CHECK(Send(ui, window, WM_SYSKEYDOWN, VK_F10, 1).taken);
+    picture = OneFrame(screen, runner, overlay);
+    CHECK(Near(picture.at(640, 80), kBorder, 8) && Logged("shown again with F10"));
+    CHECK(Send(ui, window, WM_KEYDOWN, 'W').taken);
+    // a held F10 does not flip back and forth
+    CHECK(Send(ui, window, WM_SYSKEYDOWN, VK_F10, 1LL << 30).taken);
+    picture = OneFrame(screen, runner, overlay);
+    CHECK(Near(picture.at(640, 80), kBorder, 8));
+
+    // hidden by the server: the input is the game's again, and F10 too
+    ui.Hide(doc);
+    OneFrame(screen, runner, overlay);
+    CHECK(!Send(ui, window, WM_LBUTTONDOWN).taken && !Send(ui, window, WM_SYSKEYDOWN, VK_F10, 1).taken);
+    CHECK(Near(OneFrame(screen, runner, overlay).at(1002, 606), kBlue, 0));
+    CHECK(ui.TakeActions().empty());
+}
+
 }  // namespace
 
 int main() {
@@ -91,6 +207,7 @@ int main() {
     Runner runner(screen);
     auto log = [](const std::string& line) { g_log.push_back(line); };
     mdmp::game::GameUi ui(log);
+    ui.SetSystemPointerProbe([] { return g_systemPointer; });
     mdmp::game::Overlay overlay(ui, "Static", log);
 
     CHECK(mdmp::game::UiScale(1080) == 1.0f && mdmp::game::UiScale(2160) == 2.0f && mdmp::game::UiScale(200) == 0.6f);
@@ -183,6 +300,7 @@ int main() {
     CHECK(Logged("windows: cannot show welcome:ui/none.rml") && !overlay.Failed());
 
     CHECK(ui.TakeActions().empty());
+    TestInput(screen, runner, overlay, ui, doc);
     CHECK(screen.device->GetDeviceRemovedReason() == S_OK);
     overlay.Release();
     overlay.Release();

@@ -10,18 +10,18 @@ Wbudowany co-op gry **nie jest używany**.
   co i kiedy pokazać, i jakie dane dostaje dokument.
 - Transport: ENet, zawsze szyfrowany (DTLS 1.2, [opis](docs/security.md)).
 
-## Stan (2026-11-25)
+## Stan (2026-11-26)
 
 | Element | Stan |
 |---|---|
 | Serwer dedykowany (gracze, czat, przekazywanie pozycji) | działa w testach |
 | Szyfrowanie połączeń, rozpoznawanie serwera po kluczu, limity | działa w testach, także przy 20% strat i z wrogimi datagramami; sprawdzone też w prawdziwej grze na jednym komputerze; **przez internet niesprawdzone** |
 | Lua na serwerze | piaskownica z limitami, zasoby z zależnościami, gamemode, eksporty, ustawienia, własne zdarzenia i weta, `async`, JSON, pliki; sprawdzone w testach ([opis](docs/lua.md)). Funkcji dotyczących świata gry jeszcze nie ma |
-| Konta, bany, uprawnienia, baza SQLite dla skryptów | działają w testach, także po zabiciu procesu w trakcie zapisu; przykład: zasób `login`. Okno logowania w grze pojawi się dopiero z RmlUi (M6); dziś zalogować się można botem albo podglądem okien. MySQL: etap M14 |
+| Konta, bany, uprawnienia, baza SQLite dla skryptów | działają w testach, także po zabiciu procesu w trakcie zapisu; przykład: zasób `login`. Okno logowania działa w podglądzie okien; w grze tej drogi jeszcze nie sprawdzono. MySQL: etap M14 |
 | Pobieranie plików UI przez ENet, cache z sumami SHA-256 | działa w testach |
 | Sterowanie UI z serwera i zdarzenia od gracza | protokół działa w testach |
 | Launcher (konsolowy) | start przez Steam i ładowanie DLL sprawdzone z prawdziwą grą |
-| DLL w grze | łączy się, pobiera pliki, **czyta** struktury gry (UE 4.27); niczego w niej nie zmienia |
+| DLL w grze | łączy się, pobiera pliki, czyta struktury gry (UE 4.27), blokuje funkcje potrzebne w multiplayerze i rysuje okna serwera |
 | Pozycja, kierunek i prędkość gracza z gry | sprawdzone w świecie gry (`Map_Persistent_Multi`, postać piesza); wierzchowiec **niesprawdzony** |
 | Widoczni inni gracze | wersja pierwsza, sprawdzona z botem: postać pojawia się, porusza i znika. Wygląd to kopia lokalnego gracza (ciało, tułów, włosy) |
 | Animacje innych graczy | stanie, chód, bieg, sprint, tył; bez płynnych przejść, bez chodu w bok, kucania, jazdy i walki |
@@ -31,7 +31,7 @@ Wbudowany co-op gry **nie jest używany**.
 | Zapis i wczytywanie w multiplayerze | zablokowane **do zamknięcia gry**, także po utracie serwera; blokady są pilnowane i nakładane ponownie, gdy gra załaduje menu od nowa; przyciski usunięte z menu pod `Esc` (prawdziwy autozapis niesprawdzony) |
 | Automatyczne wejście do świata po połączeniu | działa: nowa gra na mapie z `server.cfg` (Valley i Oxbow sprawdzone, Backwood nie), bez filmów z logo i intro (`--no-autojoin` wyłącza) |
 | Okna RmlUi w DirectX 12, **poza grą** | działają w programie podglądu `mdmp_ui_preview` (także jako gracz prawdziwego serwera) i w testach: dane z serwera, kliknięcia i formularze, polskie znaki, zmiana rozmiaru ([opis](docs/ui.md)) |
-| Rysowanie RmlUi w grze | brak (etapy S3b i M6) |
+| Okna serwera **w grze** | rysują się przy 60 klatkach, mysz i klawiatura (także polskie znaki i wklejanie), F10 chowa okna; sprawdzone na jednym komputerze, **z wyłączonym XeFG** i bez zmiany rozdzielczości ([opis](docs/ui.md#w-grze)) |
 | Synchronizacja animacji, walki, ekwipunku, świata | brak |
 
 Nie sprawdzono: serwera pod Linuksem, połączeń przez internet i większej liczby graczy (obciążenia).

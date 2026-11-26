@@ -305,6 +305,31 @@ osoby blokowało logowanie właścicielowi.
   i skalowania ekranu innego niż 100% w oknie DirectX 12 **nie sprawdzono**.
 - **Dalej:** S3b, czyli rysowanie w grze (swapchain, w tym XeFG) i dzielenie myszy oraz klawiatury z grą.
 
+### S3b: okna w grze (2026-11-26)
+
+**Co pokazała gra** (tylko odczyt, przed rysowaniem): jeden swapchain 1920×1080 w formacie `R10G10B10A2`, 3 bufory,
+wyświetlany przez `libxess_fg.dll` (nakładkę XeFG, także przy wyłączonym generowaniu klatek) na kolejce, której ten
+wątek używa do pracy. Karta: AMD Radeon RX 9070.
+
+**Jak:** [opis](ui.md#dla-autorów-klienta). Najpierw prostokąt (sama zmiana koloru fragmentu bufora), potem RmlUi,
+na końcu mysz i klawiatura. Zapasów z planu (XeFG wyłączone na siłę, MinHook, osobne okno) nie trzeba było używać.
+
+**Sprawdzone w grze** (kopia zapisów przed próbami, po nich wszystkie 11 plików bez zmian; mysz i klawiaturę
+wysyłało narzędzie do sterowania komputerem, nie człowiek):
+
+- okno `welcome` w menu, na ekranie ładowania i w świecie; 59,9–60 klatek na sekundę przy limicie gry 60;
+- kliknięcie → Lua → nowe dane w oknie; wpisane i wklejone polskie znaki dotarły do skryptu;
+- przy oknie przytrzymanie W trafiło do pola, a postać stała; po F10 i po zamknięciu okna postać chodziła;
+- zmiany buforów robione przez grę (pełny ekran ↔ okno) i 30 minimalizacji z powrotem: warstwa przygotowuje się
+  od nowa, bez błędów; pamięć i uchwyty przez ostatnie 20 rund bez zmian;
+- **2 godziny 26 minut** ciągłego rysowania okna (523 246 klatek) bez błędu. Postać wtedy stała, a build nie miał
+  jeszcze własnego kursora i schowka.
+
+**Niesprawdzone:** włączone generowanie klatek XeFG, zmiana rozdzielczości w ustawieniach gry, HDR, **kamera przy
+prawdziwej myszy** (czy stoi przy otwartym oknie i wraca po zamknięciu: narzędzie przesuwa kursor, ale raczej nie
+wysyła surowych danych, którymi gra obraca kamerę; test bez gry sprawdza tylko, że klient je zatrzymuje), pad, okno logowania w grze, inne karty graficzne, nakładki innych programów. Próby 30 minut
+z używaniem okien na ostatecznej wersji nie było.
+
 ## Etap 1. Tryb multiplayer w grze (po 0.1 i 0.2)
 
 Wyłączamy:

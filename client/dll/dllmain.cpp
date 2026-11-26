@@ -246,7 +246,14 @@ public:
         auto side = std::make_unique<GameSide>(unreal_, avatars_, hooks_, canSpawn_, shared_, log_);
         GameSide* raw = side.get();
         side_ = std::move(side);
-        if (!thread_.Install([raw] { raw->Tick(); })) {
+        // while the server has a modal window up, the mouse and keyboard are the windows'
+        auto input = [this](HWND window, UINT message, WPARAM wParam, LPARAM lParam, LRESULT* result) {
+            long long answer = 0;
+            if (!windows_.OnWindowMessage(window, message, wParam, lParam, &answer)) return false;
+            *result = static_cast<LRESULT>(answer);
+            return true;
+        };
+        if (!thread_.Install([raw] { raw->Tick(); }, input)) {
             side_.reset();
             return Report("the game window is not there yet");
         }

@@ -22,7 +22,8 @@ struct Screen {
     IDXGISwapChain1* swapchain = nullptr;
 
     bool Make(D3D12_COMMAND_LIST_TYPE type = D3D12_COMMAND_LIST_TYPE_DIRECT, unsigned width = 64, unsigned height = 64) {
-        window = CreateWindowExW(0, L"STATIC", L"test", WS_POPUP, 0, 0, 64, 64, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        window = CreateWindowExW(0, L"STATIC", L"test", WS_POPUP, 0, 0, static_cast<int>(width), static_cast<int>(height), nullptr,
+                                 nullptr, GetModuleHandleW(nullptr), nullptr);
         IDXGIFactory4* factory = nullptr;
         D3D12_COMMAND_QUEUE_DESC queueDesc{};
         queueDesc.Type = type;

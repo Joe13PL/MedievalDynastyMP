@@ -58,7 +58,15 @@ biblioteką ([`secure_transport.cpp`](../shared/secure_transport.cpp)); testy w
 
 ## Okna serwera po stronie klienta
 
-Dziś dotyczy to podglądu `mdmp_ui_preview` i testów; w grze okna jeszcze się nie rysują.
+Dotyczy gry i podglądu `mdmp_ui_preview`.
+
+- Okno modalne przejmuje mysz i klawiaturę gry. Gracz zawsze może je schować klawiszem **F10**; serwer nie ma na to
+  wpływu. Okno wrogiego serwera może mimo to **udawać cokolwiek**, np. okno logowania innej usługi. Haseł z innych
+  miejsc nie wpisuj na żadnym serwerze.
+- Schowek Windows okno dostaje tylko wtedy, gdy gracz sam wklei albo skopiuje tekst w polu. To, co wkleisz, serwer
+  może dostać.
+- Żeby rysować w grze, klient podmienia wpisy w tablicach metod DXGI i Direct3D
+  ([jak](ui.md#dla-autorów-klienta)).
 
 - Okno czyta wyłącznie pliki z listy serwera. Nie otworzy pliku z dysku gracza ani adresu w internecie i nie wykonuje
   żadnych skryptów. Dane z serwera są pokazywane jako tekst, nie jako kod okna (wyjątek, którego trzeba unikać:

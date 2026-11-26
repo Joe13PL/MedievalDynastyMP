@@ -10,8 +10,11 @@ namespace mdmp::game {
 
 class GameThread {
 public:
+    // Sees the window's other messages first, on the game thread. True = the game does not get this one, and *result is
+    // what the window procedure returns.
+    using Filter = std::function<bool(HWND, UINT, WPARAM, LPARAM, LRESULT*)>;
     // `tick` runs on the game thread, at most once per Request(). False = the game window is not there (yet).
-    bool Install(std::function<void()> tick);
+    bool Install(std::function<void()> tick, Filter filter = {});
     void Request();  // from any thread: run `tick` soon (requests do not pile up; 3 ms pause after a tick)
     // Takes the window procedure back. False = something else subclassed the window after us: the DLL must stay loaded.
     bool Remove();

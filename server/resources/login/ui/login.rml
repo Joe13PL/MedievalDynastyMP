@@ -9,8 +9,7 @@
         p.message { color: #f0b060; }
     </style>
 </head>
-<!-- drawn in the game from stage M6 on (mdmp_ui_preview shows it now); the actions and field names are what the server's
-     core expects -->
+<!-- the actions and field names are what the server's core expects (docs/ui.md) -->
 <body data-model="server">
     <h1>Konto na serwerze</h1>
     <p class="message">{{ message }}</p>

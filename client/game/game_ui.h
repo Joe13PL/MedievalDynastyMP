@@ -14,6 +14,9 @@
 #include "../ui/ui_runtime.h"
 #include "overlay.h"
 
+struct HWND__;
+using HWND = HWND__*;
+
 namespace mdmp::game {
 
 // The windows are laid out as on a screen 1080 pixels high, larger or smaller with the frame.
@@ -37,6 +40,14 @@ public:
     std::vector<ui::Action> TakeActions();
     // frames that had a window on them
     unsigned long long Painted() const;
+    // For tests: whether Windows shows a pointer of its own (then ours is not drawn). Set before the first frame.
+    void SetSystemPointerProbe(std::function<bool()> shown);
+
+    // ---- the game window's thread ----
+    // While a modal window of the server is on the frames, input belongs to the windows: true = this message is not for
+    // the game (*result is what the window procedure returns). Releases of keys and buttons always reach the game, so
+    // that nothing stays held down in it. F10 gives the input back to the game and hides the windows until pressed again.
+    bool OnWindowMessage(HWND window, unsigned message, unsigned long long wParam, long long lParam, long long* result);
 
     // ---- the thread that shows the frames ----
     bool Wanted() override;

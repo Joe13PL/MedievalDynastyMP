@@ -1,10 +1,25 @@
 # Okna serwera (RmlUi)
 
-**Stan:** okna działają w programie podglądu `mdmp_ui_preview` (DirectX 12) i w testach. **W grze jeszcze się nie
-rysują** (etapy S3b i M6): tam klient tylko zapisuje w logu, że serwer coś pokazał.
+**Stan:** okna rysują się **w grze** i reagują na mysz i klawiaturę, działają też w programie podglądu
+`mdmp_ui_preview` i w testach. W grze sprawdzone na jednym komputerze z wyłączonym generowaniem klatek XeFG
+([co sprawdzono](roadmap.md#s3b-okna-w-grze-2026-11-26)).
 
 Okna to dokumenty [RmlUi 6.3](https://mikke89.github.io/RmlUiDoc/) (`.rml` z arkuszami `.rcss`, podobne do HTML i CSS).
 Nie ma w nich skryptów: o tym, co i kiedy widać, decyduje Lua na serwerze.
+
+## W grze
+
+- Gdy serwer pokazuje okno **modalne**, mysz i klawiatura należą do okien: gra nie dostaje naciśnięć, ruchu myszy ani
+  obrotu kamery. **Puszczenia** klawiszy i przycisków dostaje zawsze, żeby nic nie zostało w niej wciśnięte.
+  Alt+Tab, Alt+F4 i inne skróty systemowe działają jak zwykle.
+- **F10** to wyjście awaryjne gracza: chowa okna i oddaje sterowanie grze; drugie F10 przywraca. Działa niezależnie od
+  skryptów serwera.
+- Gra ukrywa kursor Windows, więc przy oknach modalnych klient **rysuje własny**.
+- Rozmiar okien zależy od wysokości obrazu: `1dp` to 1 piksel przy 1080 liniach, 2 piksele przy 2160 (podgląd bez gry
+  bierze skalowanie z ustawień Windows).
+- Ctrl+C, Ctrl+X i Ctrl+V w polach używają schowka Windows.
+- **Czego jeszcze nie ma:** pada (gra dostaje go także przy otwartym oknie), wysyłania formularza klawiszem Enter,
+  klawiszy z Lua (`bindKey`) i okien błędów dla autora serwera (błędy okien są w `client.log`).
 
 ## Pliki
 
@@ -104,3 +119,18 @@ Czego podgląd nie pokaże: gry pod spodem ani tego, jak mysz i klawiatura będ�
 [`client/ui/ui_runtime.h`](../client/ui/ui_runtime.h) nie zależy od grafiki (dostaje renderer RmlUi z zewnątrz),
 [`ui_dx12.h`](../client/ui/ui_dx12.h) to renderer DirectX 12 z RmlUi plus obrazki przez Windows (WIC). Testy:
 [`test_ui.cpp`](../tests/test_ui.cpp).
+
+**Jak okna trafiają na obraz gry:**
+
+1. [`present_hook`](../client/game/present_hook.h) podmienia wpisy w tablicach metod DXGI i Direct3D (`Present`,
+   `ResizeBuffers`, `ExecuteCommandLists`). Kodu nie zmienia. Kolejkę poleceń swapchaina odczytuje z jego pamięci, w tym
+   miejscu, w którym trzyma ją własny swapchain próbny, i wierzy jej tylko wtedy, gdy widział ją przy pracy. DXGI nie
+   daje innego sposobu, a pisać po buforze swapchaina wolno tylko z tej kolejki.
+2. [`overlay`](../client/game/overlay.h) dla każdej klatki okna gry nagrywa własną listę poleceń i nie trzyma
+   między klatkami niczego z gry.
+3. [`game_ui`](../client/game/game_ui.h): RmlUi działa wyłącznie na wątku, który wyświetla klatki. Renderer RmlUi
+   w „trybie gospodarza” (nasza zmiana, [`third_party/rmlui`](../third_party/rmlui/MDMP.md)) rysuje okna do własnej
+   tekstury, a mały kompozytor nakłada ją na klatkę w jej formacie i dorysowuje kursor.
+
+Testy bez gry: [`test_present_hook.cpp`](../tests/test_present_hook.cpp) i
+[`test_game_ui.cpp`](../tests/test_game_ui.cpp) (udawana gra z własnym swapchainem, odczyt pikseli klatki).

@@ -247,7 +247,7 @@ Zasób pokazuje tylko własne pliki. Dokument ma identyfikator `nazwa_zasobu:śc
 
 JSON zasila model danych okna (`data-model="server"`, `{{ pole }}`, `data-for`), a kliknięcie elementu
 z `data-action="x"` wywołuje `onPlayerUIEvent(plik, "x", wartości_pól)`. Jak pisać okna i oglądać je bez gry:
-[okna serwera](ui.md). **W grze okna jeszcze się nie rysują.**
+[okna serwera](ui.md).
 
 Serwer przyjmuje zdarzenia tylko z dokumentów, które sam pokazał temu graczowi. Wartości od gracza
 są zawsze niezaufane: skrypt musi je sprawdzać. Hasła zbiera tylko okno logowania (`auth = true`, patrz wyżej).

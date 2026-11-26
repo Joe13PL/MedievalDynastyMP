@@ -1,5 +1,5 @@
 // The server's windows on top of RmlUi, without any graphics API: the caller gives the render interface. Used by the preview
-// tool and the tests, and later by the client in the game.
+// tool and the tests, and by the client in the game (client/game/game_ui.h).
 //
 // Every window the server shows is an RmlUi context of its own, with the data model "server" filled by the server's JSON.
 // A click on an element with data-action="x" becomes an action that carries the values of the window's form fields.
