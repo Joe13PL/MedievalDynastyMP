@@ -114,8 +114,9 @@ if(WIN32)
 endif()
 
 if(WIN32)
-  add_library(mdmp_client SHARED client/dll/dllmain.cpp client/game/unreal.cpp client/game/avatars.cpp client/game/game_thread.cpp
-              client/game/bp_hooks.cpp client/game/game_rules.cpp client/game/player_control.cpp)
+  add_library(mdmp_client SHARED client/dll/dllmain.cpp client/game/adapter.cpp client/game/entry.cpp client/game/unreal.cpp
+              client/game/avatars.cpp client/game/game_thread.cpp client/game/bp_hooks.cpp client/game/game_rules.cpp
+              client/game/player_control.cpp)
   target_link_libraries(mdmp_client PRIVATE mdmp_client_core mdmp_game_display user32)
   # research only: the DLL reads hooks.cfg, which can call functions of the game
   option(MDMP_RESEARCH "The client reads hooks.cfg (never for a build that players get)" OFF)
@@ -131,6 +132,8 @@ if(WIN32)
 endif()
 
 enable_testing()
+add_executable(test_client_game tests/test_client_game.cpp client/game/entry.cpp)
+add_test(NAME client_game COMMAND test_client_game)
 add_executable(test_platform tests/test_platform.cpp)
 target_link_libraries(test_platform PRIVATE mdmp_server_core mdmp_client_core)
 add_test(NAME platform COMMAND test_platform)

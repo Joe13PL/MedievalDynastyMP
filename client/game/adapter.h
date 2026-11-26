@@ -1,0 +1,92 @@
+// The game thread's side of the client: once a frame it takes the network thread's commands (client/game/commands.h),
+// keeps the multiplayer rules and the server's ones in place, takes the game where the server asks (client/game/entry.h),
+// and shows the other players. Everything here runs on the game thread, apart from the atomics.
+#pragma once
+#include <array>
+#include <atomic>
+#include <functional>
+#include <map>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "../core/interpolation.h"
+#include "avatars.h"
+#include "commands.h"
+#include "entry.h"
+#include "features.h"
+#include "game_rules.h"
+#include "game_ui.h"
+#include "player_control.h"
+#include "unreal.h"
+
+namespace mdmp::game {
+
+// What the network and game threads share. The queues keep themselves; everything else is guarded by `mutex`.
+struct Link {
+    BoundedQueue<Command> commands;  // network -> game
+    BoundedQueue<Report> reports;    // game -> network
+    std::mutex mutex;
+    std::map<uint16_t, Track> remotes;  // network -> game: where the other players are, the latest news only
+    LocalPlayer local;                  // game -> network: where the local player is
+    double localTime = 0;               // when the game thread read it
+    bool localFresh = false;
+    std::vector<Rule> hooks;            // network -> game: hooks.cfg (research builds)
+    bool hooksChanged = false;
+};
+
+class Adapter {
+public:
+    using Log = std::function<void(const std::string&)>;
+    Adapter(Unreal& unreal, Avatars& avatars, GameRules& rules, PlayerControl& control, FeatureSwitches& features,
+            GameUi& windows, bool canSpawn, Link& link, Log log);
+
+    void Tick();  // once a frame
+
+    // ---- from any thread ----
+    std::atomic<bool> removing{false};          // asked to take everything out (before a multiplayer world only)
+    std::atomic<bool> removed{false};
+    std::atomic<bool> refused{false};           // asked to remove, but latched
+    std::atomic<bool> hooksGone{false};
+    std::atomic<bool> latched{false};           // the game entered a multiplayer world: the rules stay until it is closed
+    std::atomic<bool> protectionFailed{false};
+    const std::string& Failure() const { return failure_; }  // written once, before protectionFailed is set
+
+private:
+    void TakeCommands();
+    void Latch(const char* why);
+    void CheckProtection();
+    void ControlPlayer(const LocalPlayer& player, const PlayerObjects& objects);
+    void Travel(const LocalPlayer& player, const PlayerObjects& objects, ULONGLONG now);
+    void Join(const std::string& map, const PlayerObjects& objects);
+
+    Unreal& unreal_;
+    Avatars& avatars_;
+    GameRules& rules_;
+    PlayerControl& control_;
+    FeatureSwitches& features_;
+    GameUi& windows_;
+    const bool canSpawn_;
+    Link& link_;
+    Log log_;
+    Entry entry_;
+    std::string failure_;
+    std::string lastWhere_;
+    uintptr_t world_ = 0;
+    ULONGLONG worldSince_ = 0;
+    bool welcomed_ = false;
+
+#ifdef MDMP_RESEARCH
+    // "do player.mark x y z": a ring from our own RmlUi on that place, moved every frame by the game's projection (0 0 0
+    // takes it away). With "do player.sway" a screenshot shows how far the ring lags behind the turning view.
+    void ShowMarker(const std::vector<int64_t>& a);
+    void FollowMarker(const PlayerObjects& objects);
+    std::array<float, 3> mark_{};
+    bool marking_ = false, markLogged_ = false;
+    int markFrames_ = 0;
+    float swaySpeed_ = 0, swayPitch_ = 0, swayYaw_ = 0;
+    ULONGLONG swaySince_ = 0;
+#endif
+};
+
+}  // namespace mdmp::game

@@ -22,6 +22,7 @@ constexpr uint64_t kCheckEveryMs = 500;
 // E_EquipmentCategories: the slot in which a new game puts its torch (read in the game on 2026-11-26; 1 to 3 are the
 // shoes, trousers and shirt).
 constexpr uint8_t kTorchSlot = 8;
+constexpr uint8_t kStateInGame = 4;  // MD_GameState (UGI_MedievalDynastyBase::MDGameState)
 // AMD_PlayerState's own switches, as the game's custom game settings use them. Tried in the game on 2026-11-26: food
 // and water stop falling, and a blow that kills without them takes nothing with bUnlimitedHP.
 constexpr const char* kSwitches[] = {"bUnlimitedHP", "bUnlimitedFood", "bUnlimitedWater"};
@@ -67,8 +68,14 @@ void PlayerControl::KeepSimulationOff(Unreal& unreal, uintptr_t state, const Log
     }
 }
 
+bool PlayerControl::ScreenOpen(Unreal& unreal, const PlayerObjects& objects) {
+    const int32_t at = objects.gameInstance ? unreal.PropertyOffset(objects.gameInstance, "MDGameState") : -1;
+    uint8_t state = kStateInGame;
+    return at > 0 && unreal.Read(objects.gameInstance + at, &state, 1) && state != kStateInGame;
+}
+
 void PlayerControl::KeepHud(Unreal& unreal, uintptr_t hud, const Log& log) {
-    const bool hide = hideHud_;
+    const bool hide = !features_.On("hud");
     const bool sameHud = unreal.Alive(hud_) && hud_.object == hud;
     if (sameHud && hudHidden_ == hide) return;
     if (!sameHud && !hide) return;  // a new HUD shows itself
@@ -189,11 +196,11 @@ bool PlayerControl::Look(Unreal& unreal, const PlayerObjects& objects, float pit
 
 void PlayerControl::Tick(Unreal& unreal, const PlayerObjects& objects, const Log& log) {
     if (!objects.pawn || !unreal.CallsEnabled()) return;
-    KeepRunning(unreal, objects.world, log);  // every frame: a pause stops everything the others see
+    if (!features_.On("pause")) KeepRunning(unreal, objects.world, log);  // every frame: a pause stops all the others see
     const uintptr_t controller = unreal.Member(objects.pawn, "Controller");
     if (!controller) return;
     if (frozen_ || frozenPawn_.object) KeepFrozen(unreal, objects.pawn, controller, log);  // every frame while it matters
-    if (!sprintBlocked_) {
+    if (features_.On("sprint")) {
         sprintStopped_ = false;
     } else if (!sprintStopped_) {
         // a sprint that is running when the block comes ends as when the key is let go
@@ -205,7 +212,7 @@ void PlayerControl::Tick(Unreal& unreal, const PlayerObjects& objects, const Log
     if (now < nextCheck_) return;
     nextCheck_ = now + kCheckEveryMs;
     if (const uintptr_t state = unreal.Member(controller, "PlayerState")) KeepSimulationOff(unreal, state, log);
-    KeepInventoryEmpty(unreal, objects.pawn, log);
+    if (!features_.On("inventory")) KeepInventoryEmpty(unreal, objects.pawn, log);
     if (const uintptr_t hud = unreal.Member(controller, "UI_PlayerHUDReference")) KeepHud(unreal, hud, log);
 }
 

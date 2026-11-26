@@ -1,0 +1,244 @@
+#include "adapter.h"
+
+#include <windows.h>
+
+#include <cmath>
+#include <cstdio>
+
+#include "../core/clock.h"
+
+namespace mdmp::game {
+
+namespace {
+constexpr double kRemoteTimeoutMs = 3000;    // no news for this long: out of sight
+constexpr ULONGLONG kWorldSettleMs = 3000;  // a new world gets this long before we create anything in it
+}  // namespace
+
+Adapter::Adapter(Unreal& unreal, Avatars& avatars, GameRules& rules, PlayerControl& control, FeatureSwitches& features,
+                 GameUi& windows, bool canSpawn, Link& link, Log log)
+    : unreal_(unreal), avatars_(avatars), rules_(rules), control_(control), features_(features), windows_(windows),
+      canSpawn_(canSpawn), link_(link), log_(std::move(log)) {}
+
+void Adapter::Latch(const char* why) {
+    if (latched.exchange(true)) return;
+    log_(std::string("saving and loading now stay blocked until the game is closed: ") + why);
+}
+
+void Adapter::CheckProtection() {
+    if (protectionFailed || rules_.Failure().empty()) return;
+    failure_ = rules_.Failure();
+    protectionFailed = true;
+}
+
+// In the order the network thread gave them: the rules of a world come before the way into it.
+void Adapter::TakeCommands() {
+    for (Command& command : link_.commands.TakeAll()) {
+        switch (command.kind) {
+        case Command::Kind::Welcome: welcomed_ = true; break;
+        case Command::Kind::Features: features_.Apply(command.features); break;
+        case Command::Kind::Enter: entry_.Ask(command.epoch, command.place); break;
+        case Command::Kind::ServerGone: entry_.ServerGone(); break;
+        }
+    }
+}
+
+void Adapter::Tick() {
+    LocalPlayer player;
+    PlayerObjects objects;
+    const double frameTime = NowMs();
+    if (!unreal_.ReadLocalPlayer(&player, &objects)) return;
+    const std::string where = player.world + " / " + player.pawnClass + (player.inWorld ? "" : " (not in the game world)") +
+                              (player.attached ? " (attached)" : "");
+    if (where != lastWhere_) log_("player: " + (lastWhere_ = where));
+
+    TakeCommands();
+    std::map<uint16_t, MoveState> wanted;
+    {
+        std::lock_guard<std::mutex> lock(link_.mutex);
+        link_.local = player;
+        link_.localTime = frameTime;
+        link_.localFresh = true;
+        if (link_.hooksChanged) {
+            link_.hooksChanged = false;
+            rules_.SetExtraRules(link_.hooks);
+        }
+        for (auto& [id, track] : link_.remotes) {
+            MoveState state;
+            if (!removing && frameTime - track.LastArrival() < kRemoteTimeoutMs && track.Sample(frameTime, &state)) wanted[id] = state;
+        }
+    }
+    if (welcomed_ && player.inWorld) Latch("the player is in a world while this client is on a server");
+    if (removing) {
+        if (removed) return;
+        if (!latched) {
+            if (canSpawn_) avatars_.RemoveAll(unreal_, log_);
+            hooksGone = rules_.Remove(unreal_, log_);
+            removed = true;
+            return;
+        }
+        removing = false;  // too late to take the rules out: they stay
+        refused = true;
+    }
+    rules_.Guard(unreal_, log_);  // also while a map is loading
+    CheckProtection();
+    if (!player.inWorld) avatars_.Forget();  // leaving the world destroys its actors
+    // nothing is touched while the engine starts up, or in the first moments of a map
+    if (!objects.world || !objects.gameInstance || player.world == "Map_Init") {
+        worldSince_ = 0;
+        return;
+    }
+    const ULONGLONG now = GetTickCount64();
+    if (objects.world != world_ || !worldSince_) {
+        world_ = objects.world;
+        worldSince_ = now;
+    }
+    if (now - worldSince_ < kWorldSettleMs) return;
+    // the switched blocks follow the server's rules (the book is blocked only while no screen of the game is open)
+    features_.Settle(player.inWorld && PlayerControl::ScreenOpen(unreal_, objects));
+    rules_.Tick(unreal_, objects.world, log_);
+    CheckProtection();
+    ControlPlayer(player, objects);
+    Travel(player, objects, now);
+    if (canSpawn_ && player.inWorld && !entry_.Left() && !entry_.Switching()) avatars_.Update(unreal_, objects, wanted, log_);
+}
+
+// The character in a multiplayer world (client/game/player_control.h).
+void Adapter::ControlPlayer(const LocalPlayer& player, const PlayerObjects& objects) {
+    for (const Rule& order : rules_.TakeOrders()) {  // research builds only: there are none otherwise
+        if (order.owner != "player" || !player.inWorld) {
+            log_("order " + order.owner + "." + order.name + " refused: no character in the world");
+            continue;
+        }
+        const auto& a = order.arguments;
+        if (order.name == "teleport" && a.size() == 4)
+            control_.Teleport(unreal_, objects, static_cast<float>(a[0]), static_cast<float>(a[1]), static_cast<float>(a[2]),
+                              static_cast<float>(a[3]), log_);
+        else if (order.name == "look" && a.size() == 2)
+            control_.Look(unreal_, objects, static_cast<float>(a[0]), static_cast<float>(a[1]), log_);
+        else if (order.name == "freeze" && a.size() == 1) control_.Freeze(a[0] != 0);
+#ifdef MDMP_RESEARCH
+        else if (order.name == "mark" && a.size() == 3) ShowMarker(a);
+        else if (order.name == "npclook" && a.size() == 6) avatars_.TryVillagerLook(unreal_, a, log_);
+        else if (order.name == "sway" && a.size() == 3) {  // degrees a second at most, pitch, yaw in the middle; 0 stops
+            swaySpeed_ = static_cast<float>(a[0]);
+            swayPitch_ = static_cast<float>(a[1]);
+            swayYaw_ = static_cast<float>(a[2]);
+            swaySince_ = GetTickCount64();
+        }
+#endif
+        else log_("order " + order.owner + "." + order.name + " is not known");
+    }
+    if (latched && player.inWorld && !entry_.Left()) control_.Tick(unreal_, objects, log_);
+#ifdef MDMP_RESEARCH
+    if (player.inWorld) FollowMarker(objects);
+#endif
+}
+
+// Into the world, to another map, back to the menu: as client/game/entry.h decides.
+void Adapter::Travel(const LocalPlayer& player, const PlayerObjects& objects, ULONGLONG now) {
+    if (protectionFailed) return;  // with the protection gone, nothing of the game is set in motion
+    Entry::Situation situation;
+    situation.now = now;
+    situation.mainMenu = player.world == "Map_MainMenu";
+    situation.menuFor = situation.mainMenu ? now - worldSince_ : 0;
+    situation.inWorld = player.inWorld;
+    situation.rulesInPlace = rules_.Complete();
+    const Entry::Action action = entry_.Step(situation);
+    switch (action.kind) {
+    case Entry::Action::Kind::None:
+        if (!action.why.empty()) log_(action.why);
+        break;
+    case Entry::Action::Kind::JoinMap: Join(action.map, objects); break;
+    case Entry::Action::Kind::ReturnToMenu: {
+        if (!latched) break;  // a client that never took the game into a world takes it nowhere
+        log_(action.why + ": back to the main menu");
+        // what the Esc menu's "Menu główne" calls; the game's intro stays skipped, as set when joining
+        std::string why;
+        if (!unreal_.CallByName(unreal_.Member(objects.world, "AuthorityGameMode"), "ReturnToMainMenu", {0}, &why))
+            log_("the way back to the main menu failed: " + why);
+        break;
+    }
+    case Entry::Action::Kind::Arrive:
+        if (action.place.hasPlace)
+            control_.Teleport(unreal_, objects, action.place.x, action.place.y, action.place.z, action.place.yaw, log_);
+        log_("in the world, as the server asked (entry " + std::to_string(action.epoch) + ")");
+        link_.reports.Push({Report::Kind::Arrived, action.epoch});
+        break;
+    case Entry::Action::Kind::Left:
+        log_("left the multiplayer world for the main menu");
+        link_.reports.Push({Report::Kind::LeftWorld});
+        break;
+    }
+}
+
+// From the main menu straight into a new world, without a click: the calls the game's own start and load menus make.
+void Adapter::Join(const std::string& mapName, const PlayerObjects& objects) {
+    const MapChoice* map = FindMap(mapName);
+    if (!map) {  // the client core lets only maps of the list through
+        log_("not joining the world: this client does not know the map '" + mapName + "'");
+        return;
+    }
+    Latch("entering the multiplayer world");  // before the first step: from here on there is no way back
+    const uintptr_t mode = unreal_.Member(objects.world, "AuthorityGameMode");
+    // Not the game mode's StartGame: it sets the map itself and so overrides the choice.
+    struct Step {
+        uintptr_t target;
+        const char* function;
+        std::vector<int64_t> arguments;
+    };
+    const Step steps[] = {{objects.gameInstance, "SetSkipIntro", {1}},
+                          {objects.gameInstance, "SetSkipMainMenu", {1}},
+                          {objects.gameInstance, "SetFromSave_BPI", {0}},
+                          {mode, "SetMapToLoad_BPI", {map->gameValue}},
+                          {mode, "LoadMap_BPI", {0}}};  // 0 = not as a host of the game's own co-op
+    log_("joining the world: map " + mapName);
+    for (const Step& step : steps) {
+        std::string why;
+        if (!unreal_.CallByName(step.target, step.function, step.arguments, &why)) {
+            log_(std::string("joining the world failed at ") + step.function + ": " + why);
+            return;
+        }
+    }
+}
+
+#ifdef MDMP_RESEARCH
+namespace {
+constexpr const char* kMarkDoc = "mdmp:mark";
+}
+
+void Adapter::ShowMarker(const std::vector<int64_t>& a) {
+    mark_ = {static_cast<float>(a[0]), static_cast<float>(a[1]), static_cast<float>(a[2])};
+    marking_ = a[0] != 0 || a[1] != 0 || a[2] != 0;
+    markLogged_ = false;
+    if (!marking_) return windows_.Hide(kMarkDoc);
+    windows_.ShowOwn(kMarkDoc, "mdmp/mark.rml", R"RML(<rml><head><style>
+.mark { position: absolute; width: 22px; height: 22px; margin-left: -14px; margin-top: -14px; border: 3px #ff2020;
+        border-radius: 14px; }
+.dot { position: absolute; width: 4px; height: 4px; margin-left: -2px; margin-top: -2px; background-color: #ff2020; }
+</style></head><body data-model="server">
+<div class="mark" data-if="on" data-style-left="x + 'px'" data-style-top="y + 'px'"></div>
+<div class="dot" data-if="on" data-style-left="x + 'px'" data-style-top="y + 'px'"></div>
+</body></rml>)RML", false, R"({"on":false,"x":0,"y":0})");
+}
+
+void Adapter::FollowMarker(const PlayerObjects& objects) {
+    if (swaySpeed_ != 0) {
+        constexpr float kEachWay = 15.0f;  // degrees; fastest when it passes the middle
+        const float seconds = static_cast<float>(GetTickCount64() - swaySince_) / 1000.0f;
+        control_.Look(unreal_, objects, swayPitch_, swayYaw_ + kEachWay * std::sin(swaySpeed_ / kEachWay * seconds), log_);
+    }
+    if (!marking_) return;
+    float x = 0, y = 0;
+    const bool on = control_.Project(unreal_, objects, mark_[0], mark_[1], mark_[2], &x, &y);
+    char data[96];
+    std::snprintf(data, sizeof(data), "{\"on\":%s,\"x\":%.1f,\"y\":%.1f}", on ? "true" : "false", x, y);
+    windows_.SetData(kMarkDoc, data);
+    if (!markLogged_ && ++markFrames_ > 30) {
+        markLogged_ = true;
+        markFrames_ = 0;
+        log_(std::string("mark on the screen: ") + data);
+    }
+}
+#endif
+
+}  // namespace mdmp::game

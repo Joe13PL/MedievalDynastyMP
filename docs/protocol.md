@@ -26,8 +26,9 @@ wpuszcza, a gdy gamemode zostanie zatrzymany (restart to nie zatrzymanie), wyrzu
 
 `EnterWorld` i komendy UI klient oddaje programowi dopiero, gdy ma pliki. Mapa to tylko nazwa z listy
 (`valley`, `oxbow`, `backwood`); numer, pod którym zna ją gra, ma klient. `Policy` wymienia funkcje z listy w
-[`shared/protocol.h`](../shared/protocol.h) (`hud`, `sprint`); wszystko, czego tam nie ma, jest w grze zablokowane na
-stałe. Potwierdzenie od klienta służy wygodzie, **nie jest dowodem** (klient oszusta napisze, co zechce).
+[`shared/protocol.h`](../shared/protocol.h) ([opis](lua.md#funkcje-gry)); wszystko, czego tam nie ma, jest w grze
+zablokowane na stałe. Klient, który nie umie przełączyć włączonej funkcji, sam nie wchodzi do świata, a po jego
+`PolicyAck` serwer go wyrzuca. Potwierdzenie od klienta **nie jest dowodem** (klient oszusta napisze, co zechce).
 
 `Query` zwraca `Info` bez wchodzenia na serwer (launcher).
 
@@ -35,8 +36,8 @@ stałe. Potwierdzenie od klienta służy wygodzie, **nie jest dowodem** (klient 
 
 Każdy `Move` niesie **numer wejścia**, do którego należy. Pozycja w świecie liczy się tylko od gracza, który potwierdził
 (`Spawned`) **ostatnie** `EnterWorld`; wcześniejsze i spóźnione stany serwer pomija, więc po `spawnPlayer` stare pakiety
-niczego nie cofną. Dopóki gracz nie jest w świecie, inni go nie widzą i on nie dostaje ich pozycji. Klient w grze nie
-umie jeszcze zmienić mapy, będąc w świecie (M5).
+niczego nie cofną. Dopóki gracz nie jest w świecie, inni go nie widzą i on nie dostaje ich pozycji. Inną mapę klient
+w grze wczytuje przez menu główne (to nie jest wyjście z serwera).
 
 Klient wysyła stan najwyżej co 30 ms (około 30 razy na sekundę, w grze: co którąś klatkę). `Move` i każdy wpis
 w `Snapshot` niosą **czas pomiaru według zegara nadawcy**. Serwer go nie zmienia i wysyła migawki 30 razy na sekundę

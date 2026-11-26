@@ -434,9 +434,11 @@ void Server::HandleMessage(Session& s, Msg type, Reader& r) {
         if (!r.Done() || revision != s.policyRevision) return;
         s.player.missing = std::move(missing);
         if (!s.player.missing.empty()) {
+            // what the server's rules need and the client cannot do: it does not play here
             std::string list;
             for (const auto& feature : s.player.missing) list += (list.empty() ? "" : ", ") + feature;
             LogLine("[policy] the client of " + s.player.name + " cannot switch: " + list);
+            Kick(id, "this server turns on what your client cannot switch (" + list + "): update your client");
         }
         break;
     }

@@ -35,7 +35,18 @@ struct Feature {
     const char* name;
     const char* what;
 };
-constexpr Feature kFeatures[] = {{"hud", "the game's own HUD"}, {"sprint", "sprinting"}};
+constexpr Feature kFeatures[] = {
+    {"hud", "the game's own HUD"},
+    {"sprint", "sprinting"},
+    {"inventory", "the game's inventory and book (map, skills, journal) and picking things up; without it the inventory "
+                  "is kept empty"},
+    {"interaction", "the interaction key: doors, containers, workbenches, gathering"},
+    {"building", "the building and crafting menu (Q)"},
+    {"combat", "hitting and blocking with the mouse"},
+    {"pause", "the game may pause itself (its menu under Esc does)"},
+    {"npcs", "the game's villagers, bandits and traders, from the next time the world is loaded"},
+    {"animals", "the game's wild and farm animals; the farm ones from the next time the world is loaded"},
+};
 inline bool IsFeature(std::string_view name) {
     for (const Feature& feature : kFeatures)
         if (name == feature.name) return true;

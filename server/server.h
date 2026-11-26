@@ -55,7 +55,7 @@ struct Player {
     uint32_t epoch = 0;
     bool spawning = false, spawned = false;
     SpawnPlace place;      // of the latest Spawn
-    std::vector<std::string> missing;  // features of the latest rules the client says it cannot switch
+    std::vector<std::string> missing;  // features of the latest rules the client says it cannot switch: it is kicked
     bool hasPos = false;
     std::string address;  // IP address
     // set while logged in

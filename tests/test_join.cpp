@@ -310,14 +310,16 @@ void TestRules() {
     CHECK(w.Until([&] { return a.Find(Type::UiHide, "extra:") && a.Rules() == "sprint"; }));
     send("mode", "bad");
     CHECK(w.Until([&] { return Logged("noclip false"); }));
-    CHECK(Logged("no feature 'noclip' (there are: hud, sprint)"));
-    // the client says what it cannot switch: said in the log, with the rules it was about
+    CHECK(Logged("no feature 'noclip' (there are: hud, sprint, inventory, interaction, building, combat, pause, npcs, animals)"));
+    // a client that says it cannot switch what the rules turn on does not play here
     const mdmp::Player* anna = w.Named("Anna");
     CHECK(anna && anna->missing.empty());
     const ClientEvent* rules = a.Last(Type::Policy);
     CHECK(rules != nullptr);
     if (rules) a.client.AckPolicy(rules->number, {"sprint"});
-    CHECK(w.Until([&] { return Logged("the client of Anna cannot switch: sprint"); }));
+    CHECK(w.Until([&] { return a.Find(Type::Rejected, "your client cannot switch (sprint)") != nullptr; }));
+    CHECK(Logged("the client of Anna cannot switch: sprint"));
+    CHECK(w.Until([&] { return !w.Named("Anna"); }));
     CHECK(w.lua->Errors() == 0);
 }
 

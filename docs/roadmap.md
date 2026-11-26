@@ -458,7 +458,7 @@ O wejściu decyduje gamemode ([protokół](protocol.md), [Lua](lua.md#wejście-d
 - **Bez gamemode'u nikt nie wchodzi**; `onPlayerConnect` może odmówić, zanim serwer cokolwiek o graczu zapamięta.
   Zatrzymanie gamemode'u wyrzuca graczy, restart nie.
 - **Zasady klienta** (`Policy`): funkcje gry są wyłączone, dopóki włącza je któryś zasób; na liście są tylko te, które
-  klient naprawdę przełącza (`hud`, `sprint`; reszta katalogu w M5). Zatrzymany zasób zabiera swoje.
+  klient naprawdę przełącza (w M4 `hud` i `sprint`; pełny katalog w M5). Zatrzymany zasób zabiera swoje.
 - **Wejście do świata** (`spawnPlayer` → `EnterWorld` → `Spawned` → `onPlayerSpawn`) z numerem, który niosą pakiety
   ruchu: stare i przedwczesne przepadają. Mapę i miejsce wybiera skrypt, gra dostaje tylko nazwę mapy z listy.
 - **Odtwarzanie:** `onPlayerReady` w każdym zasobie, także po jego restarcie.
@@ -475,6 +475,45 @@ po restarcie zasobu i ponownym połączeniu serwer wszystko odtwarza. Celowo zep
 stanęła w podanym miejscu (serwer widział te współrzędne), po 45 s nowe zasady i drugie miejsce; po wyłączeniu
 serwera okno i powrót do menu. Blokada sprintu z pierwszych zasad nałożyła się; **biegu po jego włączeniu nie
 sprawdzono** (na wierzchu było inne okno). Niesprawdzone w grze: okno logowania przed wejściem, `--no-autojoin`.
+
+### M5: katalog funkcji, kolejki klienta, wejście do świata (2026-11-26)
+
+- **Katalog funkcji** ([`features.h`](../client/game/features.h), [opis](lua.md#funkcje-gry)): `hud`, `sprint`,
+  `inventory`, `interaction`, `building`, `combat`, `pause`, `npcs`, `animals`. Każda domyślnie zablokowana funkcją
+  gry (blokady warunkowe) albo pilnowana przez klienta (ekwipunek, pauza). Wszystkie blokady muszą być na miejscu,
+  zanim klient wejdzie do świata (40 z 40 już w menu głównym). Brakującą funkcję klient zgłasza, nie wchodzi i zostaje
+  wyrzucony.
+- **Klient:** wątki sieci i gry rozmawiają ograniczonymi kolejkami ([`commands.h`](../client/game/commands.h));
+  gdy gra nie nadąża, klient wychodzi z serwera zamiast gubić polecenia. Kod wątku gry jest w
+  [`adapter.cpp`](../client/game/adapter.cpp), decyzje o wejściu w [`entry.cpp`](../client/game/entry.cpp) (bez
+  gry), most do okien w [`ui_bridge.h`](../client/dll/ui_bridge.h).
+- **Wybór mapy:** `spawnPlayer(g, { map = "oxbow" })`, gdy gracz jest w innym świecie, prowadzi grę przez menu główne
+  na tamtą mapę; to nie jest wyjście z serwera.
+- „Odblokuj postać” w menu pod `Esc` jest zablokowane i ukryte (przenosiło postać z pominięciem serwera); sama gra
+  nadal może tą drogą wyciągnąć postać spoza mapy.
+
+**Sprawdzone bez gry:** [`test_client_game`](../tests/test_client_game.cpp) (wejście, zmiana mapy, odejście,
+utrata serwera, katalog, kolejki; 79 sprawdzeń), w `test_join` klient bez funkcji zostaje wyrzucony.
+
+**W grze** (tymczasowy gamemode sterowany z pliku; przed każdym uruchomieniem kopia zapisów, po zamknięciu wszystkie
+11 plików bez zmian):
+
+| Próba | Wynik |
+|---|---|
+| wszystko włączone przed wczytaniem Valley | 147 NPC, zwierzęta gospodarskie i dzikie, 9 przedmiotów nowej gry zostało, HUD, bieg 650 cm/s, `I` otwiera księgę, a ta pauzuje świat |
+| wyłączenie wszystkiego **przy otwartej księdze** | pauza zdjęta, ekwipunek opróżniony, HUD ukryty, księga dała się zamknąć `I` |
+| potem `I`, `Q`, oba przyciski myszy, `E`, Shift+W, `Esc` | każdy klawisz zatrzymany, Shift+W: 340 cm/s zamiast biegu, menu pod `Esc` nie pauzuje i nie ma „Odblokuj postać” |
+| przeniesienie na Oxbow | przez menu główne, postać stanęła, serwer nie uznał tego za wyjście |
+| świeży start na Oxbow ze wszystkim wyłączonym | tylko postać gracza, bez ekwipunku |
+| włączenie wszystkiego i powrót na Valley | 150 NPC, zwierzęta, ekwipunek nowej gry |
+| „Menu główne” pod `Esc` i „Zamknij grę” | jak w S5 |
+| dostarczany `welcome` i wyłączenie serwera | włączony tylko sprint; okno i powrót do menu |
+
+**Błąd znaleziony w próbach (był od S2):** na Oxbow mieszkańców tworzy `SpawnMultiNPC`, która nie przechodzi przez
+zablokowane `SpawnNPC`, więc mimo blokady było ich 92. Teraz obie funkcje są zablokowane (71 + 21 zatrzymanych, 0 NPC).
+S2 sprawdzało tylko Valley. **Niesprawdzone:** mapa Backwood; włączone `interaction`, `building` i `combat` (próby
+sprawdziły ich wyłączenie); odmowa wejścia klienta bez funkcji w grze (tylko w testach); wejście na inną mapę z
+miejscem `x y z`.
 
 ## Etap 1. Tryb multiplayer w grze (po 0.1 i 0.2)
 

@@ -1,8 +1,8 @@
-// What a multiplayer world does to the local character (docs/roadmap.md, S1 and S2): the game's own simulation of needs,
-// damage and death is off (the server will keep those), the game's inventory stays empty, the game cannot be paused (the
-// others play on), the game's HUD is hidden, and the character can be put somewhere, frozen in place, or kept from
-// sprinting. Until the server sends these orders (stage M5), only a research build can give them (hooks.cfg,
-// "do player.<order>").
+// What a multiplayer world does to the local character (docs/roadmap.md, S1, S2 and M5): the game's own simulation of
+// needs, damage and death is off (the server will keep those). Unless the server turns a feature on
+// (client/game/features.h), the game's inventory is kept empty, a pause is taken back (the others play on), the game's HUD
+// is hidden and sprinting ends. The character can be put somewhere (the server's way into the world) or frozen in place
+// (until the server asks for that, only a research build does: hooks.cfg, "do player.freeze").
 //
 // Everything runs on the game thread. Nothing here is undone: it is used only in a game that has entered a multiplayer
 // world, and that game keeps it until it is closed.
@@ -12,6 +12,7 @@
 #include <functional>
 #include <string>
 
+#include "features.h"
 #include "unreal.h"
 
 namespace mdmp::game {
@@ -19,11 +20,15 @@ namespace mdmp::game {
 class PlayerControl {
 public:
     using Log = std::function<void(const std::string&)>;
+    explicit PlayerControl(const FeatureSwitches& features) : features_(features) {}
+
+    // Whether one of the game's screens may be open (its menu, the book): its state is not "in the game".
+    static bool ScreenOpen(Unreal& unreal, const PlayerObjects& objects);
 
     // Every frame while the character is in a multiplayer world.
     void Tick(Unreal& unreal, const PlayerObjects& objects, const Log& log);
 
-    // Orders. Teleport happens at once (false = refused); the others are kept up by Tick.
+    // Orders. Teleport happens at once (false = refused); freezing is kept up by Tick.
     bool Teleport(Unreal& unreal, const PlayerObjects& objects, float x, float y, float z, float yaw, const Log& log);
     // Where a place in the world is on the screen, in the viewport's pixels, by the game's own projection with the
     // camera of the frame before. False when it cannot be said, as for a place behind the camera. For markers and name
@@ -32,14 +37,6 @@ public:
     // Turns the view (degrees).
     bool Look(Unreal& unreal, const PlayerObjects& objects, float pitch, float yaw, const Log& log);
     void Freeze(bool frozen) { frozen_ = frozen; }
-    void HideHud(bool hidden) { hideHud_ = hidden; }
-    void BlockSprint(bool blocked) { sprintBlocked_ = blocked; }
-
-    // For the game's blocks that go with these orders (client/game/game_rules.h, AddSwitchedBlock): while the HUD is to
-    // be hidden the game must not show it again (its pause menu does when it closes), and while sprinting is blocked the
-    // sprint key must do nothing.
-    const std::atomic<bool>* HudHidden() const { return &hideHud_; }
-    const std::atomic<bool>* SprintBlocked() const { return &sprintBlocked_; }
 
 private:
     bool CallOn(Unreal& unreal, uintptr_t object, const char* function, const std::function<void(Call&)>& set, const Log& log);
@@ -49,7 +46,7 @@ private:
     void KeepRunning(Unreal& unreal, uintptr_t world, const Log& log);
     void KeepInventoryEmpty(Unreal& unreal, uintptr_t pawn, const Log& log);
 
-    std::atomic<bool> hideHud_{true}, sprintBlocked_{false};
+    const FeatureSwitches& features_;
     bool frozen_ = false;
     bool sprintStopped_ = false;  // the sprint that ran when the block came has been ended
     uint64_t nextCheck_ = 0;

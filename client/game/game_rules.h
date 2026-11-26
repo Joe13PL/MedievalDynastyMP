@@ -17,7 +17,7 @@
 //                                hud
 //     set stats.Property 1       write a true/false or decimal-number property of one of those, once
 //     do player.order 1 2 ...    an order for the character, once (client/game/player_control.h): teleport x y z yaw,
-//                                look pitch yaw, freeze 0|1, hud 0|1 (0 = hidden), sprint 0|1 (0 = blocked),
+//                                look pitch yaw, freeze 0|1,
 //                                mark x y z (a ring on that place on the screen; 0 0 0 takes it away),
 //                                sway degreesPerSecond pitch yaw (turns the view 15 degrees each way; 0 stops),
 //                                npclook head torso hands legs feet hair (avatars as villagers built of these)
@@ -53,8 +53,8 @@ public:
     using Log = std::function<void(const std::string&)>;
     GameRules();
     void SetExtraRules(std::vector<Rule> rules);  // hooks.cfg
-    // A built-in block that works only while `when` is true. Its function may be one the game loads late (with the
-    // world): Complete() does not wait for it. Call before the first Tick.
+    // A built-in block that works only while `when` is true (the features, client/game/features.h). Like the others it
+    // has to be in place for Complete(). Call before the first Tick.
     void AddSwitchedBlock(const std::string& owner, const std::string& name, const std::atomic<bool>* when);
     // Call every frame while a map (the menu or a game world, not the start-up map) has been there for a moment.
     // The rules are put on again for every new map, because maps load and unload classes.
@@ -62,7 +62,7 @@ public:
     // Call every frame, also while a map is loading (it does nothing before the first Tick): patches a blocked function as
     // soon as the game loads it, and patches again what is no longer in place. It only reads the game and writes single bytes.
     void Guard(Unreal& unreal, const Log& log);
-    // Every built-in block is in place (the switched ones aside).
+    // Every built-in block is in place, the switched ones too.
     bool Complete() const;
     // Empty, or why a core block cannot be kept. It stays set.
     const std::string& Failure() const { return failure_; }

@@ -118,9 +118,27 @@ end)
 | `spawnPlayer(g [, { x=, y=, z=, yaw=, map= }])` | każe klientowi być w tym miejscu; `x y z` razem albo wcale, `map` domyślnie z `server.cfg`. `onPlayerSpawn`, gdy tam jest |
 | `isPlayerSpawned(g)` | czy jest w świecie |
 | `getServerMap()` | mapa z `server.cfg` |
-| `setPlayerFeature(g, nazwa, true\|false)` | włącza funkcję gry dla gracza albo cofa to; funkcje: `hud` (HUD gry), `sprint`. Domyślnie **wszystko wyłączone**. Funkcja działa, dopóki trzyma ją którykolwiek zasób |
+| `setPlayerFeature(g, nazwa, true\|false)` | włącza [funkcję gry](#funkcje-gry) dla gracza albo cofa to. Domyślnie **wszystko wyłączone**. Funkcja działa, dopóki trzyma ją którykolwiek zasób |
 | `getPlayerFeatures(g)` | włączone nazwy |
 | `executeCommand(g, tekst)` | uruchamia komendę tak, jakby gracz ją wpisał (`"/kick 2 bo tak"`, ukośnik niekonieczny); `false`, gdy nie ma takiej komendy |
+
+### Funkcje gry
+
+| Nazwa | Włącza | Uwagi |
+|---|---|---|
+| `hud` | HUD gry | |
+| `sprint` | bieg | |
+| `inventory` | ekwipunek i całą księgę (mapa, umiejętności, dziennik) oraz podnoszenie | wyłączony: ekwipunek gry jest opróżniany; otwartą księgę można jeszcze zamknąć |
+| `interaction` | klawisz interakcji `E`: drzwi, pojemniki, warsztaty, zbieranie | przedmiotów z ziemi nie da się wziąć bez `inventory` |
+| `building` | menu tworzenia i budowania (`Q`) | |
+| `combat` | uderzanie i blok myszą | |
+| `pause` | pauzę gry (menu pod `Esc`, księga) | bez niej pauza jest zdejmowana |
+| `npcs` | mieszkańców, bandytów i kupców gry | działa **od następnego wczytania świata** (ustaw przed `spawnPlayer`, albo przy zmianie mapy) |
+| `animals` | zwierzęta dzikie i gospodarskie | gospodarskie od następnego wczytania świata |
+
+To wszystko dzieje się w grze gracza, więc **nie zatrzyma oszusta**: o ekwipunku, NPC i świecie będzie decydował serwer
+(M9–M11). Zawsze zablokowane, bez nazwy na liście: zapis i wczytywanie, filmy i intro, zadania i samouczki, cheaty,
+tryb foto, ustawienia świata gry i „Odblokuj postać”.
 
 **Czatu nie ma w rdzeniu.** Czat to okno gamemode'u: pokazuje wiadomości (`setUIData`), a to, co gracz wpisze
 (`onPlayerUIEvent`), rozsyła albo oddaje komendom przez `executeCommand`. Taki czat powstanie w przykładowym gamemode

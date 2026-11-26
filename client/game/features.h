@@ -1,0 +1,87 @@
+// The client's catalogue of the game's features a server can turn on (shared/protocol.h, kFeatures). Everything is
+// blocked until a server turns it on: for most features the game's functions are switched blocks (client/game/
+// bp_hooks.h), and the client's keepers do the rest (client/game/player_control.h). What is not in the catalogue stays
+// blocked whatever a server says (client/game/game_rules.cpp). Nothing of the game is touched here: the tests use it too.
+#pragma once
+#include <array>
+#include <atomic>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "../../shared/protocol.h"
+
+namespace mdmp::game {
+
+struct FeatureBlock {
+    const char* feature;
+    const char* owner;     // the game's class ...
+    const char* function;  // ... and function that does not run while the feature is off
+};
+
+// Every function here is loaded in the main menu (checked in the game), so the client joins only with all of them in
+// place. "pause" has none: the pause is taken back instead.
+inline constexpr FeatureBlock kFeatureBlocks[] = {
+    {"hud", "UI_HUD_C", "ShowHUD"},  // the pause menu shows the HUD again when it closes
+    {"sprint", "BP_PlayerCharacter_C", "PressedInput_Sprint"},
+    {"inventory", "PC_Player_C", "EventToggleInventory"},  // the whole book: inventory, map, skills, journal
+    {"inventory", "BP_MasterItem_C", "PickUpItem"},        // nothing can be picked up without somewhere to put it
+    {"interaction", "BP_PlayerCharacter_C", "PressedInput_InteractAction"},
+    {"building", "BP_PlayerCharacter_C", "PressedInput_ChoiceMenu"},  // Q: building and crafting
+    {"combat", "BP_PlayerCharacter_C", "PressedInput_LeftAction"},
+    {"combat", "BP_PlayerCharacter_C", "PressedInput_RightAction"},
+    // villagers, bandits and traders are made by these two (the second on Oxbow's kind of map, which does not go through
+    // the first: found in the game on 2026-11-26); those left out stay out until the world is loaded again
+    {"npcs", "BP_NPC_Manager_C", "SpawnNPC"},
+    {"npcs", "BP_NPC_Manager_C", "SpawnMultiNPC"},
+    {"animals", "BP_SpawnPointWildAnimal_C", "SpawnAnimals"},
+    {"animals", "BP_SpawnPointWildAnimal_C", "SpawnAnimalsOnDemand"},
+    {"animals", "BP_AnimalsManager_C", "SpawnHusbandryAnimal"},
+};
+
+// The features this client can switch.
+inline constexpr const char* kSwitchable[] = {"hud",      "sprint", "inventory", "interaction", "building",
+                                              "combat",   "pause",  "npcs",      "animals"};
+
+class FeatureSwitches {
+public:
+    FeatureSwitches() {
+        for (auto& flag : blocked_) flag = true;
+    }
+    // The features the server turned on; all others are off.
+    void Apply(const std::set<std::string>& on) { on_ = on; }
+    // Moves the blocks to what was asked for. `screenOpen`: one of the game's screens may be open (the book, the menu):
+    // the book is closed by the same function that opens it, so it is blocked only once no screen is open.
+    void Settle(bool screenOpen) {
+        for (size_t i = 0; i < kCount; i++) {
+            const bool block = !on_.count(kSwitchable[i]);
+            if (block && !blocked_[i] && screenOpen && std::string_view(kSwitchable[i]) == "inventory") continue;
+            blocked_[i] = block;
+        }
+    }
+    bool On(std::string_view feature) const { return on_.count(std::string(feature)) != 0; }
+    // What a switched block reads (true = the game's function does not run). Null for a feature not in the catalogue.
+    const std::atomic<bool>* Blocked(std::string_view feature) const {
+        for (size_t i = 0; i < kCount; i++)
+            if (feature == kSwitchable[i]) return &blocked_[i];
+        return nullptr;
+    }
+    // The features among these that this client cannot switch.
+    static std::vector<std::string> Missing(const std::vector<std::string>& features) {
+        std::vector<std::string> missing;
+        for (const auto& feature : features) {
+            bool known = false;
+            for (const char* mine : kSwitchable) known = known || feature == mine;
+            if (!known) missing.push_back(feature);
+        }
+        return missing;
+    }
+
+private:
+    static constexpr size_t kCount = std::size(kSwitchable);
+    std::set<std::string> on_;
+    std::array<std::atomic<bool>, kCount> blocked_{};
+};
+
+}  // namespace mdmp::game

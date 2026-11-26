@@ -1,0 +1,61 @@
+// What the network thread and the game thread tell each other: two queues, each of a bounded length. Commands are never
+// dropped or merged: when the game does not keep up, the queue is full and the client leaves the server.
+#pragma once
+#include <cstdint>
+#include <deque>
+#include <mutex>
+#include <set>
+#include <string>
+
+#include "../../shared/protocol.h"
+
+namespace mdmp::game {
+
+constexpr size_t kMaxQueued = 256;  // a loading map holds the game thread for a while
+
+struct Command {  // network -> game
+    enum class Kind {
+        Welcome,     // a server has let this session in
+        Features,    // the features of the game that are on
+        Enter,       // be in the world there (EnterWorld)
+        ServerGone,  // there is no server any more
+    };
+    Kind kind;
+    std::set<std::string> features{};
+    uint32_t epoch = 0;
+    SpawnPlace place{};
+};
+
+struct Report {  // game -> network
+    enum class Kind {
+        Arrived,    // in the world, as the entry with this number asked
+        LeftWorld,  // the player took the game back to the main menu
+    };
+    Kind kind;
+    uint32_t epoch = 0;
+};
+
+template <class T>
+class BoundedQueue {
+public:
+    explicit BoundedQueue(size_t limit = kMaxQueued) : limit_(limit) {}
+    bool Push(T item) {  // false: full, and nothing was put in
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (items_.size() >= limit_) return false;
+        items_.push_back(std::move(item));
+        return true;
+    }
+    std::deque<T> TakeAll() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        std::deque<T> out;
+        out.swap(items_);
+        return out;
+    }
+
+private:
+    std::mutex mutex_;
+    std::deque<T> items_;
+    const size_t limit_;
+};
+
+}  // namespace mdmp::game

@@ -35,10 +35,11 @@ block UI_GameMenu_C.load
 block UI_GameMenu_C.HostGameFromSave
 block UI_LoadMenu_C.ConfirmSelection
 )";
-// The rest of what multiplayer changes (docs/roadmap.md, stages 1 and S2): no intros, no inventory, no picking up, no
-// NPCs, animals, quests or tutorials of the game's own, no cheats, no photo mode or world settings, no buttons for them.
-// Every function here is loaded in the main menu, so the client joins only with all of them blocked (Complete()). The
-// pause has no function to block: client/game/player_control.h takes it back.
+// The rest of what multiplayer changes (docs/roadmap.md, stages 1, S2 and M5), whatever a server says: no intros, no
+// quests or tutorials of the game's own, no cheats, no photo mode, world settings or "Unstuck" (it would move the
+// character past the server), no buttons for them. What a server can turn on (the inventory, NPCs, ...) is in
+// client/game/features.h. Every function here and there is loaded in the main menu, so the client joins only with all
+// of them in place (Complete()).
 constexpr const char* kSessionRules = R"(
 skip GM_MedievalDynasty_C.CreateValleyIntro SkipIntroToChange
 skip GI_MedievalDynasty_C.CreateOxbowIntro SkipOxbowIntro
@@ -47,17 +48,8 @@ block GI_MedievalDynasty_C.StartTutorialVideo
 block UI_GameMenu_C.CheatMenuByGameMenu
 block UI_GameMenu_C.PhotoMode
 block UI_GameMenu_C.CustomizeGameSettings
-# the inventory, and with it the whole book (map, skills, journal): every way in goes through this
-block PC_Player_C.EventToggleInventory
-# the interaction key: picking up, gathering, doors, containers, workbenches
-block BP_PlayerCharacter_C.PressedInput_InteractAction
-block BP_MasterItem_C.PickUpItem
-# no villagers, bandits or traders: every one of them is made here
-block BP_NPC_Manager_C.SpawnNPC
-# no wild or farm animals
-block BP_SpawnPointWildAnimal_C.SpawnAnimals
-block BP_SpawnPointWildAnimal_C.SpawnAnimalsOnDemand
-block BP_AnimalsManager_C.SpawnHusbandryAnimal
+# only the button: the game itself uses Unstuck_Server to bring back a character that falls out of the map
+block UI_GameMenu_C.Unstuck
 # no quests, their notes or tutorials
 block BP_QuestManager_C.StartQuest
 block PC_Player_C.CreateQuestNotification_BPI
@@ -75,6 +67,7 @@ hide UI_GameMenu_C.btn_Load
 hide UI_GameMenu_C.btn_PhotoMode
 hide UI_GameMenu_C.btn_Customize
 hide UI_GameMenu_C.btn_DebugMenu
+hide UI_GameMenu_C.btn_Unstuck
 )";
 bool IsHook(Rule::Kind kind) { return kind == Rule::Kind::Watch || kind == Rule::Kind::Block || kind == Rule::Kind::Skip; }
 std::string Label(const Rule& rule) { return rule.owner + "." + rule.name; }
@@ -148,7 +141,7 @@ bool GameRules::Complete() const {
     // the active rules begin with the built-in ones, in their order
     if (!appliedWorld_ || !failure_.empty() || done_.size() < builtIn_.size()) return false;
     for (size_t i = 0; i < builtIn_.size(); i++)
-        if (IsHook(builtIn_[i].kind) && !builtIn_[i].when && !done_[i]) return false;
+        if (IsHook(builtIn_[i].kind) && !done_[i]) return false;
     return true;
 }
 
