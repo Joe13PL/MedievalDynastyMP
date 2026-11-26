@@ -345,6 +345,39 @@ Kryterium etapu z planu (30 minut, rozdzielczość, Alt-Tab, XeFG włączone i w
 wysyła surowych danych, którymi gra obraca kamerę; test bez gry sprawdza tylko, że klient je zatrzymuje), pad, okno logowania w grze, inne karty graficzne, nakładki innych programów. Próby 30 minut
 z używaniem okien na ostatecznej wersji nie było.
 
+### S1: postać bez lokalnej symulacji (2026-11-26)
+
+W świecie multiplayera klient ([`player_control`](../client/game/player_control.h)):
+
+- **wyłącza potrzeby, obrażenia i śmierć** przełącznikami gry `bUnlimitedHP`, `bUnlimitedFood` i `bUnlimitedWater`
+  (`AMD_PlayerState`), pilnowanymi co pół sekundy. Z planu wystarczył pierwszy sposób, zapasów nie trzeba było;
+- **ukrywa HUD** własną funkcją gry `HideHUD`; menu pod `Esc` przywraca go po zamknięciu (`ShowHUD`), więc `ShowHUD`
+  jest zablokowane, dopóki HUD ma być ukryty;
+- umie **teleportować** (`K2_TeleportTo`), **zamrozić** postać (wejście ruchu ignorowane, ruch wyłączony) i **zablokować
+  sprint** (blokada warunkowa funkcji klawisza). Do M5 te trzy rozkazy daje tylko kompilacja badawcza
+  (`hooks.cfg`: `do player.teleport x y z yaw`, `freeze 1`, `sprint 0`, `hud 0`).
+
+**Sprawdzone w grze** (wartości czytane z pamięci narzędziem [`read_stats.py`](../tools/read_stats.py); kopia zapisów
+przed próbami, po nich wszystkie 11 plików bez zmian):
+
+| Próba | Wynik |
+|---|---|
+| bez zmian w grze | jedzenie i woda spadały (w ok. minutę do 0,97 i 0,96) |
+| same flagi jedzenia i wody | przez 75 s bez zmian |
+| `DecreaseHealth` z całym zdrowiem, **bez** flagi (kontrola) | postać ginie |
+| to samo z flagą | zdrowie 1,00 |
+| upadek z 25 m (gra wywołała `DecreaseHealth`) | zdrowie 1,00; postać leży bezwładnie, aż gracz naciśnie spację |
+| HUD po otwarciu i zamknięciu menu pod `Esc` | zostaje ukryty; rozkaz pokazania i ukrycia działa |
+| sprint zablokowany / dozwolony | Shift+W: 380 cm/s (jak chód) / 650 cm/s |
+| zamrożenie: Shift+W i skok | postać nie ruszyła się; po odmrożeniu sprint działa |
+| **30 minut** w świecie, zwykła kompilacja | zdrowie, jedzenie i woda cały czas 1,00, bez śmierci; potem postać chodzi |
+
+**Co z tego nie wynika:** przełączniki działają w grze gracza, więc oszust może je zmienić. S1 tylko wyłącza lokalną
+symulację; liczby będzie trzymał serwer (M9). Wytrzymałość (`Stamina`) zostaje z gry. Powiadomienia o odkryciach to
+osobny widżet i nadal się pokazują, a czas świata (w próbie zapadła noc) liczy gra. **Niesprawdzone:** zimno, trucizna,
+utonięcie i śmierć ze starości (liczymy na tę samą ochronę zdrowia), zamrożenie w powietrzu, teleport w teren lub
+pod ziemię.
+
 ## Etap 1. Tryb multiplayer w grze (po 0.1 i 0.2)
 
 Wyłączamy:

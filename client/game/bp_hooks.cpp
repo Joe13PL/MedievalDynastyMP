@@ -31,6 +31,7 @@ struct Slot {
     std::atomic<uint8_t*> script{nullptr};  // set last when a slot is filled, cleared first when it is emptied
     uint8_t original = 0;
     std::atomic<bool> block{false};
+    std::atomic<const std::atomic<bool>*> when{nullptr};  // block only while this says so
     std::atomic<bool> collect{false};
     std::atomic<uint64_t> calls{0};
     uint64_t reported = 0;
@@ -64,14 +65,16 @@ void OurInstruction(void* context, uint8_t* frame, void* result) {
     for (Slot& slot : g_slots) {
         uint8_t* script = slot.script.load(std::memory_order_acquire);
         if (!script || script + 1 != code) continue;
-        slot.calls.fetch_add(1, std::memory_order_relaxed);
+        const std::atomic<bool>* when = slot.when.load(std::memory_order_acquire);
+        const bool blocked = slot.block && (!when || when->load(std::memory_order_relaxed));
+        if (!when || blocked) slot.calls.fetch_add(1, std::memory_order_relaxed);
         if (slot.collect) {
             const std::pair<uintptr_t, size_t> seen{reinterpret_cast<uintptr_t>(context), static_cast<size_t>(&slot - g_slots.data())};
             std::lock_guard<std::mutex> lock(g_collectedMutex);
             if (g_collected.size() < kMaxCollected && std::find(g_collected.begin(), g_collected.end(), seen) == g_collected.end())
                 g_collected.push_back(seen);
         }
-        if (slot.block) {
+        if (blocked) {
             const uint8_t* leave = kReturnNow;
             std::memcpy(frame + kFrameCode, &leave, sizeof(leave));
         } else if (slot.original == kExReturn) {
@@ -228,6 +231,7 @@ bool BlueprintHooks::Prepare(Unreal& unreal, uintptr_t testObject, std::string* 
     if (slot.script) return undo("the test slot is taken");
     slot.original = kExNothing;
     slot.block = false;
+    slot.when = nullptr;
     slot.collect = false;
     slot.calls = 0;
     slot.label = "self-test";
@@ -245,7 +249,8 @@ bool BlueprintHooks::Prepare(Unreal& unreal, uintptr_t testObject, std::string* 
     return true;
 }
 
-bool BlueprintHooks::Patch(Unreal& unreal, uintptr_t function, Mode mode, const std::string& label, std::string* why) {
+bool BlueprintHooks::Patch(Unreal& unreal, uintptr_t function, Mode mode, const std::string& label, std::string* why,
+                           const std::atomic<bool>* when) {
     auto fail = [&](const char* text) {
         *why = text;
         return false;
@@ -259,6 +264,7 @@ bool BlueprintHooks::Patch(Unreal& unreal, uintptr_t function, Mode mode, const 
         if (slot.script) continue;
         slot.original = bytes[0];
         slot.block = mode == Mode::Block || mode == Mode::BlockAndCollect;
+        slot.when = mode == Mode::Block ? when : nullptr;
         slot.collect = mode == Mode::Collect || mode == Mode::BlockAndCollect;
         slot.calls = 0;
         slot.reported = 0;
@@ -278,7 +284,9 @@ bool BlueprintHooks::Patch(Unreal& unreal, uintptr_t function, Mode mode, const 
 
 bool BlueprintHooks::Blocks(Unreal& unreal, uintptr_t function) const {
     for (const Slot& slot : g_slots) {
-        if (!slot.script || slot.function.object != function || !slot.block || !unreal.Alive(slot.function)) continue;
+        const std::atomic<bool>* when = slot.when.load();
+        if (!slot.script || slot.function.object != function || !slot.block || (when && !when->load()) || !unreal.Alive(slot.function))
+            continue;
         Script script{};
         uint8_t first = 0;
         return unreal.Read(function + kStructScript, &script, sizeof(script)) &&

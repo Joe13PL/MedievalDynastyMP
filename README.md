@@ -31,6 +31,7 @@ Wbudowany co-op gry **nie jest używany**.
 | Zapis i wczytywanie w multiplayerze | zablokowane **do zamknięcia gry**, także po utracie serwera; blokady są pilnowane i nakładane ponownie, gdy gra załaduje menu od nowa; przyciski usunięte z menu pod `Esc` (prawdziwy autozapis niesprawdzony) |
 | Automatyczne wejście do świata po połączeniu | działa: nowa gra na mapie z `server.cfg` (Valley i Oxbow sprawdzone, Backwood nie), bez filmów z logo i intro (`--no-autojoin` wyłącza) |
 | Okna RmlUi w DirectX 12, **poza grą** | działają w programie podglądu `mdmp_ui_preview` (także jako gracz prawdziwego serwera) i w testach: dane z serwera, kliknięcia i formularze, polskie znaki, zmiana rozmiaru ([opis](docs/ui.md)) |
+| Postać w świecie multiplayera | lokalne potrzeby, obrażenia i śmierć wyłączone, HUD gry ukryty (30 minut bez głodu); teleport, zamrożenie i blokada sprintu działają, ale rozkazy z serwera przyjdą w M5 ([opis](docs/roadmap.md#s1-postać-bez-lokalnej-symulacji-2026-11-26)) |
 | Okna serwera **w grze** | rysują się przy 60 klatkach, mysz i klawiatura (także polskie znaki i wklejanie), F10 chowa okna; sprawdzone na jednym komputerze, z generowaniem klatek XeFG włączonym i wyłączonym, po zmianie rozdzielczości i przez 30 minut ([opis](docs/ui.md#w-grze)) |
 | Synchronizacja animacji, walki, ekwipunku, świata | brak |
 
@@ -109,6 +110,12 @@ Narzędzie deweloperskie, które robi to samo co odczyt w DLL, ale z zewnątrz (
 
 ```
 python -I tools\ue_probe.py --watch 20
+```
+
+Potrzeby postaci i przełączniki wokół nich, czytane z działającej gry (tylko odczyt):
+
+```
+python -I tools\read_stats.py --watch 60 5
 ```
 
 Dane przedmiotów i receptur z własnej kopii gry (do `gamedata/`, poza gitem):

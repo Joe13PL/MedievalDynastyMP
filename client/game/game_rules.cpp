@@ -56,6 +56,26 @@ std::string Label(const Rule& rule) { return rule.owner + "." + rule.name; }
 constexpr uint64_t kPatchGraceMs = 2000;  // a function that has just appeared gets this long until its script is there
 }  // namespace
 
+#ifdef MDMP_RESEARCH
+namespace {
+// What a "call" or "set" of hooks.cfg works on.
+uintptr_t ResearchTarget(Unreal& unreal, uintptr_t world, const std::string& name) {
+    if (name == "gi") return unreal.Member(world, "OwningGameInstance");
+    if (name == "gm") return unreal.Member(world, "AuthorityGameMode");
+    LocalPlayer player;
+    PlayerObjects objects;
+    if (!unreal.ReadLocalPlayer(&player, &objects) || !player.inWorld) return 0;
+    if (name == "pawn") return objects.pawn;
+    if (name == "stats") return unreal.Member(objects.pawn, "BP_CharacterStatsComponent");
+    const uintptr_t controller = unreal.Member(objects.pawn, "Controller");
+    if (name == "controller") return controller;
+    if (name == "state") return unreal.Member(controller, "PlayerState");
+    if (name == "hud") return unreal.Member(controller, "UI_PlayerHUDReference");
+    return 0;
+}
+}  // namespace
+#endif
+
 std::vector<Rule> ParseRules(const std::string& text) {
     std::vector<Rule> rules;
     std::istringstream lines(text);
@@ -78,6 +98,15 @@ std::vector<Rule> ParseRules(const std::string& text) {
             rule.kind = Rule::Kind::Call;
             long long value;
             while (in >> value && rule.arguments.size() < 8) rule.arguments.push_back(value);
+        } else if (verb == "set") {
+            rule.kind = Rule::Kind::Set;
+            long long value;
+            if (!(in >> value)) continue;
+            rule.arguments.push_back(value);
+        } else if (verb == "do") {
+            rule.kind = Rule::Kind::Order;
+            long long value;
+            while (in >> value && rule.arguments.size() < 8) rule.arguments.push_back(value);
         } else if (verb != "watch") continue;
         rules.push_back(std::move(rule));
     }
@@ -93,8 +122,15 @@ bool GameRules::Complete() const {
     // the active rules begin with the built-in ones, in their order
     if (!appliedWorld_ || !failure_.empty() || done_.size() < builtIn_.size()) return false;
     for (size_t i = 0; i < builtIn_.size(); i++)
-        if (IsHook(builtIn_[i].kind) && !done_[i]) return false;
+        if (IsHook(builtIn_[i].kind) && !builtIn_[i].when && !done_[i]) return false;
     return true;
+}
+
+void GameRules::AddSwitchedBlock(const std::string& owner, const std::string& name, const std::atomic<bool>* when) {
+    Rule rule{Rule::Kind::Block, owner, name};
+    rule.when = when;
+    builtIn_.push_back(std::move(rule));
+    changed_ = true;
 }
 
 int GameRules::Missing() const {
@@ -108,7 +144,7 @@ bool GameRules::TryPatch(Unreal& unreal, size_t rule, uintptr_t function, std::s
     const auto mode = active_[rule].kind == Rule::Kind::Block  ? BlueprintHooks::Mode::Block
                       : active_[rule].kind == Rule::Kind::Skip ? BlueprintHooks::Mode::BlockAndCollect
                                                                : BlueprintHooks::Mode::Watch;
-    if (!hooks_.Patch(unreal, function, mode, Label(active_[rule]), why)) return false;
+    if (!hooks_.Patch(unreal, function, mode, Label(active_[rule]), why, active_[rule].when)) return false;
     done_[rule] = true;
     return true;
 }
@@ -214,7 +250,8 @@ void GameRules::Apply(Unreal& unreal, uintptr_t world, const Log& log, bool agai
         std::set<std::string> named;
         for (const auto* list : {&builtIn_, &extra_})
             for (const Rule& rule : *list)
-                if (rule.kind == Rule::Kind::Invoke || rule.kind == Rule::Kind::Call || named.insert(rule.owner + "." + rule.name).second)
+                if (rule.kind == Rule::Kind::Invoke || rule.kind == Rule::Kind::Call || rule.kind == Rule::Kind::Set ||
+                    rule.kind == Rule::Kind::Order || named.insert(rule.owner + "." + rule.name).second)
                     active_.push_back(rule);
         done_.assign(active_.size(), false);
         missingLogged_ = -1;
@@ -299,9 +336,22 @@ void GameRules::Apply(Unreal& unreal, uintptr_t world, const Log& log, bool agai
     const uintptr_t mode = unreal.Member(world, "AuthorityGameMode");
     invoke_ = false;
     for (const Rule& rule : active_) {
-        if (rule.kind != Rule::Kind::Call) continue;
-        const uintptr_t target = rule.owner == "gi" ? unreal.Member(world, "OwningGameInstance") : rule.owner == "gm" ? mode : 0;
+        if (rule.kind == Rule::Kind::Order) {
+            orders_.push_back(rule);
+            continue;
+        }
+        if (rule.kind != Rule::Kind::Call && rule.kind != Rule::Kind::Set) continue;
+        const uintptr_t target = ResearchTarget(unreal, world, rule.owner);
         std::string why = "no such target";
+        if (rule.kind == Rule::Kind::Set) {
+            const std::string what = "set " + rule.owner + "." + rule.name + " " + std::to_string(rule.arguments[0]);
+            const std::string type = target ? unreal.PropertyType(target, rule.name.c_str()) : std::string();
+            const bool done = type == "BoolProperty" ? unreal.SetBool(target, rule.name.c_str(), rule.arguments[0] != 0)
+                              : type == "FloatProperty" ? unreal.SetFloat(target, rule.name.c_str(), static_cast<float>(rule.arguments[0]))
+                                                        : false;
+            log(what + (done ? std::string() : " FAILED: " + (type.empty() ? "no such property" : "a " + type)));
+            continue;
+        }
         std::string text = rule.owner + "." + rule.name;
         for (int64_t value : rule.arguments) text += " " + std::to_string(value);
         log("call " + text);  // before it runs: if the game dies in it, the log says where

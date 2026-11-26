@@ -10,6 +10,7 @@
 //
 // All methods run on the game thread. The handler may run on any thread.
 #pragma once
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -31,8 +32,11 @@ public:
     // False: nothing stays changed and nothing will be patched.
     bool Prepare(Unreal& unreal, uintptr_t testObject, std::string* why);
     bool Ready() const { return ready_; }
-    bool Patch(Unreal& unreal, uintptr_t function, Mode mode, const std::string& label, std::string* why);
-    // True when the function is patched to be blocked, right now (checked in the game's memory).
+    // `when` (for Mode::Block): the function is blocked only while it is true, and runs as usual otherwise; only blocked
+    // calls are counted. It must live as long as the patch. nullptr = always.
+    bool Patch(Unreal& unreal, uintptr_t function, Mode mode, const std::string& label, std::string* why,
+               const std::atomic<bool>* when = nullptr);
+    // True when the function is patched to be blocked, and is blocked right now (checked in the game's memory).
     bool Blocks(Unreal& unreal, uintptr_t function) const;
     // Forgets the patches that are no longer in place (the game unloaded the function or loaded its script anew) and
     // returns their labels: whatever they did has to be done again.

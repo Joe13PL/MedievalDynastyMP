@@ -26,6 +26,7 @@ constexpr uintptr_t kObjectOuter = 0x20;               // UObjectBase::OuterPriv
 constexpr uintptr_t kFieldClass = 0x08;                // FField::ClassPrivate (FFieldClass starts with its FName)
 constexpr uintptr_t kPropertySize = 0x3C;              // FProperty::ElementSize
 constexpr uintptr_t kPropertyFlags = 0x40;             // FProperty::PropertyFlags
+constexpr uintptr_t kBoolLayout = 0x78;                // FBoolProperty: FieldSize, ByteOffset, ByteMask, FieldMask
 constexpr int kMaxFunctionFields = 4096;               // parameters and local variables
 constexpr uintptr_t kFunctionParamsSize = 0xB6;        // UFunction::ParmsSize
 constexpr int kProcessEventSlot = 68;                  // UObject::ProcessEvent in the vtable of UE 4.27
@@ -397,6 +398,65 @@ int32_t Unreal::PropertyOffset(uintptr_t object, const char* property) {
 uintptr_t Unreal::Member(uintptr_t object, const char* property) {
     const int32_t offset = PropertyOffset(object, property);
     return offset < 0 ? 0 : Pointer(object + static_cast<uintptr_t>(offset));
+}
+
+uintptr_t Unreal::FindProperty(uintptr_t object, const char* property) {
+    uintptr_t walk = object ? Pointer(object + kObjectClass) : 0;
+    for (int depth = 0; walk && depth < 32; depth++, walk = Pointer(walk + kStructSuper)) {
+        uintptr_t field = Pointer(walk + kStructProperties);
+        for (int n = 0; field && n < 4096; n++, field = Pointer(field + kFieldNext))
+            if (Name(Value<int32_t>(field + kFieldName)) == property) return field;
+    }
+    return 0;
+}
+
+std::string Unreal::PropertyType(uintptr_t object, const char* property) {
+    const uintptr_t field = FindProperty(object, property);
+    const uintptr_t type = field ? Pointer(field + kFieldClass) : 0;
+    return type ? Name(Value<int32_t>(type)) : std::string();
+}
+
+bool Unreal::BoolPlace(uintptr_t object, const char* property, uintptr_t* byte, uint8_t* mask) {
+    if (PropertyType(object, property) != "BoolProperty") return false;
+    const uintptr_t field = FindProperty(object, property);
+    const int32_t offset = Value<int32_t>(field + kPropertyOffset);
+    struct Layout {
+        uint8_t fieldSize, byteOffset, byteMask, fieldMask;
+    } const layout = Value<Layout>(field + kBoolLayout);
+    // a plain bool is one byte with the whole mask 0xFF; a bit field names its single bit
+    if (offset <= 0 || offset > 0x100000 || layout.fieldSize != 1 || layout.byteOffset > 7 || !layout.fieldMask) return false;
+    *byte = object + static_cast<uintptr_t>(offset) + layout.byteOffset;
+    *mask = layout.fieldMask;
+    return true;
+}
+
+bool Unreal::GetBool(uintptr_t object, const char* property, bool* out) {
+    uintptr_t at = 0;
+    uint8_t mask = 0, value = 0;
+    if (!BoolPlace(object, property, &at, &mask) || !Read(at, &value, 1)) return false;
+    *out = (value & mask) != 0;
+    return true;
+}
+
+bool Unreal::SetBool(uintptr_t object, const char* property, bool value) {
+    uintptr_t at = 0;
+    uint8_t mask = 0, byte = 0;
+    if (!BoolPlace(object, property, &at, &mask) || !Read(at, &byte, 1)) return false;
+    const uint8_t next = static_cast<uint8_t>(value ? (byte | (mask == 0xFF ? 1 : mask)) : (byte & ~mask));
+    return next == byte || Write(at, &next, 1);
+}
+
+bool Unreal::GetFloat(uintptr_t object, const char* property, float* out) {
+    if (PropertyType(object, property) != "FloatProperty") return false;
+    const int32_t offset = PropertyOffset(object, property);
+    return offset > 0 && Read(object + static_cast<uintptr_t>(offset), out, sizeof(float));
+}
+
+bool Unreal::SetFloat(uintptr_t object, const char* property, float value) {
+    float now = 0;
+    if (!GetFloat(object, property, &now)) return false;
+    const int32_t offset = PropertyOffset(object, property);
+    return now == value || Write(object + static_cast<uintptr_t>(offset), &value, sizeof(value));
 }
 
 bool Unreal::ReadLocalPlayer(LocalPlayer* out, PlayerObjects* objects) {

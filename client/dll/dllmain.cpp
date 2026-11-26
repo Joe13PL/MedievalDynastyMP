@@ -26,6 +26,7 @@
 #include "../game/game_thread.h"
 #include "../game/game_ui.h"
 #include "../game/overlay.h"
+#include "../game/player_control.h"
 #include "../game/present_hook.h"
 #include "../game/unreal.h"
 
@@ -75,9 +76,9 @@ struct Shared {
 // The work on the game thread, once per frame.
 class GameSide {
 public:
-    GameSide(mdmp::game::Unreal& unreal, mdmp::game::Avatars& avatars, mdmp::game::GameRules& hooks, bool canSpawn, Shared& shared,
-             LogFile& log)
-        : unreal_(unreal), avatars_(avatars), hooks_(hooks), canSpawn_(canSpawn), shared_(shared), log_(log) {}
+    GameSide(mdmp::game::Unreal& unreal, mdmp::game::Avatars& avatars, mdmp::game::GameRules& hooks,
+             mdmp::game::PlayerControl& control, bool canSpawn, Shared& shared, LogFile& log)
+        : unreal_(unreal), avatars_(avatars), hooks_(hooks), control_(control), canSpawn_(canSpawn), shared_(shared), log_(log) {}
 
     void Tick() {
         mdmp::game::LocalPlayer player;
@@ -134,8 +135,29 @@ public:
         if (now - worldSince_ < kWorldSettleMs) return;
         hooks_.Tick(unreal_, objects.world, logLine);
         CheckProtection();
+        ControlPlayer(player, objects, logLine);
         JoinWorld(player, objects, now);
         if (canSpawn_ && player.inWorld) avatars_.Update(unreal_, objects, wanted, logLine);
+    }
+
+    // The character in a multiplayer world: no needs, damage or death of the game's own, and no HUD of the game.
+    void ControlPlayer(const mdmp::game::LocalPlayer& player, const mdmp::game::PlayerObjects& objects,
+                       const std::function<void(const std::string&)>& logLine) {
+        for (const mdmp::game::Rule& order : hooks_.TakeOrders()) {  // research builds only: there are none otherwise
+            if (order.owner != "player" || !player.inWorld) {
+                logLine("order " + order.owner + "." + order.name + " refused: no character in the world");
+                continue;
+            }
+            const auto& a = order.arguments;
+            if (order.name == "teleport" && a.size() == 4)
+                control_.Teleport(unreal_, objects, static_cast<float>(a[0]), static_cast<float>(a[1]), static_cast<float>(a[2]),
+                                  static_cast<float>(a[3]), logLine);
+            else if (order.name == "freeze" && a.size() == 1) control_.Freeze(a[0] != 0);
+            else if (order.name == "hud" && a.size() == 1) control_.HideHud(a[0] == 0);
+            else if (order.name == "sprint" && a.size() == 1) control_.BlockSprint(a[0] == 0);
+            else logLine("order " + order.owner + "." + order.name + " is not known");
+        }
+        if (latched_ && player.inWorld) control_.Tick(unreal_, objects, logLine);
     }
 
     // From the main menu straight into a new world, without a click: the calls the game's own start and load menus make.
@@ -205,6 +227,7 @@ private:
     mdmp::game::Unreal& unreal_;
     mdmp::game::Avatars& avatars_;
     mdmp::game::GameRules& hooks_;
+    mdmp::game::PlayerControl& control_;
     const bool canSpawn_;
     Shared& shared_;
     LogFile& log_;
@@ -221,7 +244,10 @@ public:
         : shared_(shared),
           log_(log),
           windows_([&log](const std::string& line) { log.Line(line); }),
-          overlay_(windows_, "UnrealWindow", [&log](const std::string& line) { log.Line(line); }) {}
+          overlay_(windows_, "UnrealWindow", [&log](const std::string& line) { log.Line(line); }) {
+        hooks_.AddSwitchedBlock("UI_HUD_C", "ShowHUD", control_.HudHidden());
+        hooks_.AddSwitchedBlock("BP_PlayerCharacter_C", "PressedInput_Sprint", control_.SprintBlocked());
+    }
 
     // The server's windows on the game's frames (client/game/game_ui.h).
     mdmp::game::GameUi& Windows() { return windows_; }
@@ -243,7 +269,7 @@ public:
             canSpawn_ = avatars_.Prepare(unreal_, &why);
             log_.Line(canSpawn_ ? "game functions found: other players will be shown" : "other players cannot be shown: " + why);
         }
-        auto side = std::make_unique<GameSide>(unreal_, avatars_, hooks_, canSpawn_, shared_, log_);
+        auto side = std::make_unique<GameSide>(unreal_, avatars_, hooks_, control_, canSpawn_, shared_, log_);
         GameSide* raw = side.get();
         side_ = std::move(side);
         // while the server has a modal window up, the mouse and keyboard are the windows'
@@ -312,6 +338,7 @@ private:
     }
     mdmp::game::Unreal unreal_;
     mdmp::game::Avatars avatars_;
+    mdmp::game::PlayerControl control_;  // before the rules: their switched blocks read it
     mdmp::game::GameRules hooks_;
     mdmp::game::GameThread thread_;
     std::unique_ptr<GameSide> side_;

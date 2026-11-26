@@ -12,13 +12,19 @@
 //     skip   Class.Function Then block it, and shortly afterwards call Then (no parameters) on the same object: for an
 //                                intro, never start it and take the game's own "skip" way on
 //     invoke Class.Function      call it once on the game mode, with empty parameters, ONLY while it is blocked
-//     call gi.Function 1 2 ...   call it once on the game instance (gm. = the game mode) with whole numbers
+//     call gi.Function 1 2 ...   call it once with whole numbers on: gi = the game instance, gm = the game mode, pawn = the
+//                                player's character, stats = its needs, controller, state = the player state, hud
+//     set stats.Property 1       write a true/false or decimal-number property of one of those, once
+//     do player.order 1 2 ...    an order for the character, once (client/game/player_control.h): teleport x y z yaw,
+//                                freeze 0|1, hud 0|1 (0 = hidden), sprint 0|1 (0 = blocked)
 // Everything runs on the game thread.
 #pragma once
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "bp_hooks.h"
@@ -27,12 +33,13 @@
 namespace mdmp::game {
 
 struct Rule {
-    enum class Kind { Watch, Block, Hide, Invoke, Call, Skip };
+    enum class Kind { Watch, Block, Hide, Invoke, Call, Skip, Set, Order };
     Kind kind;
     std::string owner, name;  // Class, function or widget; for a call: "gi" or "gm" and the function
     std::vector<int64_t> arguments{};
     std::string then{};       // Skip: what to call instead
     bool core = false;        // built in, and it protects the player's own saves
+    const std::atomic<bool>* when = nullptr;  // a switched block: only while true (client/game/bp_hooks.h)
 };
 
 std::vector<Rule> ParseRules(const std::string& text);
@@ -42,16 +49,21 @@ public:
     using Log = std::function<void(const std::string&)>;
     GameRules();
     void SetExtraRules(std::vector<Rule> rules);  // hooks.cfg
+    // A built-in block that works only while `when` is true. Its function may be one the game loads late (with the
+    // world): Complete() does not wait for it. Call before the first Tick.
+    void AddSwitchedBlock(const std::string& owner, const std::string& name, const std::atomic<bool>* when);
     // Call every frame while a map (the menu or a game world, not the start-up map) has been there for a moment.
     // The rules are put on again for every new map, because maps load and unload classes.
     void Tick(Unreal& unreal, uintptr_t world, const Log& log);
     // Call every frame, also while a map is loading (it does nothing before the first Tick): patches a blocked function as
     // soon as the game loads it, and patches again what is no longer in place. It only reads the game and writes single bytes.
     void Guard(Unreal& unreal, const Log& log);
-    // Every built-in block is in place.
+    // Every built-in block is in place (the switched ones aside).
     bool Complete() const;
     // Empty, or why a core block cannot be kept. It stays set.
     const std::string& Failure() const { return failure_; }
+    // The "do" orders of hooks.cfg that are due, in their order (research builds only).
+    std::vector<Rule> TakeOrders() { return std::exchange(orders_, {}); }
     // Gives the game its buttons and functions back. False = the DLL must stay loaded.
     bool Remove(Unreal& unreal, const Log& log);
 
@@ -105,6 +117,7 @@ private:
         uint64_t due;
     };
     std::vector<Follow> follows_;
+    std::vector<Rule> orders_;
     uint64_t lastApply_ = 0, lastWatch_ = 0, lastVerify_ = 0, retryAt_ = 0;
     bool changed_ = true, invoke_ = false, failed_ = false;
     uintptr_t appliedWorld_ = 0;

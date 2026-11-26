@@ -122,6 +122,14 @@ public:
     bool Alive(const ObjectRef& ref) const;
     uintptr_t Member(uintptr_t object, const char* property);  // the pointer a property holds
     int32_t PropertyOffset(uintptr_t object, const char* property);  // -1 = the class has no such property
+    // A true/false or decimal-number property by name. False when the class has no such property, or it is of another type;
+    // for a true/false property only its own bit is changed (game thread only for writing).
+    bool GetBool(uintptr_t object, const char* property, bool* out);
+    bool SetBool(uintptr_t object, const char* property, bool value);
+    bool GetFloat(uintptr_t object, const char* property, float* out);
+    bool SetFloat(uintptr_t object, const char* property, float value);
+    // The property's type ("BoolProperty", "FloatProperty", "ByteProperty", ...), empty when there is none.
+    std::string PropertyType(uintptr_t object, const char* property);
     bool Read(uintptr_t address, void* out, size_t size) const;
     // For the few values we set ourselves (client/game/game_rules.cpp). False when the memory cannot be written.
     bool Write(uintptr_t address, const void* data, size_t size) const;
@@ -143,6 +151,9 @@ private:
     void ForEachObject(Visit visit);  // visit(object) returns false to stop
     uintptr_t FindEngine();
     bool IsInstanceOf(uintptr_t object, const char* className);
+    uintptr_t FindProperty(uintptr_t object, const char* property);  // the FProperty in the class chain; 0 = none
+    // Where a true/false property's bit is: the byte's address and its mask.
+    bool BoolPlace(uintptr_t object, const char* property, uintptr_t* byte, uint8_t* mask);
 
     uintptr_t nameBlocks_ = 0;
     uintptr_t objectArray_ = 0;  // FChunkedFixedUObjectArray
