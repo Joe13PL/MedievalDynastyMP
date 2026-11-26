@@ -126,8 +126,9 @@ bool Client::Connect(const std::string& host, uint16_t port, const std::string& 
     joined_ = false;
     connectStarted_ = enet_time_get();
     moveSeq_ = 0;
+    epoch_ = 0;
     events_.clear();
-    heldUi_.clear();
+    held_.clear();
     manifest_.clear();
     wanted_.clear();
     partial_.clear();
@@ -178,6 +179,8 @@ void Client::Poll(uint32_t timeoutMs) {
             w.U32(kMagic);
             w.U16(kProtocolVersion);
             w.Str(name_);
+            w.Str(kClientVersion);
+            w.Str(gameHash_);
             net::Send(peer_, net::kChanEvents, w.Data());
         } else if (event.type == ENET_EVENT_TYPE_RECEIVE) {
             Handle(event.packet->data, event.packet->dataLength);
@@ -213,9 +216,9 @@ void Client::Poll(uint32_t timeoutMs) {
     if (host_) enet_host_flush(host_);
 }
 
-void Client::Ui(ClientEvent event) {
+void Client::Held(ClientEvent event) {
     if (assetsComplete_) Push(std::move(event));
-    else heldUi_.push_back(std::move(event));
+    else held_.push_back(std::move(event));
 }
 
 void Client::Handle(const uint8_t* data, size_t size) {
@@ -227,7 +230,6 @@ void Client::Handle(const uint8_t* data, size_t size) {
         e.id = r.U16();
         r.U16();
         e.text = CleanText(r.Str(200));
-        e.map = r.Str(kMaxMapName);
         if (!r.Done()) return;
         joined_ = true;
         RememberKey(trustFile_, server_, *shownKey_);  // the first time; from now on it has to be this one
@@ -241,10 +243,30 @@ void Client::Handle(const uint8_t* data, size_t size) {
         if (r.Done()) Push(std::move(e));
         break;
     }
-    case Msg::ChatLine: {
-        ClientEvent e{ClientEvent::Type::Chat};
-        e.text = CleanText(r.Str(kMaxChat * 2));
-        if (r.Done()) Push(std::move(e));
+    case Msg::Policy: {
+        ClientEvent e{ClientEvent::Type::Policy};
+        e.number = r.U32();
+        const uint16_t count = r.U16();
+        if (!r.Ok() || count > kMaxFeatures) return;
+        for (uint16_t i = 0; i < count && r.Ok(); i++) e.features.push_back(CleanText(r.Str(kMaxFeatureName)));
+        if (r.Done()) Push(std::move(e));  // at once: the rules come before the files they may be about
+        break;
+    }
+    case Msg::EnterWorld: {
+        ClientEvent e{ClientEvent::Type::EnterWorld};
+        e.number = r.U32();
+        e.place.map = r.Str(kMaxMapName);
+        e.place.hasPlace = r.U8() != 0;
+        e.place.x = r.F32();
+        e.place.y = r.F32();
+        e.place.z = r.F32();
+        e.place.yaw = r.F32();
+        // only a map of the list: its number in the game is the client's own business
+        if (!r.Done() || !FindMap(e.place.map) || !IsFinitePlace(e.place)) {
+            Fail("the server asked for an unknown map or place");
+            return;
+        }
+        Held(std::move(e));
         break;
     }
     case Msg::PlayerJoined: {
@@ -297,20 +319,20 @@ void Client::Handle(const uint8_t* data, size_t size) {
             Fail("UI document is not in the file list: " + CleanText(e.path));
             return;
         }
-        Ui(std::move(e));
+        Held(std::move(e));
         break;
     }
     case Msg::UiHide: {
         ClientEvent e{ClientEvent::Type::UiHide};
         e.doc = r.Str(kMaxDocId);
-        if (r.Done()) Ui(std::move(e));
+        if (r.Done()) Held(std::move(e));
         break;
     }
     case Msg::UiData: {
         ClientEvent e{ClientEvent::Type::UiData};
         e.doc = r.Str(kMaxDocId);
         e.data = r.Str(kMaxUiData);
-        if (r.Done()) Ui(std::move(e));
+        if (r.Done()) Held(std::move(e));
         break;
     }
     default: break;
@@ -419,9 +441,9 @@ void Client::CheckComplete() {
     w.U32(revision_);
     net::Send(peer_, net::kChanEvents, w.Data());
     Push(ClientEvent{ClientEvent::Type::AssetsReady});
-    while (!heldUi_.empty()) {
-        Push(std::move(heldUi_.front()));
-        heldUi_.pop_front();
+    while (!held_.empty()) {
+        Push(std::move(held_.front()));
+        held_.pop_front();
     }
 }
 
@@ -431,16 +453,27 @@ std::filesystem::path Client::AssetFile(const std::string& virtualPath) const {
     return cache_ / found->second.hash;
 }
 
-void Client::Chat(const std::string& text) {
-    if (!joined_ || text.empty() || text.size() > kMaxChat) return;
-    Writer w(Msg::Chat);
-    w.Str(text);
+void Client::AckPolicy(uint32_t revision, const std::vector<std::string>& missing) {
+    if (!joined_ || missing.size() > kMaxFeatures) return;
+    Writer w(Msg::PolicyAck);
+    w.U32(revision);
+    w.U16(static_cast<uint16_t>(missing.size()));
+    for (const auto& feature : missing) w.Str(std::string_view(feature).substr(0, kMaxFeatureName));
+    net::Send(peer_, net::kChanEvents, w.Data());
+}
+
+void Client::Spawned(uint32_t epoch) {
+    if (!joined_) return;
+    epoch_ = epoch;
+    Writer w(Msg::Spawned);
+    w.U32(epoch);
     net::Send(peer_, net::kChanEvents, w.Data());
 }
 
 void Client::Move(const MoveState& state, uint32_t measuredMs) {
     if (!joined_ || !IsFiniteState(state)) return;
     Writer w(Msg::Move);
+    w.U32(epoch_);
     w.U32(++moveSeq_);
     w.U32(measuredMs);
     w.State(state);

@@ -176,7 +176,7 @@ void TestPasswords() {
 // ---------------------------------------------------------------- through the server
 
 const char* const kAuthScript = R"LUA(
-local function say(player, text) outputChatBox(text, player) end
+local function say(player, text) showUI(player, "ui/say.rml", { modal = false, data = { say = text } }) end
 addEventHandler("onPlayerReady", function()
     showUI(source, "ui/login.rml", { auth = true })
     showUI(source, "ui/other.rml", { modal = false })
@@ -202,8 +202,9 @@ addEventHandler("onPlayerUIEvent", function(file, action, values)
     say(source, "ui " .. action)
     if action == "logout" then logoutPlayer(source)
     elseif action == "group" then
+        local asked = source  -- a callback is not an event: it has no source
         addAccountGroup(values.who, "admin", function(ok, groups)
-            say(player or source, "grouped " .. tostring(ok))
+            say(asked, "grouped " .. tostring(ok))
         end)
         setGroupPermission("admin", "admin.*", true)
     elseif action == "ban" then banPlayer(source, 0, "bo tak")
@@ -223,7 +224,7 @@ struct TestClient {
     }
     bool Got(Type type, const std::string& part) const {
         for (const auto& e : events)
-            if (e.type == type && (e.text + "|" + e.doc).find(part) != std::string::npos) return true;
+            if (e.type == type && (e.text + "|" + e.doc + "|" + e.data).find(part) != std::string::npos) return true;
         return false;
     }
     void Send(const std::string& action, const Fields& values, const char* file = "login") {
@@ -274,16 +275,17 @@ struct World {
         CHECK(Until([&] { return c->Got(Type::UiShow, "login.rml") && c->Got(Type::UiShow, "other.rml"); }));
         return c;
     }
-    // Sends and waits for a chat line that holds `expected`.
+    // Sends and waits for an answer (in the window say.rml) that holds `expected`.
     bool Says(TestClient* c, const std::string& action, const Fields& values, const std::string& expected,
               const char* file = "login") {
         c->events.clear();
         c->Send(action, values, file);
-        const bool got = Until([&] { return c->Got(Type::Chat, expected); });
+        const bool got = Until([&] { return c->Got(Type::UiShow, expected); });
         if (!got) {
             std::printf("  expected \"%s\", the player was told:\n", expected.c_str());
             for (const auto& e : c->events)
-                if (e.type == Type::Chat || e.type == Type::Disconnected || e.type == Type::Rejected) std::printf("    %s\n", e.text.c_str());
+                if (e.type == Type::UiShow || e.type == Type::Disconnected || e.type == Type::Rejected)
+                    std::printf("    %s%s\n", e.text.c_str(), e.data.c_str());
         }
         return got;
     }
@@ -301,7 +303,7 @@ void TestLogin() {
         CHECK(w.Says(anna, "register", Who("a b", kSecret), "failed register bad-name"));
         CHECK(w.Says(anna, "register", Who("zakazany", kSecret), "failed register refused [tej nazwy nie wolno]"));
         CHECK(w.Says(anna, "register", Who("Anna1", kSecret), "login Anna1 is Anna1"));
-        CHECK(anna->Got(Type::Chat, "registered Anna1"));
+        CHECK(anna->Got(Type::UiShow, "registered Anna1"));
         CHECK(w.server.PlayerOfAccount("anna1") != 0);
         CHECK(w.Says(anna, "login", Who("Anna1", kSecret), "failed login already-signed-in"));
         // a field called password reaches no script, from any window and under any action
@@ -349,8 +351,8 @@ void TestLogin() {
     for (int i = 0; i < 25 && !stopped; i++) {
         anna->events.clear();
         anna->Send("login", Who("kto-" + std::to_string(i), "x"));
-        CHECK(w.Until([&] { return anna->Got(Type::Chat, "failed login"); }));
-        stopped = anna->Got(Type::Chat, "too-many-attempts");
+        CHECK(w.Until([&] { return anna->Got(Type::UiShow, "failed login"); }));
+        stopped = anna->Got(Type::UiShow, "too-many-attempts");
         w.For(60);
     }
     CHECK(stopped);
@@ -429,7 +431,7 @@ addEventHandler("onPlayerReady", function()
     showUI(source, "ui/a.rml", {})
     local fine, problem = pcall(setGroupPermission, "admin", "x", true)
     print("permission without accounts: " .. tostring(fine) .. " " .. tostring(problem))
-    outputChatBox("guest " .. tostring(getPlayerAccount(source)) .. " " .. tostring(hasPermission(source, "x")), source)
+    showUI(source, "ui/a.rml", { data = { say = "guest " .. tostring(getPlayerAccount(source)) .. " " .. tostring(hasPermission(source, "x")) } })
 end)
 )LUA";
 
@@ -437,7 +439,7 @@ void TestNoAccounts() {
     const fs::path keep = g_root / "resources";
     const fs::path aside = g_root / "resources-main";
     fs::rename(keep, aside);
-    WriteText(keep / "plain" / "meta.xml", "<meta>\n<script src=\"main.lua\" />\n<file src=\"ui/a.rml\" />\n</meta>\n");
+    WriteText(keep / "plain" / "meta.xml", "<meta type=\"gamemode\">\n<script src=\"main.lua\" />\n<file src=\"ui/a.rml\" />\n</meta>\n");
     WriteText(keep / "plain" / "main.lua", kNoAccountsScript);
     WriteText(keep / "plain" / "ui" / "a.rml", "<rml/>");
     {
@@ -446,7 +448,7 @@ void TestNoAccounts() {
         TestClient* c = w.clients.back().get();
         std::string error;
         CHECK(c->client.Connect("127.0.0.1", w.server.Port(), "Gosc", &error));
-        CHECK(w.Until([&] { return c->Got(Type::Chat, "guest false false"); }));
+        CHECK(w.Until([&] { return c->Got(Type::UiShow, "guest false false"); }));
         CHECK(Logged("auth window without accounts: false") && Logged("permission without accounts: false"));
         CHECK(!w.server.Accounts() && !w.server.Ban("x_y_z", "", 0, "r", "t"));
     }
@@ -658,7 +660,9 @@ int main(int argc, char** argv) {
     g_root = fs::temp_directory_path() / ("mdmp_accounts_" + std::to_string(GetCurrentProcessId()));
     fs::remove_all(g_root);
     WriteText(g_root / "resources" / "auth" / "meta.xml",
-              "<meta>\n<script src=\"main.lua\" />\n<file src=\"ui/login.rml\" />\n<file src=\"ui/other.rml\" />\n</meta>\n");
+              "<meta type=\"gamemode\">\n<script src=\"main.lua\" />\n<file src=\"ui/login.rml\" />\n<file src=\"ui/other.rml\" />\n"
+              "<file src=\"ui/say.rml\" />\n</meta>\n");
+    WriteText(g_root / "resources" / "auth" / "ui" / "say.rml", "<rml>say</rml>");
     WriteText(g_root / "resources" / "auth" / "main.lua", kAuthScript);
     WriteText(g_root / "resources" / "auth" / "ui" / "login.rml", "<rml>login</rml>");
     WriteText(g_root / "resources" / "auth" / "ui" / "other.rml", "<rml>other</rml>");

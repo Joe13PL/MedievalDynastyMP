@@ -1,5 +1,5 @@
-<!-- Example: accounts without writing a gamemode. Off by default; start it with "start login" in the console, or take
-     the autostart attribute out. -->
+<!-- Example: accounts, beside any gamemode. Off by default; start it with "start login" in the console, or take
+     the autostart attribute out. With "set welcome.requireLogin true" the example gamemode waits for the login. -->
 <meta autostart="false">
     <script src="main.lua" />
     <file src="ui/login.rml" />

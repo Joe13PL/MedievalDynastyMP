@@ -53,11 +53,16 @@ struct TestClient {
     mdmp::Client client;
     std::vector<ClientEvent> events;
     TestClient(const fs::path& cache) : client(cache) {}
-    void Drain() {
+    void Drain() {  // as the bot does: the rules are taken, and the world is entered at once
         client.Poll(0);
         ClientEvent e;
-        while (client.NextEvent(&e)) events.push_back(std::move(e));
+        while (client.NextEvent(&e)) {
+            if (e.type == Type::Policy) client.AckPolicy(e.number);
+            if (e.type == Type::EnterWorld) client.Spawned(e.number);
+            events.push_back(std::move(e));
+        }
     }
+    void Command(const std::string& line) { client.UiEvent("demo:ui/say.rml", "cmd", {{"line", line}}); }
     const ClientEvent* Find(Type type, const std::string& part = "") const {
         for (const auto& e : events)
             if (e.type == type && (part.empty() || (e.text + "|" + e.doc + "|" + e.data).find(part) != std::string::npos)) return &e;
@@ -89,32 +94,40 @@ struct World {
 };
 
 const char* kScript = R"LUA(
-local DOC = "ui/main.rml"
+local DOC, SAY = "ui/main.rml", "ui/say.rml"
+-- what the tests read: a window that shows one line
+local function say(text, player)
+    for _, p in ipairs(player and { player } or getPlayers()) do showUI(p, SAY, { modal = false, data = { say = text } }) end
+end
 addEventHandler("onResourceStart", function(name) print("start " .. name) end)
 addEventHandler("onPlayerReady", function()
+    say("hello", source)
     showUI(source, DOC, { modal = false, data = { name = getPlayerName(source), list = { 1, 2, 3 }, text = "a\"b\nc" } })
+    if not isPlayerSpawned(source) then spawnPlayer(source) end
 end)
+addEventHandler("onPlayerSpawn", function(map) print("spawned " .. getPlayerName(source) .. " " .. map) end)
 addEventHandler("onPlayerUIEvent", function(file, action, values)
-    outputChatBox("ui " .. file .. " " .. action .. " " .. tostring(values.field), source)
+    if file == SAY then
+        if action == "cmd" then executeCommand(source, values.line) end
+        return
+    end
+    say("ui " .. file .. " " .. action .. " " .. tostring(values.field), source)
     if action == "update" then setUIData(source, file, { n = 2.5, ok = true }) end
     if action == "close" then hideUI(source, file) end
     if action == "kick" then kickPlayer(source, "bye") end
 end)
-addEventHandler("onPlayerChat", function(text)
-    if text == "secret" then cancelEvent() end
-end)
 addEventHandler("onPlayerQuit", function(reason) print("quit " .. getPlayerName(source)) end)
 addCommandHandler("sum", function(player, command, a, b)
-    outputChatBox("sum=" .. (tonumber(a) + tonumber(b)), player)
+    say("sum=" .. (tonumber(a) + tonumber(b)), player)
 end)
 addCommandHandler("timer", function(player)
     local runs = 0
-    setTimer(function(who) runs = runs + 1; outputChatBox("tick " .. runs, who) end, 20, 3, player)
+    setTimer(function(who) runs = runs + 1; say("tick " .. runs, who) end, 20, 3, player)
 end)
 addCommandHandler("same", function(player)
     local found = false
     for _, p in ipairs(getPlayers()) do if p == player then found = true end end
-    outputChatBox("same=" .. tostring(found), player)
+    say("same=" .. tostring(found), player)
 end)
 addCommandHandler("spin", function() while true do end end)
 addCommandHandler("oops", function() error("broken on purpose") end)
@@ -174,8 +187,9 @@ int main() {
     std::string big(1500 * 1024, '\0');
     for (size_t i = 0; i < big.size(); i++) big[i] = static_cast<char>((i * 31 + i / 977) & 0xFF);
     WriteText(res / "meta.xml",
-              "<meta>\n  <script src=\"main.lua\" />\n  <file src=\"ui/main.rml\" />\n  <file src=\"ui/big.png\" />\n"
-              "  <!-- <file src=\"ui/commented.rml\" /> -->\n</meta>\n");
+              "<meta type=\"gamemode\">\n  <script src=\"main.lua\" />\n  <file src=\"ui/main.rml\" />\n  <file src=\"ui/big.png\" />\n"
+              "  <file src=\"ui/say.rml\" />\n  <!-- <file src=\"ui/commented.rml\" /> -->\n</meta>\n");
+    WriteText(res / "ui" / "say.rml", "<rml/>");
     WriteText(res / "main.lua", kScript);
     WriteText(res / "ui" / "main.rml", "<rml><body>one</body></rml>");
     WriteText(res / "ui" / "big.png", big);
@@ -216,16 +230,17 @@ int main() {
     TestClient a(root / "cacheA");
     w.clients = {&a};
     CHECK(a.client.Connect("127.0.0.1", port, "Anna", &error));
-    CHECK(w.Until([&] { return a.Find(Type::UiShow) != nullptr; }, 15000));
-    CHECK(a.Find(Type::Welcome) != nullptr);
-    if (const ClientEvent* welcome = a.Find(Type::Welcome)) CHECK(welcome->map == "oxbow");
+    CHECK(w.Until([&] { return a.Find(Type::UiShow, "demo:ui/main.rml") && a.Find(Type::EnterWorld); }, 15000));
+    CHECK(a.Find(Type::Welcome) != nullptr && a.Find(Type::Policy) != nullptr);
+    if (const ClientEvent* enter = a.Find(Type::EnterWorld)) CHECK(enter->place.map == "oxbow" && !enter->place.hasPlace);
+    CHECK(w.Until([&] { return Logged("spawned Anna oxbow"); }));
     CHECK(a.client.AssetsComplete());
-    CHECK(a.client.Files().size() == 2);
+    CHECK(a.client.Files().size() == 3);
     CHECK(ReadText(a.client.AssetFile("demo/ui/big.png")) == big);
     CHECK(ReadText(a.client.AssetFile("demo/ui/main.rml")) == "<rml><body>one</body></rml>");
-    CHECK(a.client.DownloadedBytes() == big.size() + 27);
+    CHECK(a.client.DownloadedBytes() == big.size() + 27 + 6);
     CHECK(a.client.AssetFile("demo/main.lua").empty());  // server scripts are never sent
-    if (const ClientEvent* show = a.Find(Type::UiShow)) {
+    if (const ClientEvent* show = a.Find(Type::UiShow, "demo:ui/main.rml")) {
         CHECK(show->doc == "demo:ui/main.rml");
         CHECK(show->path == "demo/ui/main.rml");
         CHECK(!show->modal);
@@ -244,29 +259,25 @@ int main() {
     // ---- UI events ----
     a.client.UiEvent("demo:ui/main.rml", "update", {{"field", "hello"}});
     CHECK(w.Until([&] { return a.Find(Type::UiData) != nullptr; }));
-    CHECK(a.Find(Type::Chat, "ui ui/main.rml update hello"));
+    CHECK(a.Find(Type::UiShow, "ui ui/main.rml update hello"));
     if (const ClientEvent* d = a.Find(Type::UiData)) CHECK(d->data.find("\"n\":2.5") != std::string::npos);
     a.client.UiEvent("demo:ui/other.rml", "forged", {});  // a document the server never showed
     a.client.UiEvent("demo:ui/main.rml", "close", {});
     CHECK(w.Until([&] { return a.Find(Type::UiHide) != nullptr; }));
     a.client.UiEvent("demo:ui/main.rml", "late", {});  // closed: ignored
     w.For(200);
-    CHECK(!a.Find(Type::Chat, "forged"));
-    CHECK(!a.Find(Type::Chat, "late"));
+    CHECK(!a.Find(Type::UiShow, "forged"));
+    CHECK(!a.Find(Type::UiShow, "late"));
 
-    // ---- second player: nothing to download from a filled cache, chat, movement ----
+    // ---- second player: nothing to download from a filled cache, movement ----
     TestClient b(root / "cacheA");
     w.clients = {&a, &b};
     CHECK(b.client.Connect("127.0.0.1", port, "Bartek", &error));
-    CHECK(w.Until([&] { return b.Find(Type::UiShow) != nullptr; }));
+    CHECK(w.Until([&] { return b.Find(Type::UiShow, "demo:ui/main.rml") != nullptr; }));
     CHECK(b.client.DownloadedBytes() == 0);
     CHECK(w.Until([&] { return a.Find(Type::PlayerJoined, "Bartek") != nullptr; }));
     CHECK(b.Find(Type::PlayerJoined, "Anna") != nullptr);
-    a.client.Chat("czesc");
-    a.client.Chat("secret");
-    CHECK(w.Until([&] { return b.Find(Type::Chat, "Anna: czesc") != nullptr; }));
-    w.For(200);
-    CHECK(!b.Find(Type::Chat, "secret"));
+    CHECK(w.Until([&] { return Logged("spawned Bartek oxbow"); }));
 
     mdmp::MoveState s;
     s.x = 100;
@@ -305,31 +316,28 @@ int main() {
 
     // ---- commands, timers, elements ----
     w.clients = {&a, &b};
-    a.client.Chat("/sum 2 3");
-    CHECK(w.Until([&] { return a.Find(Type::Chat, "sum=5") != nullptr; }));
-    CHECK(!b.Find(Type::Chat, "/sum"));
-    w.For(1100);
-    a.client.Chat("/same");
-    CHECK(w.Until([&] { return a.Find(Type::Chat, "same=true") != nullptr; }));
-    w.For(1100);
-    a.client.Chat("/timer");
-    CHECK(w.Until([&] { return a.Find(Type::Chat, "tick 3") != nullptr; }));
+    b.events.clear();
+    a.Command("/sum 2 3");
+    CHECK(w.Until([&] { return a.Find(Type::UiShow, "sum=5") != nullptr; }));
+    CHECK(!b.Find(Type::UiShow, "sum="));
+    a.Command("same");  // the slash is not needed
+    CHECK(w.Until([&] { return a.Find(Type::UiShow, "same=true") != nullptr; }));
+    a.Command("timer");
+    CHECK(w.Until([&] { return a.Find(Type::UiShow, "tick 3") != nullptr; }));
     w.For(200);
-    CHECK(!a.Find(Type::Chat, "tick 4"));
+    CHECK(!a.Find(Type::UiShow, "tick 4"));
 
     // ---- script errors and an endless loop do not stop the server ----
     w.For(2000);
     const int errorsBefore = w.lua->Errors();
-    a.client.Chat("/oops");
+    a.Command("oops");
     CHECK(w.Until([&] { return Logged("broken on purpose"); }));
-    w.For(1100);
-    a.client.Chat("/spin");
-    CHECK(w.Until([&] { return Logged("endless loop"); }, 8000));
+    a.Command("spin");
+    CHECK(w.Until([&] { return Logged("ran for too long"); }, 8000));
     CHECK(w.lua->Errors() == errorsBefore + 2);
-    w.For(1100);
     a.events.clear();
-    a.client.Chat("/sum 1 1");
-    CHECK(w.Until([&] { return a.Find(Type::Chat, "sum=2") != nullptr; }));
+    a.Command("sum 1 1");
+    CHECK(w.Until([&] { return a.Find(Type::UiShow, "sum=2") != nullptr; }));
 
     // ---- a changed resource reaches players who are online ----
     WriteText(res / "ui" / "main.rml", "<rml><body>two</body></rml>");
@@ -337,16 +345,26 @@ int main() {
     CHECK(w.lua->RestartResource("demo"));
     CHECK(w.Until([&] { return a.Find(Type::AssetsReady) != nullptr; }, 15000));
     CHECK(ReadText(a.client.AssetFile("demo/ui/main.rml")) == "<rml><body>two</body></rml>");
+    // without a gamemode nobody can stay, and nobody comes in
     CHECK(w.lua->StopResource("demo"));
-    CHECK(w.Until([&] { return a.client.Files().empty(); }));
+    CHECK(w.Until([&] { return a.Find(Type::Rejected, "gamemode has stopped") && b.Find(Type::Rejected, "gamemode has stopped"); }));
+    CHECK(w.Until([&] { return w.server.Players().empty() && a.client.Closed() && b.client.Closed(); }));
+    CHECK(Logged("[quit] Bartek (kicked"));
+    {
+        TestClient f(root / "cacheF");
+        w.clients = {&f};
+        CHECK(f.client.Connect("127.0.0.1", port, "Felek", &error));
+        CHECK(w.Until([&] { return f.Find(Type::Rejected, "no gamemode") != nullptr; }));
+        CHECK(w.server.Players().empty());
+        w.clients.clear();
+    }
     CHECK(w.lua->StartResource("demo"));
-    CHECK(w.Until([&] { return a.client.Files().size() == 2 && a.client.AssetsComplete(); }, 15000));
+    a.events.clear();
+    w.clients = {&a};
+    CHECK(a.client.Connect("127.0.0.1", port, "Anna", &error));
+    CHECK(w.Until([&] { return a.client.Files().size() == 3 && a.client.AssetsComplete(); }, 15000));
 
     // ---- a damaged cache file is downloaded again ----
-    b.client.Disconnect();
-    w.clients = {&a};
-    CHECK(w.Until([&] { return w.server.Players().size() == 1; }));
-    CHECK(Logged("quit Bartek"));
     const fs::path cached = a.client.AssetFile("demo/ui/main.rml");
     WriteText(cached, "<rml><body>EVL</body></rml>");
     TestClient d(root / "cacheA");
@@ -367,13 +385,8 @@ int main() {
     w.clients = {&a};
     a.events.clear();
     CHECK(w.lua->RestartResource("demo"));
-    CHECK(w.Until([&] { return a.client.AssetsComplete(); }));
-    // onPlayerReady fires once per player: ask for a window again through a rejoin
-    a.client.Disconnect();
-    CHECK(w.Until([&] { return w.server.Players().empty(); }));
-    a.events.clear();
-    CHECK(a.client.Connect("127.0.0.1", port, "Anna", &error));
-    CHECK(w.Until([&] { return a.Find(Type::UiShow) != nullptr; }));
+    // a restarted resource has onPlayerReady again for those who are here: its windows come back
+    CHECK(w.Until([&] { return a.Find(Type::UiShow, "demo:ui/main.rml") != nullptr; }, 15000));
     a.client.UiEvent("demo:ui/main.rml", "kick", {});
     CHECK(w.Until([&] { return a.Find(Type::Rejected, "bye") != nullptr; }));
     CHECK(w.Until([&] { return w.server.Players().empty() && a.client.Closed(); }));
@@ -440,6 +453,8 @@ int main() {
         hello.U32(mdmp::kMagic);
         hello.U16(mdmp::kProtocolVersion);
         hello.Str("Raw");
+        hello.Str(mdmp::kClientVersion);
+        hello.Str("");
         mdmp::net::Send(peer, mdmp::net::kChanEvents, hello.Data());
         pump(300);
         CHECK(w.server.Players().size() == 1);

@@ -160,13 +160,14 @@ int Serve(int argc, char** argv) {
         if (command == "quit") g_quit = true;
         else if (command == "help")
             log("help, quit, players, resources, start <name>, stop <name>, restart <name>, refresh, gamemode <name>, "
-                "set <resource.name> <value>, say <text>, kick <id> [reason], bans, ban <account|address> <minutes, 0 = ever> "
+                "set <resource.name> <value>, kick <id> [reason], bans, ban <account|address> <minutes, 0 = ever> "
                 "<reason>, unban <account|address>, group <account> add|remove <group>, grant|revoke <group> <permission>");
         else if (command == "players") {
             for (auto id : server.Players()) {
                 const mdmp::Player* p = server.Get(id);
                 log("  " + std::to_string(p->wireId) + "  " + p->name + "  " + p->address +
-                    (p->account ? "  account " + p->accountName : "") + (p->ready ? "" : "  (downloading)"));
+                    (p->account ? "  account " + p->accountName : "") + (p->ready ? "" : "  (downloading)") +
+                    (p->spawned ? "  in the world" : p->spawning ? "  entering" : ""));
             }
             log(std::to_string(server.Players().size()) + " player(s)");
         } else if (command == "resources") {
@@ -232,7 +233,6 @@ int Serve(int argc, char** argv) {
         else if (command == "start") log(lua.StartResource(argument) ? "ok" : "not started");
         else if (command == "stop") log(lua.StopResource(argument) ? "ok" : "not running");
         else if (command == "restart") log(lua.RestartResource(argument) ? "ok" : "not started");
-        else if (command == "say") server.Chat(0, "[Server] " + argument);
         else if (command == "kick") {
             std::istringstream args(argument);
             int wire = 0;

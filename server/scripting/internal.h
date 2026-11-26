@@ -54,6 +54,7 @@ struct Resource {
     bool complete = false;  // every script ran: onResourceStart has been (or is being) fired
     int envRef = LUA_NOREF;
     uint64_t stamp = 0;  // of its files when it was started
+    std::set<PlayerId> greeted;  // the players it has had onPlayerReady for
 };
 
 // A Lua value the host holds on to. It is let go when the last holder drops it, so a list of handlers can be walked while
@@ -178,7 +179,10 @@ struct LuaHost::Impl {
     // only != nullptr: just that resource's handlers. copy: every resource gets its own copy of the arguments.
     EventState Fire(lua_State* L, const std::string& name, PlayerId source, int arguments, Resource* only = nullptr,
                     bool cancellable = false, bool copy = false);
-    bool RunCommand(PlayerId player, const std::string& line);
+    // The handlers of the command that `line` begins with ("/" in front or not), run on L. False = there is none.
+    bool RunCommand(lua_State* L, PlayerId player, const std::string& line);
+    // onPlayerReady for this resource: once per player, as soon as it runs and the player has the current files.
+    void Greet(Resource& r, PlayerId player);
     void DropBindings(Resource* r);
     void InstallServerHooks();
 

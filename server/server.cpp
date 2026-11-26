@@ -70,14 +70,14 @@ struct Server::Session {
     Player player;
     ENetPeer* peer = nullptr;
     Bucket messages{200, 400};
-    Bucket chat{1, 5};
     Bucket uiEvents{20, 40};
     Bucket excess{20, 600};  // messages over the limit that are forgiven; a client that goes on is removed
     std::map<std::string, std::string> shown;  // document id -> asset path
     std::set<std::string> authDocuments;       // the shown ones that are login windows
     bool authPending = false;
-    bool joinedFired = false;
-    bool readyFired = false;
+    std::map<std::string, std::set<std::string>> features;  // feature -> the owners that keep it on
+    bool policyDirty = true;      // the client is to be told the rules, also when there is nothing to turn on
+    uint32_t policyRevision = 0;
     uint32_t moveSeq = 0;
     // file transfer
     std::deque<std::string> fileQueue;  // hashes
@@ -218,13 +218,64 @@ void Server::Broadcast(const std::vector<uint8_t>& data, PlayerId except) {
         if (kv.first != except) net::Send(kv.second->peer, net::kChanEvents, data);
 }
 
-void Server::Chat(PlayerId to, const std::string& text) {
-    std::string clean = CleanText(text);
-    if (clean.size() > kMaxChat * 2) clean.resize(kMaxChat * 2);
-    Writer w(Msg::ChatLine);
-    w.Str(clean);
-    if (!to) Broadcast(w.Data());
-    else if (Session* s = Find(to)) net::Send(s->peer, net::kChanEvents, w.Data());
+// ---------------------------------------------------------------- the client's rules and the way into the world
+
+void Server::FlushPolicy(Session& s) {
+    if (!s.policyDirty) return;
+    s.policyDirty = false;
+    Writer w(Msg::Policy);
+    w.U32(++s.policyRevision);
+    w.U16(static_cast<uint16_t>(s.features.size()));
+    for (const auto& [feature, owners] : s.features) w.Str(feature);
+    net::Send(s.peer, net::kChanEvents, w.Data());
+}
+
+bool Server::SetFeature(PlayerId id, const std::string& owner, const std::string& feature, bool on) {
+    Session* s = Find(id);
+    if (!s || !IsFeature(feature)) return false;
+    if (on) {
+        auto& owners = s->features[feature];
+        if (owners.empty()) s->policyDirty = true;
+        owners.insert(owner);
+    } else if (const auto found = s->features.find(feature); found != s->features.end()) {
+        found->second.erase(owner);
+        if (found->second.empty()) {
+            s->features.erase(found);
+            s->policyDirty = true;
+        }
+    }
+    return true;
+}
+
+std::vector<std::string> Server::Features(PlayerId id) const {
+    std::vector<std::string> on;
+    const auto it = sessions_.find(id);
+    if (it != sessions_.end())
+        for (const auto& [feature, owners] : it->second->features) on.push_back(feature);
+    return on;
+}
+
+bool Server::Spawn(PlayerId id, SpawnPlace place) {
+    Session* s = Find(id);
+    if (!s) return false;
+    if (place.map.empty()) place.map = config_.map;
+    if (!FindMap(place.map) || !IsFinitePlace(place)) return false;
+    if (!place.hasPlace) place.x = place.y = place.z = place.yaw = 0;
+    FlushPolicy(*s);   // the rules and the files of the world come before the way into it
+    FlushManifest();
+    Player& p = s->player;
+    p.epoch++;
+    p.spawning = true;
+    p.spawned = false;
+    p.hasPos = false;
+    p.place = std::move(place);
+    Writer w(Msg::EnterWorld);
+    w.U32(p.epoch);
+    w.Str(p.place.map);
+    w.U8(p.place.hasPlace ? 1 : 0);
+    for (float v : {p.place.x, p.place.y, p.place.z, p.place.yaw}) w.F32(v);
+    LogLine("[enter] " + p.name + ": map " + p.place.map + (p.place.hasPlace ? " at a place" : ""));
+    return net::Send(s->peer, net::kChanEvents, w.Data());
 }
 
 void Server::Kick(PlayerId id, const std::string& reason) {
@@ -272,8 +323,11 @@ void Server::HandleHello(ENetPeer* peer, Reader& r) {
         return;
     }
     const std::string name = r.Str(kMaxName);
-    if (!r.Done() || !IsPlayerName(name)) {
-        Reject(peer, RejectReason::BadName, "bad player name");
+    const std::string clientVersion = r.Str(kMaxVersion);
+    const std::string gameHash = r.Str(64);
+    if (!r.Done() || !IsPlayerName(name) || clientVersion != CleanText(clientVersion) ||
+        (!gameHash.empty() && !assets::IsHash(gameHash))) {
+        Reject(peer, RejectReason::BadName, "bad player name or client details");
         return;
     }
     if (sessions_.size() >= static_cast<size_t>(config_.maxPlayers)) {
@@ -302,12 +356,25 @@ void Server::HandleHello(ENetPeer* peer, Reader& r) {
         }
     }
 
+    // the gamemode's word on it, before anything of them is kept
+    if (hooks.connect) {
+        std::string reason;
+        if (!hooks.connect(Joining{name, address, clientVersion, gameHash}, &reason)) {
+            reason = CleanText(reason).substr(0, kMaxText);
+            LogLine("[refused] " + name + ": " + reason);
+            Reject(peer, RejectReason::Refused, reason.empty() ? "refused by the server" : reason);
+            return;
+        }
+    }
+
     const PlayerId serial = nextSerial_++;
     auto session = std::make_unique<Session>();
     session->peer = peer;
     session->player.serial = serial;
     session->player.wireId = wire;
     session->player.name = name;
+    session->player.version = clientVersion;
+    session->player.gameHash = gameHash;
     session->player.address = address;
     peer->data = reinterpret_cast<void*>(static_cast<uintptr_t>(serial));
 
@@ -316,7 +383,6 @@ void Server::HandleHello(ENetPeer* peer, Reader& r) {
     welcome.U16(wire);
     welcome.U16(static_cast<uint16_t>(config_.maxPlayers));
     welcome.Str(config_.name);
-    welcome.Str(config_.map);
     net::Send(peer, net::kChanEvents, welcome.Data());
     for (const auto& kv : sessions_) {
         Writer w(Msg::PlayerJoined);
@@ -328,7 +394,8 @@ void Server::HandleHello(ENetPeer* peer, Reader& r) {
     joined.U16(wire);
     joined.Str(name);
     Broadcast(joined.Data());
-    sessions_.emplace(serial, std::move(session));
+    Session& s = *sessions_.emplace(serial, std::move(session)).first->second;
+    FlushPolicy(s);  // first the rules: with nothing turned on, everything of the game is off
     net::Send(peer, net::kChanEvents, ManifestPacket());
     LogLine("[join] " + name + " (player " + std::to_string(wire) + ")");
     if (hooks.join) hooks.join(serial);
@@ -344,10 +411,13 @@ void Server::HandleMessage(Session& s, Msg type, Reader& r) {
 
     switch (type) {
     case Msg::Move: {
+        const uint32_t epoch = r.U32();
         const uint32_t seq = r.U32();
         const uint32_t sentAt = r.U32();
         const MoveState state = r.State();
         if (!r.Done() || !IsFiniteState(state)) return;
+        // a place in the world counts only from a player who is in it, in the entry the server asked for
+        if (!(state.flags & kMoveNotInWorld) && (!s.player.spawned || epoch != s.player.epoch)) return;
         if (s.player.hasPos && static_cast<int32_t>(seq - s.moveSeq) <= 0) return;  // older than what we have
         s.moveSeq = seq;
         s.player.state = state;
@@ -355,20 +425,28 @@ void Server::HandleMessage(Session& s, Msg type, Reader& r) {
         s.player.hasPos = !(state.flags & kMoveNotInWorld);
         break;
     }
-    case Msg::Chat: {
-        const std::string text = CleanText(r.Str(kMaxChat));
-        if (!r.Done() || text.empty()) return;
-        if (!s.chat.Take(now)) {
-            Chat(id, "You are writing too fast.");
-            return;
+    case Msg::PolicyAck: {
+        const uint32_t revision = r.U32();
+        const uint16_t count = r.U16();
+        if (!r.Ok() || count > kMaxFeatures) return;
+        std::vector<std::string> missing;
+        for (uint16_t i = 0; i < count && r.Ok(); i++) missing.push_back(CleanText(r.Str(kMaxFeatureName)));
+        if (!r.Done() || revision != s.policyRevision) return;
+        s.player.missing = std::move(missing);
+        if (!s.player.missing.empty()) {
+            std::string list;
+            for (const auto& feature : s.player.missing) list += (list.empty() ? "" : ", ") + feature;
+            LogLine("[policy] the client of " + s.player.name + " cannot switch: " + list);
         }
-        const std::string name = s.player.name;
-        // `s` may be gone after the hook (a script can kick)
-        const bool allowed = !hooks.chat || hooks.chat(id, text);
-        if (allowed) {
-            LogLine("[chat] " + name + ": " + text);
-            Chat(0, name + ": " + text);
-        }
+        break;
+    }
+    case Msg::Spawned: {
+        const uint32_t epoch = r.U32();
+        if (!r.Done() || !s.player.spawning || epoch != s.player.epoch) return;
+        s.player.spawning = false;
+        s.player.spawned = true;
+        LogLine("[spawn] " + s.player.name + " is in the world (" + s.player.place.map + ")");
+        if (hooks.spawn) hooks.spawn(id);
         break;
     }
     case Msg::FileRequest: {
@@ -389,12 +467,9 @@ void Server::HandleMessage(Session& s, Msg type, Reader& r) {
     }
     case Msg::AssetsReady: {
         const uint32_t revision = r.U32();
-        if (!r.Done() || revision != revision_ || manifestDirty_) return;
+        if (!r.Done() || revision != revision_ || manifestDirty_ || s.player.ready) return;
         s.player.ready = true;
-        if (!s.readyFired) {
-            s.readyFired = true;
-            if (hooks.ready) hooks.ready(id);
-        }
+        if (hooks.ready) hooks.ready(id);
         break;
     }
     case Msg::UiEvent: {
@@ -506,6 +581,7 @@ void Server::Poll(uint32_t timeoutMs) {
         }
     }
     ProcessKicks();
+    for (auto& kv : sessions_) FlushPolicy(*kv.second);
     FlushManifest();
     SendSnapshots(now);
     SendFiles(now);
@@ -770,9 +846,18 @@ bool Server::SetAssets(const std::string& owner, std::vector<std::pair<std::stri
     return true;
 }
 
-void Server::RemoveAssets(const std::string& owner) {
+void Server::RemoveOwner(const std::string& owner) {
     const std::string prefix = owner + ":";
     for (auto& kv : sessions_) {
+        Session& session = *kv.second;
+        for (auto it = session.features.begin(); it != session.features.end();) {
+            if (it->second.erase(owner) && it->second.empty()) {
+                it = session.features.erase(it);
+                session.policyDirty = true;
+            } else {
+                ++it;
+            }
+        }
         auto& shown = kv.second->shown;
         for (auto it = shown.begin(); it != shown.end();) {
             if (it->first.compare(0, prefix.size(), prefix) == 0) {

@@ -9,10 +9,10 @@ namespace mdmp {
 namespace scripting {
 
 bool IsBuiltInEvent(const std::string& name) {
-    static const char* const kEvents[] = {"onResourceStart",    "onResourceStop", "onSettingChange",     "onPlayerJoin",
-                                          "onPlayerReady",      "onPlayerQuit",   "onPlayerChat",        "onPlayerUIEvent",
-                                          "onPlayerAuthRequest", "onPlayerRegister", "onPlayerLogin",    "onPlayerAuthFailed",
-                                          "onPlayerLogout"};
+    static const char* const kEvents[] = {"onResourceStart",     "onResourceStop",   "onSettingChange",    "onPlayerConnect",
+                                          "onPlayerJoin",        "onPlayerReady",    "onPlayerSpawn",      "onPlayerQuit",
+                                          "onPlayerUIEvent",     "onPlayerAuthRequest", "onPlayerRegister", "onPlayerLogin",
+                                          "onPlayerAuthFailed",  "onPlayerLogout"};
     return std::any_of(std::begin(kEvents), std::end(kEvents), [&](const char* e) { return name == e; });
 }
 
@@ -126,8 +126,8 @@ LuaHost::Impl::EventState LuaHost::Impl::Fire(lua_State* L, const std::string& n
     return state;
 }
 
-bool LuaHost::Impl::RunCommand(PlayerId player, const std::string& line) {
-    std::istringstream in(line.substr(1));
+bool LuaHost::Impl::RunCommand(lua_State* L, PlayerId player, const std::string& line) {
+    std::istringstream in(!line.empty() && line.front() == '/' ? line.substr(1) : line);
     std::string name, word;
     std::vector<std::string> words;
     if (!(in >> name)) return false;
@@ -137,14 +137,21 @@ bool LuaHost::Impl::RunCommand(PlayerId player, const std::string& line) {
     const std::vector<Handler> handlers = found->second;
     for (const Handler& handler : handlers) {
         if (*handler.removed || !handler.resource->running || !server.Get(player)) continue;
-        luaL_checkstack(main, static_cast<int>(words.size()) + 6, "command");
-        Push(main, handler.function);
-        PushPlayer(main, player);
-        lua_pushlstring(main, name.data(), name.size());
-        for (const auto& w : words) lua_pushlstring(main, w.data(), w.size());
-        Run(handler.resource, main, 2 + static_cast<int>(words.size()), 0, "/" + name);
+        luaL_checkstack(L, static_cast<int>(words.size()) + 6, "command");
+        Push(L, handler.function);
+        PushPlayer(L, player);
+        lua_pushlstring(L, name.data(), name.size());
+        for (const auto& w : words) lua_pushlstring(L, w.data(), w.size());
+        Run(handler.resource, L, 2 + static_cast<int>(words.size()), 0, "/" + name);
+        if (tripped && depth > 0) break;
     }
     return true;
+}
+
+void LuaHost::Impl::Greet(Resource& r, PlayerId player) {
+    const Player* p = server.Get(player);
+    if (!r.running || !r.complete || !p || !p->ready || !r.greeted.insert(player).second) return;
+    Fire(main, "onPlayerReady", player, 0, &r);
 }
 
 void LuaHost::Impl::DropBindings(Resource* r) {
@@ -163,8 +170,28 @@ void LuaHost::Impl::DropBindings(Resource* r) {
 }
 
 void LuaHost::Impl::InstallServerHooks() {
-    server.hooks.join = [this](PlayerId id) { Fire(main, "onPlayerJoin", id, 0); };
     auto text = [this](const std::string& s) { lua_pushlstring(main, s.data(), s.size()); };
+    // without a gamemode there is nobody to say what a player may do: nobody comes in
+    server.hooks.connect = [this, text](const Joining& who, std::string* reason) {
+        if (!RunningGamemode()) {
+            *reason = "this server has no gamemode running";
+            return false;
+        }
+        text(who.name);
+        text(who.address);
+        text(who.version);
+        text(who.gameHash);
+        const EventState state = Fire(main, "onPlayerConnect", 0, 4, nullptr, true);
+        if (state.cancelled) *reason = state.reason;
+        return !state.cancelled;
+    };
+    server.hooks.join = [this](PlayerId id) { Fire(main, "onPlayerJoin", id, 0); };
+    server.hooks.spawn = [this, text](PlayerId id) {
+        const Player* p = server.Get(id);
+        if (!p) return;
+        text(p->place.map);
+        Fire(main, "onPlayerSpawn", id, 1);
+    };
     server.hooks.authRequest = [this, text](PlayerId id, const std::string& action, const std::string& account, std::string* reason) {
         text(action);
         text(account);
@@ -194,18 +221,16 @@ void LuaHost::Impl::InstallServerHooks() {
         text(account);
         Fire(main, "onPlayerLogout", id, 1);
     };
-    server.hooks.ready = [this](PlayerId id) { Fire(main, "onPlayerReady", id, 0); };
+    server.hooks.ready = [this](PlayerId id) {
+        std::vector<std::string> names;  // a handler may start or stop resources: look each one up again
+        for (const Resource* r : order) names.push_back(r->name);
+        for (const auto& name : names)
+            if (Resource* r = Find(name)) Greet(*r, id);
+    };
     server.hooks.quit = [this](PlayerId id, const std::string& reason) {
         lua_pushlstring(main, reason.data(), reason.size());
         Fire(main, "onPlayerQuit", id, 1);
-    };
-    server.hooks.chat = [this](PlayerId id, const std::string& text) {
-        if (text[0] == '/') {  // commands are never broadcast
-            if (!RunCommand(id, text)) server.Chat(id, "Unknown command: " + text);
-            return false;
-        }
-        lua_pushlstring(main, text.data(), text.size());
-        return !Fire(main, "onPlayerChat", id, 1, nullptr, true).cancelled;
+        for (auto& [name, r] : resources) r->greeted.erase(id);
     };
     server.hooks.uiEvent = [this](PlayerId id, const std::string& doc, const std::string& action, const UiValues& values) {
         // only the resource that owns the document hears it (a login form is nobody else's business)
@@ -346,6 +371,9 @@ void LuaHost::StopAll() {
 void LuaHost::Tick(uint32_t nowMs) {
     Impl& s = *impl_;
     s.now = nowMs;
+    // a restart keeps the players (it happens between two ticks); without any gamemode they cannot stay
+    if (!s.RunningGamemode())
+        for (PlayerId id : s.server.Players()) s.server.Kick(id, "the gamemode has stopped");
     if (s.databaseWorker) s.databaseWorker->Poll();
     std::vector<lua_Integer> due;
     for (const auto& kv : s.timers)

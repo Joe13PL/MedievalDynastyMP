@@ -297,7 +297,12 @@ void FromServer(App& app) {
         case Type::UiData:
             if (!app.runtime.SetData(e.doc, e.data, &error)) std::printf("data refused: %s\n", error.c_str());
             break;
-        case Type::Chat: std::printf("chat %s\n", e.text.c_str()); break;
+        // as a player without a game: the rules are taken, and the world is entered at once
+        case Type::Policy: app.client->AckPolicy(e.number); break;
+        case Type::EnterWorld:
+            std::printf("enter world: map %s\n", e.place.map.c_str());
+            app.client->Spawned(e.number);
+            break;
         case Type::Error: std::printf("error %s\n", e.text.c_str()); break;
         default: break;
         }

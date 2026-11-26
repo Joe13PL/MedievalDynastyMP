@@ -451,6 +451,31 @@ kobiety, kolory skóry, włosów i tkanin, nakrycia głowy, twarz z kreatora pos
 **Poprawka przy okazji:** `Call` przechowuje tylko odwołanie do opisu funkcji; pierwsza wersja rzutu dała mu opis
 tymczasowy i nic nie rzutowała. Taki zapis już się nie skompiluje.
 
+### M4: przebieg wejścia, protokół 4 (2026-11-26)
+
+O wejściu decyduje gamemode ([protokół](protocol.md), [Lua](lua.md#wejście-do-świata-i-zasady-klienta)):
+
+- **Bez gamemode'u nikt nie wchodzi**; `onPlayerConnect` może odmówić, zanim serwer cokolwiek o graczu zapamięta.
+  Zatrzymanie gamemode'u wyrzuca graczy, restart nie.
+- **Zasady klienta** (`Policy`): funkcje gry są wyłączone, dopóki włącza je któryś zasób; na liście są tylko te, które
+  klient naprawdę przełącza (`hud`, `sprint`; reszta katalogu w M5). Zatrzymany zasób zabiera swoje.
+- **Wejście do świata** (`spawnPlayer` → `EnterWorld` → `Spawned` → `onPlayerSpawn`) z numerem, który niosą pakiety
+  ruchu: stare i przedwczesne przepadają. Mapę i miejsce wybiera skrypt, gra dostaje tylko nazwę mapy z listy.
+- **Odtwarzanie:** `onPlayerReady` w każdym zasobie, także po jego restarcie.
+- **W rdzeniu nie ma czatu**; komendy uruchamia `executeCommand`. `welcome` jest teraz przykładowym gamemode'em.
+- Klient w grze liczy i podaje SHA-256 pliku gry (sprawdzanie wersji: M15).
+
+**Sprawdzone bez gry** (kryterium planu): nowy zestaw [`test_join`](../tests/test_join.cpp): program `mdmp_bot`
+przechodzi całą drogę z dostarczanym `welcome`; pusty gamemode nie daje funkcji, okien, wejścia ani widoczności
+graczy; odmowa i zły skrót gry; zasady należą do zasobów; ruch sprzed wejścia i ze starego wejścia nie jest widoczny;
+po restarcie zasobu i ponownym połączeniu serwer wszystko odtwarza. Celowo zepsute dwie reguły serwera dały w nim
+9 błędów. Pozostałe testy przepisane na protokół 4.
+
+**W grze** (tymczasowy gamemode, ten sam komputer): klient przyjął zasady, wszedł do świata po `EnterWorld`, postać
+stanęła w podanym miejscu (serwer widział te współrzędne), po 45 s nowe zasady i drugie miejsce; po wyłączeniu
+serwera okno i powrót do menu. Blokada sprintu z pierwszych zasad nałożyła się; **biegu po jego włączeniu nie
+sprawdzono** (na wierzchu było inne okno). Niesprawdzone w grze: okno logowania przed wejściem, `--no-autojoin`.
+
 ## Etap 1. Tryb multiplayer w grze (po 0.1 i 0.2)
 
 Wyłączamy:

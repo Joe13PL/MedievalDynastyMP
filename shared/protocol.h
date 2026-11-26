@@ -11,7 +11,11 @@
 namespace mdmp {
 
 constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
-constexpr uint16_t kProtocolVersion = 3;  // 3: Welcome names the map. 2: every movement state carries the time its sender measured it
+// 4: the way in is the gamemode's (Policy, EnterWorld, Spawned), moves carry the entry they belong to, no chat.
+// 3: Welcome names the map. 2: every movement state carries the time its sender measured it.
+constexpr uint16_t kProtocolVersion = 4;
+constexpr const char* kClientVersion = "0.4.0";  // of this client (the DLL and the bot)
+constexpr size_t kMaxVersion = 32;
 constexpr size_t kMaxMapName = 32;
 // The maps a server can choose, and their number in the game's own list (E_Map).
 struct MapChoice {
@@ -25,8 +29,23 @@ inline const MapChoice* FindMap(std::string_view name) {
     return nullptr;
 }
 
+// The game's own features a client keeps blocked unless the server turns them on (a Policy message). Only what the client
+// can really switch is listed; everything else of the game stays blocked whatever a server says (client/game/game_rules.h).
+struct Feature {
+    const char* name;
+    const char* what;
+};
+constexpr Feature kFeatures[] = {{"hud", "the game's own HUD"}, {"sprint", "sprinting"}};
+inline bool IsFeature(std::string_view name) {
+    for (const Feature& feature : kFeatures)
+        if (name == feature.name) return true;
+    return false;
+}
+constexpr size_t kMaxFeatures = 64;      // in a Policy or PolicyAck
+constexpr size_t kMaxFeatureName = 32;
+
 constexpr size_t kMaxName = 24;
-constexpr size_t kMaxChat = 240;
+constexpr size_t kMaxText = 480;         // a reason for a refusal or a kick
 constexpr size_t kMaxDocId = 220;        // "<resource>:<path>"
 constexpr size_t kMaxAction = 64;
 constexpr size_t kMaxUiValues = 64;      // form values in one UI event
@@ -40,19 +59,19 @@ constexpr size_t kMaxClientPacket = 64 * 1024;  // the largest message a server 
 
 enum class Msg : uint8_t {
     // client -> server
-    Hello = 1,     // u32 magic, u16 protocol, str name
+    Hello = 1,     // u32 magic, u16 protocol, str name, str clientVersion, str gameHash (SHA-256 of the game's exe, or "")
     Query,         // u32 magic: server info without joining (launcher)
-    Chat,          // str text
-    Move,          // u32 seq, u32 senderMs (when the state was measured, by the sender's clock), state
+    Move,          // u32 epoch (of the EnterWorld it belongs to), u32 seq, u32 senderMs (when measured, sender's clock), state
     FileRequest,   // u16 count, count * str hash
     AssetsReady,   // u32 manifestRevision
     UiEvent,       // str doc, str action, u16 count, count * (str key, str value)
+    PolicyAck,     // u32 policyRevision, u16 count, count * str feature the client cannot switch
+    Spawned,       // u32 epoch: the client is in the world as that EnterWorld asked
 
     // server -> client
-    Welcome = 64,  // u16 id, u16 maxPlayers, str serverName, str map
+    Welcome = 64,  // u16 id, u16 maxPlayers, str serverName
     Reject,        // u8 reason, str text
     Info,          // u16 protocol, u16 players, u16 maxPlayers, str serverName
-    ChatLine,      // str text
     PlayerJoined,  // u16 id, str name
     PlayerLeft,    // u16 id
     Snapshot,      // u32 serverMs, u8 count, count * (u16 id, u32 senderMs, state)
@@ -62,9 +81,11 @@ enum class Msg : uint8_t {
     UiShow,        // str doc, str assetPath, u8 modal, str dataJson
     UiHide,        // str doc
     UiData,        // str doc, str dataJson
+    Policy,        // u32 revision, u16 count, count * str: the features of the game that are on; all others are off
+    EnterWorld,    // u32 epoch, str map, u8 hasPlace, f32 x, y, z, yaw (zero without a place: where the game starts)
 };
 
-enum class RejectReason : uint8_t { BadVersion = 1, ServerFull, BadName, NameTaken, Kicked, Protocol };
+enum class RejectReason : uint8_t { BadVersion = 1, ServerFull, BadName, NameTaken, Kicked, Protocol, Refused };
 
 constexpr uint8_t kMoveNotInWorld = 0x80;  // the player has no character now (menu, loading): others stop seeing them
 constexpr uint8_t kMoveAttached = 0x01;    // on a mount or another carrier
@@ -78,6 +99,18 @@ struct MoveState {
 
 inline bool IsFiniteState(const MoveState& s) {
     for (float v : {s.x, s.y, s.z, s.vx, s.vy, s.vz, s.yaw})
+        if (!std::isfinite(v) || std::fabs(v) > 1.0e8f) return false;
+    return true;
+}
+
+// Where a player is taken into the world (Msg::EnterWorld).
+struct SpawnPlace {
+    std::string map;        // a name from kMaps
+    bool hasPlace = false;  // false: where the game itself starts a new character
+    float x = 0, y = 0, z = 0, yaw = 0;
+};
+inline bool IsFinitePlace(const SpawnPlace& p) {
+    for (float v : {p.x, p.y, p.z, p.yaw})
         if (!std::isfinite(v) || std::fabs(v) > 1.0e8f) return false;
     return true;
 }
@@ -146,7 +179,7 @@ inline bool IsPlayerName(std::string_view name) {
     return true;
 }
 
-// Chat text with control characters removed.
+// Text with control characters removed.
 inline std::string CleanText(std::string_view text) {
     std::string out;
     for (unsigned char c : text)

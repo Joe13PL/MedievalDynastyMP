@@ -14,7 +14,8 @@ Wbudowany co-op gry **nie jest używany**.
 
 | Element | Stan |
 |---|---|
-| Serwer dedykowany (gracze, czat, przekazywanie pozycji) | działa w testach |
+| Serwer dedykowany (gracze, przekazywanie pozycji) | działa w testach |
+| Wejście na serwer (protokół 4) | decyduje gamemode: weto, zasady klienta, pliki, okna, wejście do świata; bez gamemode'u nikt nie wchodzi; czatu w rdzeniu nie ma. Całą drogę przechodzi bot w testach; w grze sprawdzone wejście, teleport i przełączanie HUD ([M4](docs/roadmap.md#m4-przebieg-wejścia-protokół-4-2026-11-26)) |
 | Szyfrowanie połączeń, rozpoznawanie serwera po kluczu, limity | działa w testach, także przy 20% strat i z wrogimi datagramami; sprawdzone też w prawdziwej grze na jednym komputerze; **przez internet niesprawdzone** |
 | Lua na serwerze | piaskownica z limitami, zasoby z zależnościami, gamemode, eksporty, ustawienia, własne zdarzenia i weta, `async`, JSON, pliki; sprawdzone w testach ([opis](docs/lua.md)). Funkcji dotyczących świata gry jeszcze nie ma |
 | Konta, bany, uprawnienia, baza SQLite dla skryptów | działają w testach, także po zabiciu procesu w trakcie zapisu; przykład: zasób `login`. Okno logowania działa w podglądzie okien; w grze tej drogi jeszcze nie sprawdzono. MySQL: etap M14 |
@@ -31,7 +32,7 @@ Wbudowany co-op gry **nie jest używany**.
 | Zapis i wczytywanie w multiplayerze | zablokowane **do zamknięcia gry**, także po utracie serwera; blokady są pilnowane i nakładane ponownie, gdy gra załaduje menu od nowa; przyciski usunięte z menu pod `Esc` (prawdziwy autozapis niesprawdzony) |
 | Automatyczne wejście do świata po połączeniu | działa: nowa gra na mapie z `server.cfg` (Valley i Oxbow sprawdzone, Backwood nie), bez filmów z logo i intro (`--no-autojoin` wyłącza) |
 | Okna RmlUi w DirectX 12, **poza grą** | działają w programie podglądu `mdmp_ui_preview` (także jako gracz prawdziwego serwera) i w testach: dane z serwera, kliknięcia i formularze, polskie znaki, zmiana rozmiaru ([opis](docs/ui.md)) |
-| Postać w świecie multiplayera | lokalne potrzeby, obrażenia i śmierć wyłączone, HUD gry ukryty (30 minut bez głodu); teleport, zamrożenie i blokada sprintu działają, ale rozkazy z serwera przyjdą w M5 ([opis](docs/roadmap.md#s1-postać-bez-lokalnej-symulacji-2026-11-26)) |
+| Postać w świecie multiplayera | lokalne potrzeby, obrażenia i śmierć wyłączone (30 minut bez głodu); HUD gry i sprint włącza serwer, a teleport wykonuje przy wejściu do świata; zamrożenie z serwera przyjdzie w M5 ([opis](docs/roadmap.md#s1-postać-bez-lokalnej-symulacji-2026-11-26)) |
 | Utrata serwera i „Menu główne” | ciemne okno klienta i powrót gry do menu; żeby grać dalej, trzeba uruchomić grę od nowa ([S5](docs/roadmap.md#s5-powrót-do-menu-rzut-świata-na-ekran-wygląd-2026-11-26)) |
 | Miejsce w świecie → punkt na ekranie, wygląd z danych | sprawdzone próbami (znacznik na przedmiocie; awatar z modułów mieszkańców); jeszcze nie są częścią platformy (M11, M13) |
 | Świat gry w multiplayerze | bez ekwipunku, mapy i dziennika gry, bez podnoszenia i interakcji, pauzy, NPC, zwierząt, zadań, samouczków i cheatów; część blokad sprawdzona tylko przez wywołanie z kodu lub po skutku ([tabela](docs/roadmap.md#s2-blokady-świata-gry-2026-11-26)) |
@@ -66,7 +67,7 @@ mdmp_server.exe
 Konsola: `help`, `players`, `resources`, `start`, `stop`, `restart <zasób>`, `refresh`, `gamemode <nazwa>`,
 `set <zasób.nazwa> <wartość>`, `say`, `kick`, `bans`, `ban`, `unban`, `group`, `grant`, `revoke`, `quit`.
 
-Konta bez pisania gamemode'u: `start login`. Pierwszy administrator (po zarejestrowaniu konta):
+Przykładowy gamemode `welcome` startuje sam. Konta obok niego: `start login` (z `set welcome.requireLogin true` świat dopiero po zalogowaniu). Pierwszy administrator (po zarejestrowaniu konta):
 `grant admin admin.*`, potem `group <konto> add admin`. Dane serwera są w `data\` (kopiuj je przed aktualizacją).
 
 Klient (w folderze `dist\client`):

@@ -1,47 +1,52 @@
--- Example resource: greets players and shows a window. All of this runs on the server.
+-- The example gamemode: takes every player into the world and shows them a window. All of this runs on the server.
+-- A server lets nobody in without a gamemode; nothing of the game is on unless it is turned on here.
 local WINDOW = "ui/welcome.rml"
 local clicks = {}
 
-addEventHandler("onPlayerJoin", function()
-    outputChatBox(getPlayerName(source) .. " joined the server.")
+local function contents(player)
+    return { name = getPlayerName(player), online = #getPlayers(), clicks = clicks[player] or 0 }
+end
+
+-- With the setting requireLogin (and the resource "login" running), players come in once they have logged in.
+local function mayEnter(player)
+    return not get("requireLogin") or getPlayerAccount(player) ~= false
+end
+
+local function enter(player)
+    if not isPlayerSpawned(player) then
+        spawnPlayer(player)   -- the server's map, where the game starts a character
+    end
+    clicks[player] = clicks[player] or 0
+    showUI(player, WINDOW, { modal = true, data = contents(player) })
+end
+
+-- the player has the files: also after this gamemode was restarted, for the players who were here
+addEventHandler("onPlayerReady", function()
+    setPlayerFeature(source, "sprint", true)
+    if mayEnter(source) then enter(source) end
 end)
 
--- onPlayerReady: the player has downloaded the interface files
-addEventHandler("onPlayerReady", function()
-    clicks[source] = 0
-    showUI(source, WINDOW, {
-        modal = true,
-        data = { name = getPlayerName(source), online = #getPlayers(), clicks = 0 },
-    })
+addEventHandler("onPlayerLogin", function()
+    if get("requireLogin") and isPlayerReady(source) then enter(source) end
+end)
+
+addEventHandler("onPlayerSpawn", function(map)
+    print(getPlayerName(source) .. " is in the world (" .. map .. ")")
 end)
 
 addEventHandler("onPlayerUIEvent", function(file, action, values)
     if file ~= WINDOW then return end
     if action == "hello" then
         clicks[source] = (clicks[source] or 0) + 1
-        setUIData(source, WINDOW, { name = getPlayerName(source), online = #getPlayers(), clicks = clicks[source] })
+        setUIData(source, WINDOW, contents(source))
         if values.message and values.message ~= "" then
-            outputChatBox(getPlayerName(source) .. " says hello: " .. values.message)
+            print(getPlayerName(source) .. " says hello: " .. values.message)
         end
     elseif action == "close" then
         hideUI(source, WINDOW)
     end
 end)
 
-addEventHandler("onPlayerQuit", function(reason)
+addEventHandler("onPlayerQuit", function()
     clicks[source] = nil
-    outputChatBox(getPlayerName(source) .. " left (" .. reason .. ").")
-end)
-
-addCommandHandler("online", function(player)
-    outputChatBox("Players online: " .. #getPlayers(), player)
-end)
-
-addCommandHandler("pos", function(player)
-    local x, y, z = getPlayerPosition(player)
-    if not x then
-        outputChatBox("Your position is not known yet.", player)
-        return
-    end
-    outputChatBox(string.format("Position: %.0f %.0f %.0f", x, y, z), player)
 end)

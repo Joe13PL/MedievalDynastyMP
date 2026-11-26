@@ -68,14 +68,16 @@ W zdarzeniach graczy zmienna `source` to gracz. `removeEventHandler(nazwa [, fun
 |---|---|---|
 | `onResourceStart` / `onResourceStop` | nazwa | tylko dla własnego zasobu |
 | `onSettingChange` | nazwa, stara, nowa | tylko dla własnego zasobu |
+| `onPlayerConnect` | nick, adres IP, wersja klienta, SHA-256 gry | zanim gracz wejdzie; `cancelEvent(powód)` go nie wpuszcza. `source` brak. Bot i program podglądu mają pusty skrót gry |
 | `onPlayerJoin` | | pliki UI jeszcze mogą się pobierać |
-| `onPlayerReady` | | raz na połączenie, gdy gracz ma wszystkie pliki |
+| `onPlayerReady` | | w **każdym zasobie** raz dla każdego gracza, gdy ma on pliki tego zasobu; po restarcie zasobu także dla graczy, którzy już są |
+| `onPlayerSpawn` | mapa | gracz jest w świecie tam, gdzie kazał ostatni `spawnPlayer` |
 | `onPlayerQuit` | powód | gracz jeszcze istnieje |
-| `onPlayerChat` | tekst | `cancelEvent()` blokuje wiadomość |
 | `onPlayerUIEvent` | plik, akcja, wartości | tylko zasób, który pokazał dokument |
 
-Po restarcie zasobu `onPlayerReady` nie powtarza się dla graczy online. Można im od razu pokazać UI
-w `onResourceStart` (przez `getPlayers()`): klient poczeka z pokazaniem na pobranie plików.
+Restart zasobu odtwarza jego świat: okna i włączone przez niego funkcje gry znikają razem ze starą kopią, a nowa
+dostaje `onPlayerReady` dla każdego gracza i może je przywrócić. Gracze, którzy są w świecie, w nim zostają
+(`isPlayerSpawned`).
 
 ### Własne zdarzenia i weta
 
@@ -96,6 +98,33 @@ end)
 - Zdarzenie musi być wcześniej zgłoszone przez `addEvent`. Zdarzeń serwera nie można udawać.
 - Każdy słuchacz dostaje **własną kopię** argumentów. `wasEventCancelled()` i `getCancelReason()` mówią, czy ktoś
   przed nim zawetował.
+
+## Wejście do świata i zasady klienta
+
+Serwer wpuszcza graczy tylko, gdy działa gamemode. **Pusty gamemode nic nie daje:** żadnych funkcji gry, okien,
+wejścia do świata ani czatu. Wszystko włącza skrypt ([przykład](../server/resources/welcome/main.lua)):
+
+```lua
+addEventHandler("onPlayerReady", function()
+    setPlayerFeature(source, "sprint", true)
+    if not isPlayerSpawned(source) then
+        spawnPlayer(source, { x = 39419, y = 12047, z = 6840, yaw = 180 })  -- bez miejsca: start nowej gry
+    end
+end)
+```
+
+| Funkcja | Wynik |
+|---|---|
+| `spawnPlayer(g [, { x=, y=, z=, yaw=, map= }])` | każe klientowi być w tym miejscu; `x y z` razem albo wcale, `map` domyślnie z `server.cfg`. `onPlayerSpawn`, gdy tam jest |
+| `isPlayerSpawned(g)` | czy jest w świecie |
+| `getServerMap()` | mapa z `server.cfg` |
+| `setPlayerFeature(g, nazwa, true\|false)` | włącza funkcję gry dla gracza albo cofa to; funkcje: `hud` (HUD gry), `sprint`. Domyślnie **wszystko wyłączone**. Funkcja działa, dopóki trzyma ją którykolwiek zasób |
+| `getPlayerFeatures(g)` | włączone nazwy |
+| `executeCommand(g, tekst)` | uruchamia komendę tak, jakby gracz ją wpisał (`"/kick 2 bo tak"`, ukośnik niekonieczny); `false`, gdy nie ma takiej komendy |
+
+**Czatu nie ma w rdzeniu.** Czat to okno gamemode'u: pokazuje wiadomości (`setUIData`), a to, co gracz wpisze
+(`onPlayerUIEvent`), rozsyła albo oddaje komendom przez `executeCommand`. Taki czat powstanie w przykładowym gamemode
+`rp` (M7).
 
 ## Eksporty
 
@@ -120,10 +149,10 @@ nadpisują: `setting zasób.nazwa wartość` w `server.cfg`, komenda `set` w kon
 addCommandHandler("odlicz", function(player)
     async(function()
         for i = 3, 1, -1 do
-            outputChatBox(i .. "...", player)
+            print(i .. "...")
             sleep(1000)                      -- serwer w tym czasie działa dalej
         end
-        if isElement(player) then outputChatBox("start", player) end
+        if isElement(player) then print("start dla " .. getPlayerName(player)) end
     end)
 end)
 ```
@@ -151,7 +180,7 @@ transakcja mogła objąć np. bank i gotówkę. Zapytania idą na osobnym wątku
 dbMigrate({ "CREATE TABLE bank(owner TEXT PRIMARY KEY, money INTEGER NOT NULL CHECK(money >= 0))" })
 
 dbQuery("SELECT money FROM bank WHERE owner = ?", { account }, function(ok, rows, info)
-    if ok and rows[1] then outputChatBox("Stan: " .. rows[1].money, player) end
+    if ok and rows[1] then setUIData(player, "ui/bank.rml", { money = rows[1].money }) end
 end)
 
 async(function()
@@ -182,8 +211,9 @@ end)
 ## Konta, uprawnienia, bany
 
 Konta prowadzi rdzeń serwera w osobnym pliku (`accounts` w `server.cfg`), do którego skrypty nie mają dostępu.
-Hasła są tam tylko jako skróty Argon2id. Przykład bez własnego gamemode'u: zasób
-[`login`](../server/resources/login/main.lua) (`start login` w konsoli).
+Hasła są tam tylko jako skróty Argon2id. Przykład: zasób [`login`](../server/resources/login/main.lua), działa obok
+dowolnego gamemode'u (`start login` w konsoli; z `set welcome.requireLogin true` przykładowy gamemode wpuszcza do
+świata po zalogowaniu).
 
 **Okno logowania** to zwykłe okno pokazane z `auth = true`:
 
@@ -220,11 +250,10 @@ Każdy uruchomiony zasób może banować i zmieniać grupy. Instaluj tylko zasob
 
 | Funkcja | Wynik |
 |---|---|
-| `addCommandHandler(nazwa, fn)`, `removeCommandHandler(nazwa [, fn])` | `fn(gracz, komenda, arg1, ...)`; gracz pisze `/nazwa` na czacie |
+| `addCommandHandler(nazwa, fn)`, `removeCommandHandler(nazwa [, fn])` | `fn(gracz, komenda, arg1, ...)`; uruchamia ją `executeCommand` |
 | `setTimer(fn, ms, razy, ...)` | id; `razy` 0 = bez końca, domyślnie 1; minimum 10 ms |
 | `killTimer(id)` | |
 | `outputServerLog(tekst)`, `print(...)` | |
-| `outputChatBox(tekst [, gracz])` | bez gracza: do wszystkich |
 | `getPlayers()` | tablica graczy |
 | `isElement(x)` | czy to gracz, który nadal jest na serwerze |
 | `getPlayerName(g)`, `getPlayerID(g)` | `false`, gdy gracz wyszedł |
@@ -236,8 +265,8 @@ Każdy uruchomiony zasób może banować i zmieniać grupy. Instaluj tylko zasob
 | `setUIData(g, plik, tabela)` | tylko dla pokazanego dokumentu |
 | `getResourceName()` | |
 
-**Jeszcze nie ma** (kolejne etapy planu): weta przy wejściu na serwer (M4), zapytań HTTP, funkcji dotyczących świata
-gry, ekwipunku i statystyk (M5–M12), MySQL/MariaDB (M14).
+**Jeszcze nie ma** (kolejne etapy planu): zapytań HTTP, większości funkcji dotyczących świata gry, ekwipunku
+i statystyk (M5–M12), MySQL/MariaDB (M14).
 
 ## Interfejs
 

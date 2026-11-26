@@ -26,11 +26,16 @@ struct RemoteState {
 };
 
 struct ClientEvent {
-    enum class Type { Welcome, Rejected, Disconnected, Chat, PlayerJoined, PlayerLeft, Snapshot, AssetsReady, UiShow, UiHide, UiData, Error };
+    enum class Type {
+        Welcome, Rejected, Disconnected, PlayerJoined, PlayerLeft, Snapshot, AssetsReady, UiShow, UiHide, UiData, Policy,
+        EnterWorld, Error
+    };
     Type type;
     uint16_t id = 0;        // Welcome (own id), PlayerJoined / PlayerLeft
-    std::string text;       // server name, reason, chat line, player name, error
-    std::string map;        // Welcome: the map the server runs
+    std::string text;       // server name, reason, player name, error
+    uint32_t number = 0;    // Policy: its revision; EnterWorld: its epoch
+    std::vector<std::string> features;  // Policy: the features of the game that are on
+    SpawnPlace place;       // EnterWorld
     std::string doc;        // Ui*
     std::string path;       // UiShow: virtual asset path
     std::string data;       // UiShow / UiData: JSON from the server
@@ -57,6 +62,8 @@ public:
 
     // The server must have this key (64 hex digits), whatever is remembered about it. Set before Connect; empty = no demand.
     void ExpectFingerprint(std::string fingerprint) { expected_ = std::move(fingerprint); }
+    // SHA-256 (64 hex digits) of the game's exe, told to the server on joining; empty for a client without a game.
+    void SetGameHash(std::string hash) { gameHash_ = std::move(hash); }
     const std::filesystem::path& TrustFile() const { return trustFile_; }
     // Connections are encrypted. A server is trusted the first time; later it must show the same key.
     bool Connect(const std::string& host, uint16_t port, const std::string& name, std::string* error);
@@ -67,7 +74,10 @@ public:
     bool Closed() const { return host_ == nullptr; }
     bool AssetsComplete() const { return assetsComplete_; }
 
-    void Chat(const std::string& text);
+    // The answer to a Policy event: the features among them this client cannot switch (none = all are in place).
+    void AckPolicy(uint32_t revision, const std::vector<std::string>& missing = {});
+    // The client is in the world as the EnterWorld event with this number asked. Moves count from here on.
+    void Spawned(uint32_t epoch);
     void Move(const MoveState& state, uint32_t measuredMs);  // measuredMs: when it was true, by any steady millisecond clock
     void UiEvent(const std::string& doc, const std::string& action, const std::vector<std::pair<std::string, std::string>>& values = {});
 
@@ -84,7 +94,7 @@ private:
     void RequestFiles(const std::vector<std::string>& hashes);
     bool Cached(const std::string& hash, uint32_t size) const;
     bool Store(const std::string& hash, const std::string& bytes);
-    void Ui(ClientEvent event);
+    void Held(ClientEvent event);  // after the files are there: it may need them
     void Push(ClientEvent event) { events_.push_back(std::move(event)); }
     void Fail(const std::string& why);
     void Close();
@@ -99,8 +109,10 @@ private:
     bool joined_ = false;
     uint32_t connectStarted_ = 0;
     uint32_t moveSeq_ = 0;
+    uint32_t epoch_ = 0;  // of the entry the client said it is in
+    std::string gameHash_;
     std::deque<ClientEvent> events_;
-    std::deque<ClientEvent> heldUi_;  // UI commands that wait for the files
+    std::deque<ClientEvent> held_;  // UI commands and ways into the world that wait for the files
 
     assets::Manifest manifest_;
     uint32_t revision_ = 0;

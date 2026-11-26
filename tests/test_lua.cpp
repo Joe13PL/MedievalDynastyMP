@@ -95,7 +95,7 @@ struct Platform {
     }
     bool Got(Type type, const std::string& part) const {
         for (const auto& e : events)
-            if (e.type == type && (e.text + "|" + e.doc).find(part) != std::string::npos) return true;
+            if (e.type == type && (e.text + "|" + e.doc + "|" + e.data).find(part) != std::string::npos) return true;
         return false;
     }
     // Starts the resource and says whether it ran through without any script error.
@@ -536,11 +536,21 @@ assert(fileDelete("accounts/anna.json") == false)
 void TestPlayers() {
     fs::remove_all(g_root / "resources");
     Make("who", R"LUA(
+local function say(text, player) showUI(player, "ui/say.rml", { modal = false, data = { say = text } }) end
+addEventHandler("onPlayerReady", function() showUI(source, "ui/say.rml", { modal = false, data = { say = "hi" } }) end)
+addEventHandler("onPlayerUIEvent", function(file, action, values)
+    if action == "cmd" then assert(executeCommand(source, values.line)) return end
+    if action == "unknown" then assert(not executeCommand(source, "no-such-command")) say("unknown checked", source) return end
+    if action == "nest" then
+        triggerEvent("nested", nil)
+        say("outer source " .. getPlayerName(source), source)
+    end
+end)
 addCommandHandler("co", function(player)
     local report = coroutine.wrap(function()
         local found = 0
         for _, other in ipairs(getPlayers()) do if other == player then found = found + 1 end end
-        outputChatBox("co:" .. getPlayerName(player) .. ":" .. found .. ":" .. tostring(isElement(player)), player)
+        say("co:" .. getPlayerName(player) .. ":" .. found .. ":" .. tostring(isElement(player)), player)
         showUI(player, "ui/a.rml", { modal = false, data = { players = #getPlayers() } })
         coroutine.yield()
         return true
@@ -550,35 +560,33 @@ end)
 addCommandHandler("later", function(player)
     async(function()
         sleep(50)
-        outputChatBox("later:" .. getPlayerName(player) .. ":" .. #getPlayers(), player)
+        say("later:" .. getPlayerName(player) .. ":" .. #getPlayers(), player)
     end)
 end)
 addEvent("nested")
 addEventHandler("nested", function() print("nested source " .. tostring(source and getPlayerName(source))) end)
-addEventHandler("onPlayerChat", function(text)
-    if text == "nest" then
-        triggerEvent("nested", nil)
-        outputChatBox("outer source " .. getPlayerName(source), source)
-    elseif text == "veto" then
-        cancelEvent()
-    end
-end)
 )LUA",
-         "<file src=\"ui/a.rml\" />", "");
+         "<file src=\"ui/a.rml\" />\n<file src=\"ui/say.rml\" />", "type=\"gamemode\"");
     WriteText(g_root / "resources" / "who" / "ui" / "a.rml", "<rml/>");
+    WriteText(g_root / "resources" / "who" / "ui" / "say.rml", "<rml/>");
     Platform p;
     mdmp::Client client(g_root / "cache");
     p.client = &client;
     std::string error;
     CHECK(client.Connect("127.0.0.1", p.server.Port(), "Anna", &error));
-    CHECK(p.Until([&] { return client.Joined() && client.AssetsComplete(); }));
-    client.Chat("/co");
-    CHECK(p.Until([&] { return p.Got(Type::Chat, "co:Anna:1:true"); }));
+    CHECK(p.Until([&] { return client.Joined() && client.AssetsComplete() && p.Got(Type::UiShow, "who:ui/say.rml"); }));
+    auto send = [&](const char* action, const std::string& line = "") {
+        client.UiEvent("who:ui/say.rml", action, {{"line", line}});
+    };
+    send("cmd", "/co");
+    CHECK(p.Until([&] { return p.Got(Type::UiShow, "co:Anna:1:true"); }));
     CHECK(p.Until([&] { return p.Got(Type::UiShow, "who:ui/a.rml"); }));
-    client.Chat("/later");
-    CHECK(p.Until([&] { return p.Got(Type::Chat, "later:Anna:1"); }));
-    client.Chat("nest");
-    CHECK(p.Until([&] { return p.Got(Type::Chat, "outer source Anna"); }));
+    send("cmd", "later");
+    CHECK(p.Until([&] { return p.Got(Type::UiShow, "later:Anna:1"); }));
+    send("unknown");
+    CHECK(p.Until([&] { return p.Got(Type::UiShow, "unknown checked"); }));
+    send("nest");
+    CHECK(p.Until([&] { return p.Got(Type::UiShow, "outer source Anna"); }));
     CHECK(Logged("nested source nil"));
     CHECK(p.lua->Errors() == 0);
     client.Disconnect();

@@ -191,17 +191,6 @@ int print(lua_State* L) {
 
 // ---- players ----
 
-int outputChatBox(lua_State* L) {
-    const char* text = luaL_checkstring(L, 1);
-    if (lua_isnoneornil(L, 2)) {
-        Self(L)->server.Chat(0, text);
-        return Bool(L, true);
-    }
-    const Player* p = CheckPlayer(L, 2);
-    if (!p) return Bool(L, false);
-    Self(L)->server.Chat(p->serial, text);
-    return Bool(L, true);
-}
 int getPlayers(lua_State* L) {
     Impl* self = Self(L);
     const auto ids = self->server.Players();
@@ -241,6 +230,94 @@ int isPlayerReady(lua_State* L) {
     const Player* p = CheckPlayer(L, 1);
     return Bool(L, p && p->ready);
 }
+// ---- the way into the world and the client's rules ----
+
+// An optional number in the options table at `index`: false when it is not there, an error when it is not a number.
+bool OptionNumber(lua_State* L, int index, const char* name, float* out) {
+    const int type = lua_getfield(L, index, name);
+    if (type == LUA_TNIL) {
+        lua_pop(L, 1);
+        return false;
+    }
+    if (type != LUA_TNUMBER) luaL_error(L, "spawnPlayer: '%s' has to be a number", name);
+    *out = static_cast<float>(lua_tonumber(L, -1));
+    lua_pop(L, 1);
+    return true;
+}
+
+// spawnPlayer(player [, { x =, y =, z =, yaw =, map = }]): without x, y and z where the game starts a character; without
+// a map the server's. onPlayerSpawn comes when the client says it is there.
+int spawnPlayer(lua_State* L) {
+    CheckPlayer(L, 1);
+    SpawnPlace place;
+    if (!lua_isnoneornil(L, 2)) {
+        luaL_checktype(L, 2, LUA_TTABLE);
+        const int given = static_cast<int>(OptionNumber(L, 2, "x", &place.x)) + static_cast<int>(OptionNumber(L, 2, "y", &place.y)) +
+                          static_cast<int>(OptionNumber(L, 2, "z", &place.z));
+        if (given != 0 && given != 3) return luaL_error(L, "spawnPlayer: give x, y and z together, or none of them");
+        place.hasPlace = given == 3;
+        if (OptionNumber(L, 2, "yaw", &place.yaw) && !place.hasPlace)
+            return luaL_error(L, "spawnPlayer: a yaw needs a place (x, y, z)");
+        const int map = lua_getfield(L, 2, "map");
+        if (map == LUA_TSTRING) place.map = lua_tostring(L, -1);
+        else if (map != LUA_TNIL) return luaL_error(L, "spawnPlayer: 'map' has to be a name");
+        lua_pop(L, 1);
+    }
+    if (!place.map.empty() && !FindMap(place.map)) return luaL_error(L, "spawnPlayer: unknown map '%s'", place.map.c_str());
+    if (!IsFinitePlace(place)) return luaL_error(L, "spawnPlayer: the place is not made of ordinary numbers");
+    // reading the options may have run metamethods: the player is looked up again
+    const Player* p = CheckPlayer(L, 1);
+    return Bool(L, p && Self(L)->server.Spawn(p->serial, place));
+}
+int isPlayerSpawned(lua_State* L) {
+    const Player* p = CheckPlayer(L, 1);
+    return Bool(L, p && p->spawned);
+}
+int getServerMap(lua_State* L) {
+    lua_pushstring(L, Self(L)->server.Config().map.c_str());
+    return 1;
+}
+
+// setPlayerFeature(player, name, on): this resource turns a feature of the game on, or takes that back. A feature is on
+// while any resource keeps it on; what a stopped resource turned on goes with it.
+int setPlayerFeature(lua_State* L) {
+    CheckPlayer(L, 1);
+    const std::string name = Text(L, 2);
+    luaL_checktype(L, 3, LUA_TBOOLEAN);
+    if (!IsFeature(name)) {
+        std::string known;
+        for (const Feature& feature : kFeatures) known += std::string(known.empty() ? "" : ", ") + feature.name;
+        return luaL_error(L, "setPlayerFeature: no feature '%s' (there are: %s)", name.c_str(), known.c_str());
+    }
+    const Player* p = CheckPlayer(L, 1);
+    return Bool(L, p && Self(L)->server.SetFeature(p->serial, Current(L)->name, name, lua_toboolean(L, 3) != 0));
+}
+int getPlayerFeatures(lua_State* L) {
+    const Player* p = CheckPlayer(L, 1);
+    if (!p) return Bool(L, false);
+    const auto on = Self(L)->server.Features(p->serial);
+    lua_createtable(L, static_cast<int>(on.size()), 0);
+    int i = 1;
+    for (const auto& feature : on) {
+        lua_pushlstring(L, feature.data(), feature.size());
+        lua_rawseti(L, -2, i++);
+    }
+    return 1;
+}
+
+// executeCommand(player, line): runs the command's handlers, as for a line the player typed (a chat of the gamemode's
+// calls it). -> false when there is no such command.
+int executeCommand(lua_State* L) {
+    Impl* self = Self(L);
+    const Player* p = CheckPlayer(L, 1);
+    const std::string line = Text(L, 2);
+    if (!p) return Bool(L, false);
+    if (self->depth >= kMaxNesting) return luaL_error(L, "events and exports call each other too deep");
+    const bool ran = self->RunCommand(L, p->serial, line);
+    if (self->tripped) return luaL_error(L, "the script ran for too long");
+    return Bool(L, ran);
+}
+
 int kickPlayer(lua_State* L) {
     const Player* p = CheckPlayer(L, 1);
     const char* reason = luaL_optstring(L, 2, "kicked");
@@ -463,8 +540,11 @@ const luaL_Reg* LuaHost::Impl::Api() {
         MDMP_API(removeCommandHandler),
         // timers and output
         MDMP_API(setTimer), MDMP_API(killTimer), MDMP_API(outputServerLog), MDMP_API(print),
+        // the way in, the client's rules and commands
+        MDMP_API(spawnPlayer), MDMP_API(isPlayerSpawned), MDMP_API(getServerMap), MDMP_API(setPlayerFeature),
+        MDMP_API(getPlayerFeatures), MDMP_API(executeCommand),
         // players and the interface
-        MDMP_API(outputChatBox), MDMP_API(getPlayers), MDMP_API(isElement), MDMP_API(getPlayerName), MDMP_API(getPlayerID),
+        MDMP_API(getPlayers), MDMP_API(isElement), MDMP_API(getPlayerName), MDMP_API(getPlayerID),
         MDMP_API(getPlayerPosition), MDMP_API(isPlayerReady), MDMP_API(kickPlayer), MDMP_API(showUI), MDMP_API(hideUI),
         MDMP_API(setUIData),
         // resources

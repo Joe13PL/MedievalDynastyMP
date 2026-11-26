@@ -1,5 +1,7 @@
-// The dedicated server: ENet host, players, movement relay, client asset files and the interface (RmlUi documents) shown to players.
-// It does not load the game. Everything runs on the thread that calls Poll().
+// The dedicated server: ENet host, players, movement relay, client asset files, the interface (RmlUi documents) shown to
+// players, the client's rules and the way into the world. It has no rules of play of its own: who comes in, where to, and
+// what they may do is decided through its hooks (the Lua gamemode). It does not load the game. Everything runs on the
+// thread that calls Poll().
 #pragma once
 #include <cstdint>
 #include <deque>
@@ -21,7 +23,7 @@ namespace mdmp {
 struct ServerConfig {
     std::string name = "MDMP server";
     std::string bind;                  // empty = every address
-    std::string map = "valley";        // the map every player is taken to: a name from kMaps (shared/protocol.h)
+    std::string map = "valley";        // the server's map, a name from kMaps (shared/protocol.h): Spawn's when none is named
     uint16_t port = 7777;              // 0 = any free port (tests)
     int maxPlayers = 100;
     int tickRate = 30;                 // snapshots per second
@@ -46,7 +48,14 @@ struct Player {
     PlayerId serial = 0;
     uint16_t wireId = 0;  // the short id on the wire, reused after a player left
     std::string name;
-    bool ready = false;   // has every file of the current manifest
+    std::string version;   // of the client, as it said
+    std::string gameHash;  // SHA-256 of the client's game exe, as it said; empty for a client without a game
+    bool ready = false;    // has every file of the current manifest
+    // the way into the world: Spawn starts an entry (epoch); the client says when it is there
+    uint32_t epoch = 0;
+    bool spawning = false, spawned = false;
+    SpawnPlace place;      // of the latest Spawn
+    std::vector<std::string> missing;  // features of the latest rules the client says it cannot switch
     bool hasPos = false;
     std::string address;  // IP address
     // set while logged in
@@ -57,11 +66,18 @@ struct Player {
     uint32_t stateTime = 0;  // when the player measured it, by their own clock
 };
 
+// Somebody who wants in, before anything of them is kept.
+struct Joining {
+    std::string name, address, version, gameHash;
+};
+
 struct ServerHooks {
+    std::function<bool(const Joining&, std::string* reason)> connect;  // false refuses, with `reason` for them
     std::function<void(PlayerId)> join;
-    std::function<void(PlayerId)> ready;  // once per player: the first time all files are there
+    // the player has every file of the current list: each time that becomes true (after a join, after files changed)
+    std::function<void(PlayerId)> ready;
+    std::function<void(PlayerId)> spawn;  // the client is in the world, as the latest Spawn asked
     std::function<void(PlayerId, const std::string& reason)> quit;
-    std::function<bool(PlayerId, const std::string& text)> chat;  // false = do not broadcast
     std::function<void(PlayerId, const std::string& doc, const std::string& action, const UiValues&)> uiEvent;
     // Somebody asks to "login" or "register". False refuses it, with `reason` for the player. No password is handed out.
     std::function<bool(PlayerId, const std::string& action, const std::string& account, std::string* reason)> authRequest;
@@ -92,7 +108,6 @@ public:
 
     std::vector<PlayerId> Players() const;
     const Player* Get(PlayerId id) const;
-    void Chat(PlayerId to, const std::string& text);  // to = 0: everybody
     void Kick(PlayerId id, const std::string& reason);  // takes effect at the end of the current Poll step
 
     // ---- accounts ----
@@ -107,9 +122,20 @@ public:
     // Online players of the account get their new groups at once.
     void ChangeGroup(const std::string& account, const std::string& group, bool add, core::Accounts::GroupDone done = {});
 
+    // ---- the client's rules (shared/protocol.h, kFeatures). Every feature is off until an owner turns it on for a
+    // player; it is on while any owner keeps it on. ----
+    bool SetFeature(PlayerId id, const std::string& owner, const std::string& feature, bool on);  // false: unknown, gone
+    std::vector<std::string> Features(PlayerId id) const;  // the ones that are on, in order of name
+
+    // ---- the way into the world ----
+    // Starts a new entry: the client is told to be at `place` (map empty = the server's). The player is spawned once the
+    // client says it is there; until then, and for anything older, what it says about its movement is not heard.
+    bool Spawn(PlayerId id, SpawnPlace place);  // false: no such player, unknown map, or a place that is no number
+
     // ---- client asset files, grouped by owner (a resource). Paths are "<owner>/<file>". ----
     bool SetAssets(const std::string& owner, std::vector<std::pair<std::string, std::string>> files, std::string* error);
-    void RemoveAssets(const std::string& owner);  // also closes the owner's documents
+    // Everything the owner gave goes: its documents are closed, the features it turned on go, its files leave the list.
+    void RemoveOwner(const std::string& owner);
     bool HasAsset(const std::string& path) const;
     void FlushManifest();  // sends the new file list now (also done by Poll and before ShowUi)
 
@@ -134,6 +160,7 @@ private:
                    const std::string& reason = {});
     void SendSnapshots(uint32_t now);
     void SendFiles(uint32_t now);
+    void FlushPolicy(Session& s);  // sends the client's rules when they changed
     void Reject(ENetPeer* peer, RejectReason reason, const std::string& text);
     Session* Find(PlayerId id);
     void Broadcast(const std::vector<uint8_t>& data, PlayerId except = 0);

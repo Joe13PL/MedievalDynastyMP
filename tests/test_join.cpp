@@ -1,0 +1,454 @@
+// The way into a server (protocol 4): the test bot, as a program, goes all of it with the shipped example gamemode; an
+// empty gamemode gives nothing; the gamemode's word on who comes in; the client's rules belong to who turned them on;
+// only a player who is in the world, in the entry the server asked for, is seen there; and a restarted resource gets
+// everyone back.
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "../client/core/client.h"
+#include "../server/scripting/lua_host.h"
+#include "../server/server.h"
+
+namespace fs = std::filesystem;
+using Type = mdmp::ClientEvent::Type;
+using mdmp::ClientEvent;
+
+namespace {
+
+int g_checks = 0, g_failures = 0;
+#define CHECK(x)                                                         \
+    do {                                                                 \
+        g_checks++;                                                      \
+        if (!(x)) {                                                      \
+            g_failures++;                                                \
+            std::printf("FAILED line %d: %s\n", __LINE__, #x);           \
+        }                                                                \
+    } while (0)
+
+std::vector<std::string> g_log;
+int Count(const std::string& part) {
+    int n = 0;
+    for (const auto& line : g_log)
+        if (line.find(part) != std::string::npos) n++;
+    return n;
+}
+bool Logged(const std::string& part) { return Count(part) > 0; }
+
+fs::path g_root;
+
+void WriteText(const fs::path& path, const std::string& text) {
+    fs::create_directories(path.parent_path());
+    std::ofstream(path, std::ios::binary | std::ios::trunc) << text;
+}
+void Make(const fs::path& resources, const std::string& name, const std::string& meta, const std::string& code,
+          const std::vector<std::string>& windows = {}) {
+    std::string files;
+    for (const auto& window : windows) {
+        files += "<file src=\"" + window + "\" />\n";
+        WriteText(resources / name / window, "<rml><body>" + name + "</body></rml>");
+    }
+    WriteText(resources / name / "meta.xml", "<meta " + meta + ">\n<script src=\"main.lua\" />\n" + files + "</meta>\n");
+    WriteText(resources / name / "main.lua", code);
+}
+
+struct Player {
+    mdmp::Client client;
+    std::vector<ClientEvent> events;
+    bool answers = true;  // takes the rules and goes into the world at once, as the bot does
+    explicit Player(const std::string& name) : client(g_root / name / "cache", g_root / name / "known.txt") {}
+    void Drain() {
+        client.Poll(0);
+        ClientEvent e;
+        while (client.NextEvent(&e)) {
+            if (answers && e.type == Type::Policy) client.AckPolicy(e.number);
+            if (answers && e.type == Type::EnterWorld) client.Spawned(e.number);
+            events.push_back(std::move(e));
+        }
+    }
+    const ClientEvent* Find(Type type, const std::string& part = "") const {
+        for (const auto& e : events)
+            if (e.type == type && (part.empty() || (e.text + "|" + e.doc + "|" + e.data).find(part) != std::string::npos)) return &e;
+        return nullptr;
+    }
+    const ClientEvent* Last(Type type) const {
+        for (size_t i = events.size(); i-- > 0;)
+            if (events[i].type == type) return &events[i];
+        return nullptr;
+    }
+    // the latest rules this player was sent, as "hud sprint"
+    std::string Rules() const {
+        const ClientEvent* e = Last(Type::Policy);
+        if (!e) return "none yet";
+        std::string out;
+        for (const auto& feature : e->features) out += (out.empty() ? "" : " ") + feature;
+        return out;
+    }
+    void Move(float x, uint8_t flags = 0) {
+        mdmp::MoveState s;
+        s.x = x;
+        s.flags = flags;
+        client.Move(s, enet_time_get());
+    }
+};
+
+struct World {
+    mdmp::Server server{[](const std::string& s) { g_log.push_back(s); }};
+    std::unique_ptr<mdmp::LuaHost> lua;
+    std::vector<Player*> players;
+    World(const fs::path& resources, const std::string& map = "valley") {
+        mdmp::ServerConfig config;
+        config.port = 0;
+        config.bind = "127.0.0.1";
+        config.identity = "";
+        config.map = map;
+        std::string error;
+        CHECK(server.Start(config, &error));
+        mdmp::LuaOptions options;
+        options.dataDirectory = (g_root / "data").string();
+        lua = std::make_unique<mdmp::LuaHost>(server, [](const std::string& s) { g_log.push_back(s); }, options);
+        lua->StartAll(resources.string());
+    }
+    void Step() {
+        server.Poll(1);
+        lua->Tick(enet_time_get());
+        for (auto* p : players) p->Drain();
+    }
+    bool Until(const std::function<bool()>& done, uint32_t ms = 6000) {
+        const uint32_t start = enet_time_get();
+        while (enet_time_get() - start < ms) {
+            Step();
+            if (done()) return true;
+        }
+        return false;
+    }
+    void For(uint32_t ms) {
+        Until([] { return false; }, ms);
+    }
+    bool Join(Player& p, const std::string& name) {
+        std::string error;
+        players.push_back(&p);
+        return p.client.Connect("127.0.0.1", server.Port(), name, &error) &&
+               Until([&] { return p.client.Joined() || p.client.Closed(); }) && p.client.Joined();
+    }
+    const mdmp::Player* Named(const std::string& name) {
+        for (auto id : server.Players())
+            if (server.Get(id)->name == name) return server.Get(id);
+        return nullptr;
+    }
+};
+
+// ---- the bot, as a program, with the shipped resources ----
+void TestBotWholeWay() {
+    const fs::path resources = fs::path(MDMP_SOURCE_DIR) / "server" / "resources";
+    World w(resources, "oxbow");
+    CHECK(w.lua->Gamemode() == "welcome");
+
+    SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};
+    HANDLE read = nullptr, write = nullptr;
+    CHECK(CreatePipe(&read, &write, &inherit, 1 << 16));
+    SetHandleInformation(read, HANDLE_FLAG_INHERIT, 0);
+    const std::string bot = MDMP_BOT;
+    const std::string cache = (g_root / "bot" / "cache").string();
+    std::string command = "\"" + bot + "\" --server 127.0.0.1:" + std::to_string(w.server.Port()) +
+                          " --name Bot --seconds 6 --cache \"" + cache + "\"";
+    STARTUPINFOA startup{};
+    startup.cb = sizeof(startup);
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    startup.hStdOutput = write;
+    startup.hStdError = write;
+    PROCESS_INFORMATION process{};
+    CHECK(CreateProcessA(nullptr, command.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &startup, &process));
+    CloseHandle(write);
+    // another player sees the bot only once it is in the world
+    Player watcher("watcher");
+    CHECK(w.Join(watcher, "Watcher"));
+    CHECK(w.Until([&] { return watcher.Find(Type::EnterWorld) != nullptr; }));
+    uint32_t sent = 0;
+    bool seen = false;
+    std::string out;
+    const uint32_t start = enet_time_get();
+    while (enet_time_get() - start < 15000) {
+        w.Step();
+        if (enet_time_get() - sent >= 50) {
+            sent = enet_time_get();
+            watcher.Move(100);
+        }
+        if (const ClientEvent* snapshot = watcher.Find(Type::Snapshot)) seen = seen || !snapshot->players.empty();
+        DWORD waiting = 0;
+        while (PeekNamedPipe(read, nullptr, 0, nullptr, &waiting, nullptr) && waiting) {
+            char buffer[4096];
+            DWORD got = 0;
+            if (!ReadFile(read, buffer, sizeof(buffer), &got, nullptr) || !got) break;
+            out.append(buffer, got);
+        }
+        if (WaitForSingleObject(process.hProcess, 0) == WAIT_OBJECT_0) break;
+    }
+    DWORD code = 99;
+    GetExitCodeProcess(process.hProcess, &code);
+    TerminateProcess(process.hProcess, 99);
+    CloseHandle(process.hProcess);
+    CloseHandle(process.hThread);
+    CloseHandle(read);
+    CHECK(code == 0);
+    for (const char* step : {"joined 'MDMP server'", "rules 1: on: nothing", "on: sprint", "files ready: 2",
+                             "UI show welcome:ui/welcome.rml", "enter world 1: map oxbow"})
+        CHECK(out.find(step) != std::string::npos);
+    if (g_failures) std::printf("---- the bot said:\n%s----\n", out.c_str());
+    CHECK(Logged("[spawn] Bot is in the world (oxbow)"));
+    CHECK(Logged("Bot is in the world (oxbow)"));
+    CHECK(seen);
+    CHECK(w.lua->Errors() == 0);
+}
+
+// ---- an empty gamemode ----
+void TestEmptyGamemode() {
+    const fs::path resources = g_root / "empty";
+    Make(resources, "nothing", "type=\"gamemode\"", "");
+    World w(resources);
+    CHECK(w.lua->Gamemode() == "nothing");
+    Player a("empty-a"), b("empty-b");
+    CHECK(w.Join(a, "Anna"));
+    CHECK(w.Join(b, "Bartek"));
+    CHECK(w.Until([&] { return a.client.AssetsComplete() && b.client.AssetsComplete(); }));
+    // both pretend to be in the world and walk
+    for (int i = 0; i < 20; i++) {
+        a.Move(0);
+        b.Move(10);
+        w.For(40);
+    }
+    CHECK(a.Rules() == "" && b.Rules() == "");  // everything of the game is off
+    CHECK(!a.Find(Type::EnterWorld) && !a.Find(Type::UiShow) && !a.Find(Type::Snapshot) && !b.Find(Type::Snapshot));
+    CHECK(a.client.Files().empty());
+    const mdmp::Player* anna = w.Named("Anna");
+    CHECK(anna && !anna->spawned && !anna->hasPos && w.server.Features(anna->serial).empty());
+    CHECK(w.lua->Errors() == 0);
+}
+
+// ---- who comes in ----
+void TestVeto() {
+    const fs::path resources = g_root / "veto";
+    Make(resources, "door", "type=\"gamemode\"", R"LUA(
+addEventHandler("onPlayerConnect", function(name, address, version, gameHash)
+    print("connect " .. name .. " " .. address .. " " .. version .. " [" .. gameHash .. "]")
+    if name == "Zly" then cancelEvent("nie dla ciebie") end
+end)
+)LUA");
+    World w(resources);
+    Player bad("veto-bad"), good("veto-good"), forged("veto-forged");
+    CHECK(!w.Join(bad, "Zly"));
+    CHECK(bad.Find(Type::Rejected, "nie dla ciebie") != nullptr);
+    CHECK(Logged("[refused] Zly: nie dla ciebie") && !Logged("[join] Zly"));
+    const std::string hash(64, 'a');
+    good.client.SetGameHash(hash);
+    CHECK(w.Join(good, "Dobry"));
+    CHECK(Logged(std::string("connect Dobry 127.0.0.1 ") + mdmp::kClientVersion + " [" + hash + "]"));
+    forged.client.SetGameHash("not a hash");
+    CHECK(!w.Join(forged, "Falszywy"));
+    CHECK(forged.Find(Type::Rejected, "bad player name or client details") != nullptr);
+    CHECK(!Logged("connect Falszywy"));
+}
+
+// ---- the client's rules ----
+const char* const kRulesScript = R"LUA(
+local me = getResourceName()
+addEventHandler("onPlayerReady", function()
+    print("ready " .. me .. " " .. getPlayerName(source))
+    showUI(source, "ui/" .. me .. ".rml", { modal = false })
+end)
+addEventHandler("onPlayerUIEvent", function(file, action, values)
+    if action == "on" or action == "off" then
+        assert(setPlayerFeature(source, values.what, action == "on"))
+    elseif action == "bad" then
+        local ok, why = pcall(setPlayerFeature, source, "noclip", true)
+        print("noclip " .. tostring(ok) .. " " .. tostring(why))
+    elseif action == "list" then
+        print(me .. " sees [" .. table.concat(getPlayerFeatures(source), " ") .. "]")
+    end
+end)
+)LUA";
+
+void TestRules() {
+    const fs::path resources = g_root / "rules";
+    Make(resources, "mode", "type=\"gamemode\"", kRulesScript, {"ui/mode.rml"});
+    Make(resources, "extra", "autostart=\"false\"", kRulesScript, {"ui/extra.rml"});
+    World w(resources);
+    Player a("rules");
+    CHECK(w.Join(a, "Anna"));
+    CHECK(w.Until([&] { return a.Find(Type::UiShow, "mode:ui/mode.rml") != nullptr; }));
+    CHECK(a.Rules() == "");
+    auto send = [&](const char* resource, const char* action, const char* what = "") {
+        a.client.UiEvent(std::string(resource) + ":ui/" + resource + ".rml", action, {{"what", what}});
+    };
+    // starting a resource with files: onPlayerReady of the new one only, once the player has its files
+    CHECK(w.lua->StartResource("extra"));
+    CHECK(w.Until([&] { return a.Find(Type::UiShow, "extra:ui/extra.rml") != nullptr; }));
+    CHECK(Count("ready mode Anna") == 1 && Count("ready extra Anna") == 1);
+    send("extra", "on", "hud");
+    CHECK(w.Until([&] { return a.Rules() == "hud"; }));
+    send("mode", "on", "hud");
+    send("mode", "on", "sprint");
+    CHECK(w.Until([&] { return a.Rules() == "hud sprint"; }));
+    send("mode", "list");
+    CHECK(w.Until([&] { return Logged("mode sees [hud sprint]"); }));
+    send("mode", "off", "hud");  // the other one still keeps it on
+    w.For(200);
+    CHECK(a.Rules() == "hud sprint");
+    send("extra", "off", "hud");
+    CHECK(w.Until([&] { return a.Rules() == "sprint"; }));
+    send("extra", "on", "hud");
+    CHECK(w.Until([&] { return a.Rules() == "hud sprint"; }));
+    // what a stopped resource turned on goes with it, and its window too
+    a.events.clear();
+    CHECK(w.lua->StopResource("extra"));
+    CHECK(w.Until([&] { return a.Find(Type::UiHide, "extra:") && a.Rules() == "sprint"; }));
+    send("mode", "bad");
+    CHECK(w.Until([&] { return Logged("noclip false"); }));
+    CHECK(Logged("no feature 'noclip' (there are: hud, sprint)"));
+    // the client says what it cannot switch: said in the log, with the rules it was about
+    const mdmp::Player* anna = w.Named("Anna");
+    CHECK(anna && anna->missing.empty());
+    const ClientEvent* rules = a.Last(Type::Policy);
+    CHECK(rules != nullptr);
+    if (rules) a.client.AckPolicy(rules->number, {"sprint"});
+    CHECK(w.Until([&] { return Logged("the client of Anna cannot switch: sprint"); }));
+    CHECK(w.lua->Errors() == 0);
+}
+
+// ---- into the world ----
+const char* const kEntryScript = R"LUA(
+addEventHandler("onPlayerReady", function()
+    showUI(source, "ui/entry.rml", { modal = false, data = { spawned = isPlayerSpawned(source) } })
+    if not isPlayerSpawned(source) then spawnPlayer(source) end
+end)
+addEventHandler("onPlayerSpawn", function(map) print("spawned " .. getPlayerName(source) .. " " .. map) end)
+addEventHandler("onPlayerUIEvent", function(file, action)
+    if action == "again" then
+        spawnPlayer(source, { x = 500, y = 600, z = 700, yaw = 90, map = "backwood" })
+    elseif action == "wrong" then
+        local ok1, e1 = pcall(spawnPlayer, source, { x = 1, y = 2 })
+        local ok2, e2 = pcall(spawnPlayer, source, { map = "atlantis" })
+        local ok3, e3 = pcall(spawnPlayer, source, { x = 0 / 0, y = 0, z = 0 })
+        local ok4, e4 = pcall(spawnPlayer, source, { yaw = 3 })
+        print("wrong " .. tostring(ok1 or ok2 or ok3 or ok4) .. " | " .. e1 .. " | " .. e2 .. " | " .. e3 .. " | " .. e4)
+    elseif action == "map" then
+        print("server map " .. getServerMap())
+    end
+end)
+)LUA";
+
+void TestEntry() {
+    const fs::path resources = g_root / "entry";
+    Make(resources, "entry", "type=\"gamemode\"", kEntryScript, {"ui/entry.rml"});
+    World w(resources, "oxbow");
+    Player a("entry-a"), b("entry-b");
+    a.answers = false;  // this one goes into the world only when the test says so
+    CHECK(w.Join(b, "Bartek"));
+    CHECK(w.Until([&] { return Logged("spawned Bartek oxbow"); }));
+    CHECK(w.Join(a, "Anna"));
+    CHECK(w.Until([&] { return a.Find(Type::EnterWorld) != nullptr; }));
+    const ClientEvent entry = *a.Find(Type::EnterWorld);
+    CHECK(entry.number == 1 && entry.place.map == "oxbow" && !entry.place.hasPlace);
+
+    // before the client says it is there, nobody is told where it says it is
+    auto walk = [&](float ax) {
+        for (int i = 0; i < 10; i++) {
+            a.Move(ax);
+            b.Move(0);
+            w.For(40);
+        }
+    };
+    auto bartekSees = [&]() -> float {
+        const ClientEvent* snapshot = b.Last(Type::Snapshot);
+        return snapshot && snapshot->players.size() == 1 ? snapshot->players[0].state.x : -1;
+    };
+    walk(111);
+    CHECK(bartekSees() == -1);
+    a.client.Spawned(entry.number + 7);  // another entry's: not heard
+    walk(112);
+    CHECK(bartekSees() == -1 && !Logged("spawned Anna"));
+    a.client.Spawned(entry.number);
+    CHECK(w.Until([&] { return Logged("spawned Anna oxbow"); }));
+    walk(222);
+    CHECK(bartekSees() == 222);
+    const mdmp::Player* anna = w.Named("Anna");
+    CHECK(anna && anna->spawned && anna->epoch == 1);
+
+    // a new entry: what the client says from the old one is not heard
+    a.client.UiEvent("entry:ui/entry.rml", "again", {});
+    CHECK(w.Until([&] { return a.Last(Type::EnterWorld)->number == 2; }));
+    const ClientEvent again = *a.Last(Type::EnterWorld);
+    CHECK(again.place.map == "backwood" && again.place.hasPlace && again.place.x == 500 && again.place.z == 700 &&
+          again.place.yaw == 90);
+    b.events.clear();
+    walk(333);  // still stamped with entry 1
+    CHECK(bartekSees() == -1);
+    anna = w.Named("Anna");
+    CHECK(anna && !anna->spawned && anna->spawning && !anna->hasPos);
+    a.client.Spawned(2);
+    CHECK(w.Until([&] { return Logged("spawned Anna backwood"); }));
+    walk(444);
+    CHECK(bartekSees() == 444);
+
+    a.client.UiEvent("entry:ui/entry.rml", "wrong", {});
+    a.client.UiEvent("entry:ui/entry.rml", "map", {});
+    CHECK(w.Until([&] { return Logged("server map oxbow"); }));
+    CHECK(Logged("wrong false | ") && Logged("give x, y and z together") && Logged("unknown map 'atlantis'") &&
+          Logged("not made of ordinary numbers") && Logged("a yaw needs a place"));
+
+    // ---- the server gives everything back when the gamemode is restarted ----
+    const int spawns = Count("[enter] ");
+    a.events.clear();
+    b.events.clear();
+    a.answers = true;
+    CHECK(w.lua->RestartResource("entry"));
+    CHECK(w.Until([&] { return a.Find(Type::UiShow, "\"spawned\":true") && b.Find(Type::UiShow, "\"spawned\":true"); }));
+    CHECK(Count("[enter] ") == spawns);  // they are in the world already
+    walk(555);
+    CHECK(bartekSees() == 555);
+
+    // ---- a client that joins again gets all of it again ----
+    a.client.Disconnect();
+    CHECK(w.Until([&] { return !w.Named("Anna"); }));
+    a.events.clear();
+    w.players.erase(std::remove(w.players.begin(), w.players.end(), &a), w.players.end());
+    CHECK(w.Join(a, "Anna"));
+    CHECK(w.Until([&] { return a.Find(Type::UiShow, "\"spawned\":false") && a.Find(Type::EnterWorld); }));
+    CHECK(a.Find(Type::Policy) != nullptr);
+    CHECK(w.lua->Errors() == 0);
+}
+
+}  // namespace
+
+int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    g_root = fs::temp_directory_path() / ("mdmp_join_" + std::to_string(GetCurrentProcessId()));
+    fs::remove_all(g_root);
+    enet_initialize();
+    const std::pair<const char*, void (*)()> tests[] = {{"the bot goes the whole way", TestBotWholeWay},
+                                                        {"empty gamemode", TestEmptyGamemode},
+                                                        {"who comes in", TestVeto},
+                                                        {"client rules", TestRules},
+                                                        {"into the world and back", TestEntry}};
+    for (const auto& [name, test] : tests) {
+        std::printf("== %s\n", name);
+        const size_t from = g_log.size();
+        const int before = g_failures;
+        test();
+        if (g_failures > before)
+            for (size_t i = std::max(from, g_log.size() > 40 ? g_log.size() - 40 : 0); i < g_log.size(); i++)
+                std::printf("  log: %s\n", g_log[i].c_str());
+        g_log.clear();
+    }
+    enet_deinitialize();
+    std::error_code ec;
+    fs::remove_all(g_root, ec);
+    std::printf("%d checks, %d failed\n", g_checks, g_failures);
+    return g_failures ? 1 : 0;
+}

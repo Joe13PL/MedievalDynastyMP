@@ -1,5 +1,6 @@
-// A player without a game, for tests: joins, downloads the files, walks in a circle, says what it is told to.
-//   mdmp_bot --server 127.0.0.1:7777 --name Bot [--seconds 10] [--say TEXT] [--press ACTION] [--cache DIR] [--watch 1]
+// A player without a game, for tests: joins, takes the server's rules, downloads the files, goes into the world when the
+// server asks, and walks in a circle there.
+//   mdmp_bot --server 127.0.0.1:7777 --name Bot [--seconds 10] [--press ACTION] [--cache DIR] [--watch 1]
 // --auth login:ACCOUNT:PASSWORD (or register:...) answers the first window of the "login" resource. For test accounts only:
 // a password on a command line can be seen by others on this computer.
 // --watch 1 prints once a second where the server says the others are (needs a view_distance that reaches them from the origin).
@@ -16,7 +17,7 @@
 
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
-    std::string server = "127.0.0.1:7777", name = "Bot", say, press, auth;
+    std::string server = "127.0.0.1:7777", name = "Bot", press, auth;
     std::filesystem::path cache = mdmp::ClientDirectory() / "bot-cache";
     int seconds = 10;
     bool watch = false, follow = false, gaits = false;
@@ -29,7 +30,6 @@ int main(int argc, char** argv) {
         const std::string a = argv[i], v = argv[i + 1];
         if (a == "--server") server = v;
         else if (a == "--name") name = v;
-        else if (a == "--say") say = v;
         else if (a == "--press") press = v;
         else if (a == "--auth") auth = v;
         else if (a == "--seconds") seconds = std::atoi(v.c_str());
@@ -52,7 +52,8 @@ int main(int argc, char** argv) {
     const uint32_t start = enet_time_get();
     double lastMove = 0;
     size_t seen = 0;
-    bool joined = false;
+    bool joined = false, spawned = false;
+    mdmp::SpawnPlace entry;
     while (!client.Closed() && enet_time_get() - start < static_cast<uint32_t>(seconds) * 1000) {
         client.Poll(1);
         mdmp::ClientEvent e;
@@ -61,10 +62,26 @@ int main(int argc, char** argv) {
             case Type::Welcome: joined = true; std::printf("joined '%s' as %u\n", e.text.c_str(), e.id); break;
             case Type::Rejected: std::printf("rejected: %s\n", e.text.c_str()); break;
             case Type::Disconnected: std::printf("disconnected %s\n", e.text.c_str()); break;
-            case Type::Chat: std::printf("chat: %s\n", e.text.c_str()); break;
+            case Type::Policy: {
+                std::vector<std::string> missing;
+                std::string on;
+                for (const auto& feature : e.features) {
+                    on += (on.empty() ? "" : ", ") + feature;
+                    if (!mdmp::IsFeature(feature)) missing.push_back(feature);
+                }
+                std::printf("rules %u: on: %s\n", e.number, on.empty() ? "nothing" : on.c_str());
+                client.AckPolicy(e.number, missing);
+                break;
+            }
+            case Type::EnterWorld:
+                // a bot has no world to load: it is there at once
+                entry = e.place;
+                std::printf("enter world %u: map %s%s\n", e.number, e.place.map.c_str(), e.place.hasPlace ? " at a place" : "");
+                client.Spawned(e.number);
+                spawned = true;
+                break;
             case Type::AssetsReady:
                 std::printf("files ready: %zu, downloaded %llu bytes\n", client.Files().size(), static_cast<unsigned long long>(client.DownloadedBytes()));
-                if (!say.empty()) client.Chat(say);
                 break;
             case Type::UiShow:
                 std::printf("UI show %s data=%s\n", e.doc.c_str(), e.data.c_str());
@@ -133,10 +150,12 @@ int main(int argc, char** argv) {
                 const float turn = speed > 0 ? 90.0f : speed < 0 ? -90.0f : 180.0f;
                 s.yaw = std::fmod(angle * 57.2958f + turn, 360.0f);
             } else if (!follow) {
-                s.x = 500.0f * std::cos(t);
-                s.y = 500.0f * std::sin(t);
+                s.x = entry.x + 500.0f * std::cos(t);
+                s.y = entry.y + 500.0f * std::sin(t);
+                s.z = entry.z;
                 s.yaw = t * 57.3f;
             }
+            if (!spawned) s.flags = mdmp::kMoveNotInWorld;
             client.Move(s, static_cast<uint32_t>(clock));
         }
     }

@@ -143,6 +143,13 @@ add_test(NAME secure COMMAND test_secure)
 add_executable(test_accounts tests/test_accounts.cpp)
 target_link_libraries(test_accounts PRIVATE mdmp_server_core mdmp_client_core)
 add_test(NAME accounts COMMAND test_accounts)
+if(WIN32)  # runs the bot as a program of its own
+  add_executable(test_join tests/test_join.cpp)
+  target_compile_definitions(test_join PRIVATE MDMP_SOURCE_DIR="${CMAKE_SOURCE_DIR}" MDMP_BOT="$<TARGET_FILE:mdmp_bot>")
+  target_link_libraries(test_join PRIVATE mdmp_server_core mdmp_client_core)
+  add_dependencies(test_join mdmp_bot)
+  add_test(NAME join COMMAND test_join)
+endif()
 if(WIN32)  # the windows are drawn with Windows' font
   add_executable(test_ui tests/test_ui.cpp)
   target_compile_definitions(test_ui PRIVATE MDMP_SOURCE_DIR="${CMAKE_SOURCE_DIR}" MDMP_TEST_DX12)

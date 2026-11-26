@@ -257,6 +257,9 @@ bool LuaHost::Impl::Start(const std::string& name, std::set<std::string>& chain)
     lua_pushlstring(main, name.data(), name.size());
     Fire(main, "onResourceStart", 0, 1, r);
     Out(std::string("[lua] started ") + (r->gamemode ? "gamemode '" : "'") + name + "'");
+    // players who are here already: onPlayerReady now, or once they have the new files (the server's ready hook)
+    server.FlushManifest();
+    for (PlayerId id : server.Players()) Greet(*r, id);
     return true;
 }
 
@@ -280,10 +283,11 @@ bool LuaHost::Impl::Stop(const std::string& name) {
     r->running = false;
     r->complete = false;
     DropBindings(r);
+    r->greeted.clear();
     luaL_unref(main, LUA_REGISTRYINDEX, r->envRef);
     r->envRef = LUA_NOREF;
     order.erase(std::remove(order.begin(), order.end(), r), order.end());
-    server.RemoveAssets(name);
+    server.RemoveOwner(name);
     lua_gc(main, LUA_GCCOLLECT);
     if (complete) Out("[lua] stopped '" + name + "'");
     return true;

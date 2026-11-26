@@ -132,9 +132,11 @@ struct TestClient {
     }
     const mdmp::ClientEvent* Find(Type type, const std::string& part = "") const {
         for (const auto& e : events)
-            if (e.type == type && (part.empty() || e.text.find(part) != std::string::npos)) return &e;
+            if (e.type == type && (part.empty() || (e.text + "|" + e.data).find(part) != std::string::npos)) return &e;
         return nullptr;
     }
+    void Say(const std::string& text) { client.UiEvent("echo:ui/echo.rml", "say", {{"t", text}}); }
+    const mdmp::ClientEvent* Heard(const std::string& part) const { return Find(Type::UiData, part); }
 };
 
 struct World {
@@ -147,6 +149,13 @@ struct World {
         CHECK(server.Start(config, &error));
         if (!error.empty()) std::printf("  %s\n", error.c_str());
         port = server.Port();
+        CHECK(server.SetAssets("echo", {{"ui/echo.rml", "<rml/>"}}, &error));
+        server.hooks.join = [this](mdmp::PlayerId id) { server.ShowUi(id, "echo:ui/echo.rml", "echo/ui/echo.rml", false, "{}"); };
+        server.hooks.uiEvent = [this](mdmp::PlayerId id, const std::string& doc, const std::string&, const mdmp::UiValues& values) {
+            if (doc != "echo:ui/echo.rml" || values.empty()) return;
+            g_log.push_back("[echo] " + server.Get(id)->name + ": " + values[0].second);
+            for (auto other : server.Players()) server.SetUiData(other, doc, "{\"t\":\"" + values[0].second + "\"}");
+        };
     }
     static mdmp::ServerConfig Config() {
         mdmp::ServerConfig config;
@@ -175,7 +184,9 @@ struct World {
     bool Join(TestClient& c, const std::string& name, uint16_t at, uint32_t ms = 6000) {
         std::string error;
         if (!c.client.Connect("127.0.0.1", at, name, &error)) return false;
-        return Until([&] { return c.client.Joined() || c.client.Closed(); }, ms) && c.client.Joined();
+        if (!Until([&] { return c.client.Joined() || c.client.Closed(); }, ms) || !c.client.Joined()) return false;
+        // with the echo window the player can say things
+        return Until([&] { return c.Find(Type::UiShow, "{}") != nullptr || c.client.Closed(); }, ms) && !c.client.Closed();
     }
 };
 
@@ -229,8 +240,8 @@ void TestWire() {
     w.clients = {&a};
     CHECK(w.Join(a, "Tajemniczy", proxy.front.port));
     CHECK(w.Until([&] { return a.client.AssetsComplete(); }));
-    a.client.Chat("haslo-do-skrzyni-XYZZY");
-    CHECK(w.Until([&] { return a.Find(Type::Chat, "XYZZY") != nullptr; }));
+    a.Say("haslo-do-skrzyni-XYZZY");
+    CHECK(w.Until([&] { return a.Heard("XYZZY") != nullptr; }));
     CHECK(proxy.toServer.size() > 5 && proxy.toClient.size() > 5);
     for (const char* secret : {"Tajemniczy", "XYZZY", "haslo", "SEKRETNA-TRESC", "sekret.rml", "tajny", "NazwaSerwera"}) {
         const bool visible = Contains(proxy.toServer, secret) || Contains(proxy.toClient, secret);
@@ -245,17 +256,17 @@ void TestWire() {
     CHECK(fs::exists(g_root / "wire" / "known_servers.txt"));
 
     // ---- the recorded datagrams sent again ----
-    const int heard = Count("[chat] Tajemniczy");
+    const int heard = Count("[echo] Tajemniczy");
     const int joins = Count("[join]");
     const std::vector<Bytes> recorded = proxy.toServer;
     for (int round = 0; round < 3; round++) {
         for (const Bytes& d : recorded) proxy.back.Send(proxy.server, d);
         w.For(150);
     }
-    CHECK(Count("[chat] Tajemniczy") == heard && Count("[join]") == joins);
+    CHECK(Count("[echo] Tajemniczy") == heard && Count("[join]") == joins);
     CHECK(w.server.Players().size() == 1);
-    a.client.Chat("po powtorce");  // the connection still works, not only until ENet notices
-    CHECK(w.Until([&] { return a.Find(Type::Chat, "po powtorce") != nullptr; }, 3000));
+    a.Say("po powtorce");  // the connection still works, not only until ENet notices
+    CHECK(w.Until([&] { return a.Heard("po powtorce") != nullptr; }, 3000));
 
     // ---- two forgeries that each used to end the connection ----
     {
@@ -270,8 +281,8 @@ void TestWire() {
         proxy.back.Send(proxy.server, {21, 0xFE, 0xFD, 0, 0, 0, 0, 0, 0, 0, 9, 0, 2, 2, 40});  // "fatal alert", in the clear
         w.For(300);
         CHECK(w.server.Connections()->established == 1);
-        a.client.Chat("po falszywkach");
-        CHECK(w.Until([&] { return a.Find(Type::Chat, "po falszywkach") != nullptr; }, 3000));
+        a.Say("po falszywkach");
+        CHECK(w.Until([&] { return a.Heard("po falszywkach") != nullptr; }, 3000));
     }
 
     // ---- the same datagrams spoilt: from the player's address and from others ----
@@ -316,8 +327,8 @@ void TestWire() {
     }
     w.For(1500);
     CHECK(w.server.Players().size() == 1 && w.server.Connections()->established == 1);
-    a.client.Chat("po burzy");
-    CHECK(w.Until([&] { return a.Find(Type::Chat, "po burzy") != nullptr; }));
+    a.Say("po burzy");
+    CHECK(w.Until([&] { return a.Heard("po burzy") != nullptr; }));
 }
 
 void TestLoss() {
@@ -347,9 +358,9 @@ void TestLoss() {
             std::printf("\n");
         }
     }
-    for (int i = 0; i < 5; i++) a.client.Chat("wiadomosc " + std::to_string(i));
-    CHECK(w.Until([&] { return a.Find(Type::Chat, "wiadomosc 4") && a.client.AssetsComplete(); }, 30000));
-    for (int i = 0; i < 5; i++) CHECK(a.Find(Type::Chat, "wiadomosc " + std::to_string(i)) != nullptr);
+    for (int i = 0; i < 5; i++) a.Say("wiadomosc " + std::to_string(i));
+    CHECK(w.Until([&] { return a.Heard("wiadomosc 4") && a.client.AssetsComplete(); }, 30000));
+    for (int i = 0; i < 5; i++) CHECK(a.Heard("wiadomosc " + std::to_string(i)) != nullptr);
 }
 
 void TestServerKey() {
@@ -461,8 +472,8 @@ void TestFloods() {
     CHECK(after.ignored > before.ignored + 200);
     CHECK(after.pending == 0);                    // a hello without a cookie leaves nothing behind
     CHECK(after.established == 1);
-    b.client.Chat("nadal tu jestem");
-    CHECK(w.Until([&] { return b.Find(Type::Chat, "nadal tu jestem") != nullptr; }));
+    b.Say("nadal tu jestem");
+    CHECK(w.Until([&] { return b.Heard("nadal tu jestem") != nullptr; }));
     w.For(1500);  // this address may say hello again
     TestClient c("flood-c");
     w.clients = {&b, &c};

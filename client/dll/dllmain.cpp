@@ -1,7 +1,7 @@
 // mdmp_client.dll, loaded into the game by the launcher.
-// It sends the local player's position to the server, shows the other players as avatars, and applies the multiplayer rules
-// to the game (no saving or loading, client/game/game_rules.h). The server's windows are drawn on the game's frames
-// (client/game/game_ui.h).
+// It applies the multiplayer rules to the game (no saving or loading, client/game/game_rules.h) and the server's ones
+// (which features of the game are on), takes the player into the world when the server asks, sends the local player's
+// position, shows the other players as avatars, and draws the server's windows on the game's frames (client/game/game_ui.h).
 //
 // Once the game has been in a multiplayer world, the DLL stays until the game is closed and keeps the rules in place,
 // also without a server: nothing of that world may end up in the player's own saves.
@@ -14,10 +14,13 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
 
+#include "../../shared/sha256.h"
 #include "../core/client.h"
 #include "../core/clock.h"
 #include "../core/interpolation.h"
@@ -41,6 +44,7 @@ constexpr double kRemoteTimeoutMs = 3000;     // no news for this long: out of s
 constexpr ULONGLONG kWorldSettleMs = 3000;   // a new world gets this long before we create anything in it
 constexpr ULONGLONG kMenuSettleMs = 3500;    // and the main menu this long before we leave it for the world
 constexpr ULONGLONG kReturnAgainMs = 20000;  // how long the way back to the main menu may take before it is asked for again
+constexpr ULONGLONG kEnterSettleMs = 1000;   // a character in the world gets this long before it is put somewhere
 
 class LogFile {
 public:
@@ -72,8 +76,12 @@ struct Shared {
     std::vector<mdmp::game::Rule> hooks;      // network thread -> game (hooks.cfg)
     bool hooksChanged = false;
     bool welcomed = false;                    // network -> game: a server has let this session in (stays true)
-    bool joinWorld = false;                   // network -> game: take the player into the world
-    std::string map;                          // ... on this map
+    std::set<std::string> features;           // network -> game: the features of the game the server turned on
+    bool featuresChanged = false;
+    bool enterPending = false;                // network -> game: the server asks for the player to be in the world
+    uint32_t enterEpoch = 0;                  // ... in this entry
+    mdmp::SpawnPlace enterPlace;              // ... there
+    uint32_t arrivedEpoch = 0;                // game -> network: the player is there (0 = nothing to tell)
     bool serverGone = false;                  // network -> game: there is no server any more
     bool leftWorld = false;                   // game -> network: the multiplayer world was left for the main menu
 };
@@ -101,6 +109,10 @@ public:
             std::lock_guard<std::mutex> lock(shared_.mutex);
             welcomed = shared_.welcomed;
             serverGone = shared_.serverGone;
+            if (shared_.featuresChanged) {
+                shared_.featuresChanged = false;
+                ApplyFeatures(shared_.features);
+            }
             shared_.local = player;
             shared_.localTime = frameTime;
             shared_.localFresh = true;
@@ -144,7 +156,10 @@ public:
         CheckProtection();
         ControlPlayer(player, objects, logLine);
         LeaveWorld(player, objects, serverGone, now);
-        if (!serverGone) JoinWorld(player, objects, now);
+        if (!serverGone) {
+            JoinWorld(player, objects, now);
+            Enter(player, objects, now, logLine);
+        }
         if (canSpawn_ && player.inWorld && !left_) avatars_.Update(unreal_, objects, wanted, logLine);
     }
 
@@ -253,15 +268,53 @@ public:
     ULONGLONG spinSince_ = 0;
 #endif
 
+    // The features of the game the server turned on (shared/protocol.h, kFeatures: this client switches all of them).
+    void ApplyFeatures(const std::set<std::string>& on) {
+        control_.HideHud(!on.count("hud"));
+        control_.BlockSprint(!on.count("sprint"));
+    }
+
+    // Once the character is in the world: put where the server asked, and the server is told it is there.
+    void Enter(const mdmp::game::LocalPlayer& player, const mdmp::game::PlayerObjects& objects, ULONGLONG now,
+               const std::function<void(const std::string&)>& logLine) {
+        if (!player.inWorld) {
+            inWorldSince_ = 0;
+            return;
+        }
+        if (!inWorldSince_) inWorldSince_ = now;
+        if (!latched_ || left_ || now - inWorldSince_ < kEnterSettleMs) return;
+        mdmp::SpawnPlace place;
+        uint32_t epoch = 0;
+        {
+            std::lock_guard<std::mutex> lock(shared_.mutex);
+            if (!shared_.enterPending) return;
+            place = shared_.enterPlace;
+            epoch = shared_.enterEpoch;
+        }
+        if (place.map != joinedMap_) {
+            if (mapRefused_ != epoch) {
+                mapRefused_ = epoch;
+                log_.Line("the server asks for another map, " + place.map + ": this client cannot change maps in the world yet");
+            }
+            return;
+        }
+        if (place.hasPlace) control_.Teleport(unreal_, objects, place.x, place.y, place.z, place.yaw, logLine);
+        log_.Line("in the world, as the server asked (entry " + std::to_string(epoch) + ")");
+        std::lock_guard<std::mutex> lock(shared_.mutex);
+        shared_.arrivedEpoch = epoch;
+        if (shared_.enterEpoch == epoch) shared_.enterPending = false;
+    }
+
     // From the main menu straight into a new world, without a click: the calls the game's own start and load menus make.
-    // Only with every block in place (a new game must not write a save over the player's own), and only once.
+    // When the server asks (EnterWorld); only with every block in place (a new game must not write a save over the
+    // player's own), and only once.
     void JoinWorld(const mdmp::game::LocalPlayer& player, const mdmp::game::PlayerObjects& objects, ULONGLONG now) {
         if (joinDone_ || player.world != "Map_MainMenu" || now - worldSince_ < kMenuSettleMs) return;
         std::string mapName;
         {
             std::lock_guard<std::mutex> lock(shared_.mutex);
-            if (!shared_.joinWorld) return;
-            mapName = shared_.map;
+            if (!shared_.enterPending) return;
+            mapName = shared_.enterPlace.map;
         }
         const mdmp::MapChoice* map = mdmp::FindMap(mapName);
         if (!map) {
@@ -275,6 +328,7 @@ public:
             return;
         }
         joinDone_ = true;
+        joinedMap_ = mapName;
         Latch("entering the multiplayer world");  // before the first step: from here on there is no way back
         const uintptr_t mode = unreal_.Member(objects.world, "AuthorityGameMode");
         // Not the game mode's StartGame: it sets the map itself and so overrides the choice.
@@ -330,6 +384,9 @@ private:
     ULONGLONG worldSince_ = 0;
     bool joinDone_ = false, joinWarned_ = false;
     bool wasInWorld_ = false, left_ = false;  // the multiplayer world has been entered; and left again
+    std::string joinedMap_;                   // the map the game was taken to
+    ULONGLONG inWorldSince_ = 0;
+    uint32_t mapRefused_ = 0;
     ULONGLONG nextReturn_ = 0;
 };
 
@@ -542,6 +599,22 @@ private:
     double lastMeasured_ = 0;
 };
 
+// SHA-256 of the game's exe, which the server may check (it says which build of the game is running, nothing else).
+std::string GameHash() {
+    wchar_t path[32768];
+    const DWORD length = GetModuleFileNameW(nullptr, path, 32768);
+    if (!length || length >= 32768) return {};
+    std::ifstream file(std::filesystem::path(path), std::ios::binary);
+    if (!file) return {};
+    mdmp::crypto::Sha256Ctx hash;
+    std::vector<char> block(1 << 20);
+    while (file.read(block.data(), static_cast<std::streamsize>(block.size())) || file.gcount() > 0)
+        hash.Update(block.data(), static_cast<size_t>(file.gcount()));
+    uint8_t out[32];
+    hash.Final(out);
+    return mdmp::crypto::ToHex(std::string(reinterpret_cast<const char*>(out), sizeof(out)));
+}
+
 void Session() {
     using Type = mdmp::ClientEvent::Type;
     const auto directory = mdmp::ClientDirectory();
@@ -564,6 +637,7 @@ void Session() {
         return;
     }
     mdmp::Client client(directory / "cache");
+    client.SetGameHash(GameHash());
     std::string error;
     if (!client.Connect(host, port, config["name"], &error)) {
         log.Line("cannot connect: " + error);
@@ -607,16 +681,39 @@ void Session() {
         while (client.NextEvent(&e)) {
             switch (e.type) {
             case Type::Welcome: {
-                log.Line("joined '" + e.text + "' as player " + std::to_string(e.id) + ", map " + e.map);
+                log.Line("joined '" + e.text + "' as player " + std::to_string(e.id));
                 std::lock_guard<std::mutex> lock(shared.mutex);
                 shared.welcomed = true;
-                shared.joinWorld = autoJoin;
-                shared.map = e.map;
+                break;
+            }
+            case Type::Policy: {
+                std::vector<std::string> missing;
+                std::string on;
+                for (const auto& feature : e.features) {
+                    on += (on.empty() ? "" : ", ") + feature;
+                    if (!mdmp::IsFeature(feature)) missing.push_back(feature);
+                }
+                log.Line("the server's rules: on: " + (on.empty() ? std::string("nothing of the game") : on));
+                client.AckPolicy(e.number, missing);
+                std::lock_guard<std::mutex> lock(shared.mutex);
+                shared.features = std::set<std::string>(e.features.begin(), e.features.end());
+                shared.featuresChanged = true;
+                break;
+            }
+            case Type::EnterWorld: {
+                if (!autoJoin) {
+                    log.Line("the server asks to enter the world; this client was started with --no-autojoin and does not");
+                    break;
+                }
+                log.Line("the server asks to enter the world: map " + e.place.map + ", entry " + std::to_string(e.number));
+                std::lock_guard<std::mutex> lock(shared.mutex);
+                shared.enterPending = true;
+                shared.enterEpoch = e.number;
+                shared.enterPlace = e.place;
                 break;
             }
             case Type::Rejected: log.Line("rejected: " + e.text); break;
             case Type::Disconnected: log.Line("disconnected " + e.text); break;
-            case Type::Chat: log.Line("chat: " + e.text); break;
             case Type::PlayerJoined: log.Line("player " + std::to_string(e.id) + " joined: " + e.text); break;
             case Type::PlayerLeft: {
                 log.Line("player " + std::to_string(e.id) + " left");
@@ -654,10 +751,13 @@ void Session() {
         }
         {
             bool left = false;
+            uint32_t arrived = 0;
             {
                 std::lock_guard<std::mutex> lock(shared.mutex);
                 left = std::exchange(shared.leftWorld, false);
+                arrived = std::exchange(shared.arrivedEpoch, 0);
             }
+            if (arrived && !client.Closed()) client.Spawned(arrived);
             if (left && !client.Closed()) {
                 log.Line("the player left the multiplayer world: leaving the server");
                 client.Disconnect();
@@ -675,7 +775,7 @@ void Session() {
             game.Windows().HideAll();  // without a server its windows mean nothing
             {
                 std::lock_guard<std::mutex> lock(shared.mutex);
-                shared.joinWorld = false;
+                shared.enterPending = false;
                 shared.serverGone = true;  // the game thread takes the game back to the main menu
                 shared.remotes.clear();
             }
