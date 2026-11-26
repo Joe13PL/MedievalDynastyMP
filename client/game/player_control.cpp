@@ -14,6 +14,9 @@ struct Vector3 {
 struct Rotator {
     float pitch, yaw, roll;
 };
+struct Vector2 {
+    float x, y;
+};
 constexpr uint8_t kMoveNone = 0, kMoveWalking = 1;  // EMovementMode
 constexpr uint64_t kCheckEveryMs = 500;
 // E_EquipmentCategories: the slot in which a new game puts its torch (read in the game on 2026-11-26; 1 to 3 are the
@@ -160,6 +163,21 @@ void PlayerControl::KeepInventoryEmpty(Unreal& unreal, uintptr_t pawn, const Log
         log("player control: the game's inventory was emptied");
     else
         Problem("the inventory is not empty after the game's own ClearInventory_BPI", log);
+}
+
+bool PlayerControl::Project(Unreal& unreal, const PlayerObjects& objects, float x, float y, float z, float* screenX,
+                            float* screenY) {
+    const uintptr_t controller = objects.pawn ? unreal.Member(objects.pawn, "Controller") : 0;
+    if (!controller) return false;
+    const Function description = unreal.Describe(unreal.FindFunction(controller, "ProjectWorldLocationToScreen"));
+    Call call(description);
+    call.Set("WorldLocation", Vector3{x, y, z});
+    call.Set("bPlayerViewportRelative", false);
+    if (!call.Valid() || !unreal.Invoke(controller, call) || !call.Get<bool>("ReturnValue")) return false;
+    const Vector2 at = call.Get<Vector2>("ScreenLocation");
+    *screenX = at.x;
+    *screenY = at.y;
+    return std::isfinite(at.x) && std::isfinite(at.y);
 }
 
 bool PlayerControl::Look(Unreal& unreal, const PlayerObjects& objects, float pitch, float yaw, const Log& log) {

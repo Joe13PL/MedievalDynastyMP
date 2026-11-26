@@ -171,6 +171,8 @@ std::string Unreal::Name(int32_t index) {
     return text;
 }
 
+std::string Unreal::NameAt(uintptr_t address) { return Name(Value<int32_t>(address)); }
+
 std::string Unreal::ObjectName(uintptr_t object) { return object ? Name(Value<int32_t>(object + kObjectName)) : std::string(); }
 std::string Unreal::OuterName(uintptr_t object) { return object ? ObjectName(Pointer(object + kObjectOuter)) : std::string(); }
 std::string Unreal::ClassName(uintptr_t object) { return object ? ObjectName(Pointer(object + kObjectClass)) : std::string(); }

@@ -15,6 +15,8 @@ Nie ma w nich skryptów: o tym, co i kiedy widać, decyduje Lua na serwerze.
 - **F10** to wyjście awaryjne gracza: chowa okna i oddaje sterowanie grze; drugie F10 przywraca. Działa niezależnie od
   skryptów serwera.
 - Gra ukrywa kursor Windows, więc przy oknach modalnych klient **rysuje własny**.
+- Po utracie serwera klient pokazuje **własne** okno (`client/game/own_windows.h`), którego serwer nie wysyła i nie
+  może zastąpić; pojawia się także po wcześniejszym ukryciu okien `F10`.
 - Rozmiar okien zależy od wysokości obrazu: `1dp` to 1 piksel przy 1080 liniach, 2 piksele przy 2160 (podgląd bez gry
   bierze skalowanie z ustawień Windows).
 - Ctrl+C, Ctrl+X i Ctrl+V w polach używają schowka Windows.

@@ -27,6 +27,11 @@ public:
     void RemoveAll(Unreal& unreal, const Log& log);
     void Forget();  // without touching the game
     size_t Count() const { return avatars_.size(); }
+#ifdef MDMP_RESEARCH
+    // A probe for appearance from data (stage M13): from now on avatars are built from the game's villager modules of the
+    // "Male" row of DT_NPCMeshesGen, by number: head, torso, hands, legs, feet, hair. Existing avatars are made again.
+    void TryVillagerLook(Unreal& unreal, const std::vector<int64_t>& numbers, const Log& log);
+#endif
 
 private:
     struct Avatar {
@@ -40,9 +45,16 @@ private:
     bool Spawn(Unreal& unreal, const PlayerObjects& objects, const MoveState& state, Avatar* out, const Log& log);
     uintptr_t SpawnPart(Unreal& unreal, uintptr_t world, uintptr_t sourceComponent, const MoveState& state, uintptr_t* component,
                         const Log& log);
+    // An actor that shows `mesh`, with the mesh's own materials.
+    uintptr_t SpawnMesh(Unreal& unreal, uintptr_t world, uintptr_t mesh, const MoveState& state, uintptr_t* component,
+                        const Log& log);
+    void Follow(Unreal& unreal, uintptr_t actor, uintptr_t component, uintptr_t body, const char* what, const Log& log);
     bool Move(Unreal& unreal, const Avatar& avatar, const MoveState& state);
     void Destroy(Unreal& unreal, Avatar& avatar);
 
+#ifdef MDMP_RESEARCH
+    std::vector<ObjectRef> villager_;  // the probe's meshes: the first carries the others; empty = copy the local player
+#endif
     std::map<uint16_t, Avatar> avatars_;
     std::set<uint16_t> failed_;  // do not try again in this world
     ObjectRef world_;

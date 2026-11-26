@@ -180,8 +180,8 @@ private:
 };
 
 struct Command {
-    enum class Type { Files, Show, Hide, HideAll, Data } type;
-    std::string doc, path, data;
+    enum class Type { Files, Show, Own, Hide, HideAll, Data } type;
+    std::string doc, path, data, rml;
     bool modal = true;
     std::map<std::string, std::filesystem::path> files;
 };
@@ -307,6 +307,7 @@ struct GameUi::Impl {
         return GetCursorInfo(&info) && (info.flags & CURSOR_SHOWING) != 0 && info.hCursor != nullptr;
     };
     std::map<std::string, std::filesystem::path> files;
+    std::map<std::string, std::string> own;  // the client's own windows: path -> RML
     bool filesChanged = false;
     std::unique_ptr<ui::RendererDx12> renderer;
     ComPtr<ID3D12Device> device;
@@ -363,6 +364,10 @@ struct GameUi::Impl {
         setup.log = log;
         setup.platform = &clipboard;
         setup.read = [this](const std::string& path, std::string* bytes) {
+            if (const auto mine = own.find(path); mine != own.end()) {  // before the server's: it cannot stand in for them
+                *bytes = mine->second;
+                return true;
+            }
             const auto found = files.find(path);
             if (found == files.end()) return false;
             std::ifstream in(found->second, std::ios::binary);
@@ -386,6 +391,12 @@ struct GameUi::Impl {
         switch (command.type) {
         case Command::Type::Files: break;  // taken before the renderer starts
         case Command::Type::Show:
+            if (runtime.Show(command.doc, command.path, command.modal, command.data, &error)) Log("windows: showing " + command.doc);
+            else Log("windows: cannot show " + command.doc + ": " + error);
+            break;
+        case Command::Type::Own:
+            own[command.path] = std::move(command.rml);
+            hidden = false;  // F10 was about the server's windows
             if (runtime.Show(command.doc, command.path, command.modal, command.data, &error)) Log("windows: showing " + command.doc);
             else Log("windows: cannot show " + command.doc + ": " + error);
             break;
@@ -440,6 +451,15 @@ void GameUi::Hide(std::string doc) {
     impl_->Put(std::move(command));
 }
 void GameUi::HideAll() { impl_->Put(Command{Command::Type::HideAll}); }
+void GameUi::ShowOwn(std::string doc, std::string path, std::string rml, bool modal, std::string data) {
+    Command command{Command::Type::Own};
+    command.doc = std::move(doc);
+    command.path = std::move(path);
+    command.rml = std::move(rml);
+    command.modal = modal;
+    command.data = std::move(data);
+    impl_->Put(std::move(command));
+}
 void GameUi::SetData(std::string doc, std::string data) {
     Command command{Command::Type::Data};
     command.doc = std::move(doc);
@@ -578,7 +598,7 @@ void GameUi::Paint(const Frame& frame) {
             ui.files = std::move(command.files);
             ui.filesChanged = true;
         }
-        needed = needed || command.type == Command::Type::Show;
+        needed = needed || command.type == Command::Type::Show || command.type == Command::Type::Own;
     }
     if (!needed) return;  // nothing has been shown yet: RmlUi is not started for nothing
     if (!ui.Start(frame)) return;

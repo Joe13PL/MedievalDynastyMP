@@ -35,6 +35,9 @@ public:
     void Show(std::string doc, std::string path, bool modal, std::string data);
     void Hide(std::string doc);
     void HideAll();
+    // A window of the client's own (client/game/own_windows.h) from this RML, not from a file of the server; `path` names
+    // it. Shown even when the player hid the windows with F10.
+    void ShowOwn(std::string doc, std::string path, std::string rml, bool modal = true, std::string data = "{}");
     void SetData(std::string doc, std::string data);
     // what was clicked since the last call, to be sent to the server
     std::vector<ui::Action> TakeActions();

@@ -20,6 +20,7 @@ public:
     bool Remove();
     bool Installed() const { return window_ != nullptr && IsWindow(window_); }
     DWORD ThreadId() const { return thread_; }
+    HWND Window() const { return window_; }
 
 private:
     static LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam);

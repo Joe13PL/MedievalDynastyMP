@@ -10,6 +10,7 @@
 // (client/game/game_thread); RmlUi runs on the thread that shows the frames.
 #include <windows.h>
 
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -26,6 +27,7 @@
 #include "../game/game_thread.h"
 #include "../game/game_ui.h"
 #include "../game/overlay.h"
+#include "../game/own_windows.h"
 #include "../game/player_control.h"
 #include "../game/present_hook.h"
 #include "../game/unreal.h"
@@ -38,6 +40,7 @@ bool g_stayLoaded = false;
 constexpr double kRemoteTimeoutMs = 3000;     // no news for this long: out of sight
 constexpr ULONGLONG kWorldSettleMs = 3000;   // a new world gets this long before we create anything in it
 constexpr ULONGLONG kMenuSettleMs = 3500;    // and the main menu this long before we leave it for the world
+constexpr ULONGLONG kReturnAgainMs = 20000;  // how long the way back to the main menu may take before it is asked for again
 
 class LogFile {
 public:
@@ -71,14 +74,17 @@ struct Shared {
     bool welcomed = false;                    // network -> game: a server has let this session in (stays true)
     bool joinWorld = false;                   // network -> game: take the player into the world
     std::string map;                          // ... on this map
+    bool serverGone = false;                  // network -> game: there is no server any more
+    bool leftWorld = false;                   // game -> network: the multiplayer world was left for the main menu
 };
 
 // The work on the game thread, once per frame.
 class GameSide {
 public:
     GameSide(mdmp::game::Unreal& unreal, mdmp::game::Avatars& avatars, mdmp::game::GameRules& hooks,
-             mdmp::game::PlayerControl& control, bool canSpawn, Shared& shared, LogFile& log)
-        : unreal_(unreal), avatars_(avatars), hooks_(hooks), control_(control), canSpawn_(canSpawn), shared_(shared), log_(log) {}
+             mdmp::game::PlayerControl& control, mdmp::game::GameUi& windows, bool canSpawn, Shared& shared, LogFile& log)
+        : unreal_(unreal), avatars_(avatars), hooks_(hooks), control_(control), windows_(windows), canSpawn_(canSpawn),
+          shared_(shared), log_(log) {}
 
     void Tick() {
         mdmp::game::LocalPlayer player;
@@ -90,10 +96,11 @@ public:
         if (where != lastWhere_) log_.Line("player: " + (lastWhere_ = where));
 
         std::map<uint16_t, mdmp::MoveState> wanted;
-        bool welcomed = false;
+        bool welcomed = false, serverGone = false;
         {
             std::lock_guard<std::mutex> lock(shared_.mutex);
             welcomed = shared_.welcomed;
+            serverGone = shared_.serverGone;
             shared_.local = player;
             shared_.localTime = frameTime;
             shared_.localFresh = true;
@@ -136,8 +143,35 @@ public:
         hooks_.Tick(unreal_, objects.world, logLine);
         CheckProtection();
         ControlPlayer(player, objects, logLine);
-        JoinWorld(player, objects, now);
-        if (canSpawn_ && player.inWorld) avatars_.Update(unreal_, objects, wanted, logLine);
+        LeaveWorld(player, objects, serverGone, now);
+        if (!serverGone) JoinWorld(player, objects, now);
+        if (canSpawn_ && player.inWorld && !left_) avatars_.Update(unreal_, objects, wanted, logLine);
+    }
+
+    // The multiplayer world is never played without its server (docs/roadmap.md, S5): once there is no server, the game's
+    // own way back to the main menu is taken. When the player goes there first (the Esc menu's "Menu główne"), the
+    // network thread is told to leave the server. No other world is played afterwards either: saving stays blocked until
+    // the game is closed, so whatever was played there would be lost.
+    void LeaveWorld(const mdmp::game::LocalPlayer& player, const mdmp::game::PlayerObjects& objects, bool serverGone,
+                    ULONGLONG now) {
+        if (!latched_ || protectionFailed_) return;  // with the protection gone, nothing of the game is set in motion
+        if (player.inWorld && !left_) {
+            wasInWorld_ = true;
+        } else if (wasInWorld_ && !left_ && player.world == "Map_MainMenu") {
+            left_ = true;
+            log_.Line("left the multiplayer world for the main menu");
+            std::lock_guard<std::mutex> lock(shared_.mutex);
+            shared_.leftWorld = true;
+        }
+        if (!player.inWorld || (!serverGone && !left_) || now < nextReturn_) return;
+        nextReturn_ = now + kReturnAgainMs;  // if the game has not left by then, ask again
+        const uintptr_t mode = unreal_.Member(objects.world, "AuthorityGameMode");
+        std::string why;
+        log_.Line(left_ ? "a world was entered after leaving the multiplayer one: back to the main menu"
+                        : "no server: back to the main menu");
+        // what the Esc menu's "Menu główne" calls; the game's intro stays skipped, as set when joining
+        if (!unreal_.CallByName(mode, "ReturnToMainMenu", {0}, &why))
+            log_.Line("the way back to the main menu failed: " + why);
     }
 
     // The character in a multiplayer world: no needs, damage or death of the game's own, an empty inventory, no pause,
@@ -155,13 +189,69 @@ public:
                                   static_cast<float>(a[3]), logLine);
             else if (order.name == "look" && a.size() == 2)
                 control_.Look(unreal_, objects, static_cast<float>(a[0]), static_cast<float>(a[1]), logLine);
+#ifdef MDMP_RESEARCH
+            else if (order.name == "mark" && a.size() == 3) ShowMarker(a);
+            else if (order.name == "npclook" && a.size() == 6) avatars_.TryVillagerLook(unreal_, a, logLine);
+            else if (order.name == "sway" && a.size() == 3) {  // degrees a second at most, pitch, yaw in the middle; 0 stops
+                spinSpeed_ = static_cast<float>(a[0]);
+                spinPitch_ = static_cast<float>(a[1]);
+                spinYaw_ = static_cast<float>(a[2]);
+                spinSince_ = GetTickCount64();
+            }
+#endif
             else if (order.name == "freeze" && a.size() == 1) control_.Freeze(a[0] != 0);
             else if (order.name == "hud" && a.size() == 1) control_.HideHud(a[0] == 0);
             else if (order.name == "sprint" && a.size() == 1) control_.BlockSprint(a[0] == 0);
             else logLine("order " + order.owner + "." + order.name + " is not known");
         }
-        if (latched_ && player.inWorld) control_.Tick(unreal_, objects, logLine);
+        if (latched_ && player.inWorld && !left_) control_.Tick(unreal_, objects, logLine);
+#ifdef MDMP_RESEARCH
+        if (player.inWorld) FollowMarker(objects, logLine);
+#endif
     }
+
+#ifdef MDMP_RESEARCH
+    // "do player.mark x y z": a ring from our own RmlUi on that place, moved every frame by the game's projection (0 0 0
+    // takes it away). With "do player.sway" a screenshot shows how far the ring lags behind the turning view.
+    void ShowMarker(const std::vector<int64_t>& a) {
+        mark_ = {static_cast<float>(a[0]), static_cast<float>(a[1]), static_cast<float>(a[2])};
+        marking_ = a[0] != 0 || a[1] != 0 || a[2] != 0;
+        markLogged_ = false;
+        if (!marking_) return windows_.Hide(kMarkDoc);
+        windows_.ShowOwn(kMarkDoc, "mdmp/mark.rml", R"RML(<rml><head><style>
+.mark { position: absolute; width: 22px; height: 22px; margin-left: -14px; margin-top: -14px; border: 3px #ff2020;
+        border-radius: 14px; }
+.dot { position: absolute; width: 4px; height: 4px; margin-left: -2px; margin-top: -2px; background-color: #ff2020; }
+</style></head><body data-model="server">
+<div class="mark" data-if="on" data-style-left="x + 'px'" data-style-top="y + 'px'"></div>
+<div class="dot" data-if="on" data-style-left="x + 'px'" data-style-top="y + 'px'"></div>
+</body></rml>)RML", false, R"({"on":false,"x":0,"y":0})");
+    }
+    void FollowMarker(const mdmp::game::PlayerObjects& objects, const std::function<void(const std::string&)>& logLine) {
+        if (spinSpeed_ != 0) {
+            constexpr float kEachWay = 15.0f;  // degrees; fastest when it passes the middle
+            const float seconds = static_cast<float>(GetTickCount64() - spinSince_) / 1000.0f;
+            control_.Look(unreal_, objects, spinPitch_, spinYaw_ + kEachWay * std::sin(spinSpeed_ / kEachWay * seconds), logLine);
+        }
+        if (!marking_) return;
+        float x = 0, y = 0;
+        const bool on = control_.Project(unreal_, objects, mark_[0], mark_[1], mark_[2], &x, &y);
+        char data[96];
+        std::snprintf(data, sizeof(data), "{\"on\":%s,\"x\":%.1f,\"y\":%.1f}", on ? "true" : "false", x, y);
+        windows_.SetData(kMarkDoc, data);
+        if (!markLogged_ && ++markFrames_ > 30) {
+            markLogged_ = true;
+            markFrames_ = 0;
+            logLine(std::string("mark on the screen: ") + data);
+        }
+    }
+    static constexpr const char* kMarkDoc = "mdmp:mark";
+    std::array<float, 3> mark_{};
+    bool marking_ = false, markLogged_ = false;
+    int markFrames_ = 0;
+    float spinSpeed_ = 0, spinPitch_ = 0, spinYaw_ = 0;
+    ULONGLONG spinSince_ = 0;
+#endif
 
     // From the main menu straight into a new world, without a click: the calls the game's own start and load menus make.
     // Only with every block in place (a new game must not write a save over the player's own), and only once.
@@ -231,6 +321,7 @@ private:
     mdmp::game::Avatars& avatars_;
     mdmp::game::GameRules& hooks_;
     mdmp::game::PlayerControl& control_;
+    mdmp::game::GameUi& windows_;
     const bool canSpawn_;
     Shared& shared_;
     LogFile& log_;
@@ -238,6 +329,8 @@ private:
     uintptr_t world_ = 0;
     ULONGLONG worldSince_ = 0;
     bool joinDone_ = false, joinWarned_ = false;
+    bool wasInWorld_ = false, left_ = false;  // the multiplayer world has been entered; and left again
+    ULONGLONG nextReturn_ = 0;
 };
 
 // Finds the game's structures, then hands all game access to the game thread. Runs on our thread.
@@ -272,7 +365,7 @@ public:
             canSpawn_ = avatars_.Prepare(unreal_, &why);
             log_.Line(canSpawn_ ? "game functions found: other players will be shown" : "other players cannot be shown: " + why);
         }
-        auto side = std::make_unique<GameSide>(unreal_, avatars_, hooks_, control_, canSpawn_, shared_, log_);
+        auto side = std::make_unique<GameSide>(unreal_, avatars_, hooks_, control_, windows_, canSpawn_, shared_, log_);
         GameSide* raw = side.get();
         side_ = std::move(side);
         // while the server has a modal window up, the mouse and keyboard are the windows'
@@ -303,6 +396,10 @@ public:
     }
 
     bool Latched() const { return side_ && side_->latched_; }
+    // As the game window's close button does. From any thread.
+    void CloseGame() {
+        if (thread_.Installed()) PostMessageW(thread_.Window(), WM_CLOSE, 0, 0);
+    }
     // Empty, or why the saves are not protected any more.
     std::string Failure() const { return side_ && side_->protectionFailed_ ? side_->failure_ : std::string(); }
 
@@ -551,7 +648,20 @@ void Session() {
         // what was clicked in the windows (the values are not logged: they may be a password)
         for (const auto& action : game.Windows().TakeActions()) {
             log.Line("windows: " + action.doc + ": " + action.action);
-            client.UiEvent(action.doc, action.action, action.values);
+            // the client's own window is there only without a server: until then even its name is the server's to use
+            if (!client.Closed()) client.UiEvent(action.doc, action.action, action.values);
+            else if (action.doc == mdmp::game::kDisconnectedDoc && action.action == mdmp::game::kQuitAction) game.CloseGame();
+        }
+        {
+            bool left = false;
+            {
+                std::lock_guard<std::mutex> lock(shared.mutex);
+                left = std::exchange(shared.leftWorld, false);
+            }
+            if (left && !client.Closed()) {
+                log.Line("the player left the multiplayer world: leaving the server");
+                client.Disconnect();
+            }
         }
         if (const std::string failure = game.Failure(); !failureSeen && !failure.empty()) {
             failureSeen = true;
@@ -566,11 +676,17 @@ void Session() {
             {
                 std::lock_guard<std::mutex> lock(shared.mutex);
                 shared.joinWorld = false;
+                shared.serverGone = true;  // the game thread takes the game back to the main menu
                 shared.remotes.clear();
             }
-            if (game.Latched())
+            if (game.Latched()) {
                 log.Line("no server any more. Saving and loading stay blocked until the game is closed; "
                          "restart the game to connect again");
+                // with the save protection gone, the warning about it is the message
+                if (!failureSeen)
+                    game.Windows().ShowOwn(mdmp::game::kDisconnectedDoc, mdmp::game::kDisconnectedPath,
+                                           mdmp::game::kDisconnectedRml);
+            }
         }
         Sleep(1);  // short, so that every game frame finds a request waiting (ENet has set the 1 ms timer)
     }

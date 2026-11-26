@@ -9,6 +9,7 @@
 
 #include "../client/game/game_ui.h"
 #include "../client/game/overlay.h"
+#include "../client/game/own_windows.h"
 #include "../client/game/present_hook.h"
 #include "dx12_screen.h"
 
@@ -195,6 +196,32 @@ void TestInput(Screen& screen, Runner& runner, mdmp::game::Overlay& overlay, mdm
     CHECK(ui.TakeActions().empty());
 }
 
+// The client's own window once there is no server: over the whole frame, even after the player hid the server's windows
+// with F10, and its button is an action. The frames are 1280 x 720 and the game's window 1920 x 1080 inside, so a point
+// of the window is the window's own dp.
+void TestOwnWindow(Screen& screen, Runner& runner, mdmp::game::Overlay& overlay, mdmp::game::GameUi& ui, const std::string& doc) {
+    ui.Show(doc, "welcome/ui/welcome.rml", true, R"({"name":"a","online":1,"clicks":0})");
+    OneFrame(screen, runner, overlay);
+    CHECK(Send(ui, screen.window, WM_SYSKEYDOWN, VK_F10, 1).taken);
+    OneFrame(screen, runner, overlay);
+    ui.HideAll();
+    ui.ShowOwn(mdmp::game::kDisconnectedDoc, mdmp::game::kDisconnectedPath, mdmp::game::kDisconnectedRml);
+    const Picture picture = OneFrame(screen, runner, overlay);
+    CHECK(Logged(std::string("windows: showing ") + mdmp::game::kDisconnectedDoc));
+    const Rgb dark{0x0b, 0x08, 0x06};
+    CHECK(Near(picture.at(5, 5), dark, 4) && Near(picture.at(1270, 710), dark, 4));
+    CHECK(Near(picture.at(640, 213), kBorder, 8));  // the box's top border: 320 dp is 213.3 pixels
+    CHECK(Send(ui, screen.window, WM_KEYDOWN, 'W').taken && Send(ui, screen.window, WM_INPUT).taken);
+    int releases = 0;
+    Click(ui, screen.window, 832, 570, &releases);
+    OneFrame(screen, runner, overlay);
+    const auto actions = ui.TakeActions();
+    CHECK(actions.size() == 1 && actions[0].doc == mdmp::game::kDisconnectedDoc &&
+          actions[0].action == mdmp::game::kQuitAction && actions[0].values.empty());
+    ui.HideAll();
+    CHECK(Near(OneFrame(screen, runner, overlay).at(5, 5), kBlue, 0));
+}
+
 }  // namespace
 
 int main() {
@@ -301,6 +328,7 @@ int main() {
 
     CHECK(ui.TakeActions().empty());
     TestInput(screen, runner, overlay, ui, doc);
+    TestOwnWindow(screen, runner, overlay, ui, doc);
     CHECK(screen.device->GetDeviceRemovedReason() == S_OK);
     overlay.Release();
     overlay.Release();

@@ -411,6 +411,46 @@ po kilku pierwszych liniach o danej blokadzie sumuje je raz na minutę.
 siedlisku królików, choć zwierząt nie ma) i ławice ryb w wodzie. Jak w S1: to wszystko dzieje się w grze gracza i nie
 zatrzyma oszusta; o ekwipunku i świecie będzie decydował serwer (M10, M11).
 
+### S5: powrót do menu, rzut świata na ekran, wygląd (2026-11-26)
+
+**Powrót do menu po utracie serwera** (wbudowany w klienta, [`dllmain.cpp`](../client/dll/dllmain.cpp)): od razu pojawia
+się własne ciemne okno klienta ([`own_windows.h`](../client/game/own_windows.h)) na cały ekran, które zabiera grze mysz
+i klawiaturę, a gra wraca do menu głównego tą samą funkcją, której używa „Menu główne” pod `Esc`
+(`GM.ReturnToMainMenu`). W oknie jest przycisk „Zamknij grę”, bo blokady zapisu trwają do zamknięcia gry. Kto sam
+wybierze „Menu główne”, ten opuszcza serwer i widzi to samo okno. Gdyby potem wszedł do jakiegokolwiek świata, gra od
+razu znów wróci do menu: zapis jest zablokowany, więc rozegrany tam postęp po cichu by przepadł. Gdy zawiedzie sama
+ochrona zapisu, klient niczego w grze nie uruchamia (zostaje ostrzeżenie jak dotąd).
+
+| Próba (kopia zapisów przed każdym uruchomieniem, po zamknięciu wszystkie 11 plików bez zmian) | Wynik |
+|---|---|
+| serwer wyłączony na siłę, gdy gracz stoi w świecie (badawcza i zwykła kompilacja) | rozłączenie po 5–6 s (limit czasu połączenia), okno od razu, menu po kolejnych 2–4 s; gra nie próbowała zapisać, blokady wróciły w menu |
+| „Menu główne” pod `Esc` i potwierdzenie pytania gry | serwer: gracz wyszedł; to samo okno |
+| okno ukryte `F10`, świat załadowany z kodu (kompilacja badawcza) | po 0,7 s w świecie z powrotem w menu |
+| „Zamknij grę” (badawcza i zwykła) | gra zamyka się normalnie, bez awarii |
+
+**Rzut świata na ekran** (`PlayerControl::Project`, funkcja gry `ProjectWorldLocationToScreen`; piksele widoku,
+przy 1920×1080 te same co klatki). Sprawdzony pierścieniem z naszego RmlUi, przesuwanym co klatkę (tak mają działać
+znaczniki z M11; rozkazy `do player.mark` i `sway` w kompilacji badawczej):
+
+- pierścień leży na środku kapelusza (przedmiot w środku i przy dolnej krawędzi ekranu), na sierpie i na trzonku
+  łopaty; punkt za plecami daje „niewidoczny” i pierścień znika;
+- przy obrocie kamery do 60°/s w jedynym pomiarze odjechał o ok. 11 pikseli więcej niż w bezruchu (mniej więcej jedna
+  klatka opóźnienia). Przy szybkim ruchu myszą będzie to więcej: dla nazw nad głowami do przyjęcia albo do
+  poprawienia w M13 przewidywaniem obrotu.
+
+**Niesprawdzone:** inne rozdzielczości, XeFG, kamera pod prawdziwą myszą.
+
+**Wygląd.** Gra opisuje postać liczbami: u gracza `CustomCharacterParams` (ok. 30 numerów: twarz, oczy, fryzura,
+broda, kolory) i kolory skóry oraz włosów, a mieszkańców składa z modułów tabeli `DT_NPCMeshesGen` (głowa, tułów,
+dłonie, nogi, buty, fryzura i inne). Próba (kompilacja badawcza, `do player.npclook`): awatar innego gracza złożony
+z męskich modułów o podanych numerach, doczytanych funkcją gry `LoadAsset_Blocking`, rusza się i wygląda inaczej niż
+lokalna postać; dwa zestawy numerów dały dwie wyraźnie różne postaci (dłonie są w siatce tułowia, osobny moduł dłoni
+nr 0 się nie wczytał). **Zapas do M13 działa już teraz:** awatary kopiują wygląd lokalnego gracza. **Niesprawdzone:**
+kobiety, kolory skóry, włosów i tkanin, nakrycia głowy, twarz z kreatora postaci, ubrania jako przedmioty.
+
+**Poprawka przy okazji:** `Call` przechowuje tylko odwołanie do opisu funkcji; pierwsza wersja rzutu dała mu opis
+tymczasowy i nic nie rzutowała. Taki zapis już się nie skompiluje.
+
 ## Etap 1. Tryb multiplayer w grze (po 0.1 i 0.2)
 
 Wyłączamy:

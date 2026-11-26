@@ -17,7 +17,10 @@
 //                                hud
 //     set stats.Property 1       write a true/false or decimal-number property of one of those, once
 //     do player.order 1 2 ...    an order for the character, once (client/game/player_control.h): teleport x y z yaw,
-//                                look pitch yaw, freeze 0|1, hud 0|1 (0 = hidden), sprint 0|1 (0 = blocked)
+//                                look pitch yaw, freeze 0|1, hud 0|1 (0 = hidden), sprint 0|1 (0 = blocked),
+//                                mark x y z (a ring on that place on the screen; 0 0 0 takes it away),
+//                                sway degreesPerSecond pitch yaw (turns the view 15 degrees each way; 0 stops),
+//                                npclook head torso hands legs feet hair (avatars as villagers built of these)
 // Everything runs on the game thread.
 #pragma once
 #include <atomic>

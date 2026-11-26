@@ -50,6 +50,7 @@ struct Function {
 class Call {
 public:
     explicit Call(const Function& function) : function_(function), data_(function.paramsSize + 16, 0) {}
+    explicit Call(Function&&) = delete;  // only a reference is kept: the description has to outlive the call
     template <class T>
     Call& Set(const char* name, const T& value) {
         if (void* at = Slot(name, sizeof(T))) std::memcpy(at, &value, sizeof(T));
@@ -102,7 +103,7 @@ public:
     // The objects that appeared since the last call (a slot of the object array holds another pointer than then). The first
     // call only remembers what is there. Cheap: it compares pointers, a few milliseconds at most.
     std::vector<uintptr_t> NewObjects();
-    // Every object whose class has this name (not the class default object); one pass over all objects.
+    // Every object whose class has this name (not the class default object), at most 64 of them; one pass over all objects.
     std::vector<uintptr_t> FindInstances(const std::string& className);
     Function Describe(uintptr_t function);
     uintptr_t FindFunction(uintptr_t object, const std::string& name);  // in the object's class and its parents; 0 = none
@@ -133,6 +134,7 @@ public:
     bool Read(uintptr_t address, void* out, size_t size) const;
     // For the few values we set ourselves (client/game/game_rules.cpp). False when the memory cannot be written.
     bool Write(uintptr_t address, const void* data, size_t size) const;
+    std::string NameAt(uintptr_t address);  // the FName stored there
     std::string ObjectName(uintptr_t object);
     std::string OuterName(uintptr_t object);  // of what it belongs to: for a function, its class
     std::string ClassName(uintptr_t object);

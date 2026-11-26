@@ -25,6 +25,10 @@ public:
 
     // Orders. Teleport happens at once (false = refused); the others are kept up by Tick.
     bool Teleport(Unreal& unreal, const PlayerObjects& objects, float x, float y, float z, float yaw, const Log& log);
+    // Where a place in the world is on the screen, in the viewport's pixels, by the game's own projection with the
+    // camera of the frame before. False when it cannot be said, as for a place behind the camera. For markers and name
+    // labels (stages M11 and M13).
+    bool Project(Unreal& unreal, const PlayerObjects& objects, float x, float y, float z, float* screenX, float* screenY);
     // Turns the view (degrees).
     bool Look(Unreal& unreal, const PlayerObjects& objects, float pitch, float yaw, const Log& log);
     void Freeze(bool frozen) { frozen_ = frozen; }

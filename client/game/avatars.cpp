@@ -1,5 +1,7 @@
 #include "avatars.h"
 
+#include <array>
+
 #include <algorithm>
 #include <cmath>
 
@@ -132,9 +134,8 @@ void Avatars::Animate(Unreal& unreal, Avatar& avatar, const MoveState& state) {
     }
 }
 
-uintptr_t Avatars::SpawnPart(Unreal& unreal, uintptr_t world, uintptr_t sourceComponent, const MoveState& state, uintptr_t* component,
+uintptr_t Avatars::SpawnMesh(Unreal& unreal, uintptr_t world, uintptr_t mesh, const MoveState& state, uintptr_t* component,
                              const Log& log) {
-    const uintptr_t mesh = unreal.Member(sourceComponent, "SkeletalMesh");
     if (!mesh) return 0;
     const Transform where = MakeTransform(state.x, state.y, state.z + meshZ_, state.yaw + meshYaw_);
 
@@ -168,7 +169,13 @@ uintptr_t Avatars::SpawnPart(Unreal& unreal, uintptr_t world, uintptr_t sourceCo
     Call setMesh(setMesh_);
     setMesh.Set("NewMesh", mesh).Set("bReinitPose", true);
     if (!unreal.Invoke(*component, setMesh)) log("spawn: SetSkeletalMesh failed");
+    return actor;
+}
 
+uintptr_t Avatars::SpawnPart(Unreal& unreal, uintptr_t world, uintptr_t sourceComponent, const MoveState& state, uintptr_t* component,
+                             const Log& log) {
+    const uintptr_t actor = SpawnMesh(unreal, world, unreal.Member(sourceComponent, "SkeletalMesh"), state, component, log);
+    if (!actor || !*component) return actor;
     // the local player's own material instances (skin, cloth colours)
     Call count(numMaterials_);
     if (unreal.Invoke(sourceComponent, count)) {
@@ -203,6 +210,27 @@ bool Avatars::Spawn(Unreal& unreal, const PlayerObjects& objects, const MoveStat
         meshYaw_ = turn.yaw;
     }
 
+#ifdef MDMP_RESEARCH
+    if (!villager_.empty()) {
+        uintptr_t carrier = 0;
+        for (const ObjectRef& mesh : villager_) {
+            if (!unreal.Alive(mesh)) continue;
+            uintptr_t component = 0;
+            const uintptr_t actor = SpawnMesh(unreal, objects.world, mesh.object, state, &component, log);
+            if (!actor) continue;
+            out->parts.push_back(unreal.Reference(actor));
+            if (!carrier) {
+                carrier = component;
+                out->body = unreal.Reference(component);
+                if (!animationsLoaded_) LoadAnimations(unreal, mesh.object, log);
+            } else if (component) {
+                Follow(unreal, actor, component, carrier, "a villager module", log);
+            }
+        }
+        log("spawned a villager avatar with " + std::to_string(out->parts.size()) + " module(s)");
+        return carrier && unreal.CallsEnabled();
+    }
+#endif
     uintptr_t bodyComponent = 0;
     const uintptr_t first = SpawnPart(unreal, objects.world, body, state, &bodyComponent, log);
     if (!first) return false;
@@ -219,18 +247,74 @@ bool Avatars::Spawn(Unreal& unreal, const PlayerObjects& objects, const MoveStat
         if (!actor) continue;
         out->parts.push_back(unreal.Reference(actor));
         if (!component) continue;
-        Call attach(attach_);
-        attach.Set("Parent", bodyComponent).Set("SocketName", uint64_t{0}).Set("LocationRule", kSnapToTarget)
-            .Set("RotationRule", kSnapToTarget).Set("ScaleRule", kSnapToTarget).Set("bWeldSimulatedBodies", false);
-        if (!unreal.Invoke(actor, attach)) log(std::string("spawn: cannot attach ") + kParts[i]);
-        Call pose(setMasterPose_);
-        pose.Set("NewMasterBoneComponent", bodyComponent).Set("bForceUpdate", true);
-        unreal.Invoke(component, pose);
+        Follow(unreal, actor, component, bodyComponent, kParts[i], log);
         names += std::string(", ") + kParts[i];
     }
     log("spawned an avatar with " + std::to_string(out->parts.size()) + " part(s): " + names);
     return unreal.CallsEnabled();
 }
+
+// A part goes where the carrier goes and moves as it does.
+void Avatars::Follow(Unreal& unreal, uintptr_t actor, uintptr_t component, uintptr_t body, const char* what, const Log& log) {
+    Call attach(attach_);
+    attach.Set("Parent", body).Set("SocketName", uint64_t{0}).Set("LocationRule", kSnapToTarget)
+        .Set("RotationRule", kSnapToTarget).Set("ScaleRule", kSnapToTarget).Set("bWeldSimulatedBodies", false);
+    if (!unreal.Invoke(actor, attach)) log(std::string("spawn: cannot attach ") + what);
+    Call pose(setMasterPose_);
+    pose.Set("NewMasterBoneComponent", body).Set("bForceUpdate", true);
+    unreal.Invoke(component, pose);
+}
+
+#ifdef MDMP_RESEARCH
+void Avatars::TryVillagerLook(Unreal& unreal, const std::vector<int64_t>& numbers, const Log& log) {
+    villager_.clear();
+    RemoveAll(unreal, log);
+    const auto found = unreal.FindObjects({{"Default__KismetSystemLibrary", "/Script/Engine"},
+                                           {"LoadAsset_Blocking", "KismetSystemLibrary"},
+                                           {"DT_NPCMeshesGen", "/Game/Blueprints/DataTables/DT_NPCMeshesGen"}});
+    const Function load = unreal.Describe(found[1]);
+    const uintptr_t table = found[2];
+    if (!table || !found[0] || !load.object || numbers.size() != 6) {
+        log("villager look: the table, the loading function or six numbers are missing");
+        return;
+    }
+    // UDataTable::RowMap (TMap<FName, uint8*>) at 0x30: entries of 24 bytes, the name and the row's data
+    uintptr_t rows = 0, row = 0;
+    int32_t count = 0;
+    unreal.Read(table + 0x30, &rows, sizeof(rows));
+    unreal.Read(table + 0x38, &count, sizeof(count));
+    for (int32_t i = 0; i < count && i < 100 && !row; i++)
+        if (unreal.NameAt(rows + 24 * i) == "Male") unreal.Read(rows + 24 * i + 8, &row, sizeof(row));
+    // FST_NPCMeshesGen: arrays at these offsets; head and hair are soft pointers (0x28 bytes), the others entries of
+    // 0xE0 bytes whose soft pointer is at 0x20
+    struct Module {
+        const char* name;
+        uint32_t array, stride, soft;
+    };
+    constexpr Module kModules[] = {{"head", 0x00, 0x28, 0},    {"torso", 0x10, 0xE0, 0x20}, {"hands", 0x20, 0xE0, 0x20},
+                                   {"legs", 0x30, 0xE0, 0x20}, {"feet", 0x40, 0xE0, 0x20},  {"hair", 0x70, 0x28, 0}};
+    std::string picked;
+    for (size_t m = 0; row && m < std::size(kModules); m++) {
+        uintptr_t entries = 0;
+        int32_t size = 0;
+        unreal.Read(row + kModules[m].array, &entries, sizeof(entries));
+        unreal.Read(row + kModules[m].array + 8, &size, sizeof(size));
+        if (numbers[m] < 0 || numbers[m] >= size) continue;
+        std::array<uint8_t, 0x28> soft{};  // TSoftObjectPtr, handed to the game as it is in its table
+        if (!unreal.Read(entries + kModules[m].stride * static_cast<uint32_t>(numbers[m]) + kModules[m].soft, soft.data(),
+                         soft.size()))
+            continue;
+        Call call(load);
+        call.Set("Asset", soft);
+        if (!call.Valid() || !unreal.Invoke(found[0], call)) continue;
+        const uintptr_t mesh = call.Get<uintptr_t>("ReturnValue");
+        if (!mesh || unreal.ClassName(mesh) != "SkeletalMesh") continue;
+        villager_.push_back(unreal.Reference(mesh));
+        picked += std::string(picked.empty() ? "" : ", ") + kModules[m].name + " " + unreal.ObjectName(mesh);
+    }
+    log("villager look: " + (picked.empty() ? std::string("nothing loaded") : picked));
+}
+#endif
 
 bool Avatars::Move(Unreal& unreal, const Avatar& avatar, const MoveState& state) {
     if (avatar.parts.empty() || !unreal.Alive(avatar.parts[0])) return false;
