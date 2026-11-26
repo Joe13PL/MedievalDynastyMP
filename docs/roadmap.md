@@ -325,8 +325,23 @@ wysyłało narzędzie do sterowania komputerem, nie człowiek):
 - **2 godziny 26 minut** ciągłego rysowania okna (523 246 klatek) bez błędu. Postać wtedy stała, a build nie miał
   jeszcze własnego kursora i schowka.
 
-**Niesprawdzone:** włączone generowanie klatek XeFG, zmiana rozdzielczości w ustawieniach gry, HDR, **kamera przy
-prawdziwej myszy** (czy stoi przy otwartym oknie i wraca po zamknięciu: narzędzie przesuwa kursor, ale raczej nie
+**Próba z XeFG i inną rozdzielczością** (ustawienia zmieniane w menu gry, za zgodą; po próbie zapisy i pliki
+ustawień przywrócone do stanu sprzed niej):
+
+- XeSS z generowaniem klatek 2x (gra sama przechodzi wtedy na „pełnoekranowy w oknie”). Klatki zaczął wyświetlać drugi
+  wątek, kolejka została ta sama. W minutę 3600 wyświetlonych klatek i okno na 3600; kliknięcie działa. Że
+  generowanie rzeczywiście działało, potwierdza log gry (przy wyłączaniu: `Is XeFG enabled with API: true`). Samych
+  klatek pośrednich nie liczyliśmy.
+- „W oknie” 1600×900: bufory 1600×900, okno przeskalowane, kliknięcie trafia. (W trybie „pełnoekranowy w oknie” sama
+  zmiana rozdzielczości zostawia bufory 1920×1080.)
+- **30 minut** z oknem na ekranie, XeFG włączonym, w oknie 1600×900, z 12 minimalizacjami: około 105 tysięcy klatek
+  z oknem, bez błędów. Pamięć gry: 6911 MB na początku, 7032 po 10 minutach, 7040 od 20. do 30. minuty; uchwyty bez
+  przyrostu.
+- Wyłączenie XeFG i powrót na pełny ekran 1920×1080 przy działającym kliencie: w minutę 3599 klatek i okno na 3599.
+
+Kryterium etapu z planu (30 minut, rozdzielczość, Alt-Tab, XeFG włączone i wyłączone, bez awarii) jest spełnione.
+
+**Niesprawdzone:** HDR, zmiana rozdzielczości w trybie pełnoekranowym, **kamera przy prawdziwej myszy** (czy stoi przy otwartym oknie i wraca po zamknięciu: narzędzie przesuwa kursor, ale raczej nie
 wysyła surowych danych, którymi gra obraca kamerę; test bez gry sprawdza tylko, że klient je zatrzymuje), pad, okno logowania w grze, inne karty graficzne, nakładki innych programów. Próby 30 minut
 z używaniem okien na ostatecznej wersji nie było.
 

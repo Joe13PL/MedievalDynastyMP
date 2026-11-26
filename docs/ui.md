@@ -1,8 +1,8 @@
 # Okna serwera (RmlUi)
 
 **Stan:** okna rysują się **w grze** i reagują na mysz i klawiaturę, działają też w programie podglądu
-`mdmp_ui_preview` i w testach. W grze sprawdzone na jednym komputerze z wyłączonym generowaniem klatek XeFG
-([co sprawdzono](roadmap.md#s3b-okna-w-grze-2026-11-26)).
+`mdmp_ui_preview` i w testach. W grze sprawdzone na jednym komputerze, z generowaniem klatek XeFG włączonym
+i wyłączonym ([co sprawdzono, a czego nie](roadmap.md#s3b-okna-w-grze-2026-11-26)).
 
 Okna to dokumenty [RmlUi 6.3](https://mikke89.github.io/RmlUiDoc/) (`.rml` z arkuszami `.rcss`, podobne do HTML i CSS).
 Nie ma w nich skryptów: o tym, co i kiedy widać, decyduje Lua na serwerze.
