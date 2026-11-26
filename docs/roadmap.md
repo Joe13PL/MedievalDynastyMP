@@ -378,6 +378,39 @@ osobny widżet i nadal się pokazują, a czas świata (w próbie zapadła noc) l
 utonięcie i śmierć ze starości (liczymy na tę samą ochronę zdrowia), zamrożenie w powietrzu, teleport w teren lub
 pod ziemię.
 
+### S2: blokady świata gry (2026-11-26)
+
+W świecie multiplayera nie ma ekwipunku gry, podnoszenia, pauzy, NPC, zwierząt, zadań ani cheatów gry. Blokady są
+wbudowane ([`game_rules.cpp`](../client/game/game_rules.cpp)) i wszystkie nakładają się już w menu głównym (35 z 35),
+więc **klient nie wchodzi do świata, dopóki którejś brakuje**, na przykład po aktualizacji gry. Pauzę i ekwipunek
+obsługuje [`player_control`](../client/game/player_control.cpp).
+
+**Sprawdzone w grze** (przed każdym uruchomieniem kopia zapisów, po zamknięciu wszystkie 11 plików bez zmian;
+„kompilacja badawcza” = rozkazy i wywołania z `hooks.cfg`):
+
+| Co | Jak | Sprawdzenie |
+|---|---|---|
+| ekwipunek, mapa, umiejętności, dziennik | zablokowane `PC_Player.EventToggleInventory` (wszystkie wejścia do księgi) | klawisze I, Tab, M i J: zatrzymane, nic się nie otwiera |
+| pusty ekwipunek | `ClearArmorSlot(8)` (pochodnia) i `ClearInventory_BPI(tylko lista)`, pilnowane co pół sekundy | 9 pozycji nowej gry → 0, szybkie sloty puste, `F`: „Nie masz przypisanej pochodni” |
+| ubranie zostaje | sloty butów, spodni i koszuli bez zmian | bot widziany w koszuli i spodniach (czy ma buty, w ciemnym lesie nie widać) |
+| podnoszenie (i każda interakcja pod `E`) | `PressedInput_InteractAction`, dodatkowo `PickUpItem` | nad kapeluszem napis „Weź”; `E` dwa razy zatrzymany, kapelusz leży. `PickUpItem` żadna próba nie wywołała |
+| pauza | gra pauzuje funkcją silnika, której nie da się zablokować w skryptach; klient zdejmuje pauzę w następnej klatce (`SetGamePaused`) | gra zapauzowała się 3 razy (m.in. po otwarciu menu pod `Esc`): pauza zdjęta za każdym razem, menu działa dalej |
+| NPC | `BP_NPC_Manager.SpawnNPC` | bez blokady 145 postaci, z blokadą żadnej (ok. 150 zatrzymanych wywołań) |
+| zwierzęta dzikie i gospodarskie | `SpawnAnimals`, `SpawnAnimalsOnDemand`, `SpawnHusbandryAnimal` | żadnego (bez ostatniej blokady 62 gospodarskie); także po przejściu na teren królików |
+| zadania i ich powiadomienia | `StartQuest`, `CreateQuestNotification_BPI` | 0 przyjętych zadań i 0 celów; **same te funkcje nie zostały wywołane** w żadnej próbie z blokadami |
+| samouczki | `TryToCreateHUDTutorial_BPI` | wywołana (kompilacja badawcza): zatrzymana |
+| cheaty | gra włącza je tylko w trybie debugowania; zablokowane `IsCheatVersion`, `ExecuteCheat`, `ToggleCM`, `CheatMenu` | `IsCheatVersion` gra wywołała sama: zatrzymane; `ToggleCM` i `CheatMenu` wywołane (badawcza): zatrzymane. Klawiszy numerycznych narzędzie nie umie nacisnąć, a ich obsługa wywołana z kodu kończy się przed `ExecuteCheat` |
+
+**Poprawki z prób:** pełne `ClearInventory` rozbierało postać, a że inni gracze są rysowani z kopii siatek lokalnej
+postaci, widać ich było w bieliźnie; dlatego czyszczona jest tylko lista i slot pochodni (sama lista zostawiała
+pochodnię pod `F`). Gra bez końca ponawia tworzenie dzikich zwierząt (ok. 60 wywołań na sekundę), więc dziennik klienta
+po kilku pierwszych liniach o danej blokadzie sumuje je raz na minutę.
+
+**Poza zakresem S2, nadal działa:** menu tworzenia pod `Q` (budowanie; do katalogu funkcji w M5), tryb inspektora,
+„Odblokuj postać” i „Menu główne” w menu pod `Esc` (bezpieczny powrót: S5), powiadomienia o odkryciach (np. o
+siedlisku królików, choć zwierząt nie ma) i ławice ryb w wodzie. Jak w S1: to wszystko dzieje się w grze gracza i nie
+zatrzyma oszusta; o ekwipunku i świecie będzie decydował serwer (M10, M11).
+
 ## Etap 1. Tryb multiplayer w grze (po 0.1 i 0.2)
 
 Wyłączamy:

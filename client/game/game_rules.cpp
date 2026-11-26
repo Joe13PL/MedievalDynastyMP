@@ -35,7 +35,10 @@ block UI_GameMenu_C.load
 block UI_GameMenu_C.HostGameFromSave
 block UI_LoadMenu_C.ConfirmSelection
 )";
-// The rest of what multiplayer changes: no intros, no cheats, no photo mode or world settings, no buttons for any of it.
+// The rest of what multiplayer changes (docs/roadmap.md, stages 1 and S2): no intros, no inventory, no picking up, no
+// NPCs, animals, quests or tutorials of the game's own, no cheats, no photo mode or world settings, no buttons for them.
+// Every function here is loaded in the main menu, so the client joins only with all of them blocked (Complete()). The
+// pause has no function to block: client/game/player_control.h takes it back.
 constexpr const char* kSessionRules = R"(
 skip GM_MedievalDynasty_C.CreateValleyIntro SkipIntroToChange
 skip GI_MedievalDynasty_C.CreateOxbowIntro SkipOxbowIntro
@@ -44,6 +47,28 @@ block GI_MedievalDynasty_C.StartTutorialVideo
 block UI_GameMenu_C.CheatMenuByGameMenu
 block UI_GameMenu_C.PhotoMode
 block UI_GameMenu_C.CustomizeGameSettings
+# the inventory, and with it the whole book (map, skills, journal): every way in goes through this
+block PC_Player_C.EventToggleInventory
+# the interaction key: picking up, gathering, doors, containers, workbenches
+block BP_PlayerCharacter_C.PressedInput_InteractAction
+block BP_MasterItem_C.PickUpItem
+# no villagers, bandits or traders: every one of them is made here
+block BP_NPC_Manager_C.SpawnNPC
+# no wild or farm animals
+block BP_SpawnPointWildAnimal_C.SpawnAnimals
+block BP_SpawnPointWildAnimal_C.SpawnAnimalsOnDemand
+block BP_AnimalsManager_C.SpawnHusbandryAnimal
+# no quests, their notes or tutorials
+block BP_QuestManager_C.StartQuest
+block PC_Player_C.CreateQuestNotification_BPI
+block BP_PlayerCharacter_C.CreateQuestNotification_BPI
+block PC_Player_C.TryToCreateHUDTutorial_BPI
+block BP_PlayerCharacter_C.TryToCreateHUDTutorial_BPI
+# cheats: the game allows them only in its debug mode; these are its gates and its cheat menu
+block GI_MedievalDynasty_C.IsCheatVersion
+block PC_Player_C.ExecuteCheat
+block PC_Player_C.ToggleCM
+block PC_Player_C.CheatMenu
 hide UI_GameMenu_C.btn_QuickSave
 hide UI_GameMenu_C.btn_Save
 hide UI_GameMenu_C.btn_Load
@@ -67,6 +92,7 @@ uintptr_t ResearchTarget(Unreal& unreal, uintptr_t world, const std::string& nam
     if (!unreal.ReadLocalPlayer(&player, &objects) || !player.inWorld) return 0;
     if (name == "pawn") return objects.pawn;
     if (name == "stats") return unreal.Member(objects.pawn, "BP_CharacterStatsComponent");
+    if (name == "inventory") return unreal.Member(objects.pawn, "InventoryComponent");
     const uintptr_t controller = unreal.Member(objects.pawn, "Controller");
     if (name == "controller") return controller;
     if (name == "state") return unreal.Member(controller, "PlayerState");

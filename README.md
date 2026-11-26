@@ -32,6 +32,7 @@ Wbudowany co-op gry **nie jest używany**.
 | Automatyczne wejście do świata po połączeniu | działa: nowa gra na mapie z `server.cfg` (Valley i Oxbow sprawdzone, Backwood nie), bez filmów z logo i intro (`--no-autojoin` wyłącza) |
 | Okna RmlUi w DirectX 12, **poza grą** | działają w programie podglądu `mdmp_ui_preview` (także jako gracz prawdziwego serwera) i w testach: dane z serwera, kliknięcia i formularze, polskie znaki, zmiana rozmiaru ([opis](docs/ui.md)) |
 | Postać w świecie multiplayera | lokalne potrzeby, obrażenia i śmierć wyłączone, HUD gry ukryty (30 minut bez głodu); teleport, zamrożenie i blokada sprintu działają, ale rozkazy z serwera przyjdą w M5 ([opis](docs/roadmap.md#s1-postać-bez-lokalnej-symulacji-2026-11-26)) |
+| Świat gry w multiplayerze | bez ekwipunku, mapy i dziennika gry, bez podnoszenia i interakcji, pauzy, NPC, zwierząt, zadań, samouczków i cheatów; część blokad sprawdzona tylko przez wywołanie z kodu lub po skutku ([tabela](docs/roadmap.md#s2-blokady-świata-gry-2026-11-26)) |
 | Okna serwera **w grze** | rysują się przy 60 klatkach, mysz i klawiatura (także polskie znaki i wklejanie), F10 chowa okna; sprawdzone na jednym komputerze, z generowaniem klatek XeFG włączonym i wyłączonym, po zmianie rozdzielczości i przez 30 minut ([opis](docs/ui.md#w-grze)) |
 | Synchronizacja animacji, walki, ekwipunku, świata | brak |
 
@@ -131,7 +132,7 @@ uruchomić grę od nowa. Jeśli blokady zapisu nie da się utrzymać, klient roz
 pokazuje okno z ostrzeżeniem.
 
 Do badań służy osobna kompilacja `tools\build.bat research`: czyta plik `hooks.cfg` obok DLL (`watch`, `block`,
-`hide`, `invoke`, `call`; opis w [`game_rules.h`](client/game/game_rules.h)). **Nie dawaj jej graczom.**
+`hide`, `invoke`, `call`, `set`, `do`; opis w [`game_rules.h`](client/game/game_rules.h)). **Nie dawaj jej graczom.**
 
 DLL można wyładować bez zamykania gry zdarzeniem `Local\MDMP_Unload_<pid>`, tylko zanim gra wejdzie do świata.
 

@@ -140,7 +140,8 @@ public:
         if (canSpawn_ && player.inWorld) avatars_.Update(unreal_, objects, wanted, logLine);
     }
 
-    // The character in a multiplayer world: no needs, damage or death of the game's own, and no HUD of the game.
+    // The character in a multiplayer world: no needs, damage or death of the game's own, an empty inventory, no pause,
+    // and no HUD of the game.
     void ControlPlayer(const mdmp::game::LocalPlayer& player, const mdmp::game::PlayerObjects& objects,
                        const std::function<void(const std::string&)>& logLine) {
         for (const mdmp::game::Rule& order : hooks_.TakeOrders()) {  // research builds only: there are none otherwise
@@ -152,6 +153,8 @@ public:
             if (order.name == "teleport" && a.size() == 4)
                 control_.Teleport(unreal_, objects, static_cast<float>(a[0]), static_cast<float>(a[1]), static_cast<float>(a[2]),
                                   static_cast<float>(a[3]), logLine);
+            else if (order.name == "look" && a.size() == 2)
+                control_.Look(unreal_, objects, static_cast<float>(a[0]), static_cast<float>(a[1]), logLine);
             else if (order.name == "freeze" && a.size() == 1) control_.Freeze(a[0] != 0);
             else if (order.name == "hud" && a.size() == 1) control_.HideHud(a[0] == 0);
             else if (order.name == "sprint" && a.size() == 1) control_.BlockSprint(a[0] == 0);

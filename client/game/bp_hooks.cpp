@@ -34,7 +34,9 @@ struct Slot {
     std::atomic<const std::atomic<bool>*> when{nullptr};  // block only while this says so
     std::atomic<bool> collect{false};
     std::atomic<uint64_t> calls{0};
-    uint64_t reported = 0;
+    uint64_t reported = 0;  // calls already in the log
+    int lines = 0;          // lines written about them
+    uint64_t lineAt = 0;    // ... and when the last one was
     ObjectRef function;
     int32_t length = 0;
     std::string label;
@@ -42,6 +44,8 @@ struct Slot {
 };
 
 std::array<Slot, kMaxPatches> g_slots;
+constexpr int kLinesAtOnce = 5;
+constexpr uint64_t kSumUpEveryMs = 60000;
 std::mutex g_collectedMutex;
 std::vector<std::pair<uintptr_t, size_t>> g_collected;  // (object, slot)
 constexpr size_t kMaxCollected = 64;
@@ -268,6 +272,7 @@ bool BlueprintHooks::Patch(Unreal& unreal, uintptr_t function, Mode mode, const 
         slot.collect = mode == Mode::Collect || mode == Mode::BlockAndCollect;
         slot.calls = 0;
         slot.reported = 0;
+        slot.lines = 0;
         slot.function = unreal.Reference(function);
         slot.length = script.num;
         slot.label = label;
@@ -361,6 +366,11 @@ void BlueprintHooks::Report(const Log& log) {
         if (!slot.script || (slot.collect && !slot.block) || slot.label == "self-test") continue;
         const uint64_t calls = slot.calls;
         if (calls == slot.reported) continue;
+        // the first few at once; the game calls some blocked functions for as long as it runs, so later ones are summed up
+        const uint64_t now = GetTickCount64();
+        if (slot.lines >= kLinesAtOnce && now - slot.lineAt < kSumUpEveryMs) continue;
+        slot.lines++;
+        slot.lineAt = now;
         log(std::string(slot.block ? "BLOCKED " : "called ") + slot.label + ": " + std::to_string(calls - slot.reported) + " time(s), " +
             std::to_string(calls) + " in all");
         slot.reported = calls;

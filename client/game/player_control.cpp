@@ -16,6 +16,9 @@ struct Rotator {
 };
 constexpr uint8_t kMoveNone = 0, kMoveWalking = 1;  // EMovementMode
 constexpr uint64_t kCheckEveryMs = 500;
+// E_EquipmentCategories: the slot in which a new game puts its torch (read in the game on 2026-11-26; 1 to 3 are the
+// shoes, trousers and shirt).
+constexpr uint8_t kTorchSlot = 8;
 // AMD_PlayerState's own switches, as the game's custom game settings use them. Tried in the game on 2026-11-26: food
 // and water stop falling, and a blow that kills without them takes nothing with bUnlimitedHP.
 constexpr const char* kSwitches[] = {"bUnlimitedHP", "bUnlimitedFood", "bUnlimitedWater"};
@@ -104,8 +107,71 @@ void PlayerControl::KeepFrozen(Unreal& unreal, uintptr_t pawn, uintptr_t control
     }
 }
 
+// The game pauses in single player: its menu under Esc does, and a few of its windows. Here the others play on, so a pause
+// is taken back in the next frame, by the engine's own SetGamePaused (the function the game pauses with). The engine
+// keeps who paused in the world's settings.
+void PlayerControl::KeepRunning(Unreal& unreal, uintptr_t world, const Log& log) {
+    const uintptr_t settings = unreal.Member(unreal.Member(world, "PersistentLevel"), "WorldSettings");
+    if (!settings || !unreal.Member(settings, "PauserPlayerState")) return;
+    if (!unreal.Alive(gameplayStatics_)) {
+        const auto found = unreal.FindObjects({{"Default__GameplayStatics", "/Script/Engine"}});
+        if (!found[0]) {
+            Problem("the game is paused and the engine's SetGamePaused was not found", log);
+            return;
+        }
+        gameplayStatics_ = unreal.Reference(found[0]);
+    }
+    if (!CallOn(unreal, gameplayStatics_.object, "SetGamePaused", [world](Call& call) {
+            call.Set("WorldContextObject", world);
+            call.Set("bPaused", false);
+        }, log))
+        return;
+    if (unreal.Member(settings, "PauserPlayerState")) {
+        Problem("the game stays paused although it was told to go on", log);
+        return;
+    }
+    unpaused_++;
+    const uint64_t now = GetTickCount64();
+    if (now >= nextUnpauseLog_) {
+        nextUnpauseLog_ = now + 10000;
+        log("player control: the game paused itself; it goes on (" + std::to_string(unpaused_) + " time(s))");
+        unpaused_ = 0;
+    }
+}
+
+// What the character carries will be the server's (stage M10). Until then, nothing: what a new game gives, and anything
+// that gets in later, is taken out by the game's own function. Only the list of items is emptied: the game's
+// ClearInventory also took the clothes off the character, and other players are drawn with copies of its meshes
+// (client/game/avatars.h). This way the IsEmpty flag stays false, so the list itself is looked at. The torch is worn like
+// the clothes and would still come out with its key, so its slot is cleared first.
+void PlayerControl::KeepInventoryEmpty(Unreal& unreal, uintptr_t pawn, const Log& log) {
+    const uintptr_t inventory = unreal.Member(pawn, "InventoryComponent");
+    const int32_t at = inventory ? unreal.PropertyOffset(inventory, "Inventory_New") : -1;
+    // a TMap begins with the array of its entries: a pointer, then their number (0 once the map has been cleared)
+    int32_t entries = 0;
+    if (at < 0 || !unreal.Read(inventory + at + sizeof(uintptr_t), &entries, sizeof(entries))) {
+        Problem("the character has no inventory to keep empty", log);
+        return;
+    }
+    if (entries == 0) return;
+    CallOn(unreal, inventory, "ClearArmorSlot", [](Call& call) { call.Set("ArmorSlot", kTorchSlot); }, log);
+    if (!CallOn(unreal, inventory, "ClearInventory_BPI", [](Call& call) { call.Set("JustClearInventoryMap", true); }, log)) return;
+    if (unreal.Read(inventory + at + sizeof(uintptr_t), &entries, sizeof(entries)) && entries == 0)
+        log("player control: the game's inventory was emptied");
+    else
+        Problem("the inventory is not empty after the game's own ClearInventory_BPI", log);
+}
+
+bool PlayerControl::Look(Unreal& unreal, const PlayerObjects& objects, float pitch, float yaw, const Log& log) {
+    const uintptr_t controller = objects.pawn ? unreal.Member(objects.pawn, "Controller") : 0;
+    return controller && std::isfinite(pitch) && std::isfinite(yaw) &&
+           CallOn(unreal, controller, "SetControlRotation", [pitch, yaw](Call& c) { c.Set("NewRotation", Rotator{pitch, yaw, 0}); },
+                  log);
+}
+
 void PlayerControl::Tick(Unreal& unreal, const PlayerObjects& objects, const Log& log) {
     if (!objects.pawn || !unreal.CallsEnabled()) return;
+    KeepRunning(unreal, objects.world, log);  // every frame: a pause stops everything the others see
     const uintptr_t controller = unreal.Member(objects.pawn, "Controller");
     if (!controller) return;
     if (frozen_ || frozenPawn_.object) KeepFrozen(unreal, objects.pawn, controller, log);  // every frame while it matters
@@ -121,6 +187,7 @@ void PlayerControl::Tick(Unreal& unreal, const PlayerObjects& objects, const Log
     if (now < nextCheck_) return;
     nextCheck_ = now + kCheckEveryMs;
     if (const uintptr_t state = unreal.Member(controller, "PlayerState")) KeepSimulationOff(unreal, state, log);
+    KeepInventoryEmpty(unreal, objects.pawn, log);
     if (const uintptr_t hud = unreal.Member(controller, "UI_PlayerHUDReference")) KeepHud(unreal, hud, log);
 }
 
@@ -134,9 +201,7 @@ bool PlayerControl::Teleport(Unreal& unreal, const PlayerObjects& objects, float
         log("player control: the teleport was refused (is the place inside something?)");
         return false;
     }
-    // the camera looks the way the character now faces
-    if (const uintptr_t controller = unreal.Member(objects.pawn, "Controller"))
-        CallOn(unreal, controller, "SetControlRotation", [yaw](Call& c) { c.Set("NewRotation", Rotator{0, yaw, 0}); }, log);
+    Look(unreal, objects, 0, yaw, log);  // the camera looks the way the character now faces
     char text[128];
     std::snprintf(text, sizeof(text), "player control: teleported to %.0f %.0f %.0f", x, y, z);
     log(text);

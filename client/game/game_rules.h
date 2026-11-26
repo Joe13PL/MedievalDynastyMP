@@ -13,10 +13,11 @@
 //                                intro, never start it and take the game's own "skip" way on
 //     invoke Class.Function      call it once on the game mode, with empty parameters, ONLY while it is blocked
 //     call gi.Function 1 2 ...   call it once with whole numbers on: gi = the game instance, gm = the game mode, pawn = the
-//                                player's character, stats = its needs, controller, state = the player state, hud
+//                                player's character, stats = its needs, inventory, controller, state = the player state,
+//                                hud
 //     set stats.Property 1       write a true/false or decimal-number property of one of those, once
 //     do player.order 1 2 ...    an order for the character, once (client/game/player_control.h): teleport x y z yaw,
-//                                freeze 0|1, hud 0|1 (0 = hidden), sprint 0|1 (0 = blocked)
+//                                look pitch yaw, freeze 0|1, hud 0|1 (0 = hidden), sprint 0|1 (0 = blocked)
 // Everything runs on the game thread.
 #pragma once
 #include <atomic>
