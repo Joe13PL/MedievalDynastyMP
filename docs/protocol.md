@@ -1,4 +1,4 @@
-# Protokół (wersja 4)
+# Protokół (wersja 5)
 
 Jedna paczka ENet = jedna wiadomość: `u8` typ i treść, little-endian. Definicje: [`shared/protocol.h`](../shared/protocol.h).
 Pod ENet wszystko idzie w DTLS 1.2 ([bezpieczeństwo](security.md)); największy datagram ENet ma 1200 bajtów.
@@ -56,6 +56,19 @@ Pomiar w grze (`python -I tools\measure_motion.py`, bot z `--follow 1`, gracz st
 
 Flagi stanu: `0x80` gracz nie ma teraz postaci w świecie (menu, ładowanie; inni przestają go widzieć), `0x01` postać
 jest przyczepiona do wierzchowca lub innego nośnika.
+
+## Klawisze
+
+| Wiadomość | Treść | Uwagi |
+|---|---|---|
+| serwer: `Keys` | wszystkie klawisze, o których serwer chce teraz wiedzieć (`bindKey`) | po każdej zmianie; nazwy z listy w [`shared/protocol.h`](../shared/protocol.h), bez `Esc` i `F10` |
+| klient: `Key` | nazwa, wciśnięty czy puszczony | tylko klawisze z ostatniego `Keys` |
+
+Serwer pomija klawisz, o który nie prosił. Skryptom oddaje naciśnięcie tylko wtedy, gdy klawisz nie był już wciśnięty,
+a puszczenie tylko po naciśnięciu; limit dotyczy naciśnięć (30 na sekundę, zapas 60), więc żaden klawisz nie zostaje
+„wciśnięty” przez limit. Klient nie wysyła powtórzeń przytrzymanego klawisza, a gdy okno gry traci klawiaturę, wysyła
+puszczenia. Gdy okno serwera przyjmuje pisanie, wysyła tylko `F1`–`F12`. Jak zawsze: **to, co mówi klient, nie jest
+dowodem**.
 
 ## Pliki interfejsu
 

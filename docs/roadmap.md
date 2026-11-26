@@ -515,6 +515,39 @@ S2 sprawdzało tylko Valley. **Niesprawdzone:** mapa Backwood; włączone `inter
 sprawdziły ich wyłączenie); odmowa wejścia klienta bez funkcji w grze (tylko w testach); wejście na inną mapę z
 miejscem `x y z`.
 
+### M6: okna w grze, klawisze i błędy (2026-11-26)
+
+- **Protokół 5:** `Keys` i `Key` ([opis](protocol.md#klawisze)). Lua ma [`bindKey` i `unbindKey`](lua.md#klawisze)
+  w stylu MTA. Klient tylko słucha komunikatów okna gry ([`keys.h`](../client/game/keys.h)).
+- **Enter:** `data-submit` w oknie ([opis](ui.md#kliknięcia-i-formularze)).
+- **Blokada:** przy oknie modalnym klient włącza w grze `SetIgnoreMoveInput` i `SetIgnoreLookInput` (liczniki silnika),
+  a potem je oddaje ([`player_control.cpp`](../client/game/player_control.cpp)).
+- **Błędy okien:** funkcja `uierrors` pokazuje [listę](ui.md#błędy-okien).
+- Przykładowy gamemode: `F2` chowa i pokazuje okno, Enter w polu wita, ustawienie `uiErrors`.
+
+**Sprawdzone bez gry:** klawisze z komunikatów okna ([`test_client_game`](../tests/test_client_game.cpp)), cała droga
+`bindKey` przez serwer i Lua, w tym zasoby, limit i fałszywe puszczenia ([`test_join`](../tests/test_join.cpp), bot
+naciska `F2` w `welcome`), Enter i okno nad innymi ([`test_ui`](../tests/test_ui.cpp)), na klatkach: Enter, kto ma
+klawiaturę i lista błędów ([`test_game_ui`](../tests/test_game_ui.cpp)).
+
+**W grze** (tymczasowy gamemode: kopia `welcome` z przypisanym `k` i celowo zepsutym oknem; przed uruchomieniem kopia
+zapisów, po zamknięciu wszystkie 11 plików bez zmian):
+
+| Próba | Wynik |
+|---|---|
+| polski tekst w polu i Enter | serwer dostał „Zażółć gęślą jaźń kkk” (tekst wkleiło narzędzie testowe przez schowek) |
+| `k` naciskane przy oknie, potem W przez 3 s | litery w polu, skrypt `k` nie usłyszał; postać stała |
+| `F2` przy oknie | okno zniknęło, skrypt usłyszał `F2`, gra znów przyjmuje ruch i obrót (`IsMoveInputIgnored`, `IsLookInputIgnored`: nie) |
+| `k` i W bez okna | skrypt usłyszał naciśnięcie i puszczenie; postać przeszła ok. 700 jednostek |
+| `F2` jeszcze raz | okno wróciło, ruch i kamera znów trzymane (oba: tak); `F10` je oddał i zabrał z powrotem |
+| lista błędów | błąd stylu i brakująca zmienna zepsutego okna na liście; okno pod nią przyjęło kliknięcie, a gdy została sama lista, postać chodziła |
+| wyłączenie serwera przy oknie | własne okno klienta, powrót do menu, „Zamknij grę” zamknął grę |
+
+Po próbach z listy usunięte zostały wiersze RmlUi z miejscem błędu (`^`); sprawdzone w testach, w grze już nie.
+**Niesprawdzone:** pad (nie ma go na tym komputerze); obrót kamery prawdziwą myszą przy otwartym oknie (blokadę
+sprawdza tylko odpowiedź gry); pisanie polskich znaków klawiaturą w grze po tej zmianie (w S3b działało); czy gra sama używa
+`F2` (przy naciśnięciach nic się w niej nie otworzyło, ale gry pod tym kątem nie przeszukano).
+
 ## Etap 1. Tryb multiplayer w grze (po 0.1 i 0.2)
 
 Wyłączamy:

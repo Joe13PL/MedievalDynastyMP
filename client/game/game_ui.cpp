@@ -11,8 +11,11 @@
 
 #include <algorithm>
 #include <atomic>
+#include <deque>
 #include <fstream>
 #include <mutex>
+
+#include "own_windows.h"
 
 namespace mdmp::game {
 
@@ -180,11 +183,48 @@ private:
 };
 
 struct Command {
-    enum class Type { Files, Show, Own, Hide, HideAll, Data } type;
-    std::string doc, path, data, rml;
-    bool modal = true;
+    enum class Type { Files, Show, Own, Hide, HideAll, Data, ShowProblems, Problem } type;
+    std::string doc, path, data, rml;  // Problem: the line in `data`
+    bool modal = true;                 // ShowProblems: whether
     std::map<std::string, std::filesystem::path> files;
 };
+
+constexpr size_t kProblemsKept = 8;
+constexpr size_t kProblemLength = 300;  // bytes
+
+// A line as a JSON string. A byte that is not part of a UTF-8 character becomes "?": a message may quote any bytes.
+std::string Quoted(const std::string& line) {
+    std::string out = "\"";
+    for (size_t i = 0; i < line.size();) {
+        const auto c = static_cast<unsigned char>(line[i]);
+        const size_t length = c < 0x80 ? 1 : (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : (c >> 3) == 30 ? 4 : 0;
+        bool whole = length != 0 && i + length <= line.size() && c != 0xC0 && c != 0xC1 && c < 0xF5;
+        for (size_t k = 1; whole && k < length; k++) whole = (static_cast<unsigned char>(line[i + k]) & 0xC0) == 0x80;
+        if (whole && length == 3) {  // not too long a form, and not half of a pair
+            const auto next = static_cast<unsigned char>(line[i + 1]);
+            whole = !(c == 0xE0 && next < 0xA0) && !(c == 0xED && next >= 0xA0);
+        }
+        if (whole && length == 4) {
+            const auto next = static_cast<unsigned char>(line[i + 1]);
+            whole = !(c == 0xF0 && next < 0x90) && !(c == 0xF4 && next >= 0x90);
+        }
+        if (!whole) {
+            out += '?';
+            i++;
+        } else if (c == '"' || c == '\\') {
+            out += '\\';
+            out += static_cast<char>(c);
+            i++;
+        } else if (c < 0x20 || c == 0x7F) {
+            out += ' ';
+            i++;
+        } else {
+            out.append(line, i, length);
+            i += length;
+        }
+    }
+    return out + "\"";
+}
 
 // What the mouse and keyboard did, noted on the window's thread and given to the windows on the thread that draws.
 struct Input {
@@ -252,6 +292,7 @@ struct GameUi::Impl {
     std::atomic<unsigned long long> painted{0};
     std::atomic<bool> modal{false};   // a modal window is there: input belongs to the windows
     std::atomic<bool> hidden{false};  // F10: the player took the screen and the input back
+    KeyWatch keys;                    // the server's keys, from the window's messages
 
     // the window's thread only
     bool tracking = false;           // WM_MOUSELEAVE was asked for
@@ -316,10 +357,69 @@ struct GameUi::Impl {
     ui::Runtime runtime;
     Layer layer;
     std::atomic<size_t> shown{0};  // windows the server has up
-    bool broken = false;
+    std::atomic<bool> broken{false};
+    // what went wrong with the server's windows, and the window that lists it
+    std::deque<std::pair<std::string, unsigned>> problems;  // line, how often in a row
+    unsigned long long problemCount = 0;
+    bool showProblems = false;
+    bool problemsChanged = false;
+    bool quiet = false;  // the list itself is being drawn: it never reports on itself
 
     void Log(const std::string& line) {
         if (log) log(line);
+    }
+
+    // The thread that shows the frames (RmlUi's own reports come there too).
+    void Note(const std::string& line) {
+        if (quiet) return;
+        // where in an expression RmlUi stumbled comes on further lines, indented, with a "^" under the place: they say
+        // nothing in a list, client.log has them
+        for (const std::string_view prefix : {"RmlUi warning: ", "RmlUi error: "})
+            if (line.size() > prefix.size() && line.starts_with(prefix) && line[prefix.size()] == ' ') return;
+        std::string text = line.substr(0, kProblemLength);  // a character cut in half becomes "?" in the list
+        problemCount++;
+        for (auto& [known, times] : problems)
+            if (known == text) {
+                times++;
+                text.clear();
+                break;
+            }
+        if (!text.empty()) {
+            problems.emplace_back(std::move(text), 1);
+            if (problems.size() > kProblemsKept) problems.pop_front();
+        }
+        problemsChanged = true;
+        if (showProblems) waiting = true;  // a frame to put it on
+    }
+
+    void Trouble(const std::string& line) {
+        Log("windows: " + line);
+        Note(line);
+    }
+
+    // Puts the list of problems on the screen, up to date, or takes it off.
+    void SyncProblems() {
+        const bool wanted = showProblems && !problems.empty();
+        const bool there = runtime.Document(kProblemsDoc) != nullptr;
+        if (!wanted) {
+            if (there) runtime.Hide(kProblemsDoc);
+            return;
+        }
+        if (there && !problemsChanged) return;
+        problemsChanged = false;
+        std::string data = "{\"total\":" + std::to_string(problemCount) + ",\"lines\":[";
+        for (size_t i = 0; i < problems.size(); i++) {
+            const auto& [line, times] = problems[i];
+            data += (i ? "," : "") + Quoted(times > 1 ? line + " (x" + std::to_string(times) + ")" : line);
+        }
+        data += "]}";
+        std::string error;
+        quiet = true;
+        own[kProblemsPath] = kProblemsRml;
+        const bool done = there ? runtime.SetData(kProblemsDoc, data, &error)
+                                : runtime.Show(kProblemsDoc, kProblemsPath, false, data, &error, true);
+        quiet = false;
+        if (!done) Log("windows: the list of problems cannot be shown: " + error);
     }
 
     void Put(Command command) {
@@ -361,7 +461,10 @@ struct GameUi::Impl {
         queue = frame.queue;
         renderer->SetViewport(static_cast<int>(frame.width), static_cast<int>(frame.height));
         ui::Settings setup;
-        setup.log = log;
+        setup.log = [this](const std::string& line) {  // RmlUi's errors and warnings, and ours about the windows
+            Log(line);
+            Note(line);
+        };
         setup.platform = &clipboard;
         setup.read = [this](const std::string& path, std::string* bytes) {
             if (const auto mine = own.find(path); mine != own.end()) {  // before the server's: it cannot stand in for them
@@ -389,21 +492,23 @@ struct GameUi::Impl {
     void Apply(Command& command) {
         std::string error;
         switch (command.type) {
-        case Command::Type::Files: break;  // taken before the renderer starts
+        case Command::Type::Files:  // taken before the renderer starts, as are these two
+        case Command::Type::ShowProblems:
+        case Command::Type::Problem: break;
         case Command::Type::Show:
             if (runtime.Show(command.doc, command.path, command.modal, command.data, &error)) Log("windows: showing " + command.doc);
-            else Log("windows: cannot show " + command.doc + ": " + error);
+            else Trouble("cannot show " + command.doc + ": " + error);
             break;
         case Command::Type::Own:
             own[command.path] = std::move(command.rml);
             hidden = false;  // F10 was about the server's windows
             if (runtime.Show(command.doc, command.path, command.modal, command.data, &error)) Log("windows: showing " + command.doc);
-            else Log("windows: cannot show " + command.doc + ": " + error);
+            else Trouble("cannot show " + command.doc + ": " + error);
             break;
         case Command::Type::Hide: runtime.Hide(command.doc); break;
         case Command::Type::HideAll: runtime.HideAll(); break;
         case Command::Type::Data:
-            if (!runtime.SetData(command.doc, command.data, &error)) Log("windows: data for " + command.doc + " refused: " + error);
+            if (!runtime.SetData(command.doc, command.data, &error)) Trouble("data for " + command.doc + " refused: " + error);
             break;
         }
     }
@@ -467,6 +572,20 @@ void GameUi::SetData(std::string doc, std::string data) {
     impl_->Put(std::move(command));
 }
 
+void GameUi::ShowProblems(bool shown) {
+    Command command{Command::Type::ShowProblems};
+    command.modal = shown;
+    impl_->Put(std::move(command));
+}
+void GameUi::Problem(std::string line) {
+    Command command{Command::Type::Problem};
+    command.data = std::move(line);
+    impl_->Put(std::move(command));
+}
+void GameUi::SetKeys(const std::vector<std::string>& keys) { impl_->keys.Set(keys); }
+std::vector<KeyEvent> GameUi::TakeKeys() { return impl_->keys.Take(); }
+bool GameUi::InputTaken() const { return impl_->modal && !impl_->hidden && !impl_->broken; }
+
 std::vector<ui::Action> GameUi::TakeActions() {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     std::vector<ui::Action> out;
@@ -492,7 +611,9 @@ bool GameUi::OnWindowMessage(HWND window, unsigned message, unsigned long long w
         *result = 0;
         return true;
     }
-    if (!ui.modal || ui.hidden || ui.broken) return false;
+    const bool windowsTake = ui.modal && !ui.hidden && !ui.broken;
+    ui.keys.OnMessage(message, wParam, lParam, windowsTake);  // the server's keys are only listened for
+    if (!windowsTake) return false;
     Input event{};
     event.modifiers = RmlWin32::GetKeyModifierState();  // as it is on this thread, where the keys arrive
     *result = 0;
@@ -551,6 +672,7 @@ bool GameUi::OnWindowMessage(HWND window, unsigned message, unsigned long long w
         *result = DefWindowProcW(window, message, static_cast<WPARAM>(wParam), static_cast<LPARAM>(lParam));
         return true;
     case WM_KEYDOWN:
+        if (wParam == VK_RETURN && (lParam & (1LL << 30))) return true;  // a held Enter sends a form once
         event.type = Input::Type::KeyDown;
         event.key = RmlWin32::ConvertKey(static_cast<int>(wParam));
         ui.Note(event);
@@ -597,9 +719,19 @@ void GameUi::Paint(const Frame& frame) {
         if (command.type == Command::Type::Files) {
             ui.files = std::move(command.files);
             ui.filesChanged = true;
+            // new files may have put right what was wrong with the old ones
+            ui.problems.clear();
+            ui.problemCount = 0;
+            ui.problemsChanged = true;
+        } else if (command.type == Command::Type::ShowProblems) {
+            ui.showProblems = command.modal;
+            ui.problemsChanged = true;
+        } else if (command.type == Command::Type::Problem) {
+            ui.Note(command.data);
         }
         needed = needed || command.type == Command::Type::Show || command.type == Command::Type::Own;
     }
+    needed = needed || (ui.showProblems && !ui.problems.empty());
     if (!needed) return;  // nothing has been shown yet: RmlUi is not started for nothing
     if (!ui.Start(frame)) return;
     if (ui.filesChanged) {
@@ -612,6 +744,7 @@ void GameUi::Paint(const Frame& frame) {
     ui.renderer->SetViewport(static_cast<int>(frame.width), static_cast<int>(frame.height));
     ui.runtime.Resize(static_cast<int>(frame.width), static_cast<int>(frame.height), UiScale(frame.height));
     for (Command& command : commands) ui.Apply(command);
+    ui.SyncProblems();
     ui.shown = ui.runtime.Windows().size();
     if (!ui.shown) ui.hidden = false;  // F10 is about the windows that were there
     if (ui.hidden) {

@@ -10,9 +10,10 @@
         <h1>Witaj, {{ name }}!</h1>
         <p>Graczy online: {{ online }}</p>
         <p>Pozdrowienia: {{ clicks }}</p>
-        <input type="text" name="message" />
+        <input type="text" name="message" data-submit="hello" />
         <button data-action="hello">Przywitaj się</button>
         <button data-action="close">Zamknij</button>
+        <p class="hint">Enter w polu też wita. F2 chowa i pokazuje to okno.</p>
     </div>
 </body>
 </rml>

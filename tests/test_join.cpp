@@ -157,7 +157,7 @@ void TestBotWholeWay() {
     const std::string bot = MDMP_BOT;
     const std::string cache = (g_root / "bot" / "cache").string();
     std::string command = "\"" + bot + "\" --server 127.0.0.1:" + std::to_string(w.server.Port()) +
-                          " --name Bot --seconds 6 --cache \"" + cache + "\"";
+                          " --name Bot --seconds 6 --key f2 --cache \"" + cache + "\"";
     STARTUPINFOA startup{};
     startup.cb = sizeof(startup);
     startup.dwFlags = STARTF_USESTDHANDLES;
@@ -198,7 +198,8 @@ void TestBotWholeWay() {
     CloseHandle(read);
     CHECK(code == 0);
     for (const char* step : {"joined 'MDMP server'", "rules 1: on: nothing", "on: sprint", "files ready: 2",
-                             "UI show welcome:ui/welcome.rml", "enter world 1: map oxbow"})
+                             "UI show welcome:ui/welcome.rml", "enter world 1: map oxbow", "keys: f2", "pressed f2",
+                             "UI hide welcome:ui/welcome.rml"})
         CHECK(out.find(step) != std::string::npos);
     if (g_failures) std::printf("---- the bot said:\n%s----\n", out.c_str());
     CHECK(Logged("[spawn] Bot is in the world (oxbow)"));
@@ -310,7 +311,7 @@ void TestRules() {
     CHECK(w.Until([&] { return a.Find(Type::UiHide, "extra:") && a.Rules() == "sprint"; }));
     send("mode", "bad");
     CHECK(w.Until([&] { return Logged("noclip false"); }));
-    CHECK(Logged("no feature 'noclip' (there are: hud, sprint, inventory, interaction, building, combat, pause, npcs, animals)"));
+    CHECK(Logged("no feature 'noclip' (there are: hud, sprint, inventory, interaction, building, combat, pause, npcs, animals, uierrors)"));
     // a client that says it cannot switch what the rules turn on does not play here
     const mdmp::Player* anna = w.Named("Anna");
     CHECK(anna && anna->missing.empty());
@@ -426,6 +427,120 @@ void TestEntry() {
     CHECK(w.lua->Errors() == 0);
 }
 
+// ---- keys ----
+const char* const kKeysScript = R"LUA(
+local function heard(player, key, state, extra) print("key " .. getPlayerName(player) .. " " .. key .. " " .. state .. " " .. tostring(extra)) end
+local function ups(player, key, state) print("up only " .. key .. " " .. state) end
+addEventHandler("onPlayerReady", function()
+    showUI(source, "ui/keys.rml", { modal = false })
+    assert(bindKey(source, "f2", "both", heard, "x"))
+    assert(bindKey(source, "t", "up", ups))
+end)
+addEventHandler("onPlayerUIEvent", function(file, action, values)
+    if action == "unbind" then
+        print("unbound " .. tostring(unbindKey(source, values.key)))
+    elseif action == "bad" then
+        local ok1, e1 = pcall(bindKey, source, "escape", "down", heard)
+        local ok2, e2 = pcall(bindKey, source, "t", "held", heard)
+        local ok3 = pcall(bindKey, source, "t", "down")
+        print("bad " .. tostring(ok1 or ok2 or ok3) .. " | " .. e1 .. " | " .. e2)
+        print("nothing " .. tostring(unbindKey(source, "z")) .. " " .. tostring(unbindKey(source, "t", "down")))
+    elseif action == "second" then
+        assert(bindKey(source, "f2", "down", function() print("second f2") end))
+    elseif action == "one" then
+        print("took one " .. tostring(unbindKey(source, "f2", "both", heard)))
+    end
+end)
+)LUA";
+
+void TestKeys() {
+    const fs::path resources = g_root / "keys";
+    Make(resources, "keys", "type=\"gamemode\"", kKeysScript, {"ui/keys.rml"});
+    Make(resources, "more", "autostart=\"false\"",
+         "addEventHandler(\"onPlayerReady\", function() bindKey(source, \"f2\", \"down\", function() print(\"more f2\") end) "
+         "bindKey(source, \"f3\", \"down\", function() print(\"more f3\") end) end)");
+    World w(resources);
+    Player a("keys");
+    CHECK(w.Join(a, "Anna"));
+    // what the client is told to listen for, as "f2 t"
+    auto wanted = [&]() -> std::string {
+        const ClientEvent* e = a.Last(Type::Keys);
+        if (!e) return "none yet";
+        std::string out;
+        for (const auto& key : e->keys) out += (out.empty() ? "" : " ") + key;
+        return out;
+    };
+    CHECK(w.Until([&] { return wanted() == "f2 t" && a.Find(Type::UiShow, "keys:ui/keys.rml"); }));
+    auto press = [&](const char* key) {
+        a.client.Key(key, true);
+        a.client.Key(key, false);
+    };
+    auto send = [&](const char* action, const char* key = "") { a.client.UiEvent("keys:ui/keys.rml", action, {{"key", key}}); };
+
+    press("f2");
+    press("t");
+    CHECK(w.Until([&] { return Logged("up only t up"); }));
+    CHECK(Count("key Anna f2 down x") == 1 && Count("key Anna f2 up x") == 1 && Count("up only t") == 1);
+
+    // what nobody asked for is not heard; a key goes down once and up once, whatever a client says
+    press("w");
+    press("f3");
+    a.client.Key("f2", false);  // up without down
+    a.client.Key("f2", true);
+    a.client.Key("f2", true);
+    a.client.Key("f2", false);
+    a.client.Key("f2", false);
+    send("bad");
+    CHECK(w.Until([&] { return Logged("nothing false false"); }));
+    CHECK(Count("key Anna f2 down x") == 2 && Count("key Anna f2 up x") == 2 && !Logged("more f"));
+    CHECK(Logged("bad false | ") && Logged("no key 'escape' a server can hear") && Logged("\"down\", \"up\" or \"both\""));
+
+    // far more presses than a person can make: some are dropped, and every release still has its press
+    for (int i = 0; i < 100; i++) press("f2");
+    send("bad");
+    CHECK(w.Until([&] { return Count("nothing false false") == 2; }));
+    const int downs = Count("key Anna f2 down x");
+    CHECK(downs < 102 && downs >= 30 && Count("key Anna f2 up x") == downs);
+    w.For(2100);  // the allowance comes back
+
+    // two binds of one key; one is taken out by its function
+    send("second");
+    send("one");
+    CHECK(w.Until([&] { return Logged("took one true"); }));
+    press("f2");
+    CHECK(w.Until([&] { return Logged("second f2"); }));
+    CHECK(Count("key Anna f2 down x") == downs && wanted() == "f2 t");
+
+    // another resource's binds are its own, and go with it
+    CHECK(w.lua->StartResource("more"));
+    CHECK(w.Until([&] { return wanted() == "f2 f3 t"; }));
+    press("f3");
+    press("f2");
+    CHECK(w.Until([&] { return Logged("more f2") && Logged("more f3"); }));
+    send("unbind", "f2");  // only its own
+    CHECK(w.Until([&] { return Logged("unbound true"); }));
+    w.For(100);
+    CHECK(wanted() == "f2 f3 t");
+    const int mine = Count("second f2"), theirs = Count("more f2");
+    press("f2");
+    CHECK(w.Until([&] { return Count("more f2") == theirs + 1; }));
+    CHECK(Count("second f2") == mine);
+    CHECK(w.lua->StopResource("more"));
+    CHECK(w.Until([&] { return wanted() == "t"; }));
+    press("f2");
+    press("f3");
+    send("unbind", "t");
+    CHECK(w.Until([&] { return wanted() == ""; }));
+    CHECK(Count("more f2") == theirs + 1 && Count("more f3") == 1);
+
+    // a restart binds again; a player who leaves takes their binds along
+    CHECK(w.lua->RestartResource("keys"));
+    CHECK(w.Until([&] { return wanted() == "f2 t"; }));
+    a.client.Disconnect();
+    CHECK(w.Until([&] { return !w.Named("Anna"); }));
+    CHECK(w.lua->Errors() == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -437,7 +552,8 @@ int main() {
                                                         {"empty gamemode", TestEmptyGamemode},
                                                         {"who comes in", TestVeto},
                                                         {"client rules", TestRules},
-                                                        {"into the world and back", TestEntry}};
+                                                        {"into the world and back", TestEntry},
+                                                        {"keys", TestKeys}};
     for (const auto& [name, test] : tests) {
         std::printf("== %s\n", name);
         const size_t from = g_log.size();

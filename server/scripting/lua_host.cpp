@@ -161,11 +161,41 @@ void LuaHost::Impl::DropBindings(Resource* r) {
                 if (h.resource == r) *h.removed = true;
             list.erase(std::remove_if(list.begin(), list.end(), [r](const Handler& h) { return h.resource == r; }), list.end());
         }
+    for (auto it = keys.begin(); it != keys.end();) {
+        for (scripting::KeyBind& bind : it->second)
+            if (bind.resource == r) *bind.removed = true;
+        std::erase_if(it->second, [r](const scripting::KeyBind& bind) { return bind.resource == r; });
+        it = it->second.empty() ? keys.erase(it) : std::next(it);
+    }  // the server forgets the keys with the rest of the resource's (RemoveOwner)
     for (auto it = timers.begin(); it != timers.end();) it = it->second.resource == r ? timers.erase(it) : std::next(it);
     for (auto it = calls.begin(); it != calls.end();) it = it->second.resource == r ? calls.erase(it) : std::next(it);
     for (auto it = customEvents.begin(); it != customEvents.end();) {
         it->second.erase(r);
         it = it->second.empty() ? customEvents.erase(it) : std::next(it);
+    }
+}
+
+void LuaHost::Impl::WantKey(PlayerId player, const std::string& key, const Resource& r) {
+    const auto found = keys.find({player, key});
+    const bool wanted = found != keys.end() && std::any_of(found->second.begin(), found->second.end(),
+                                                           [&r](const scripting::KeyBind& bind) { return bind.resource == &r; });
+    server.BindKey(player, r.name, key, wanted);
+}
+
+void LuaHost::Impl::KeyPressed(PlayerId player, const std::string& key, bool down) {
+    const auto found = keys.find({player, key});
+    if (found == keys.end()) return;
+    const std::vector<scripting::KeyBind> binds = found->second;  // binds may be made and removed while they run
+    for (const scripting::KeyBind& bind : binds) {
+        if (*bind.removed || !bind.resource->running || !server.Get(player) || !(down ? bind.down : bind.up)) continue;
+        const int arguments = static_cast<int>(bind.arguments.size());
+        luaL_checkstack(main, arguments + 8, "key");
+        Push(main, bind.function);
+        PushPlayer(main, player);
+        lua_pushlstring(main, key.data(), key.size());
+        lua_pushstring(main, down ? "down" : "up");
+        for (const auto& argument : bind.arguments) Push(main, argument);
+        Run(bind.resource, main, 3 + arguments, 0, "key " + key);
     }
 }
 
@@ -231,7 +261,9 @@ void LuaHost::Impl::InstallServerHooks() {
         lua_pushlstring(main, reason.data(), reason.size());
         Fire(main, "onPlayerQuit", id, 1);
         for (auto& [name, r] : resources) r->greeted.erase(id);
+        for (auto it = keys.lower_bound({id, std::string()}); it != keys.end() && it->first.first == id;) it = keys.erase(it);
     };
+    server.hooks.key = [this](PlayerId id, const std::string& key, bool down) { KeyPressed(id, key, down); };
     server.hooks.uiEvent = [this](PlayerId id, const std::string& doc, const std::string& action, const UiValues& values) {
         // only the resource that owns the document hears it (a login form is nobody else's business)
         const size_t colon = doc.find(':');

@@ -79,6 +79,8 @@ struct ServerHooks {
     std::function<void(PlayerId)> spawn;  // the client is in the world, as the latest Spawn asked
     std::function<void(PlayerId, const std::string& reason)> quit;
     std::function<void(PlayerId, const std::string& doc, const std::string& action, const UiValues&)> uiEvent;
+    // a key somebody asked to hear about (BindKey) went down or up on the player's keyboard, in that order
+    std::function<void(PlayerId, const std::string& key, bool down)> key;
     // Somebody asks to "login" or "register". False refuses it, with `reason` for the player. No password is handed out.
     std::function<bool(PlayerId, const std::string& action, const std::string& account, std::string* reason)> authRequest;
     // How it ended: "ok", or "wrong-credentials", "name-taken", "bad-name", "bad-password", "banned", "already-logged-in",
@@ -127,6 +129,9 @@ public:
     bool SetFeature(PlayerId id, const std::string& owner, const std::string& feature, bool on);  // false: unknown, gone
     std::vector<std::string> Features(PlayerId id) const;  // the ones that are on, in order of name
 
+    // ---- keys (shared/protocol.h, kKeys). The client tells about a key while any owner wants to hear it. ----
+    bool BindKey(PlayerId id, const std::string& owner, const std::string& key, bool wanted);  // false: unknown, gone
+
     // ---- the way into the world ----
     // Starts a new entry: the client is told to be at `place` (map empty = the server's). The player is spawned once the
     // client says it is there; until then, and for anything older, what it says about its movement is not heard.
@@ -134,7 +139,8 @@ public:
 
     // ---- client asset files, grouped by owner (a resource). Paths are "<owner>/<file>". ----
     bool SetAssets(const std::string& owner, std::vector<std::pair<std::string, std::string>> files, std::string* error);
-    // Everything the owner gave goes: its documents are closed, the features it turned on go, its files leave the list.
+    // Everything the owner gave goes: its documents are closed, the features it turned on and the keys it wanted go, its
+    // files leave the list.
     void RemoveOwner(const std::string& owner);
     bool HasAsset(const std::string& path) const;
     void FlushManifest();  // sends the new file list now (also done by Poll and before ShowUi)
@@ -161,6 +167,7 @@ private:
     void SendSnapshots(uint32_t now);
     void SendFiles(uint32_t now);
     void FlushPolicy(Session& s);  // sends the client's rules when they changed
+    void FlushKeys(Session& s);    // sends the keys wanted when they changed
     void Reject(ENetPeer* peer, RejectReason reason, const std::string& text);
     Session* Find(PlayerId id);
     void Broadcast(const std::vector<uint8_t>& data, PlayerId except = 0);

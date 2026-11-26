@@ -269,6 +269,17 @@ void Client::Handle(const uint8_t* data, size_t size) {
         Held(std::move(e));
         break;
     }
+    case Msg::Keys: {
+        ClientEvent e{ClientEvent::Type::Keys};
+        const uint16_t count = r.U16();
+        if (!r.Ok() || count > kMaxKeys) return;
+        for (uint16_t i = 0; i < count && r.Ok(); i++) {
+            std::string key = r.Str(kMaxKeyName);
+            if (IsKey(key)) e.keys.push_back(std::move(key));  // a name from a newer server is left to the player
+        }
+        if (r.Done()) Push(std::move(e));
+        break;
+    }
     case Msg::PlayerJoined: {
         ClientEvent e{ClientEvent::Type::PlayerJoined};
         e.id = r.U16();
@@ -492,6 +503,14 @@ void Client::UiEvent(const std::string& doc, const std::string& action, const st
         w.Str(value);
     }
     if (w.Data().size() <= kMaxClientPacket) net::Send(peer_, net::kChanEvents, w.Data());
+}
+
+void Client::Key(const std::string& name, bool down) {
+    if (!joined_ || !IsKey(name)) return;
+    Writer w(Msg::Key);
+    w.Str(name);
+    w.U8(down ? 1 : 0);
+    net::Send(peer_, net::kChanEvents, w.Data());
 }
 
 }  // namespace mdmp

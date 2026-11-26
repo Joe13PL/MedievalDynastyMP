@@ -1,6 +1,8 @@
 <meta type="gamemode">
     <!-- with true, players come in once they have logged in (start the resource "login") -->
     <setting name="requireLogin" value="false" />
+    <!-- with true, players see what goes wrong with this server's windows (for whoever writes them) -->
+    <setting name="uiErrors" value="false" />
     <!-- server scripts: they never leave the server -->
     <script src="main.lua" />
     <!-- interface files: players download them -->

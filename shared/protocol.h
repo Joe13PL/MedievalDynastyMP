@@ -11,10 +11,11 @@
 namespace mdmp {
 
 constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
+// 5: the keys a server's scripts want to hear about (Keys, Key).
 // 4: the way in is the gamemode's (Policy, EnterWorld, Spawned), moves carry the entry they belong to, no chat.
 // 3: Welcome names the map. 2: every movement state carries the time its sender measured it.
-constexpr uint16_t kProtocolVersion = 4;
-constexpr const char* kClientVersion = "0.4.0";  // of this client (the DLL and the bot)
+constexpr uint16_t kProtocolVersion = 5;
+constexpr const char* kClientVersion = "0.5.0";  // of this client (the DLL and the bot)
 constexpr size_t kMaxVersion = 32;
 constexpr size_t kMaxMapName = 32;
 // The maps a server can choose, and their number in the game's own list (E_Map).
@@ -29,8 +30,9 @@ inline const MapChoice* FindMap(std::string_view name) {
     return nullptr;
 }
 
-// The game's own features a client keeps blocked unless the server turns them on (a Policy message). Only what the client
-// can really switch is listed; everything else of the game stays blocked whatever a server says (client/game/game_rules.h).
+// What a client does only when the server turns it on (a Policy message): the game's own features, which it keeps
+// blocked otherwise, and a help for the authors of windows. Only what the client can really switch is listed; everything
+// else of the game stays blocked whatever a server says (client/game/game_rules.h).
 struct Feature {
     const char* name;
     const char* what;
@@ -46,6 +48,7 @@ constexpr Feature kFeatures[] = {
     {"pause", "the game may pause itself (its menu under Esc does)"},
     {"npcs", "the game's villagers, bandits and traders, from the next time the world is loaded"},
     {"animals", "the game's wild and farm animals; the farm ones from the next time the world is loaded"},
+    {"uierrors", "not of the game: a list of the problems of the server's windows on the screen, for their author"},
 };
 inline bool IsFeature(std::string_view name) {
     for (const Feature& feature : kFeatures)
@@ -54,6 +57,27 @@ inline bool IsFeature(std::string_view name) {
 }
 constexpr size_t kMaxFeatures = 64;      // in a Policy or PolicyAck
 constexpr size_t kMaxFeatureName = 32;
+
+// The keys a server may ask to hear about (a Keys message; Lua's bindKey, with the names MTA uses). Escape (the game's
+// menu) and F10 (the player's way out of the windows) are never given away.
+constexpr const char* kKeys[] = {
+    "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w",
+    "x", "y", "z", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+    "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f11", "f12",
+    "enter", "tab", "space", "backspace", "insert", "delete", "home", "end", "pgup", "pgdn",
+    "arrow_l", "arrow_u", "arrow_r", "arrow_d",
+    "num_0", "num_1", "num_2", "num_3", "num_4", "num_5", "num_6", "num_7", "num_8", "num_9"};
+inline bool IsKey(std::string_view name) {
+    for (const char* key : kKeys)
+        if (name == key) return true;
+    return false;
+}
+// F1 to F12 type nothing, so they are heard also while a window of the server has the keyboard; the others are not.
+inline bool IsFunctionKey(std::string_view name) {
+    return name.size() > 1 && name[0] == 'f' && name[1] >= '0' && name[1] <= '9';
+}
+constexpr size_t kMaxKeys = 128;  // in a Keys message
+constexpr size_t kMaxKeyName = 16;
 
 constexpr size_t kMaxName = 24;
 constexpr size_t kMaxText = 480;         // a reason for a refusal or a kick
@@ -78,6 +102,7 @@ enum class Msg : uint8_t {
     UiEvent,       // str doc, str action, u16 count, count * (str key, str value)
     PolicyAck,     // u32 policyRevision, u16 count, count * str feature the client cannot switch
     Spawned,       // u32 epoch: the client is in the world as that EnterWorld asked
+    Key,           // str key, u8 down: a key the server asked to hear about went down or up
 
     // server -> client
     Welcome = 64,  // u16 id, u16 maxPlayers, str serverName
@@ -94,6 +119,7 @@ enum class Msg : uint8_t {
     UiData,        // str doc, str dataJson
     Policy,        // u32 revision, u16 count, count * str: the features of the game that are on; all others are off
     EnterWorld,    // u32 epoch, str map, u8 hasPlace, f32 x, y, z, yaw (zero without a place: where the game starts)
+    Keys,          // u16 count, count * str: the keys the server wants to hear about; all others stay the player's own
 };
 
 enum class RejectReason : uint8_t { BadVersion = 1, ServerFull, BadName, NameTaken, Kicked, Protocol, Refused };

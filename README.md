@@ -15,7 +15,7 @@ Wbudowany co-op gry **nie jest używany**.
 | Element | Stan |
 |---|---|
 | Serwer dedykowany (gracze, przekazywanie pozycji) | działa w testach |
-| Wejście na serwer (protokół 4) | decyduje gamemode: weto, zasady klienta, pliki, okna, wejście do świata; bez gamemode'u nikt nie wchodzi; czatu w rdzeniu nie ma. Całą drogę przechodzi bot w testach; w grze sprawdzone wejście, teleport i przełączanie HUD ([M4](docs/roadmap.md#m4-przebieg-wejścia-protokół-4-2026-11-26)) |
+| Wejście na serwer (protokół 5) | decyduje gamemode: weto, zasady klienta, pliki, okna, wejście do świata; bez gamemode'u nikt nie wchodzi; czatu w rdzeniu nie ma. Całą drogę przechodzi bot w testach; w grze sprawdzone wejście, teleport i przełączanie HUD ([M4](docs/roadmap.md#m4-przebieg-wejścia-protokół-4-2026-11-26)) |
 | Szyfrowanie połączeń, rozpoznawanie serwera po kluczu, limity | działa w testach, także przy 20% strat i z wrogimi datagramami; sprawdzone też w prawdziwej grze na jednym komputerze; **przez internet niesprawdzone** |
 | Lua na serwerze | piaskownica z limitami, zasoby z zależnościami, gamemode, eksporty, ustawienia, własne zdarzenia i weta, `async`, JSON, pliki; sprawdzone w testach ([opis](docs/lua.md)). Funkcji dotyczących świata gry jeszcze nie ma |
 | Konta, bany, uprawnienia, baza SQLite dla skryptów | działają w testach, także po zabiciu procesu w trakcie zapisu; przykład: zasób `login`. Okno logowania działa w podglądzie okien; w grze tej drogi jeszcze nie sprawdzono. MySQL: etap M14 |
@@ -31,13 +31,14 @@ Wbudowany co-op gry **nie jest używany**.
 | Wpływ postaci innych graczy na zapisy gry | **niesprawdzony** (zapis z postacią w świecie i jego wczytanie) |
 | Zapis i wczytywanie w multiplayerze | zablokowane **do zamknięcia gry**, także po utracie serwera; blokady są pilnowane i nakładane ponownie, gdy gra załaduje menu od nowa; przyciski usunięte z menu pod `Esc` (prawdziwy autozapis niesprawdzony) |
 | Automatyczne wejście do świata po połączeniu | działa: nowa gra na mapie z `server.cfg` (Valley i Oxbow sprawdzone, Backwood nie), bez filmów z logo i intro (`--no-autojoin` wyłącza) |
-| Okna RmlUi w DirectX 12, **poza grą** | działają w programie podglądu `mdmp_ui_preview` (także jako gracz prawdziwego serwera) i w testach: dane z serwera, kliknięcia i formularze, polskie znaki, zmiana rozmiaru ([opis](docs/ui.md)) |
-| Funkcje gry włączane przez serwer | dziewięć (HUD, bieg, ekwipunek, interakcja, budowanie, walka, pauza, NPC, zwierzęta), domyślnie wyłączone; wybór i zmiana mapy ze skryptu; większość sprawdzona w grze ([tabela M5](docs/roadmap.md#m5-katalog-funkcji-kolejki-klienta-wejście-do-świata-2026-11-26)) |
-| Postać w świecie multiplayera | lokalne potrzeby, obrażenia i śmierć wyłączone (30 minut bez głodu); HUD gry i sprint włącza serwer, a teleport wykonuje przy wejściu do świata; zamrożenie z serwera przyjdzie w M5 ([opis](docs/roadmap.md#s1-postać-bez-lokalnej-symulacji-2026-11-26)) |
+| Okna RmlUi w DirectX 12, **poza grą** | działają w programie podglądu `mdmp_ui_preview` (także jako gracz prawdziwego serwera) i w testach: dane z serwera, kliknięcia i formularze (także Enter), polskie znaki, zmiana rozmiaru ([opis](docs/ui.md)) |
+| Funkcje gry włączane przez serwer | dziewięć (HUD, bieg, ekwipunek, interakcja, budowanie, walka, pauza, NPC, zwierzęta) i lista błędów okien dla autora (`uierrors`), domyślnie wyłączone; wybór i zmiana mapy ze skryptu; większość sprawdzona w grze ([tabela M5](docs/roadmap.md#m5-katalog-funkcji-kolejki-klienta-wejście-do-świata-2026-11-26)) |
+| Postać w świecie multiplayera | lokalne potrzeby, obrażenia i śmierć wyłączone (30 minut bez głodu); HUD gry i sprint włącza serwer, a teleport wykonuje przy wejściu do świata; zamrożenia ze skryptu jeszcze nie ma ([opis](docs/roadmap.md#s1-postać-bez-lokalnej-symulacji-2026-11-26)) |
 | Utrata serwera i „Menu główne” | ciemne okno klienta i powrót gry do menu; żeby grać dalej, trzeba uruchomić grę od nowa ([S5](docs/roadmap.md#s5-powrót-do-menu-rzut-świata-na-ekran-wygląd-2026-11-26)) |
 | Miejsce w świecie → punkt na ekranie, wygląd z danych | sprawdzone próbami (znacznik na przedmiocie; awatar z modułów mieszkańców); jeszcze nie są częścią platformy (M11, M13) |
 | Świat gry w multiplayerze | bez zapisu, zadań, samouczków i cheatów; reszta (ekwipunek, mapa, dziennik, interakcja, pauza, NPC, zwierzęta) wyłączona, dopóki serwer jej nie włączy; część blokad sprawdzona tylko przez wywołanie z kodu lub po skutku ([tabela](docs/roadmap.md#s2-blokady-świata-gry-2026-11-26)) |
 | Okna serwera **w grze** | rysują się przy 60 klatkach, mysz i klawiatura (także polskie znaki i wklejanie), F10 chowa okna; sprawdzone na jednym komputerze, z generowaniem klatek XeFG włączonym i wyłączonym, po zmianie rozdzielczości i przez 30 minut ([opis](docs/ui.md#w-grze)) |
+| Klawisze ze skryptów, blokada sterowania przy oknie | `bindKey` w Lua, Enter w formularzach, ruch i kamera trzymane przy oknie modalnym; sprawdzone w grze na jednym komputerze, **pad niesprawdzony** ([tabela M6](docs/roadmap.md#m6-okna-w-grze-klawisze-i-błędy-2026-11-26)) |
 | Synchronizacja animacji, walki, ekwipunku, świata | brak |
 
 Nie sprawdzono: serwera pod Linuksem, połączeń przez internet i większej liczby graczy (obciążenia).

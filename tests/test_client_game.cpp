@@ -9,6 +9,7 @@
 #include "../client/game/commands.h"
 #include "../client/game/entry.h"
 #include "../client/game/features.h"
+#include "../client/game/keys.h"
 
 using mdmp::SpawnPlace;
 using mdmp::game::Entry;
@@ -267,6 +268,75 @@ void TestQueue() {
     CHECK(ordered && expected == kCount);
 }
 
+// The server's keys out of the game window's messages (client/game/keys.h).
+void TestKeys() {
+    // every key a server can name is one of Windows' keys, each its own; Escape and F10 are not among them
+    std::set<int> seen;
+    for (const char* name : mdmp::kKeys) {
+        const int key = mdmp::game::VirtualKey(name);
+        CHECK(key != 0 && seen.insert(key).second && std::string(name).size() <= mdmp::kMaxKeyName);
+    }
+    CHECK(!seen.count(VK_ESCAPE) && !seen.count(VK_F10) && std::size(mdmp::kKeys) <= mdmp::kMaxKeys);
+    CHECK(mdmp::game::VirtualKey("f2") == VK_F2 && mdmp::game::VirtualKey("f12") == VK_F12 && mdmp::game::VirtualKey("f") == 'F');
+    CHECK(mdmp::IsFunctionKey("f1") && !mdmp::IsFunctionKey("f") && !mdmp::IsKey("f10") && !mdmp::IsKey("escape"));
+
+    mdmp::game::KeyWatch watch;
+    const long long held = 1LL << 30;
+    auto took = [&] {
+        std::string out;
+        for (const auto& e : watch.Take()) out += (out.empty() ? "" : " ") + e.key + (e.down ? "+" : "-");
+        return out;
+    };
+    watch.OnMessage(WM_KEYDOWN, 'T', 0, false);
+    CHECK(took() == "");  // nothing is wanted yet
+    watch.Set({"t", "f2", "enter", "escape", "nonsense"});
+    watch.OnMessage(WM_KEYDOWN, 'T', 0, false);
+    watch.OnMessage(WM_KEYDOWN, 'T', held, false);  // repeated by Windows
+    watch.OnMessage(WM_KEYDOWN, 'W', 0, false);     // not wanted
+    watch.OnMessage(WM_KEYDOWN, VK_ESCAPE, 0, false);
+    watch.OnMessage(WM_KEYUP, 'T', 0, false);
+    watch.OnMessage(WM_KEYUP, 'T', 0, false);
+    CHECK(took() == "t+ t-");
+    // a window takes the typing: only F keys; a release goes also then
+    watch.OnMessage(WM_KEYDOWN, 'T', 0, true);
+    watch.OnMessage(WM_KEYUP, 'T', 0, true);
+    watch.OnMessage(WM_KEYDOWN, VK_RETURN, 0, true);
+    watch.OnMessage(WM_KEYDOWN, VK_F2, 0, true);
+    watch.OnMessage(WM_KEYUP, VK_F2, 0, true);
+    CHECK(took() == "f2+ f2-");
+    watch.OnMessage(WM_KEYDOWN, VK_RETURN, 0, false);
+    watch.OnMessage(WM_KEYUP, VK_RETURN, 0, true);
+    CHECK(took() == "enter+ enter-");
+    // the window loses the keyboard while keys are held; Windows then sends their releases elsewhere
+    watch.OnMessage(WM_KEYDOWN, 'T', 0, false);
+    watch.OnMessage(WM_KEYDOWN, VK_F2, 0, false);
+    watch.OnMessage(WM_ACTIVATEAPP, 1, 0, false);  // got it: nothing
+    watch.OnMessage(WM_KILLFOCUS, 0, 0, false);
+    watch.OnMessage(WM_KEYUP, 'T', 0, false);
+    CHECK(took() == "t+ f2+ t- f2-");
+    watch.OnMessage(WM_KEYDOWN, 'T', 0, false);
+    watch.OnMessage(WM_ACTIVATEAPP, 0, 0, false);
+    CHECK(took() == "t+ t-");
+    // let go while Alt is held
+    watch.OnMessage(WM_KEYDOWN, 'T', 0, false);
+    watch.OnMessage(WM_SYSKEYUP, 'T', 0, false);
+    CHECK(took() == "t+ t-");
+    // given up while held: forgotten, without a release
+    watch.OnMessage(WM_KEYDOWN, 'T', 0, false);
+    watch.Set({"f2"});
+    watch.OnMessage(WM_KEYUP, 'T', 0, false);
+    CHECK(took() == "");
+    // nobody takes them: new presses are dropped, and no release comes without its press
+    watch.Set({"t"});
+    for (int i = 0; i < 100; i++) {
+        watch.OnMessage(WM_KEYDOWN, 'T', 0, false);
+        watch.OnMessage(WM_KEYUP, 'T', 0, false);
+    }
+    int downs = 0, ups = 0;
+    for (const auto& e : watch.Take()) (e.down ? downs : ups)++;
+    CHECK(downs == ups && downs > 0 && downs <= 64);
+}
+
 }  // namespace
 
 int main() {
@@ -280,6 +350,7 @@ int main() {
     TestOwnWorld();
     TestFeatures();
     TestQueue();
+    TestKeys();
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

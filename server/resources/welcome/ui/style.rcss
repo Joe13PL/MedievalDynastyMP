@@ -5,3 +5,4 @@ p { display: block; margin-bottom: 8dp; }
 input.text { display: block; width: 100%; padding: 6dp; margin-bottom: 10dp; background-color: #0f0c09; }
 button { display: inline-block; padding: 8dp 16dp; margin-right: 8dp; background-color: #6b4f24; }
 button:hover { background-color: #8a6d3b; }
+.hint { margin-top: 12dp; margin-bottom: 0dp; font-size: 14dp; color: #b0a58c; }

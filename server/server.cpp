@@ -71,6 +71,10 @@ struct Server::Session {
     ENetPeer* peer = nullptr;
     Bucket messages{200, 400};
     Bucket uiEvents{20, 40};
+    Bucket keyPresses{30, 60};
+    std::map<std::string, std::set<std::string>> keys;  // key -> the owners that want to hear it
+    std::set<std::string> keysDown;                     // the ones the scripts were told are held
+    bool keysDirty = false;                             // the client is to be told which keys are wanted
     Bucket excess{20, 600};  // messages over the limit that are forgiven; a client that goes on is removed
     std::map<std::string, std::string> shown;  // document id -> asset path
     std::set<std::string> authDocuments;       // the shown ones that are login windows
@@ -242,6 +246,33 @@ bool Server::SetFeature(PlayerId id, const std::string& owner, const std::string
         if (found->second.empty()) {
             s->features.erase(found);
             s->policyDirty = true;
+        }
+    }
+    return true;
+}
+
+void Server::FlushKeys(Session& s) {
+    if (!s.keysDirty) return;
+    s.keysDirty = false;
+    Writer w(Msg::Keys);
+    w.U16(static_cast<uint16_t>(s.keys.size()));
+    for (const auto& [key, owners] : s.keys) w.Str(key);
+    net::Send(s.peer, net::kChanEvents, w.Data());
+}
+
+bool Server::BindKey(PlayerId id, const std::string& owner, const std::string& key, bool wanted) {
+    Session* s = Find(id);
+    if (!s || !IsKey(key)) return false;
+    if (wanted) {
+        auto& owners = s->keys[key];
+        if (owners.empty()) s->keysDirty = true;
+        owners.insert(owner);
+    } else if (const auto found = s->keys.find(key); found != s->keys.end()) {
+        found->second.erase(owner);
+        if (found->second.empty()) {
+            s->keys.erase(found);
+            s->keysDown.erase(key);
+            s->keysDirty = true;
         }
     }
     return true;
@@ -442,6 +473,20 @@ void Server::HandleMessage(Session& s, Msg type, Reader& r) {
         }
         break;
     }
+    case Msg::Key: {
+        const std::string key = r.Str(kMaxKeyName);
+        const uint8_t down = r.U8();
+        // only a key somebody wants to hear (one just given up may still be on its way); a release only after its press,
+        // so only presses need a limit and none can stay down here for ever
+        if (!r.Done() || !s.keys.count(key)) return;
+        if (down) {
+            if (!s.keyPresses.Take(now) || !s.keysDown.insert(key).second) return;
+        } else if (!s.keysDown.erase(key)) {
+            return;
+        }
+        if (hooks.key) hooks.key(id, key, down != 0);
+        break;
+    }
     case Msg::Spawned: {
         const uint32_t epoch = r.U32();
         if (!r.Done() || !s.player.spawning || epoch != s.player.epoch) return;
@@ -583,7 +628,10 @@ void Server::Poll(uint32_t timeoutMs) {
         }
     }
     ProcessKicks();
-    for (auto& kv : sessions_) FlushPolicy(*kv.second);
+    for (auto& kv : sessions_) {
+        FlushPolicy(*kv.second);
+        FlushKeys(*kv.second);
+    }
     FlushManifest();
     SendSnapshots(now);
     SendFiles(now);
@@ -856,6 +904,15 @@ void Server::RemoveOwner(const std::string& owner) {
             if (it->second.erase(owner) && it->second.empty()) {
                 it = session.features.erase(it);
                 session.policyDirty = true;
+            } else {
+                ++it;
+            }
+        }
+        for (auto it = session.keys.begin(); it != session.keys.end();) {
+            if (it->second.erase(owner) && it->second.empty()) {
+                session.keysDown.erase(it->first);
+                it = session.keys.erase(it);
+                session.keysDirty = true;
             } else {
                 ++it;
             }

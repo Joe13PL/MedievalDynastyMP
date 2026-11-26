@@ -1,8 +1,8 @@
 # Okna serwera (RmlUi)
 
 **Stan:** okna rysują się **w grze** i reagują na mysz i klawiaturę, działają też w programie podglądu
-`mdmp_ui_preview` i w testach. W grze sprawdzone na jednym komputerze, z generowaniem klatek XeFG włączonym
-i wyłączonym ([co sprawdzono, a czego nie](roadmap.md#s3b-okna-w-grze-2026-11-26)).
+`mdmp_ui_preview` i w testach. W grze sprawdzone na jednym komputerze
+([okna](roadmap.md#s3b-okna-w-grze-2026-11-26), [klawisze, Enter, blokada i błędy](roadmap.md#m6-okna-w-grze-klawisze-i-błędy-2026-11-26)).
 
 Okna to dokumenty [RmlUi 6.3](https://mikke89.github.io/RmlUiDoc/) (`.rml` z arkuszami `.rcss`, podobne do HTML i CSS).
 Nie ma w nich skryptów: o tym, co i kiedy widać, decyduje Lua na serwerze.
@@ -12,6 +12,9 @@ Nie ma w nich skryptów: o tym, co i kiedy widać, decyduje Lua na serwerze.
 - Gdy serwer pokazuje okno **modalne**, mysz i klawiatura należą do okien: gra nie dostaje naciśnięć, ruchu myszy ani
   obrotu kamery. **Puszczenia** klawiszy i przycisków dostaje zawsze, żeby nic nie zostało w niej wciśnięte.
   Alt+Tab, Alt+F4 i inne skróty systemowe działają jak zwykle.
+- Na czas okna modalnego postać w świecie **nie chodzi, a kamera się nie obraca** także wtedy, gdy ruch przyszedłby
+  inną drogą niż okno (np. z pada): klient włącza w grze `SetIgnoreMoveInput` i `SetIgnoreLookInput`, a po zniknięciu
+  okna (także po `F10`) je oddaje.
 - **F10** to wyjście awaryjne gracza: chowa okna i oddaje sterowanie grze; drugie F10 przywraca. Działa niezależnie od
   skryptów serwera.
 - Gra ukrywa kursor Windows, więc przy oknach modalnych klient **rysuje własny**.
@@ -20,8 +23,9 @@ Nie ma w nich skryptów: o tym, co i kiedy widać, decyduje Lua na serwerze.
 - Rozmiar okien zależy od wysokości obrazu: `1dp` to 1 piksel przy 1080 liniach, 2 piksele przy 2160 (podgląd bez gry
   bierze skalowanie z ustawień Windows).
 - Ctrl+C, Ctrl+X i Ctrl+V w polach używają schowka Windows.
-- **Czego jeszcze nie ma:** pada (gra dostaje go także przy otwartym oknie), wysyłania formularza klawiszem Enter,
-  klawiszy z Lua (`bindKey`) i okien błędów dla autora serwera (błędy okien są w `client.log`).
+- **Pad:** okien nim nie obsłużysz. Przy oknie modalnym zablokowane są ruch i kamera, ale **przyciski pada** (np.
+  skok czy menu gry) gra może nadal dostawać. Z padem **niesprawdzone**.
+- Skrypty mogą [słuchać klawiszy](lua.md#klawisze) (`bindKey`), np. żeby otworzyć okno.
 
 ## Pliki
 
@@ -78,10 +82,19 @@ Kliknięcie elementu z `data-action="x"` (albo czegokolwiek w jego środku) wywo
 - limity: 64 pola, nazwa 64 bajty, wartość 2048 bajtów (dłuższa jest obcinana), nazwa akcji 64 bajty;
 - pól o nazwie zaczynającej się od `password` skrypt nigdy nie dostaje ([okno logowania](lua.md#konta-uprawnienia-bany)).
 
+**Enter** w jednoliniowym polu (`text`, `password`) wysyła akcję z najbliższego `data-submit`: z samego pola albo
+z elementu, w którym leży (np. `<div data-submit="login">`). W `textarea` Enter to nowa linia. Bez `data-submit`
+Enter nic nie wysyła, a przytrzymany wysyła raz.
+
+```html
+<div data-submit="zaloguj">
+  <input type="text" name="name" /> <input type="password" name="password" />
+  <button data-action="zaloguj">Wejdź</button>
+</div>
+```
+
 Serwer przyjmuje zdarzenia tylko z okien, które sam pokazał. **Wartości są niezaufane**: zmodyfikowany klient może
 przysłać dowolne, także z przycisku, którego w oknie nie ma. Sprawdzaj w Lua, czy graczowi wolno.
-
-Klawisz Enter nie wysyła jeszcze formularza, a klawiszy z Lua (`bindKey`) jeszcze nie ma.
 
 ## Wygląd
 
@@ -91,6 +104,19 @@ wygrywają, jeśli są co najmniej tak szczegółowe (dla pól tekstowych `input
 
 - Rozmiary podawaj w `dp`, żeby okno skalowało się z ekranem.
 - To nie przeglądarka: nie wszystkie właściwości CSS istnieją. Opis RCSS jest w dokumentacji RmlUi.
+
+## Błędy okien
+
+Błędy okien (czego RmlUi nie umie przeczytać w `.rml` i `.rcss`, brakujące zmienne w danych, odmowa pokazania okna
+albo przyjęcia danych, zła lista plików) klient zawsze zapisuje w `client.log`. Autor serwera może je też zobaczyć na
+ekranie: `setPlayerFeature(gracz, "uierrors", true)` (w przykładzie `welcome` ustawienie `uiErrors`, np.
+`setting welcome.uiErrors true` w `server.cfg`).
+
+- Lista leży w lewym górnym rogu, nad wszystkimi oknami, i **nie dostaje myszy ani klawiatury**.
+- Pokazuje ostatnie 8 różnych błędów (powtórzone z liczbą) i ich liczbę. Linie z miejscem w wyrażeniu (`^`) są tylko
+  w `client.log`.
+- Nowa lista plików (np. po restarcie zasobu ze zmienionym oknem) czyści błędy.
+- Błędów Lua z serwera tu nie ma: są w konsoli serwera.
 
 ## Podgląd bez gry
 

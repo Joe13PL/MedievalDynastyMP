@@ -1,6 +1,6 @@
 // Between the server and the windows on the game's frames (client/game/game_ui.h), on the network thread: the server's
-// files and windows go to them, and what is clicked goes to the server. Without a server only the client's own window
-// is left (client/game/own_windows.h).
+// files, windows and wanted keys go to them, and what is clicked or pressed goes to the server. Without a server only
+// the client's own window is left (client/game/own_windows.h).
 #pragma once
 #include <filesystem>
 #include <functional>
@@ -33,12 +33,22 @@ public:
         case ClientEvent::Type::UiShow: windows_.Show(e.doc, e.path, e.modal, e.data); return true;
         case ClientEvent::Type::UiHide: windows_.Hide(e.doc); return true;
         case ClientEvent::Type::UiData: windows_.SetData(e.doc, e.data); return true;
+        case ClientEvent::Type::Keys: {
+            std::string list;
+            for (const auto& key : e.keys) list += (list.empty() ? "" : ", ") + key;
+            log_("keys the server wants to hear about: " + (list.empty() ? std::string("none") : list));
+            windows_.SetKeys(e.keys);
+            return true;
+        }
         default: return false;
         }
     }
 
-    // What was clicked since the last call. The values are not logged: they may be a password.
-    void SendActions(Client& client) {
+    // What was pressed and clicked since the last call. Neither the keys nor the values are logged: a window's values may
+    // be a password.
+    void Send(Client& client) {
+        for (const auto& key : windows_.TakeKeys())
+            if (!client.Closed()) client.Key(key.key, key.down);
         for (const auto& action : windows_.TakeActions()) {
             log_("windows: " + action.doc + ": " + action.action);
             // the client's own window is there only without a server: until then even its name is the server's to use
@@ -49,6 +59,8 @@ public:
 
     // Without a server its windows mean nothing; `ownWindow`: say so over the whole screen.
     void ServerGone(bool ownWindow) {
+        windows_.SetKeys({});
+        windows_.ShowProblems(false);
         windows_.HideAll();
         if (ownWindow) windows_.ShowOwn(game::kDisconnectedDoc, game::kDisconnectedPath, game::kDisconnectedRml);
     }

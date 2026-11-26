@@ -28,13 +28,14 @@ struct RemoteState {
 struct ClientEvent {
     enum class Type {
         Welcome, Rejected, Disconnected, PlayerJoined, PlayerLeft, Snapshot, AssetsReady, UiShow, UiHide, UiData, Policy,
-        EnterWorld, Error
+        EnterWorld, Keys, Error
     };
     Type type;
     uint16_t id = 0;        // Welcome (own id), PlayerJoined / PlayerLeft
     std::string text;       // server name, reason, player name, error
     uint32_t number = 0;    // Policy: its revision; EnterWorld: its epoch
     std::vector<std::string> features;  // Policy: the features of the game that are on
+    std::vector<std::string> keys;      // Keys: all the keys the server wants to hear about now
     SpawnPlace place;       // EnterWorld
     std::string doc;        // Ui*
     std::string path;       // UiShow: virtual asset path
@@ -80,6 +81,8 @@ public:
     void Spawned(uint32_t epoch);
     void Move(const MoveState& state, uint32_t measuredMs);  // measuredMs: when it was true, by any steady millisecond clock
     void UiEvent(const std::string& doc, const std::string& action, const std::vector<std::pair<std::string, std::string>>& values = {});
+    // A key of the latest Keys event went down or up. The server ignores a key it did not ask for.
+    void Key(const std::string& name, bool down);
 
     const assets::Manifest& Files() const { return manifest_; }
     // Where the content of a virtual path "<resource>/<file>" lies in the cache; empty when unknown or not downloaded yet.

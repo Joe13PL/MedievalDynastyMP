@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "../client/game/own_windows.h"
 #include "../client/ui/json.h"
 #include "../client/ui/ui_runtime.h"
 #ifdef MDMP_TEST_DX12
@@ -250,6 +251,96 @@ void TestLogin() {
     std::string error;
     CHECK(h.ui.SetData("login:ui/login.rml", R"({"message":"Ta nazwa jest zajęta."})", &error));
     CHECK(h.Text("login:ui/login.rml", "p.message") == "Ta nazwa jest zajęta.");
+    CHECK(h.log.empty());
+    if (!h.log.empty()) std::printf("%s", h.Logged().c_str());
+}
+
+// ---------------------------------------------------------------- Enter sends a form
+
+void TestSubmit() {
+    Harness h;
+    h.files["res/ui/f.rml"] = Window(R"(<div data-submit="send">
+<input type="text" name="who" />
+<input type="password" name="password" />
+<textarea name="note"></textarea>
+<input type="checkbox" name="sure" checked />
+</div>
+<input type="text" class="own" name="word" data-submit="say" />
+<input type="text" class="loose" name="loose" />
+<div disabled data-submit="never"><input type="text" class="off" name="off" /></div>
+<button data-action="press">ok</button>)");
+    CHECK(h.Show("res:f", "res/ui/f.rml"));
+    auto enter = [&](int key = Rml::Input::KI_RETURN) {
+        if (Rml::Context* context = h.ui.InputContext()) {
+            context->ProcessKeyDown(static_cast<Rml::Input::KeyIdentifier>(key), 0);
+            context->ProcessKeyUp(static_cast<Rml::Input::KeyIdentifier>(key), 0);
+        }
+        h.ui.Update();
+    };
+    // in a one-line field under data-submit: that action, with the window's fields
+    CHECK(h.Click("input.text"));
+    h.Type("Jagna");
+    CHECK(h.Actions().empty());  // typing sends nothing
+    enter();
+    auto actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "send" && Value(actions[0], "who") == "Jagna" &&
+          Value(actions[0], "sure") == "on");
+    // the text input of the line break itself, as Windows sends it after the key, sends nothing more
+    h.Type("\n");
+    CHECK(h.Actions().empty());
+    CHECK(h.Click("input.password"));
+    enter(Rml::Input::KI_NUMPADENTER);
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "send");
+    // a text area takes the line break itself
+    CHECK(h.Click("textarea"));
+    h.Type("a");
+    enter();
+    h.Type("\n");
+    h.Type("b");
+    CHECK(h.Actions().empty());
+    CHECK(h.Click("button"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "press" && Value(actions[0], "note") == "a\nb");
+    // the field's own data-submit, before any around it
+    CHECK(h.Click("input.own"));
+    enter();
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "say");
+    // nothing without data-submit, and nothing from under a disabled element
+    CHECK(h.Click("input.loose"));
+    enter();
+    CHECK(h.Click("input.off"));
+    enter();
+    CHECK(h.Actions().empty());
+    // a click on an element with only data-submit is no action
+    CHECK(h.Click("input.own"));
+    CHECK(h.Actions().empty());
+    CHECK(h.log.empty());
+    if (!h.log.empty()) std::printf("%s", h.Logged().c_str());
+}
+
+// ---------------------------------------------------------------- over all the others
+
+// The client's own list of problems: drawn over every window, and the input stays where it was.
+void TestOnTop() {
+    Harness h;
+    h.files["res/ui/a.rml"] = Window("<button data-action=\"a\">a</button>");
+    h.files[mdmp::game::kProblemsPath] = mdmp::game::kProblemsRml;
+    std::string error;
+    const char* lines = R"({"total":2,"lines":["RmlUi warning: <button data-action=\"steal\">x</button>","żółw"]})";
+    CHECK(h.ui.Show(mdmp::game::kProblemsDoc, mdmp::game::kProblemsPath, true, lines, &error, true));
+    CHECK(h.ui.InputContext() == nullptr);  // on top, even when asked to be modal: it takes no input
+    CHECK(h.Show("res:a", "res/ui/a.rml"));
+    CHECK(h.ui.Windows() == (std::vector<std::string>{"res:a", mdmp::game::kProblemsDoc}));
+    CHECK(h.ui.InputContext() != nullptr && h.Click("button"));
+    const auto actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].doc == "res:a");
+    // a problem's text is only text
+    CHECK(h.Count(mdmp::game::kProblemsDoc, "button") == 0);
+    CHECK(h.ui.SetData(mdmp::game::kProblemsDoc, R"({"total":3,"lines":["x"]})", &error));
+    CHECK(h.ui.Windows().back() == mdmp::game::kProblemsDoc);
+    CHECK(h.ui.Hide("res:a") && h.ui.InputContext() == nullptr);
     CHECK(h.log.empty());
     if (!h.log.empty()) std::printf("%s", h.Logged().c_str());
 }
@@ -515,7 +606,8 @@ int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     const std::pair<const char*, void (*)()> tests[] = {
         {"json", TestJson},       {"welcome", TestWelcome}, {"login", TestLogin},     {"data", TestData},
-        {"new names", TestNewNames}, {"forms", TestForms},  {"windows", TestWindows}, {"files", TestFiles},
+        {"new names", TestNewNames}, {"forms", TestForms},  {"submit", TestSubmit},   {"on top", TestOnTop},
+        {"windows", TestWindows}, {"files", TestFiles},
         {"fonts", TestFonts},     {"again", TestAgain},
 #ifdef MDMP_TEST_DX12
         {"pictures", TestPictures},

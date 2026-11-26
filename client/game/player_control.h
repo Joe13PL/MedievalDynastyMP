@@ -27,6 +27,10 @@ public:
 
     // Every frame while the character is in a multiplayer world.
     void Tick(Unreal& unreal, const PlayerObjects& objects, const Log& log);
+    // Every such frame too. `taken`: a window of the server takes the mouse and keyboard (GameUi::InputTaken). The
+    // character then does not walk and the camera does not turn, also by ways the windows cannot catch (they only get the
+    // window's messages, not a controller): the engine's own counted switches, given back when the window goes.
+    void HoldInput(Unreal& unreal, const PlayerObjects& objects, bool taken, const Log& log);
 
     // Orders. Teleport happens at once (false = refused); freezing is kept up by Tick.
     bool Teleport(Unreal& unreal, const PlayerObjects& objects, float x, float y, float z, float yaw, const Log& log);
@@ -40,6 +44,10 @@ public:
 
 private:
     bool CallOn(Unreal& unreal, uintptr_t object, const char* function, const std::function<void(Call&)>& set, const Log& log);
+    // "yes" / "no" / "?": what a function of the object that only answers says
+    const char* Ask(Unreal& unreal, uintptr_t object, const char* function, const Log& log);
+    ObjectRef heldInput_;  // the controller whose moving and looking are held for a window
+    uint64_t nextHoldCheck_ = 0;
     void KeepSimulationOff(Unreal& unreal, uintptr_t state, const Log& log);
     void KeepHud(Unreal& unreal, uintptr_t hud, const Log& log);
     void KeepFrozen(Unreal& unreal, uintptr_t pawn, uintptr_t controller, const Log& log);

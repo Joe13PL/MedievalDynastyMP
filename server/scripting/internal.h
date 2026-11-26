@@ -75,6 +75,15 @@ struct Handler {
     std::shared_ptr<bool> removed = std::make_shared<bool>(false);
 };
 
+// bindKey: a function a resource wants run when a player's key goes down, up, or both.
+struct KeyBind {
+    Resource* resource;
+    bool down, up;
+    RefPtr function;
+    std::vector<RefPtr> arguments;
+    std::shared_ptr<bool> removed = std::make_shared<bool>(false);
+};
+
 struct Timer {
     Resource* resource;
     RefPtr function;
@@ -138,6 +147,7 @@ struct LuaHost::Impl {
     std::vector<Resource*> order;  // running ones, as they were started
     std::map<std::string, std::vector<Handler>> events;
     std::map<std::string, std::vector<Handler>> commands;
+    std::map<std::pair<PlayerId, std::string>, std::vector<scripting::KeyBind>> keys;  // (player, key) -> bindKey
     std::map<std::string, std::set<Resource*>> customEvents;  // declared with addEvent
     std::map<lua_Integer, Timer> timers;
     std::map<lua_Integer, Call> calls;
@@ -184,6 +194,9 @@ struct LuaHost::Impl {
     // onPlayerReady for this resource: once per player, as soon as it runs and the player has the current files.
     void Greet(Resource& r, PlayerId player);
     void DropBindings(Resource* r);
+    // Tells the server whether the resource still wants to hear the key from this player.
+    void WantKey(PlayerId player, const std::string& key, const Resource& r);
+    void KeyPressed(PlayerId player, const std::string& key, bool down);
     void InstallServerHooks();
 
     // ---- resources.cpp ----

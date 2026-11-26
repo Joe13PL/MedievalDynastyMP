@@ -128,7 +128,10 @@ void Adapter::ControlPlayer(const LocalPlayer& player, const PlayerObjects& obje
 #endif
         else log_("order " + order.owner + "." + order.name + " is not known");
     }
-    if (latched && player.inWorld && !entry_.Left()) control_.Tick(unreal_, objects, log_);
+    if (latched && player.inWorld && !entry_.Left()) {
+        control_.Tick(unreal_, objects, log_);
+        control_.HoldInput(unreal_, objects, windows_.InputTaken(), log_);
+    }
 #ifdef MDMP_RESEARCH
     if (player.inWorld) FollowMarker(objects);
 #endif

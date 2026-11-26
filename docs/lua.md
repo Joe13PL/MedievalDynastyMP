@@ -135,6 +135,7 @@ end)
 | `pause` | pauzę gry (menu pod `Esc`, księga) | bez niej pauza jest zdejmowana |
 | `npcs` | mieszkańców, bandytów i kupców gry | działa **od następnego wczytania świata** (ustaw przed `spawnPlayer`, albo przy zmianie mapy) |
 | `animals` | zwierzęta dzikie i gospodarskie | gospodarskie od następnego wczytania świata |
+| `uierrors` | nie funkcję gry, tylko [listę błędów okien](ui.md#błędy-okien) na ekranie gracza | dla autorów okien |
 
 To wszystko dzieje się w grze gracza, więc **nie zatrzyma oszusta**: o ekwipunku, NPC i świecie będzie decydował serwer
 (M9–M11). Zawsze zablokowane, bez nazwy na liście: zapis i wczytywanie, filmy i intro, zadania i samouczki, cheaty,
@@ -143,6 +144,32 @@ tryb foto, ustawienia świata gry i „Odblokuj postać”.
 **Czatu nie ma w rdzeniu.** Czat to okno gamemode'u: pokazuje wiadomości (`setUIData`), a to, co gracz wpisze
 (`onPlayerUIEvent`), rozsyła albo oddaje komendom przez `executeCommand`. Taki czat powstanie w przykładowym gamemode
 `rp` (M7).
+
+## Klawisze
+
+```lua
+local function przelacz(gracz, klawisz, stan)  -- stan: "down" albo "up"
+    ...
+end
+bindKey(gracz, "f2", "down", przelacz)          -- "down", "up" albo "both"; dalsze argumenty trafią do funkcji
+unbindKey(gracz, "f2")                          -- albo z "down" i z funkcją: tylko takie
+```
+
+| Funkcja | Wynik |
+|---|---|
+| `bindKey(g, klawisz, "down"\|"up"\|"both", fn, ...)` | `fn(gracz, klawisz, "down"\|"up", ...)`; `true`, albo `false`, gdy gracz wyszedł |
+| `unbindKey(g, klawisz [, stan [, fn]])` | czy ten zasób miał takie przypisanie |
+
+- **Klawisze:** `a`–`z`, `0`–`9`, `f1`–`f9`, `f11`, `f12`, `enter`, `tab`, `space`, `backspace`, `insert`, `delete`,
+  `home`, `end`, `pgup`, `pgdn`, `arrow_l`, `arrow_u`, `arrow_r`, `arrow_d`, `num_0`–`num_9`. `Esc` (menu gry) i `F10`
+  (wyjście awaryjne z okien) należą do gracza. Myszy i pada tu nie ma.
+- **Gra też dostaje klawisz**: `bindKey` tylko słucha. Czy gra coś nim zrobi, decydują [funkcje gry](#funkcje-gry).
+- Gdy okno modalne przyjmuje pisanie, słychać tylko `f1`–`f12`: pozostałe klawisze są wpisywane w okno. Dlatego okno
+  da się zamknąć tym samym klawiszem `F`, który je otworzył, a czat otwierany `t` nie otworzy się od litery w polu.
+- Klient mówi tylko o klawiszach, które któryś zasób przypisał. Przytrzymanie to jedno naciśnięcie.
+- Przypisania należą do zasobu: znikają, gdy zostaje zatrzymany albo gracz wychodzi. Po restarcie przypisz je znowu
+  (`onPlayerReady`). Najwyżej 10 000 na zasób.
+- Zmodyfikowany klient może przysłać dowolne naciśnięcia: sprawdzaj w funkcji, czy graczowi wolno.
 
 ## Eksporty
 
@@ -279,6 +306,7 @@ Każdy uruchomiony zasób może banować i zmieniać grupy. Instaluj tylko zasob
 | `isPlayerReady(g)` | czy ma aktualne pliki |
 | `kickPlayer(g [, powód])` | |
 | `showUI(g, plik [, {modal=, data=}])` | `modal` domyślnie `true` |
+| `bindKey`, `unbindKey` | [klawisze](#klawisze) |
 | `hideUI(g, plik)` | |
 | `setUIData(g, plik, tabela)` | tylko dla pokazanego dokumentu |
 | `getResourceName()` | |
@@ -293,7 +321,8 @@ Zasób pokazuje tylko własne pliki. Dokument ma identyfikator `nazwa_zasobu:śc
 `data` i `setUIData` są wysyłane jako JSON (limit 256 KB). `setUIData` zastępuje tylko podane nazwy.
 
 JSON zasila model danych okna (`data-model="server"`, `{{ pole }}`, `data-for`), a kliknięcie elementu
-z `data-action="x"` wywołuje `onPlayerUIEvent(plik, "x", wartości_pól)`. Jak pisać okna i oglądać je bez gry:
+z `data-action="x"` (albo Enter w polu pod `data-submit="x"`) wywołuje `onPlayerUIEvent(plik, "x", wartości_pól)`.
+Jak pisać okna i oglądać je bez gry:
 [okna serwera](ui.md).
 
 Serwer przyjmuje zdarzenia tylko z dokumentów, które sam pokazał temu graczowi. Wartości od gracza

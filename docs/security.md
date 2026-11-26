@@ -63,6 +63,9 @@ Dotyczy gry i podglądu `mdmp_ui_preview`.
 - Okno modalne przejmuje mysz i klawiaturę gry. Gracz zawsze może je schować klawiszem **F10**; serwer nie ma na to
   wpływu. Okno wrogiego serwera może mimo to **udawać cokolwiek**, np. okno logowania innej usługi. Haseł z innych
   miejsc nie wpisuj na żadnym serwerze.
+- Serwer może [słuchać klawiszy](lua.md#klawisze), o które poprosi, także wszystkich liter naraz: dowie się wtedy,
+  co naciskasz **w oknie gry**, gdy żadne okno serwera nie przyjmuje pisania (wtedy słyszy tylko `F1`–`F12`).
+  Klawiszy z innych programów klient nie widzi i nigdy nie wysyła.
 - Schowek Windows okno dostaje tylko wtedy, gdy gracz sam wklei albo skopiuje tekst w polu. To, co wkleisz, serwer
   może dostać.
 - Żeby rysować w grze, klient podmienia wpisy w tablicach metod DXGI i Direct3D

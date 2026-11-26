@@ -326,6 +326,73 @@ int kickPlayer(lua_State* L) {
     return Bool(L, true);
 }
 
+// ---- keys ----
+
+// bindKey(player, key, "down" | "up" | "both", function, ...) -> true. The function gets the player, the key, "down" or
+// "up", and the further arguments. The client tells only about keys some resource has bound; the game gets them too.
+// While a window of the server takes the keyboard, only F1 to F12 are heard: the others are being typed.
+int bindKey(lua_State* L) {
+    CheckPlayer(L, 1);
+    const std::string key = Text(L, 2), state = Text(L, 3);
+    luaL_checktype(L, 4, LUA_TFUNCTION);
+    if (!IsKey(key)) return luaL_error(L, "bindKey: no key '%s' a server can hear (docs/lua.md lists them)", key.c_str());
+    const bool down = state == "down" || state == "both", up = state == "up" || state == "both";
+    luaL_argcheck(L, down || up, 3, "\"down\", \"up\" or \"both\"");
+    Impl* self = Self(L);
+    Resource* r = Current(L);
+    size_t held = 0;
+    for (const auto& [where, binds] : self->keys)
+        held += static_cast<size_t>(std::count_if(binds.begin(), binds.end(), [r](const auto& b) { return b.resource == r; }));
+    if (held >= kMaxHandlers) return luaL_error(L, "too many keys bound: is one bound again and again?");
+    scripting::KeyBind bind{r, down, up, self->Keep(L, 4), {}};
+    for (int i = 5; i <= lua_gettop(L); i++) bind.arguments.push_back(self->Keep(L, i));
+    const Player* p = CheckPlayer(L, 1);
+    if (!p) return Bool(L, false);
+    self->keys[{p->serial, key}].push_back(std::move(bind));
+    self->WantKey(p->serial, key, *r);
+    return Bool(L, true);
+}
+
+// unbindKey(player, key [, "down" | "up" | "both" [, function]]) -> whether this resource had such a bind. With a state,
+// only binds made with that state; with a function, only that function's.
+int unbindKey(lua_State* L) {
+    CheckPlayer(L, 1);
+    const std::string key = Text(L, 2);
+    const std::string state = lua_isnoneornil(L, 3) ? std::string() : Text(L, 3);
+    luaL_argcheck(L, state.empty() || state == "down" || state == "up" || state == "both", 3, "\"down\", \"up\" or \"both\"");
+    const bool one = !lua_isnoneornil(L, 4);
+    if (one) luaL_checktype(L, 4, LUA_TFUNCTION);
+    Impl* self = Self(L);
+    Resource* r = Current(L);
+    const Player* p = CheckPlayer(L, 1);
+    if (!p) return Bool(L, false);
+    const PlayerId id = p->serial;
+    const auto found = self->keys.find({id, key});
+    if (found == self->keys.end()) return Bool(L, false);
+    bool removed = false;
+    auto& binds = found->second;
+    for (size_t i = 0; i < binds.size();) {
+        const auto& bind = binds[i];
+        bool matches = bind.resource == r;
+        if (matches && !state.empty()) matches = bind.down == (state != "up") && bind.up == (state != "down");
+        if (matches && one) {
+            self->Push(L, bind.function);
+            matches = lua_rawequal(L, -1, 4) != 0;
+            lua_pop(L, 1);
+        }
+        if (!matches) {
+            i++;
+            continue;
+        }
+        *bind.removed = true;
+        binds.erase(binds.begin() + static_cast<std::ptrdiff_t>(i));
+        removed = true;
+    }
+    if (binds.empty()) self->keys.erase(found);
+    if (removed) self->WantKey(id, key, *r);
+    return Bool(L, removed);
+}
+
 // ---- the interface. A resource shows only its own files; the document id is "<resource>:<file>". ----
 
 int showUI(lua_State* L) {
@@ -546,7 +613,7 @@ const luaL_Reg* LuaHost::Impl::Api() {
         // players and the interface
         MDMP_API(getPlayers), MDMP_API(isElement), MDMP_API(getPlayerName), MDMP_API(getPlayerID),
         MDMP_API(getPlayerPosition), MDMP_API(isPlayerReady), MDMP_API(kickPlayer), MDMP_API(showUI), MDMP_API(hideUI),
-        MDMP_API(setUIData),
+        MDMP_API(setUIData), MDMP_API(bindKey), MDMP_API(unbindKey),
         // resources
         MDMP_API(getResourceName), MDMP_API(call), MDMP_API(get), MDMP_API(set),
         // data

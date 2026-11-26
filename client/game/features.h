@@ -1,7 +1,8 @@
-// The client's catalogue of the game's features a server can turn on (shared/protocol.h, kFeatures). Everything is
-// blocked until a server turns it on: for most features the game's functions are switched blocks (client/game/
-// bp_hooks.h), and the client's keepers do the rest (client/game/player_control.h). What is not in the catalogue stays
-// blocked whatever a server says (client/game/game_rules.cpp). Nothing of the game is touched here: the tests use it too.
+// The client's catalogue of what a server can turn on (shared/protocol.h, kFeatures). Everything is blocked until a
+// server turns it on: for most of the game's features the game's functions are switched blocks (client/game/bp_hooks.h),
+// the client's keepers do the rest (client/game/player_control.h), and "uierrors" is the windows' own
+// (client/game/game_ui.h). What is not in the catalogue stays blocked whatever a server says
+// (client/game/game_rules.cpp). Nothing of the game is touched here: the tests use it too.
 #pragma once
 #include <array>
 #include <atomic>
@@ -42,7 +43,7 @@ inline constexpr FeatureBlock kFeatureBlocks[] = {
 
 // The features this client can switch.
 inline constexpr const char* kSwitchable[] = {"hud",      "sprint", "inventory", "interaction", "building",
-                                              "combat",   "pause",  "npcs",      "animals"};
+                                              "combat",   "pause",  "npcs",      "animals",     "uierrors"};
 
 class FeatureSwitches {
 public:

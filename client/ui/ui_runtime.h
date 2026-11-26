@@ -2,7 +2,8 @@
 // tool and the tests, and by the client in the game (client/game/game_ui.h).
 //
 // Every window the server shows is an RmlUi context of its own, with the data model "server" filled by the server's JSON.
-// A click on an element with data-action="x" becomes an action that carries the values of the window's form fields.
+// A click on an element with data-action="x", or Enter in a one-line field inside an element with data-submit="x",
+// becomes an action that carries the values of the window's form fields.
 // A window reads only the files the server listed. Not thread-safe: one thread calls everything, the one that draws.
 #pragma once
 #include <functional>
@@ -51,7 +52,9 @@ public:
     void ForgetCachedFiles();
 
     // doc: the server's name of the window ("<resource>:<file>"). Showing it again replaces it, on top.
-    bool Show(const std::string& doc, const std::string& path, bool modal, const std::string& data, std::string* error);
+    // onTop: over every other window, and it never takes input (the client's list of problems).
+    bool Show(const std::string& doc, const std::string& path, bool modal, const std::string& data, std::string* error,
+              bool onTop = false);
     bool Hide(const std::string& doc);
     void HideAll();
     // The keys given replace the window's, the others stay. A key the window did not have makes it load again, keeping what

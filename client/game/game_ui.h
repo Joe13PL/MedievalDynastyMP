@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "../ui/ui_runtime.h"
+#include "keys.h"
 #include "overlay.h"
 
 struct HWND__;
@@ -41,6 +42,17 @@ public:
     void SetData(std::string doc, std::string data);
     // what was clicked since the last call, to be sent to the server
     std::vector<ui::Action> TakeActions();
+    // The window with the problems of the server's windows (client/game/own_windows.h): problems are kept either way, and
+    // forgotten when the server's files change.
+    void ShowProblems(bool shown);
+    // a problem noticed outside the windows, for that list
+    void Problem(std::string line);
+    // The keys the server wants to hear about (client/game/keys.h), and what happened to them since the last call.
+    void SetKeys(const std::vector<std::string>& keys);
+    std::vector<KeyEvent> TakeKeys();
+    // true while a window of the server takes the mouse and keyboard: then the game's character and camera should stay
+    // still (client/game/player_control.h), whatever else may move them
+    bool InputTaken() const;
     // frames that had a window on them
     unsigned long long Painted() const;
     // For tests: whether Windows shows a pointer of its own (then ours is not drawn). Set before the first frame.

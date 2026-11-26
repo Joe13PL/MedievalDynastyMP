@@ -222,6 +222,104 @@ void TestOwnWindow(Screen& screen, Runner& runner, mdmp::game::Overlay& overlay,
     CHECK(Near(OneFrame(screen, runner, overlay).at(5, 5), kBlue, 0));
 }
 
+// Enter sends a form, the server's keys are heard from the window's messages, and the game is told when the input is the
+// windows'.
+void TestEnterAndKeys(Screen& screen, Runner& runner, mdmp::game::Overlay& overlay, mdmp::game::GameUi& ui, const std::string& doc) {
+    const HWND window = screen.window;
+    auto took = [&] {
+        std::string out;
+        for (const auto& e : ui.TakeKeys()) out += (out.empty() ? "" : " ") + e.key + (e.down ? "+" : "-");
+        return out;
+    };
+    const long long held = 1LL << 30;
+    ui.SetKeys({"t", "f2"});
+    CHECK(!ui.InputTaken());
+    // no window: the game gets the keys, and the server hears of the ones it asked for
+    CHECK(!Send(ui, window, WM_KEYDOWN, 'T').taken && !Send(ui, window, WM_KEYUP, 'T').taken);
+    CHECK(!Send(ui, window, WM_KEYDOWN, 'W').taken);
+    CHECK(took() == "t+ t-");
+
+    ui.Show(doc, "welcome/ui/welcome.rml", true, R"({"name":"a","online":1,"clicks":0})");
+    OneFrame(screen, runner, overlay);
+    CHECK(ui.InputTaken());
+    // a modal window has the keyboard: "t" is typed into it, F2 is heard all the same, and the game gets neither
+    CHECK(Send(ui, window, WM_KEYDOWN, 'T').taken && !Send(ui, window, WM_KEYUP, 'T').taken);
+    CHECK(Send(ui, window, WM_KEYDOWN, VK_F2).taken && !Send(ui, window, WM_KEYUP, VK_F2).taken);
+    CHECK(took() == "f2+ f2-");
+
+    int releases = 0;
+    Click(ui, window, 960, 262, &releases);  // the text field
+    for (const wchar_t letter : std::wstring(L"hej")) CHECK(Send(ui, window, WM_CHAR, letter).taken);
+    OneFrame(screen, runner, overlay);
+    CHECK(ui.TakeActions().empty());
+    // Enter, as Windows sends it: the key, then its character; held, the key repeats
+    CHECK(Send(ui, window, WM_KEYDOWN, VK_RETURN, 1).taken && Send(ui, window, WM_CHAR, '\r').taken);
+    CHECK(Send(ui, window, WM_KEYDOWN, VK_RETURN, held | 1).taken && Send(ui, window, WM_CHAR, '\r').taken);
+    Send(ui, window, WM_KEYUP, VK_RETURN);
+    OneFrame(screen, runner, overlay);
+    const auto actions = ui.TakeActions();
+    CHECK(actions.size() == 1);
+    if (actions.size() == 1)
+        CHECK(actions[0].action == "hello" && actions[0].values.size() == 1 && actions[0].values[0].second == "hej");
+
+    // F10 gives the input back to the game, and says so
+    CHECK(Send(ui, window, WM_SYSKEYDOWN, VK_F10, 1).taken);
+    OneFrame(screen, runner, overlay);
+    CHECK(!ui.InputTaken());
+    CHECK(!Send(ui, window, WM_KEYDOWN, 'T').taken && !Send(ui, window, WM_KEYUP, 'T').taken && took() == "t+ t-");
+    CHECK(Send(ui, window, WM_SYSKEYDOWN, VK_F10, 1).taken);
+    OneFrame(screen, runner, overlay);
+    CHECK(ui.InputTaken());
+    ui.Hide(doc);
+    OneFrame(screen, runner, overlay);
+    CHECK(!ui.InputTaken());
+    ui.SetKeys({});
+    Send(ui, window, WM_KEYDOWN, VK_F2);
+    CHECK(took() == "");
+}
+
+// The list of problems of the server's windows: only when the server turns it on, over the corner, taking no input.
+void TestProblems(Screen& screen, Runner& runner, mdmp::game::Overlay& overlay, mdmp::game::GameUi& ui, const std::string& doc,
+                  const std::map<std::string, fs::path>& files) {
+    const Rgb red{38, 10, 33};  // #2a0b0be8 over the blue
+    // a problem while the list is off: kept, not drawn
+    ui.Show("welcome:ui/none.rml", "welcome/ui/none.rml", true, "{}");
+    Picture picture = OneFrame(screen, runner, overlay);
+    CHECK(Near(picture.at(12, 12), kBlue, 0));
+    ui.ShowProblems(true);
+    CHECK(ui.Wanted());
+    picture = OneFrame(screen, runner, overlay);
+    CHECK(Logged("windows: cannot show welcome:ui/none.rml") && Near(picture.at(12, 12), red, 6));
+    CHECK(picture.Bright(14, 14, 440, 34) > 40);  // its title
+    // it takes nothing, alone or over a window of the server
+    CHECK(!ui.InputTaken() && !Send(ui, screen.window, WM_LBUTTONDOWN).taken && !Send(ui, screen.window, WM_KEYDOWN, 'W').taken);
+    ui.Show(doc, "welcome/ui/welcome.rml", true, R"({"name":"a","online":1,"clicks":0})");
+    ui.Problem("error: UI document is not in the file list: x/y.rml");
+    ui.Problem("bad bytes \xff\xfe and \"quotes\" \\ <b>");
+    ui.SetData("welcome:ui/nowhere.rml", "{}");
+    picture = OneFrame(screen, runner, overlay);
+    CHECK(Near(picture.at(12, 12), red, 6) && Near(picture.at(640, 80), kBorder, 8));
+    CHECK(!Logged("the list of problems cannot be shown"));
+    int releases = 0;
+    Click(ui, screen.window, 960, 262, &releases);
+    Send(ui, screen.window, WM_CHAR, L'x');
+    Send(ui, screen.window, WM_KEYDOWN, VK_RETURN, 1);
+    OneFrame(screen, runner, overlay);
+    CHECK(ui.TakeActions().size() == 1);
+    ui.Hide(doc);
+    // new files: what was wrong may be right now
+    ui.SetFiles(files);
+    picture = OneFrame(screen, runner, overlay);
+    CHECK(Near(picture.at(12, 12), kBlue, 0));
+    ui.Problem("RmlUi warning:                  ^");  // RmlUi's further lines of one problem: not in the list
+    CHECK(Near(OneFrame(screen, runner, overlay).at(12, 12), kBlue, 0));
+    ui.Problem("again");
+    CHECK(Near(OneFrame(screen, runner, overlay).at(12, 12), red, 6));
+    ui.ShowProblems(false);
+    CHECK(Near(OneFrame(screen, runner, overlay).at(12, 12), kBlue, 0));
+    CHECK(!ui.Wanted());
+}
+
 }  // namespace
 
 int main() {
@@ -244,8 +342,9 @@ int main() {
     CHECK(overlay.Drawn() == 0 && Near(picture.at(960, 200), kBlue, 0));
 
     const fs::path resource = fs::path(MDMP_SOURCE_DIR) / "server" / "resources" / "welcome";
-    ui.SetFiles({{"welcome/ui/welcome.rml", resource / "ui" / "welcome.rml"},
-                 {"welcome/ui/style.rcss", resource / "ui" / "style.rcss"}});
+    const std::map<std::string, fs::path> files{{"welcome/ui/welcome.rml", resource / "ui" / "welcome.rml"},
+                                                {"welcome/ui/style.rcss", resource / "ui" / "style.rcss"}};
+    ui.SetFiles(files);
     CHECK(ui.Wanted());
     picture = OneFrame(screen, runner, overlay);
     CHECK(!Logged("RmlUi draws"));  // files alone show nothing
@@ -329,6 +428,8 @@ int main() {
     CHECK(ui.TakeActions().empty());
     TestInput(screen, runner, overlay, ui, doc);
     TestOwnWindow(screen, runner, overlay, ui, doc);
+    TestEnterAndKeys(screen, runner, overlay, ui, doc);
+    TestProblems(screen, runner, overlay, ui, doc, files);
     CHECK(screen.device->GetDeviceRemovedReason() == S_OK);
     overlay.Release();
     overlay.Release();

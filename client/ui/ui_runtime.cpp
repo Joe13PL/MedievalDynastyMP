@@ -218,17 +218,22 @@ std::string ValueOf(Rml::Element* element) {
 
 struct Window;
 
-struct Clicks final : Rml::EventListener {
+// A click on data-action, or Enter in a one-line field under data-submit.
+struct Listener final : Rml::EventListener {
     std::deque<Action>* actions = nullptr;
     std::string doc;
 
     void ProcessEvent(Rml::Event& event) override {
+        // RmlUi tells of Enter in a one-line field as a change that is a line break (a text area takes the line break itself)
+        const bool entered = event.GetId() == Rml::EventId::Change;
+        if (entered && !event.GetParameter<bool>("linebreak", false)) return;
+        const char* const attribute = entered ? "data-submit" : "data-action";
         for (Rml::Element* element = event.GetTargetElement(); element; element = element->GetParentNode()) {
             if (element->HasAttribute("disabled")) return;
-            if (!element->HasAttribute("data-action")) continue;
+            if (!element->HasAttribute(attribute)) continue;
             Action action;
             action.doc = doc;
-            action.action = element->GetAttribute<Rml::String>("data-action", "");
+            action.action = element->GetAttribute<Rml::String>(attribute, "");
             if (action.action.empty() || action.action.size() > kMaxAction || actions->size() >= kMaxWaitingActions) return;
             for (const Field& field : FieldsOf(element->GetOwnerDocument())) {
                 if (field.element->HasAttribute("disabled")) continue;
@@ -245,12 +250,13 @@ struct Clicks final : Rml::EventListener {
 struct Window {
     std::string doc, path, context;
     bool modal = true;
+    bool onTop = false;  // over all the others, and never takes input
     Json data;  // an object; its values are what the data model's variables point at, so they stay where they are
     std::vector<std::unique_ptr<std::pair<std::string, Json>>> slots;
     Rml::Context* rml = nullptr;
     Rml::ElementDocument* document = nullptr;
     Rml::DataModelHandle model;
-    Clicks clicks;
+    Listener listener;
 
     Json* Slot(const std::string& key) {
         for (auto& slot : slots)
@@ -304,12 +310,14 @@ struct Runtime::Impl {
         return nullptr;
     }
 
-    // Windows that are not modal first, then the modal ones, each group in the order they were shown.
+    // Windows that are not modal first, then the modal ones, then those on top, each group in the order they were shown.
     std::vector<Window*> Drawn() const {
         std::vector<Window*> out;
         for (bool modal : {false, true})
             for (auto& window : windows)
-                if (window->modal == modal) out.push_back(window.get());
+                if (window->modal == modal && !window->onTop) out.push_back(window.get());
+        for (auto& window : windows)
+            if (window->onTop) out.push_back(window.get());
         return out;
     }
 
@@ -352,9 +360,10 @@ struct Runtime::Impl {
             const Rml::StyleSheetContainer* own = window.document->GetStyleSheetContainer();
             window.document->SetStyleSheetContainer(own ? base->CombineStyleSheetContainer(*own) : std::move(base));
         }
-        window.clicks.actions = &actions;
-        window.clicks.doc = window.doc;
-        window.document->AddEventListener(Rml::EventId::Click, &window.clicks);
+        window.listener.actions = &actions;
+        window.listener.doc = window.doc;
+        window.document->AddEventListener(Rml::EventId::Click, &window.listener);
+        window.document->AddEventListener(Rml::EventId::Change, &window.listener);
         window.document->Show();
         window.rml->Update();
         return true;
@@ -477,7 +486,8 @@ void Runtime::ForgetCachedFiles() {
     Rml::ReleaseTextures(impl_->render);
 }
 
-bool Runtime::Show(const std::string& doc, const std::string& path, bool modal, const std::string& data, std::string* error) {
+bool Runtime::Show(const std::string& doc, const std::string& path, bool modal, const std::string& data, std::string* error,
+                   bool onTop) {
     if (!impl_->started) {
         if (error) *error = "the interface is not running";
         return false;
@@ -489,7 +499,8 @@ bool Runtime::Show(const std::string& doc, const std::string& path, bool modal, 
     auto window = std::make_unique<Window>();
     window->doc = doc;
     window->path = path;
-    window->modal = modal;
+    window->modal = modal && !onTop;
+    window->onTop = onTop;
     Json parsed;
     if (!ParseData(data, &parsed, error)) return false;
     for (size_t i = 0; i < parsed.keys.size(); i++)
@@ -574,7 +585,9 @@ void Runtime::Render() {
 
 Rml::Context* Runtime::InputContext() const {
     const std::vector<Window*> drawn = impl_->Drawn();
-    return !drawn.empty() && drawn.back()->modal ? drawn.back()->rml : nullptr;
+    for (auto it = drawn.rbegin(); it != drawn.rend(); ++it)
+        if (!(*it)->onTop) return (*it)->modal ? (*it)->rml : nullptr;
+    return nullptr;
 }
 
 bool Runtime::TakeAction(Action* action) {

@@ -50,6 +50,51 @@ bool PlayerControl::CallOn(Unreal& unreal, uintptr_t object, const char* functio
     return true;
 }
 
+const char* PlayerControl::Ask(Unreal& unreal, uintptr_t object, const char* function, const Log& log) {
+    const Function description = unreal.Describe(unreal.FindFunction(object, function));
+    if (!description.object) {
+        Problem(std::string("no function ") + function, log);
+        return "?";
+    }
+    Call call(description);
+    if (!call.Valid() || !unreal.Invoke(object, call)) return "?";
+    return call.Get<bool>("ReturnValue") ? "yes" : "no";
+}
+
+void PlayerControl::HoldInput(Unreal& unreal, const PlayerObjects& objects, bool taken, const Log& log) {
+    if (!objects.pawn || !unreal.CallsEnabled()) return;
+    const uintptr_t controller = unreal.Member(objects.pawn, "Controller");
+    // the controller counts these: one "no longer" for the one "ignore"
+    const auto ignore = [&](uintptr_t on, bool value) {
+        const bool move = CallOn(unreal, on, "SetIgnoreMoveInput", [value](Call& c) { c.Set("bNewMoveInput", value); }, log);
+        const bool look = CallOn(unreal, on, "SetIgnoreLookInput", [value](Call& c) { c.Set("bNewLookInput", value); }, log);
+        return move && look;
+    };
+    const auto say = [&](uintptr_t on, const std::string& what) {
+        log("player control: " + what + " (the game ignores moving: " + Ask(unreal, on, "IsMoveInputIgnored", log) +
+            ", looking: " + Ask(unreal, on, "IsLookInputIgnored", log) + ")");
+    };
+    const bool held = unreal.Alive(heldInput_);
+    if (held && (!taken || heldInput_.object != controller)) {
+        ignore(heldInput_.object, false);
+        say(heldInput_.object, "moving and looking are the player's again");
+        heldInput_ = {};
+    }
+    if (!taken || !controller) return;
+    const uint64_t now = GetTickCount64();
+    if (!unreal.Alive(heldInput_)) {
+        if (!ignore(controller, true)) return;
+        heldInput_ = unreal.Reference(controller);
+        nextHoldCheck_ = now + kCheckEveryMs;
+        say(controller, "moving and looking are held while a window takes the input");
+    } else if (now >= nextHoldCheck_) {
+        nextHoldCheck_ = now + kCheckEveryMs;
+        // the game may reset the counters (ResetIgnoreInputFlags): then ours are set again
+        if (std::string_view(Ask(unreal, controller, "IsLookInputIgnored", log)) == "no" && ignore(controller, true))
+            say(controller, "the game had let moving and looking go; held again");
+    }
+}
+
 void PlayerControl::KeepSimulationOff(Unreal& unreal, uintptr_t state, const Log& log) {
     bool changed = false;
     for (const char* name : kSwitches) {

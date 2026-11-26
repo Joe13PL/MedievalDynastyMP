@@ -373,6 +373,7 @@ void Session() {
                 client.AckPolicy(e.number, missing);
                 mdmp::game::Command command{mdmp::game::Command::Kind::Features};
                 command.features = std::set<std::string>(e.features.begin(), e.features.end());
+                game.Windows().ShowProblems(command.features.count("uierrors") != 0);
                 tell(std::move(command));
                 break;
             }
@@ -398,7 +399,10 @@ void Session() {
                 link.remotes.erase(e.id);
                 break;
             }
-            case Type::Error: log.Line("error: " + e.text); break;
+            case Type::Error:  // a broken list or window from the server among them
+                log.Line("error: " + e.text);
+                game.Windows().Problem(e.text);
+                break;
             case Type::Snapshot: {
                 std::lock_guard<std::mutex> lock(link.mutex);
                 const double arrival = mdmp::NowMs();
@@ -408,7 +412,7 @@ void Session() {
             default: break;  // the windows' own went to the bridge
             }
         }
-        bridge.SendActions(client);
+        bridge.Send(client);
         for (const mdmp::game::Report& report : link.reports.TakeAll()) {
             if (client.Closed()) break;
             if (report.kind == mdmp::game::Report::Kind::Arrived) {
