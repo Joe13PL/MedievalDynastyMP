@@ -4,6 +4,11 @@
 <meta autostart="false">
     <setting name="maxCharacters" value="3" />   <!-- 1 to 3: the window has three places -->
     <setting name="saveSeconds" value="15" />    <!-- how often positions are saved, besides when somebody leaves -->
+    <!-- where new characters start, per map: "x y z yaw"; empty: where the game starts a new game (then their first
+         position cannot be checked). Valley's is the game's own start. -->
+    <setting name="startValley" value="39419 12047 6796 -60" />
+    <setting name="startOxbow" value="" />
+    <setting name="startBackwood" value="" />
     <export function="getCharacterName" />
     <script src="main.lua" />
     <file src="ui/characters.rml" />

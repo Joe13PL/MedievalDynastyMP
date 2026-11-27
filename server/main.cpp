@@ -58,6 +58,10 @@ bool LoadSettings(const std::string& path, Settings* s) {
             }
         }
         else if (key == "port" && n >= 1 && n <= 65535) s->server.port = static_cast<uint16_t>(n);
+        else if (key == "movement_check" && (value == "enforce" || value == "log" || value == "off"))
+            s->server.movement = value == "enforce" ? mdmp::core::MoveMode::Enforce
+                                 : value == "log"   ? mdmp::core::MoveMode::Log
+                                                    : mdmp::core::MoveMode::Off;
         else if (key == "max_players") s->server.maxPlayers = static_cast<int>(n);
         else if (key == "tick_rate") s->server.tickRate = static_cast<int>(n);
         else if (key == "view_distance") s->server.viewDistance = std::strtof(value.c_str(), nullptr);

@@ -1,5 +1,17 @@
--- Gives every player the features of the setting "features"; a change of the setting reaches those who are here.
-local given = {}   -- player -> the features this resource turned on for them
+-- Gives every player the features of the setting "features", and the limits their movement is checked by; a change of a
+-- setting reaches those who are here. Who is put back too often is removed.
+local given = {}      -- player -> the features this resource turned on for them
+local put = {}        -- player -> when the corrections of the last minute were
+
+local function limits(player, sprint)
+    local ok, problem = pcall(setPlayerMovementLimits, player, {
+        speed = tonumber(get(sprint and "sprintSpeed" or "walkSpeed")),
+        rise = tonumber(get("riseSpeed")),
+        fall = tonumber(get("fallSpeed")),
+        check = tostring(get("movement")),
+    })
+    if not ok then print(problem) end
+end
 
 local function apply(player)
     local wanted = {}
@@ -16,7 +28,23 @@ local function apply(player)
         local ok, problem = pcall(setPlayerFeature, player, name, true)
         if ok then on[name] = true else print(problem) end
     end
+    limits(player, on.sprint)
 end
+
+addEventHandler("onPlayerMoveViolation", function(kind, moved, allowed, corrects)
+    if not corrects then return end   -- only written down (movement = "log"); the server logs it
+    local limit = tonumber(get("kickAfter")) or 0
+    local now, recent = os.time(), {}
+    for _, when in ipairs(put[source] or {}) do
+        if now - when < 60 then recent[#recent + 1] = when end
+    end
+    recent[#recent + 1] = now
+    put[source] = recent
+    if limit > 0 and #recent >= limit then
+        put[source] = nil
+        kickPlayer(source, "Za dużo niedozwolonych ruchów.")
+    end
+end)
 
 addEventHandler("onPlayerReady", function() apply(source) end)
 
@@ -26,4 +54,4 @@ addEventHandler("onSettingChange", function()
     end
 end)
 
-addEventHandler("onPlayerQuit", function() given[source] = nil end)
+addEventHandler("onPlayerQuit", function() given[source], put[source] = nil, nil end)

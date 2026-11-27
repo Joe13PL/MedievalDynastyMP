@@ -269,6 +269,17 @@ void Client::Handle(const uint8_t* data, size_t size) {
         Held(std::move(e));
         break;
     }
+    case Msg::Correct: {
+        ClientEvent e{ClientEvent::Type::Correct};
+        e.number = r.U32();
+        e.place.hasPlace = true;
+        e.place.x = r.F32();
+        e.place.y = r.F32();
+        e.place.z = r.F32();
+        e.place.yaw = r.F32();
+        if (r.Done() && IsFinitePlace(e.place)) Push(std::move(e));  // at once: it is about the world the player is in
+        break;
+    }
     case Msg::Keys: {
         ClientEvent e{ClientEvent::Type::Keys};
         const uint16_t count = r.U16();
@@ -479,6 +490,10 @@ void Client::Spawned(uint32_t epoch) {
     Writer w(Msg::Spawned);
     w.U32(epoch);
     net::Send(peer_, net::kChanEvents, w.Data());
+}
+
+void Client::Corrected(uint32_t epoch) {
+    if (joined_ && static_cast<int32_t>(epoch - epoch_) > 0) epoch_ = epoch;  // not older than a later way into the world
 }
 
 void Client::Move(const MoveState& state, uint32_t measuredMs) {

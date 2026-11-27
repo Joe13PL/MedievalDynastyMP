@@ -12,7 +12,7 @@ bool IsBuiltInEvent(const std::string& name) {
     static const char* const kEvents[] = {"onResourceStart",     "onResourceStop",   "onSettingChange",    "onPlayerConnect",
                                           "onPlayerJoin",        "onPlayerReady",    "onPlayerSpawn",      "onPlayerQuit",
                                           "onPlayerUIEvent",     "onPlayerAuthRequest", "onPlayerRegister", "onPlayerLogin",
-                                          "onPlayerAuthFailed",  "onPlayerLogout"};
+                                          "onPlayerAuthFailed",  "onPlayerLogout",   "onPlayerMoveViolation"};
     return std::any_of(std::begin(kEvents), std::end(kEvents), [&](const char* e) { return name == e; });
 }
 
@@ -265,6 +265,14 @@ void LuaHost::Impl::InstallServerHooks() {
         for (auto it = keys.lower_bound({id, std::string()}); it != keys.end() && it->first.first == id;) it = keys.erase(it);
     };
     server.hooks.key = [this](PlayerId id, const std::string& key, bool down) { KeyPressed(id, key, down); };
+    server.hooks.movementViolation = [this, text](PlayerId id, const std::string& kind, float moved, float allowed, bool corrects) {
+        text(kind);
+        lua_pushnumber(main, moved);
+        lua_pushnumber(main, allowed);
+        lua_pushboolean(main, corrects);
+        const EventState state = Fire(main, "onPlayerMoveViolation", id, 4, nullptr, true);
+        return !state.cancelled;
+    };
     server.hooks.uiEvent = [this](PlayerId id, const std::string& doc, const std::string& action, const UiValues& values) {
         // only the resource that owns the document hears it (a login form is nobody else's business)
         const size_t colon = doc.find(':');

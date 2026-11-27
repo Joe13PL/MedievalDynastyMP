@@ -55,6 +55,7 @@ struct Player {
     mdmp::Client client;
     std::vector<ClientEvent> events;
     mdmp::MoveState at;
+    int corrections = 0;
     explicit Player(const std::string& name) : client(g_root / "clients" / name / "cache", g_root / "clients" / name / "known.txt") {}
     void Drain() {
         client.Poll(0);
@@ -62,6 +63,13 @@ struct Player {
         while (client.NextEvent(&e)) {
             if (e.type == Type::Policy) client.AckPolicy(e.number);
             if (e.type == Type::EnterWorld) client.Spawned(e.number);  // a client with no world is there at once
+            if (e.type == Type::Correct) {  // and back where it was, as the game's character would be
+                corrections++;
+                at.x = e.place.x;
+                at.y = e.place.y;
+                at.z = e.place.z;
+                client.Corrected(e.number);
+            }
             events.push_back(std::move(e));
         }
     }
@@ -108,7 +116,7 @@ struct World {
     std::vector<Player*> players;
     uint32_t ahead = 0;  // timers can be driven ahead without waiting
     uint32_t moved = 0;
-    World() {
+    explicit World(const char* movement = "off") {
         mdmp::ServerConfig config;
         config.port = 0;
         config.bind = "127.0.0.1";
@@ -119,6 +127,7 @@ struct World {
         CHECK(server.Start(config, &error));
         mdmp::LuaOptions options;
         options.dataDirectory = (g_root / "data").string();
+        options.settings["rp_policy.movement"] = movement;  // off where players are put anywhere (test_movement)
         options.settings["rp_chat.floodMessages"] = "0";
         options.settings["rp_characters.saveSeconds"] = "5";
         lua = std::make_unique<mdmp::LuaHost>(server, [](const std::string& s) { g_log.push_back(s); }, options);
@@ -265,8 +274,8 @@ void TestTheWay() {
     CHECK(!anna.Last(Type::EnterWorld) && anna.Open(kCharacters));
     anna.client.UiEvent(kCharacters, "pick1");
     CHECK(w.Until([&] { return anna.Open(kHud) && anna.Open(kChat); }));
-    CHECK(anna.Last(Type::EnterWorld) && !anna.Last(Type::EnterWorld)->place.hasPlace &&
-          anna.Last(Type::EnterWorld)->place.map == "valley");
+    // a new character starts at the gamemode's place on this map
+    CHECK(At(anna.Last(Type::EnterWorld), 39419, 12047, 6796, -60) && anna.Last(Type::EnterWorld)->place.map == "valley");
     CHECK(!anna.Open(kCharacters));
     CHECK(anna.Shows(kHud, "Jan Kowalski") && anna.Heard("Witaj, Jan Kowalski."));
     CHECK(w.Until([&] { return anna.Wants("t"); }));
@@ -483,6 +492,45 @@ void TestAfterRestart() {
     CHECK(Count(kPassword) == 0);
 }
 
+// ---- the gamemode's movement rules ----
+void TestMovementRules() {
+    World w("enforce");
+    Player runner("runner");
+    CHECK(w.Join(runner, "Biegacz"));
+    CHECK(Account(w, runner, "register", "Roman"));
+    runner.client.UiEvent(kCharacters, "create", {{"firstname", "Roman"}, {"lastname", "Bieg"}});
+    CHECK(w.Until([&] { return runner.Shows(kCharacters, "Roman Bieg"); }));
+    runner.Move(39419, 12047, 6796, -60);  // where the gamemode starts a new character
+    runner.client.UiEvent(kCharacters, "pick1");
+    CHECK(w.Until([&] { return runner.Open(kHud); }));
+    const mdmp::Player* r = w.Named("Biegacz");
+    CHECK(r && r->limits.speed == 800 && w.server.MoveModeOf(r->serial) == mdmp::core::MoveMode::Enforce);
+    // without sprinting the limit is the walking one
+    std::string why;
+    CHECK(w.lua->SetSetting("rp_policy.features", "", &why));
+    CHECK(w.Until([&] { return w.Named("Biegacz") && w.Named("Biegacz")->limits.speed == 500; }));
+    CHECK(w.lua->SetSetting("rp_policy.features", "sprint", &why));
+    CHECK(w.Until([&] { return w.Named("Biegacz")->limits.speed == 800; }));
+    // a teleport is put back, and what was saved is where the character really was
+    w.For(1500);
+    CHECK(runner.corrections == 0);
+    runner.at.x += 5000;
+    CHECK(w.Until([&] { return runner.corrections == 1; }));
+    CHECK(runner.at.x == 39419);
+    w.Advance(6000);
+    CHECK(Stored("Roman Bieg").x == 39419);
+    // somebody who keeps at it is removed
+    CHECK(w.lua->SetSetting("rp_policy.kickAfter", "3", &why));
+    const bool removed = w.Until([&] {
+        if (runner.client.Closed()) return true;
+        if (runner.at.x == 39419) runner.at.x += 5000;
+        return false;
+    }, 15000);
+    CHECK(removed);
+    CHECK(runner.Last(Type::Rejected) && runner.Last(Type::Rejected)->text == "Za dużo niedozwolonych ruchów.");
+    CHECK(w.lua->Errors() == 0);
+}
+
 // ---- what the shipped server.cfg starts ----
 void TestShippedConfig() {
     std::ifstream in(fs::path(MDMP_SOURCE_DIR) / "server" / "server.cfg");
@@ -501,7 +549,8 @@ int main() {
     enet_initialize();
     const std::pair<const char*, void (*)()> tests[] = {{"the shipped config", TestShippedConfig},
                                                         {"the way into the world and the chat", TestTheWay},
-                                                        {"after a restart of the server", TestAfterRestart}};
+                                                        {"after a restart of the server", TestAfterRestart},
+                                                        {"movement rules", TestMovementRules}};
     for (const auto& [name, test] : tests) {
         std::printf("== %s\n", name);
         const size_t from = g_log.size();

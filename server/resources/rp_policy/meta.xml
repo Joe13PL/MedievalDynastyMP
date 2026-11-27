@@ -3,5 +3,14 @@
     <!-- names with spaces between: hud sprint inventory interaction building combat pause npcs animals uierrors.
          The game's own things (inventory, building, NPCs ...) are not the server's yet (stages M9 - M11), so they are off. -->
     <setting name="features" value="sprint" />
+    <!-- the movement check: how fast a character may go, in cm a second (the game walks about 150 - 380 and sprints
+         about 650), up and down; "enforce" puts back who goes faster, "log" only writes it down, "off" does not check -->
+    <setting name="movement" value="enforce" />
+    <setting name="walkSpeed" value="500" />      <!-- without the feature sprint -->
+    <setting name="sprintSpeed" value="800" />
+    <setting name="riseSpeed" value="1000" />
+    <setting name="fallSpeed" value="6000" />
+    <!-- so many corrections in a minute and the player is removed; 0 = never -->
+    <setting name="kickAfter" value="30" />
     <script src="main.lua" />
 </meta>

@@ -390,6 +390,17 @@ void Session() {
                 tell(std::move(command));
                 break;
             }
+            case Type::Correct: {
+                char text[160];
+                std::snprintf(text, sizeof(text), "the server corrects the movement: back to %.0f %.0f %.0f (correction %u)",
+                              e.place.x, e.place.y, e.place.z, e.number);
+                log.Line(text);
+                mdmp::game::Command command{mdmp::game::Command::Kind::Correct};
+                command.epoch = e.number;
+                command.place = e.place;
+                tell(std::move(command));
+                break;
+            }
             case Type::Rejected: log.Line("rejected: " + e.text); break;
             case Type::Disconnected: log.Line("disconnected " + e.text); break;
             case Type::PlayerJoined: log.Line("player " + std::to_string(e.id) + " joined: " + e.text); break;
@@ -417,6 +428,8 @@ void Session() {
             if (client.Closed()) break;
             if (report.kind == mdmp::game::Report::Kind::Arrived) {
                 client.Spawned(report.epoch);
+            } else if (report.kind == mdmp::game::Report::Kind::Corrected) {
+                client.Corrected(report.epoch);
             } else {
                 log.Line("the player left the multiplayer world: leaving the server");
                 client.Disconnect();

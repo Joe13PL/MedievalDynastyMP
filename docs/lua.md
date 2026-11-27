@@ -76,6 +76,7 @@ W zdarzeniach graczy zmienna `source` to gracz. `removeEventHandler(nazwa [, fun
 | `onPlayerSpawn` | mapa | gracz jest w świecie tam, gdzie kazał ostatni `spawnPlayer` |
 | `onPlayerQuit` | powód | gracz jeszcze istnieje |
 | `onPlayerUIEvent` | plik, akcja, wartości | tylko zasób, który pokazał dokument |
+| `onPlayerMoveViolation` | rodzaj, ile, ile wolno, czy będzie korekta | [sprawdzanie ruchu](#sprawdzanie-ruchu); `cancelEvent()` przepuszcza ruch |
 
 Restart zasobu odtwarza jego świat: okna i włączone przez niego funkcje gry znikają razem ze starą kopią, a nowa
 dostaje `onPlayerReady` dla każdego gracza i może je przywrócić. Gracze, którzy są w świecie, w nim zostają
@@ -172,6 +173,28 @@ unbindKey(gracz, "f2")                          -- albo z "down" i z funkcją: t
 - Przypisania należą do zasobu: znikają, gdy zostaje zatrzymany albo gracz wychodzi. Po restarcie przypisz je znowu
   (`onPlayerReady`). Najwyżej 10 000 na zasób.
 - Zmodyfikowany klient może przysłać dowolne naciśnięcia: sprawdzaj w funkcji, czy graczowi wolno.
+
+## Sprawdzanie ruchu
+
+Serwer cofa postać, która porusza się szybciej, niż pozwalają limity gracza ([jak](protocol.md#sprawdzanie-ruchu)).
+Limity i to, co dalej, należą do skryptów:
+
+```lua
+setPlayerMovementLimits(gracz, { speed = 800, rise = 1000, fall = 6000, check = "enforce" })  -- tylko podane pola
+local l = getPlayerMovementLimits(gracz)   -- { speed, rise, fall, check }
+
+addEventHandler("onPlayerMoveViolation", function(rodzaj, ile, wolno, korekta)
+    -- rodzaj: "speed", "rise", "fall", "place" (nie tam, gdzie postawił go spawnPlayer), "ignored" (nie wykonał korekty)
+    if getPlayerName(source) == "Kurier" then cancelEvent() end   -- ten ruch zostaje
+end)
+```
+
+- Prędkości w cm/s, od 0 do 1 000 000. Chód w grze to ok. 150–380, sprint ok. 650. `check`: `"enforce"`, `"log"` albo
+  `"off"`, ale nie ostrzej niż `movement_check` w `server.cfg`.
+- Limity należą do zasobu, który ustawił je ostatni; gdy zostanie zatrzymany, wracają domyślne.
+- Zdarzenie przy korekcie przychodzi za każdym razem (korekty są co najmniej co pół sekundy), a przy samym
+  zapisywaniu najwyżej raz na sekundę. Przy `"ignored"` anulowanie nic nie zmienia.
+- Własne teleporty rób przez `spawnPlayer`: serwer wie wtedy, gdzie gracz ma być.
 
 ## Eksporty
 
@@ -304,12 +327,13 @@ Każdy uruchomiony zasób może banować i zmieniać grupy. Instaluj tylko zasob
 | `getPlayers()` | tablica graczy |
 | `isElement(x)` | czy to gracz, który nadal jest na serwerze |
 | `getPlayerName(g)`, `getPlayerID(g)` | `false`, gdy gracz wyszedł |
-| `getPlayerPosition(g)` | `x, y, z` albo `false`, gdy klient nie przysłał pozycji |
+| `getPlayerPosition(g)` | `x, y, z` albo `false`, gdy klient nie przysłał pozycji; to ostatnie przyjęte miejsce |
 | `getPlayerRotation(g)` | kierunek postaci w stopniach (jak `yaw` w `spawnPlayer`) albo `false` |
 | `isPlayerReady(g)` | czy ma aktualne pliki |
 | `kickPlayer(g [, powód])` | |
 | `showUI(g, plik [, {modal=, data=}])` | `modal` domyślnie `true` |
 | `bindKey`, `unbindKey` | [klawisze](#klawisze) |
+| `setPlayerMovementLimits`, `getPlayerMovementLimits` | [sprawdzanie ruchu](#sprawdzanie-ruchu) |
 | `hideUI(g, plik)` | |
 | `setUIData(g, plik, tabela)` | tylko dla pokazanego dokumentu |
 | `getResourceName()` | |

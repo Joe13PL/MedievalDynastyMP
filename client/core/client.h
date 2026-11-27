@@ -28,15 +28,15 @@ struct RemoteState {
 struct ClientEvent {
     enum class Type {
         Welcome, Rejected, Disconnected, PlayerJoined, PlayerLeft, Snapshot, AssetsReady, UiShow, UiHide, UiData, Policy,
-        EnterWorld, Keys, Error
+        EnterWorld, Keys, Correct, Error
     };
     Type type;
     uint16_t id = 0;        // Welcome (own id), PlayerJoined / PlayerLeft
     std::string text;       // server name, reason, player name, error
-    uint32_t number = 0;    // Policy: its revision; EnterWorld: its epoch
+    uint32_t number = 0;    // Policy: its revision; EnterWorld, Correct: its epoch
     std::vector<std::string> features;  // Policy: the features of the game that are on
     std::vector<std::string> keys;      // Keys: all the keys the server wants to hear about now
-    SpawnPlace place;       // EnterWorld
+    SpawnPlace place;       // EnterWorld; Correct: where the character goes back to (no map)
     std::string doc;        // Ui*
     std::string path;       // UiShow: virtual asset path
     std::string data;       // UiShow / UiData: JSON from the server
@@ -79,6 +79,8 @@ public:
     void AckPolicy(uint32_t revision, const std::vector<std::string>& missing = {});
     // The client is in the world as the EnterWorld event with this number asked. Moves count from here on.
     void Spawned(uint32_t epoch);
+    // The character is back where the Correct event with this number put it. Moves count from here on.
+    void Corrected(uint32_t epoch);
     void Move(const MoveState& state, uint32_t measuredMs);  // measuredMs: when it was true, by any steady millisecond clock
     void UiEvent(const std::string& doc, const std::string& action, const std::vector<std::pair<std::string, std::string>>& values = {});
     // A key of the latest Keys event went down or up. The server ignores a key it did not ask for.

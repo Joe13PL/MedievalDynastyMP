@@ -214,6 +214,7 @@ int main() {
     }
     config.map = "oxbow";
     config.downloadKBps = 20000;
+    config.movement = mdmp::core::MoveMode::Off;  // players are put anywhere here (test_movement checks movement)
     std::string error;
     CHECK(w.server.Start(config, &error));
     const uint16_t port = w.server.Port();

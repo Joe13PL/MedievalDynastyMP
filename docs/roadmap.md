@@ -584,6 +584,43 @@ nowej gry (czy zawsze zakrywa to jeszcze ekran ładowania, nie sprawdzono). HUD 
 postać jedzie wierzchem, Backwood i Oxbow w `rp`, zerwanie połączenia w trakcie wchodzenia. Pozycję mówi klient: do
 M8 można ją sfałszować.
 
+### M8: ruch kontrolowany przez serwer (2026-11-27)
+
+- **Sprawdzanie ruchu** ([`movement.h`](../server/core/movement.h), [opis](protocol.md#sprawdzanie-ruchu)): limity na
+  zegarze serwera z odłożonym zapasem na lagi, korekta `Correct` (protokół 6), inni widzą tylko przyjęty ruch,
+  czas nadawcy nie wyprzedza serwera. W `server.cfg` `movement_check enforce|log|off`.
+- **Lua:** `setPlayerMovementLimits`, `getPlayerMovementLimits`, `onPlayerMoveViolation`. `rp` daje 800 cm/s z biegiem,
+  500 bez i usuwa po 30 korektach w minutę; nowe postacie na Valley zaczynają w podanym miejscu, więc ich pierwsza
+  pozycja też jest sprawdzana.
+- **Klient:** po korekcie postać staje w podanym miejscu i traci pęd; kamera zostaje.
+
+**Sprawdzone bez gry** (nowy zestaw [`test_movement`](../tests/test_movement.cpp)): na symulowanym zegarze uczciwy ruch
+przy siedmiu rodzajach złej sieci (wahania do 400 ms, wstrzymania do 4 s, 30% strat, 3 s ciszy), po 20 losowań, oraz
+skoki, schody i upadek — bez korekt; speedhack, lekkie przekroczenie, teleport, latanie i „chciwy” oszust w 200
+losowaniach nie wyprzedzają limitu. Przez prawdziwy serwer z Lua i proxy z opóźnieniami: uczciwy gracz bez korekt,
+oszuści cofani i niewidoczni dla innych, nieposłuszny klient zgłoszony, tryb `log` niczego nie cofa. Zasady `rp` w
+[`test_rp`](../tests/test_rp.cpp).
+
+**Poprawki z testów:** pierwsza wersja korygowałaby uczciwego gracza z lagiem tuż po spawnie, gubiła odłożoną sekundę
+po dłuższej ciszy (korekty przy stratach i skokach opóźnienia) i dawała po każdej korekcie nowy zapas, który oszust
+mógł sobie zbierać.
+
+**W grze** (kompilacja badawcza daje teleport i przyspieszenie z pliku; po próbach zbudowana zwykła; przed każdym
+uruchomieniem kopia zapisów, po zamknięciu wszystkie 11 plików bez zmian):
+
+| Próba | Wynik |
+|---|---|
+| `movement_check log` z ostrzejszymi limitami (bieg 700, w górę 700, w dół 4500): chód, długi zbieg, skoki, cofanie, ruch w bok | żadnego zgłoszenia |
+| upadek z 25 m po podniesieniu postaci teleportem | zgłoszone tylko podniesienie („rise 2514”), sam upadek nie |
+| `enforce`, domyślne limity: ok. 70 m biegiem, skoki, cofanie | bez korekt |
+| trzykrotne przyspieszenie czasu postaci i bieg 4 s | korekty co ok. 0,3 s; postać przeszła ok. 39 m (potrójny sprint dałby ok. 78) |
+| teleport o ok. 40 m | cofnięta po ok. 30 ms dokładnie w poprzednie miejsce |
+| przyspieszenie dalej | po 30. korekcie w minucie `rp` usunął gracza; w bazie ostatnie przyjęte miejsce |
+
+**Niesprawdzone:** Cheat Engine (jego instalacja to osobna zgoda), prawdziwy lag przez internet i drugi komputer,
+wierzchowce i pływanie w limitach, mapy Oxbow i Backwood. Przy uporczywym speedhacku postać szarpie się co ok. 0,3 s.
+Okno po wyrzuceniu nie mówi graczowi, dlaczego go usunięto.
+
 ## Etap 1. Tryb multiplayer w grze (po 0.1 i 0.2)
 
 Wyłączamy:

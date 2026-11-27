@@ -2,10 +2,13 @@
 // server asks, and walks in a circle there.
 //   mdmp_bot --server 127.0.0.1:7777 --name Bot [--seconds 10] [--press ACTION] [--key NAME] [--cache DIR] [--watch 1]
 // --key presses that key once (down and up) when the server asks to hear about it (Lua's bindKey), e.g. --key f2.
+// --cheat speed (walks straight on at 2000 cm/s) or --cheat teleport (jumps 30 m every 3 s) tests the movement check;
+// the bot goes back where a correction puts it, unless --obey 0.
 // --auth login:ACCOUNT:PASSWORD (or register:...) answers the first window of the "login" resource. For test accounts only:
 // a password on a command line can be seen by others on this computer.
 // --watch 1 prints once a second where the server says the others are (needs a view_distance that reaches them from the origin).
-// --follow 1 walks a circle (--radius cm, default 250) around the first other player it sees, to be seen in the game.
+// --follow 1 walks a circle (--radius cm, default 250) around the first other player it sees, to be seen in the game
+// (the server needs movement_check off: it jumps there).
 // --gaits 1 (with --follow) takes turns every 8 s: stand (facing the player), walk, run, sprint, walk backwards.
 #include <algorithm>
 #include <cmath>
@@ -18,10 +21,13 @@
 
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
-    std::string server = "127.0.0.1:7777", name = "Bot", press, key, auth;
+    std::string server = "127.0.0.1:7777", name = "Bot", press, key, auth, cheat;
     std::filesystem::path cache = mdmp::ClientDirectory() / "bot-cache";
     int seconds = 10;
-    bool watch = false, follow = false, gaits = false;
+    bool watch = false, follow = false, gaits = false, obey = true;
+    int corrections = 0;
+    float cheatX = 0;
+    uint32_t jumped = 0;
     int phase = -1;
     uint32_t lastWatch = 0;
     float radius = 250.0f, angle = 0.0f;
@@ -33,6 +39,8 @@ int main(int argc, char** argv) {
         else if (a == "--name") name = v;
         else if (a == "--press") press = v;
         else if (a == "--key") key = v;
+        else if (a == "--cheat") cheat = v;
+        else if (a == "--obey") obey = v != "0";
         else if (a == "--auth") auth = v;
         else if (a == "--seconds") seconds = std::atoi(v.c_str());
         else if (a == "--cache") cache = v;
@@ -78,9 +86,23 @@ int main(int argc, char** argv) {
             case Type::EnterWorld:
                 // a bot has no world to load: it is there at once
                 entry = e.place;
+                cheatX = entry.x;
                 std::printf("enter world %u: map %s%s\n", e.number, e.place.map.c_str(), e.place.hasPlace ? " at a place" : "");
                 client.Spawned(e.number);
                 spawned = true;
+                break;
+            case Type::Correct:
+                corrections++;
+                std::printf("correction %u: back to %.0f %.0f %.0f%s\n", e.number, e.place.x, e.place.y, e.place.z,
+                            obey ? "" : " (not obeyed)");
+                if (obey) {
+                    // the circle is walked from there on; a cheat goes on from there
+                    entry.x = e.place.x - 500.0f;
+                    entry.y = e.place.y;
+                    entry.z = e.place.z;
+                    cheatX = e.place.x;
+                    client.Corrected(e.number);
+                }
                 break;
             case Type::AssetsReady:
                 std::printf("files ready: %zu, downloaded %llu bytes\n", client.Files().size(), static_cast<unsigned long long>(client.DownloadedBytes()));
@@ -167,6 +189,16 @@ int main(int argc, char** argv) {
                 // looks where it walks; backwards the other way; standing at the player
                 const float turn = speed > 0 ? 90.0f : speed < 0 ? -90.0f : 180.0f;
                 s.yaw = std::fmod(angle * 57.2958f + turn, 360.0f);
+            } else if (!cheat.empty()) {
+                if (cheat == "speed") cheatX += 2000.0f * passed;
+                else if (now - jumped >= 3000) {
+                    jumped = now;
+                    cheatX += 3000.0f;
+                }
+                s.x = cheatX;
+                s.y = entry.y;
+                s.z = entry.z;
+                s.vx = cheat == "speed" ? 2000.0f : 0.0f;
             } else if (!follow) {
                 s.x = entry.x + 500.0f * std::cos(t);
                 s.y = entry.y + 500.0f * std::sin(t);
@@ -178,5 +210,6 @@ int main(int argc, char** argv) {
         }
     }
     std::printf("most players seen at once in one snapshot packet: %zu\n", seen);
+    std::printf("corrections: %d\n", corrections);
     return joined ? 0 : 1;
 }

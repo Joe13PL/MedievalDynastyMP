@@ -103,6 +103,14 @@ local function create(player, values)
         end)
 end
 
+-- the setting startValley, startOxbow or startBackwood as a place, or nil
+local function startOf(map)
+    local x, y, z, yaw = tostring(get("start" .. map:sub(1, 1):upper() .. map:sub(2)) or ""):match(
+        "^%s*(%S+)%s+(%S+)%s+(%S+)%s+(%S+)%s*$")
+    x, y, z, yaw = tonumber(x), tonumber(y), tonumber(z), tonumber(yaw)
+    if x and y and z and yaw then return { x = x, y = y, z = z, yaw = yaw } end
+end
+
 local function play(player, row)
     local map = getServerMap()
     playing[player] = { id = row.id, name = row.name, map = map }
@@ -112,7 +120,7 @@ local function play(player, row)
     if row.map == map and row.x then
         spawnPlayer(player, { x = row.x, y = row.y, z = row.z, yaw = row.yaw })
     else
-        spawnPlayer(player)   -- new, or last seen on another map: where the game starts a character
+        spawnPlayer(player, startOf(map))   -- new, or last seen on another map
     end
 end
 

@@ -16,12 +16,19 @@ konta w osobnej bazie serwera (`data/core.db`). Obie warto kopiować.
    i nazwisko po 2–16 liter, także polskich. Wielkość liter jest poprawiana, a nazwiska różniące się tylko nią to to samo
    nazwisko.
 3. Postać wchodzi do świata tam, gdzie była ostatnio, a nowa (albo ostatnio widziana na innej mapie niż mapa serwera)
-   tam, gdzie gra zaczyna nową grę.
+   w miejscu startu mapy (`startValley`, `startOxbow`, `startBackwood`; dla Valley to start nowej gry, dla pozostałych
+   puste, więc decyduje gra).
 4. W świecie widać HUD (postać, liczba graczy) i czat.
 
 Pozycja jest zapisywana co `saveSeconds` sekund, gdy gracz wychodzi (także przez „Menu główne” w grze) i gdy serwer
-się zatrzymuje. Po awarii serwera ginie najwyżej ostatnie kilkanaście sekund drogi. Pozycję mówi klient, więc **do M8
-oszust może ją sfałszować**.
+się zatrzymuje. Po awarii serwera ginie najwyżej ostatnie kilkanaście sekund drogi. Zapisywane jest tylko to, co
+serwer przyjął.
+
+## Ruch
+
+`rp_policy` ustawia [limity ruchu](lua.md#sprawdzanie-ruchu): z funkcją `sprint` 800 cm/s, bez niej 500, w górę 1000,
+w dół 6000. Za szybką postać serwer cofa, a kto zbierze `kickAfter` (30) korekt w ciągu minuty, jest wyrzucany.
+`setting rp_policy.movement log` tylko zapisuje (np. przy dobieraniu limitów po włączeniu wierzchowców).
 
 ## Czat
 
@@ -51,9 +58,9 @@ od `/`, do [`executeCommand`](lua.md#wejście-do-świata-i-zasady-klienta), wię
 | Zasób | Robi | Ustawienia (`meta.xml`) |
 |---|---|---|
 | `rp` | gamemode: włącza pozostałe przez `<include>` | |
-| `rp_policy` | [funkcje gry](lua.md#funkcje-gry) graczy | `features` (domyślnie `sprint`) |
+| `rp_policy` | [funkcje gry](lua.md#funkcje-gry) graczy i [ruch](#ruch) | `features` (domyślnie `sprint`), `movement`, `walkSpeed`, `sprintSpeed`, `riseSpeed`, `fallSpeed`, `kickAfter` |
 | `rp_auth` | okno logowania i rejestracji; haseł skrypt nie widzi | |
-| `rp_characters` | postacie, wejście do świata, zapis pozycji | `maxCharacters` (1–3), `saveSeconds` (5–600) |
+| `rp_characters` | postacie, wejście do świata, zapis pozycji | `maxCharacters` (1–3), `saveSeconds` (5–600), `startValley`, `startOxbow`, `startBackwood` |
 | `rp_ui` | HUD | `title` |
 | `rp_chat` | czat i komendy | `sayRange`, `shoutRange`, `whisperRange`, `actionRange`, `floodMessages` |
 

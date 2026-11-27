@@ -7,6 +7,7 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -58,6 +59,9 @@ private:
     void CheckProtection();
     void ControlPlayer(const LocalPlayer& player, const PlayerObjects& objects);
     void Travel(const LocalPlayer& player, const PlayerObjects& objects, ULONGLONG now);
+    void Correct(const LocalPlayer& player, const PlayerObjects& objects);
+    // what the network sends next is measured after this, not the place from before a jump
+    void DropMeasurement();
     void Join(const std::string& map, const PlayerObjects& objects);
 
     Unreal& unreal_;
@@ -70,6 +74,7 @@ private:
     Link& link_;
     Log log_;
     Entry entry_;
+    std::optional<Command> correction_;  // the latest the server sent, until the character is put back
     std::string failure_;
     std::string lastWhere_;
     uintptr_t world_ = 0;

@@ -11,11 +11,12 @@
 namespace mdmp {
 
 constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
+// 6: the server checks the movement and puts a character back (Correct).
 // 5: the keys a server's scripts want to hear about (Keys, Key).
 // 4: the way in is the gamemode's (Policy, EnterWorld, Spawned), moves carry the entry they belong to, no chat.
 // 3: Welcome names the map. 2: every movement state carries the time its sender measured it.
-constexpr uint16_t kProtocolVersion = 5;
-constexpr const char* kClientVersion = "0.5.0";  // of this client (the DLL and the bot)
+constexpr uint16_t kProtocolVersion = 6;
+constexpr const char* kClientVersion = "0.6.0";  // of this client (the DLL and the bot)
 constexpr size_t kMaxVersion = 32;
 constexpr size_t kMaxMapName = 32;
 // The maps a server can choose, and their number in the game's own list (E_Map).
@@ -120,6 +121,8 @@ enum class Msg : uint8_t {
     Policy,        // u32 revision, u16 count, count * str: the features of the game that are on; all others are off
     EnterWorld,    // u32 epoch, str map, u8 hasPlace, f32 x, y, z, yaw (zero without a place: where the game starts)
     Keys,          // u16 count, count * str: the keys the server wants to hear about; all others stay the player's own
+    Correct,       // u32 epoch, f32 x, y, z, yaw: the movement was not accepted; the character goes back there, and
+                   // movement counts again once it carries this epoch
 };
 
 enum class RejectReason : uint8_t { BadVersion = 1, ServerFull, BadName, NameTaken, Kicked, Protocol, Refused };

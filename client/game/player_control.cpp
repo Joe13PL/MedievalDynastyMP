@@ -261,7 +261,16 @@ void PlayerControl::Tick(Unreal& unreal, const PlayerObjects& objects, const Log
     if (const uintptr_t hud = unreal.Member(controller, "UI_PlayerHUDReference")) KeepHud(unreal, hud, log);
 }
 
-bool PlayerControl::Teleport(Unreal& unreal, const PlayerObjects& objects, float x, float y, float z, float yaw, const Log& log) {
+bool PlayerControl::PutBack(Unreal& unreal, const PlayerObjects& objects, float x, float y, float z, float yaw,
+                            const Log& log) {
+    if (!objects.pawn) return false;
+    // what moves it there must not carry it on from the new place
+    CallOn(unreal, unreal.Member(objects.pawn, "CharacterMovement"), "StopMovementImmediately", {}, log);
+    return Teleport(unreal, objects, x, y, z, yaw, log, false);
+}
+
+bool PlayerControl::Teleport(Unreal& unreal, const PlayerObjects& objects, float x, float y, float z, float yaw, const Log& log,
+                             bool turnView) {
     if (!objects.pawn || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(yaw)) return false;
     const Function description = unreal.Describe(unreal.FindFunction(objects.pawn, "K2_TeleportTo"));
     Call call(description);
@@ -271,7 +280,7 @@ bool PlayerControl::Teleport(Unreal& unreal, const PlayerObjects& objects, float
         log("player control: the teleport was refused (is the place inside something?)");
         return false;
     }
-    Look(unreal, objects, 0, yaw, log);  // the camera looks the way the character now faces
+    if (turnView) Look(unreal, objects, 0, yaw, log);  // the camera looks the way the character now faces
     char text[128];
     std::snprintf(text, sizeof(text), "player control: teleported to %.0f %.0f %.0f", x, y, z);
     log(text);

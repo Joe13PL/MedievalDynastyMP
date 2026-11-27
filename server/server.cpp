@@ -1,6 +1,8 @@
 #include "server.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <ctime>
 #include <set>
 
@@ -13,6 +15,9 @@ constexpr uint32_t kHelloTimeoutMs = 10000;
 constexpr size_t kFileWindow = 256 * 1024;  // file bytes handed to ENet and not yet acknowledged, per player
 constexpr size_t kMaxPendingAuth = 32;      // logins waiting to be hashed, all players together
 constexpr size_t kMaxLimited = 4096;        // addresses and names whose attempts are counted
+constexpr uint32_t kRecorrectMs = 500;       // a correction gets this long before another one
+constexpr uint32_t kIgnoredMs = 10000;       // one not obeyed for this long is reported, and sent again
+constexpr uint32_t kReportMs = 1000;         // violations of one player are logged at most this often
 
 std::string AddressText(const ENetAddress& address) {
     const auto* b = reinterpret_cast<const uint8_t*>(&address.host);  // IPv4 (shared/net.h)
@@ -83,6 +88,12 @@ struct Server::Session {
     bool policyDirty = true;      // the client is to be told the rules, also when there is nothing to turn on
     uint32_t policyRevision = 0;
     uint32_t moveSeq = 0;
+    core::MoveCheck check;
+    core::SenderClock clock;
+    std::string limitsOwner;  // who set the player's limits; empty: the usual ones
+    uint32_t correctedAt = 0, reportedAt = 0;
+    uint32_t unreported = 0;  // violations since the last one reported
+    bool reported = false;    // any since the player joined
     // file transfer
     std::deque<std::string> fileQueue;  // hashes
     std::set<std::string> fileQueued;
@@ -299,6 +310,7 @@ bool Server::Spawn(PlayerId id, SpawnPlace place) {
     p.spawning = true;
     p.spawned = false;
     p.hasPos = false;
+    p.correcting = false;
     p.place = std::move(place);
     Writer w(Msg::EnterWorld);
     w.U32(p.epoch);
@@ -407,6 +419,7 @@ void Server::HandleHello(ENetPeer* peer, Reader& r) {
     session->player.version = clientVersion;
     session->player.gameHash = gameHash;
     session->player.address = address;
+    session->player.limits = core::MoveLimits{};
     peer->data = reinterpret_cast<void*>(static_cast<uintptr_t>(serial));
 
     FlushManifest();  // pending changes go to the others before the newcomer gets the current list
@@ -451,9 +464,7 @@ void Server::HandleMessage(Session& s, Msg type, Reader& r) {
         if (!(state.flags & kMoveNotInWorld) && (!s.player.spawned || epoch != s.player.epoch)) return;
         if (s.player.hasPos && static_cast<int32_t>(seq - s.moveSeq) <= 0) return;  // older than what we have
         s.moveSeq = seq;
-        s.player.state = state;
-        s.player.stateTime = sentAt;
-        s.player.hasPos = !(state.flags & kMoveNotInWorld);
+        Move(s, sentAt, state, now);
         break;
     }
     case Msg::PolicyAck: {
@@ -492,6 +503,10 @@ void Server::HandleMessage(Session& s, Msg type, Reader& r) {
         if (!r.Done() || !s.player.spawning || epoch != s.player.epoch) return;
         s.player.spawning = false;
         s.player.spawned = true;
+        // from here the movement is measured: from the place asked for, or from wherever the game starts a character
+        s.check.Clear(now);
+        if (s.player.place.hasPlace)
+            s.check.Place(s.player.place.x, s.player.place.y, s.player.place.z, s.player.place.yaw, now);
         LogLine("[spawn] " + s.player.name + " is in the world (" + s.player.place.map + ")");
         if (hooks.spawn) hooks.spawn(id);
         break;
@@ -627,6 +642,15 @@ void Server::Poll(uint32_t timeoutMs) {
             ++it;
         }
     }
+    // a client that does not obey a correction: its movement stays unheard, and the gamemode hears about it
+    for (const PlayerId id : Players()) {
+        Session* s = Find(id);
+        if (!s || !s->player.correcting || now - s->correctedAt < kIgnoredMs) continue;
+        const uint32_t epoch = s->player.epoch;
+        Violation(id, {"ignored", 0, 0}, true, now);
+        s = Find(id);
+        if (s && s->player.epoch == epoch && s->player.correcting) Correct(*s, now);
+    }
     ProcessKicks();
     for (auto& kv : sessions_) {
         FlushPolicy(*kv.second);
@@ -721,6 +745,111 @@ void Server::SendFiles(uint32_t now) {
             if (s.fileOffset >= bytes.size()) done();
         }
     }
+}
+
+// ---------------------------------------------------------------- the movement check
+
+bool Server::SetMoveLimits(PlayerId id, const std::string& owner, const core::MoveLimits& limits) {
+    Session* s = Find(id);
+    if (!s) return false;
+    for (const float value : {limits.speed, limits.rise, limits.fall})
+        if (!std::isfinite(value) || value < 0 || value > 1.0e6f) return false;
+    s->player.limits = limits;
+    s->limitsOwner = owner;
+    return true;
+}
+
+core::MoveMode Server::MoveModeOf(PlayerId id) const {
+    const Player* p = Get(id);
+    return p ? std::min(p->limits.mode, config_.movement) : core::MoveMode::Off;
+}
+
+void Server::Move(Session& s, uint32_t sentAt, MoveState state, uint32_t now) {
+    Player& p = s.player;
+    if (state.flags & kMoveNotInWorld) {  // no character now; where it was last is still where it counts from
+        p.state = state;
+        p.stateTime = s.clock.Take(sentAt, now);
+        p.hasPos = false;
+        return;
+    }
+    const PlayerId id = p.serial;
+    const core::MoveMode mode = MoveModeOf(id);
+    const core::MoveLimits limits = p.limits;
+    if (mode == core::MoveMode::Off) {
+        s.check.Accept(state, now, limits);
+    } else if (const auto violation = s.check.Check(state, now, limits)) {
+        if (mode == core::MoveMode::Log) {
+            Violation(id, *violation, false, now);
+            if (Session* still = Find(id)) still->check.Accept(state, now, limits);
+            else return;
+        } else {
+            // not accepted. While a correction is on its way, what was sent before it arrived does not count either
+            if (p.correcting && now - s.correctedAt < kRecorrectMs) return;
+            const uint32_t epoch = p.epoch;
+            const bool corrects = Violation(id, *violation, true, now);
+            Session* still = Find(id);
+            if (!still || still->player.epoch != epoch) return;  // a script moved the player somewhere itself
+            if (corrects) {
+                Correct(*still, now);
+                return;
+            }
+            still->check.Accept(state, now, limits);  // let stand
+        }
+    }
+    Session* still = Find(id);  // a script may have run
+    if (!still) return;
+    Player& player = still->player;
+    player.correcting = false;
+    // what others draw between two states: no faster than the limits, whatever the client says
+    const float flat = std::sqrt(state.vx * state.vx + state.vy * state.vy);
+    if (mode == core::MoveMode::Enforce && flat > limits.speed && flat > 0) {
+        state.vx *= limits.speed / flat;
+        state.vy *= limits.speed / flat;
+    }
+    if (mode == core::MoveMode::Enforce) state.vz = std::clamp(state.vz, -limits.fall, limits.rise);
+    player.state = state;
+    player.stateTime = still->clock.Take(sentAt, now);
+    player.hasPos = true;
+}
+
+void Server::Correct(Session& s, uint32_t now) {
+    Player& p = s.player;
+    const MoveState to = s.check.At();
+    p.epoch++;  // what was sent from before the correction does not count any more
+    p.correcting = true;
+    p.corrections++;
+    s.correctedAt = now;
+    Writer w(Msg::Correct);
+    w.U32(p.epoch);
+    for (const float v : {to.x, to.y, to.z, to.yaw}) w.F32(v);
+    net::Send(s.peer, net::kChanEvents, w.Data());
+}
+
+bool Server::Violation(PlayerId id, const core::MoveViolation& violation, bool corrects, uint32_t now) {
+    Session* s = Find(id);
+    if (!s) return false;
+    // in the log at most once a second; when only logging, the gamemode hears about the same ones. A movement to be
+    // corrected is asked about every time (corrections are at least half a second apart): the answer decides it
+    const bool aloud = !s->reported || now - s->reportedAt >= kReportMs;
+    if (!aloud) s->unreported++;
+    const uint32_t more = aloud ? s->unreported : 0;
+    if (aloud) {
+        s->unreported = 0;
+        s->reported = true;
+        s->reportedAt = now;
+    }
+    if (!aloud && !corrects) return false;
+    const std::string name = s->player.name;
+    bool stands = false;
+    if (hooks.movementViolation)
+        stands = !hooks.movementViolation(id, violation.kind, violation.moved, violation.allowed, corrects);
+    if (aloud) {
+        char text[160];
+        std::snprintf(text, sizeof(text), "[move] %s: %s %.0f, allowed %.0f (%s)", name.c_str(), violation.kind, violation.moved,
+                      violation.allowed, !corrects ? "logged" : stands ? "let stand" : "corrected");
+        LogLine(std::string(text) + (more ? " (and " + std::to_string(more) + " more since the last one)" : ""));
+    }
+    return corrects && !stands;
 }
 
 // ---------------------------------------------------------------- accounts
@@ -907,6 +1036,10 @@ void Server::RemoveOwner(const std::string& owner) {
             } else {
                 ++it;
             }
+        }
+        if (session.limitsOwner == owner) {
+            session.limitsOwner.clear();
+            session.player.limits = core::MoveLimits{};
         }
         for (auto it = session.keys.begin(); it != session.keys.end();) {
             if (it->second.erase(owner) && it->second.empty()) {

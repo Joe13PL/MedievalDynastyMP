@@ -30,13 +30,35 @@ void Adapter::CheckProtection() {
     protectionFailed = true;
 }
 
+void Adapter::DropMeasurement() {
+    std::lock_guard<std::mutex> lock(link_.mutex);
+    link_.localFresh = false;
+}
+
+// The server did not accept the movement: the character goes back. Until the server hears so, with the correction's
+// number, it keeps the character where it was last accepted.
+void Adapter::Correct(const LocalPlayer& player, const PlayerObjects& objects) {
+    if (!correction_ || !latched || !player.inWorld || entry_.Left() || entry_.Switching()) return;
+    const Command command = std::move(*correction_);
+    correction_.reset();
+    const SpawnPlace& to = command.place;
+    control_.PutBack(unreal_, objects, to.x, to.y, to.z, to.yaw, log_);  // refused: the server sees it has not moved
+    DropMeasurement();
+    log_("the server put the character back (correction " + std::to_string(command.epoch) + ")");
+    link_.reports.Push({Report::Kind::Corrected, command.epoch});
+}
+
 // In the order the network thread gave them: the rules of a world come before the way into it.
 void Adapter::TakeCommands() {
     for (Command& command : link_.commands.TakeAll()) {
         switch (command.kind) {
         case Command::Kind::Welcome: welcomed_ = true; break;
         case Command::Kind::Features: features_.Apply(command.features); break;
-        case Command::Kind::Enter: entry_.Ask(command.epoch, command.place); break;
+        case Command::Kind::Enter:
+            correction_.reset();  // a new way into the world replaces it
+            entry_.Ask(command.epoch, command.place);
+            break;
+        case Command::Kind::Correct: correction_ = std::move(command); break;
         case Command::Kind::ServerGone: entry_.ServerGone(); break;
         }
     }
@@ -98,6 +120,7 @@ void Adapter::Tick() {
     rules_.Tick(unreal_, objects.world, log_);
     CheckProtection();
     ControlPlayer(player, objects);
+    Correct(player, objects);
     Travel(player, objects, now);
     if (canSpawn_ && player.inWorld && !entry_.Left() && !entry_.Switching()) avatars_.Update(unreal_, objects, wanted, log_);
 }
@@ -164,6 +187,7 @@ void Adapter::Travel(const LocalPlayer& player, const PlayerObjects& objects, UL
     case Entry::Action::Kind::Arrive:
         if (action.place.hasPlace)
             control_.Teleport(unreal_, objects, action.place.x, action.place.y, action.place.z, action.place.yaw, log_);
+        DropMeasurement();  // taken before the teleport: it would be the first thing the server hears from the new entry
         log_("in the world, as the server asked (entry " + std::to_string(action.epoch) + ")");
         link_.reports.Push({Report::Kind::Arrived, action.epoch});
         break;

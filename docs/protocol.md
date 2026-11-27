@@ -1,4 +1,4 @@
-# Protokół (wersja 5)
+# Protokół (wersja 6)
 
 Jedna paczka ENet = jedna wiadomość: `u8` typ i treść, little-endian. Definicje: [`shared/protocol.h`](../shared/protocol.h).
 Pod ENet wszystko idzie w DTLS 1.2 ([bezpieczeństwo](security.md)); największy datagram ENet ma 1200 bajtów.
@@ -40,8 +40,33 @@ niczego nie cofną. Dopóki gracz nie jest w świecie, inni go nie widzą i on n
 w grze wczytuje przez menu główne (to nie jest wyjście z serwera).
 
 Klient wysyła stan najwyżej co 30 ms (około 30 razy na sekundę, w grze: co którąś klatkę). `Move` i każdy wpis
-w `Snapshot` niosą **czas pomiaru według zegara nadawcy**. Serwer go nie zmienia i wysyła migawki 30 razy na sekundę
-(`tick_rate`).
+w `Snapshot` niosą **czas pomiaru według zegara nadawcy**; serwer pilnuje tylko, żeby nie wyprzedzał jego zegara o
+więcej niż 2 s i nie cofał się. Migawki wysyła 30 razy na sekundę (`tick_rate`).
+
+### Sprawdzanie ruchu
+
+Serwer przyjmuje tylko ruch, na który pozwalają limity gracza ([`movement.h`](../server/core/movement.h)): poziomo
+`speed`, w górę `rise`, w dół `fall` (jednostki gry, cm/s; domyślnie 800, 1000, 6000). Liczy się **wyłącznie zegar
+serwera**: od ostatniego przyjętego miejsca postać mogła przejść tyle, ile pozwala limit w tym czasie.
+
+- Odłożyć można najwyżej sekundę ruchu, a po ciszy (nic nie przychodziło) sekundę i tyle, ile trwała cisza, najwyżej
+  5 s; ten dodatek działa przez 750 ms, czyli tyle, ile potrzeba na dostarczenie zaległych pakietów. Dlatego lag nie
+  powoduje korekty, a średnia prędkość i tak nie przekroczy limitu, jakkolwiek klient dobiera chwile wysłania.
+- Luz 60 cm (np. na schodek) jest dawany raz: wchodzi w dług, który trzeba odrobić.
+- Po `spawnPlayer` z miejscem pierwsza pozycja musi być przy nim (300 cm i sekunda drogi); bez miejsca pierwsza
+  pozycja jest przyjmowana, jaka jest. Ruch po wyjściu do menu liczy się od ostatniego miejsca w świecie.
+- **Ruch poza limitem** nie jest przyjmowany: inni go nie widzą. Serwer wysyła `Correct` (nowy numer, ostatnie
+  przyjęte miejsce i kierunek), klient stawia tam postać i dalej wysyła ruch z tym numerem. Stare pakiety przepadają.
+  Kolejna korekta najwcześniej po 500 ms, dopóki klient na poprzednią nie odpowiedział. Korekta **niczego nie
+  daruje**: dalej liczy się od tego samego miejsca.
+- Klient, który przez 10 s nie wykona korekty, jest zgłaszany gamemode'owi (`ignored`), a korekta idzie ponownie.
+- O tym, co dalej, decyduje Lua ([`onPlayerMoveViolation`](lua.md#sprawdzanie-ruchu)): może ruch przepuścić albo
+  gracza usunąć. `movement_check log` w `server.cfg` tylko zapisuje, `off` nie sprawdza.
+- W `Snapshot` prędkość podana przez klienta jest przycinana do limitów.
+
+**Czego to nie wykryje:** przechodzenia przez ściany i latania mieszczącego się w limitach (serwer nie zna geometrii
+świata), ani szybkiego ruchu na raz w granicach odłożonego zapasu (np. skok o ok. 8 m po staniu w miejscu). Klawisz
+„jestem na wierzchowcu” (flaga `0x01`) nie zmienia limitów.
 
 Odtwarzanie ([`interpolation.h`](../client/core/interpolation.h)):
 
@@ -52,7 +77,8 @@ Odtwarzanie ([`interpolation.h`](../client/core/interpolation.h)):
 - zapas zmienia się powoli (odtwarzanie najwyżej o 4% szybsze lub wolniejsze);
 - gdy brakuje danych, ruch jest przedłużany najwyżej o 100 ms, potem postać stoi.
 
-Pomiar w grze (`python -I tools\measure_motion.py`, bot z `--follow 1`, gracz stoi nieruchomo).
+Pomiar w grze (`python -I tools\measure_motion.py`, bot z `--follow 1`, gracz stoi nieruchomo; bot chodzi wokół
+gracza, więc serwer na próbę ma `movement_check off`).
 
 Flagi stanu: `0x80` gracz nie ma teraz postaci w świecie (menu, ładowanie; inni przestają go widzieć), `0x01` postać
 jest przyczepiona do wierzchowca lub innego nośnika.
@@ -87,4 +113,5 @@ Jest: szyfrowanie i rozpoznawanie serwera po kluczu, limity połączeń ([szczeg
 każdego pola, limit wielkości wiadomości od klienta (64 KB), limity częstości (wiadomości, zdarzenia UI; kto stale
 przekracza limit wiadomości, jest rozłączany), 10 s na `Hello`, unikalne nicki.
 
-Nie ma: weryfikacji ruchu (serwer wierzy w pozycję od klienta, który jest w świecie; M8).
+Ruch sprawdzają limity ([wyżej](#sprawdzanie-ruchu)), nie geometria świata. Pozostałe rzeczy od klienta (np. to,
+co umie przełączyć) nie są dowodem.

@@ -17,6 +17,7 @@
 #include "../shared/protocol.h"
 #include "../shared/secure_transport.h"
 #include "core/accounts.h"
+#include "core/movement.h"
 
 namespace mdmp {
 
@@ -34,6 +35,9 @@ struct ServerConfig {
     // are made the first time; players know the server by it. Empty = a new one for this run only (tests).
     std::string identity = "identity";
     int perAddress = 16;               // connections from one IP address
+    // How strictly movement is checked at most (server/core/movement.h): "log" never corrects, "off" never checks. A
+    // gamemode sets the limits, and for each player it may check less strictly than this.
+    core::MoveMode movement = core::MoveMode::Enforce;
     // ---- accounts, bans and permissions (server/core/accounts.h). Their database is not one scripts can reach. ----
     std::string accounts;              // the database file, ":memory:", or empty = no accounts
     int passwordMin = 8;               // characters a new password has at least
@@ -64,6 +68,10 @@ struct Player {
     std::vector<std::string> groups;
     MoveState state;
     uint32_t stateTime = 0;  // when the player measured it, by their own clock
+    // ---- the movement check ----
+    core::MoveLimits limits;   // as the gamemode set them (the mode is further limited by ServerConfig::movement)
+    bool correcting = false;   // a Correct is out and the client has not moved from where it was put yet
+    uint32_t corrections = 0;  // since the player joined
 };
 
 // Somebody who wants in, before anything of them is kept.
@@ -81,6 +89,10 @@ struct ServerHooks {
     std::function<void(PlayerId, const std::string& doc, const std::string& action, const UiValues&)> uiEvent;
     // a key somebody asked to hear about (BindKey) went down or up on the player's keyboard, in that order
     std::function<void(PlayerId, const std::string& key, bool down)> key;
+    // A movement outside the limits ("speed", "rise", "fall": how far, in units; "place": not where the server put the
+    // character), or a correction the client has not obeyed for a while ("ignored"). `corrects`: the character is to be
+    // put back, unless this returns false (then the movement stands). At most once in a second for each player.
+    std::function<bool(PlayerId, const std::string& kind, float moved, float allowed, bool corrects)> movementViolation;
     // Somebody asks to "login" or "register". False refuses it, with `reason` for the player. No password is handed out.
     std::function<bool(PlayerId, const std::string& action, const std::string& account, std::string* reason)> authRequest;
     // How it ended: "ok", or "wrong-credentials", "name-taken", "bad-name", "bad-password", "banned", "already-logged-in",
@@ -132,6 +144,12 @@ public:
     // ---- keys (shared/protocol.h, kKeys). The client tells about a key while any owner wants to hear it. ----
     bool BindKey(PlayerId id, const std::string& owner, const std::string& key, bool wanted);  // false: unknown, gone
 
+    // ---- the movement check (server/core/movement.h) ----
+    // The owner's limits for a player, in place of the ones before; gone with the owner (RemoveOwner).
+    bool SetMoveLimits(PlayerId id, const std::string& owner, const core::MoveLimits& limits);
+    // How the player is checked: their limits' mode, but never stricter than the server's.
+    core::MoveMode MoveModeOf(PlayerId id) const;
+
     // ---- the way into the world ----
     // Starts a new entry: the client is told to be at `place` (map empty = the server's). The player is spawned once the
     // client says it is there; until then, and for anything older, what it says about its movement is not heard.
@@ -140,7 +158,7 @@ public:
     // ---- client asset files, grouped by owner (a resource). Paths are "<owner>/<file>". ----
     bool SetAssets(const std::string& owner, std::vector<std::pair<std::string, std::string>> files, std::string* error);
     // Everything the owner gave goes: its documents are closed, the features it turned on and the keys it wanted go, its
-    // files leave the list.
+    // movement limits are the usual ones again, its files leave the list.
     void RemoveOwner(const std::string& owner);
     bool HasAsset(const std::string& path) const;
     void FlushManifest();  // sends the new file list now (also done by Poll and before ShowUi)
@@ -168,6 +186,10 @@ private:
     void SendFiles(uint32_t now);
     void FlushPolicy(Session& s);  // sends the client's rules when they changed
     void FlushKeys(Session& s);    // sends the keys wanted when they changed
+    void Move(Session& s, uint32_t sentAt, MoveState state, uint32_t now);
+    void Correct(Session& s, uint32_t now);  // puts the character back where it was last accepted
+    // Reports a movement outside the limits (at most once a second a player). False: it is let stand.
+    bool Violation(PlayerId id, const core::MoveViolation& violation, bool corrects, uint32_t now);
     void Reject(ENetPeer* peer, RejectReason reason, const std::string& text);
     Session* Find(PlayerId id);
     void Broadcast(const std::vector<uint8_t>& data, PlayerId except = 0);

@@ -1,5 +1,6 @@
 // The functions scripts call. Every one uses the state `L` it was called on: that may be a coroutine.
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <fstream>
 
@@ -333,6 +334,53 @@ int kickPlayer(lua_State* L) {
     return Bool(L, true);
 }
 
+// ---- the movement check (server/core/movement.h) ----
+
+const char* const kModes[] = {"off", "log", "enforce"};  // as core::MoveMode
+
+// setPlayerMovementLimits(player, { speed =, rise =, fall =, check = "enforce" | "log" | "off" }): what the table does
+// not name stays as it is. The limits are this resource's: gone with it, the usual ones come back.
+int setPlayerMovementLimits(lua_State* L) {
+    CheckPlayer(L, 1);
+    luaL_checktype(L, 2, LUA_TTABLE);
+    const Player* before = CheckPlayer(L, 1);
+    core::MoveLimits limits = before ? before->limits : core::MoveLimits{};
+    for (const auto& [name, to] : {std::pair<const char*, float*>{"speed", &limits.speed}, {"rise", &limits.rise},
+                                   {"fall", &limits.fall}})
+        if (OptionNumber(L, 2, name, to) && !(std::isfinite(*to) && *to >= 0 && *to <= 1.0e6f))
+            return luaL_error(L, "setPlayerMovementLimits: '%s' has to be from 0 to 1000000", name);
+    const int type = lua_getfield(L, 2, "check");
+    if (type != LUA_TNIL) {
+        const char* wanted = type == LUA_TSTRING ? lua_tostring(L, -1) : "";
+        int mode = 0;
+        while (mode < 3 && std::strcmp(wanted, kModes[mode]) != 0) mode++;
+        if (mode == 3) return luaL_error(L, "setPlayerMovementLimits: 'check' is \"enforce\", \"log\" or \"off\"");
+        limits.mode = static_cast<core::MoveMode>(mode);
+    }
+    lua_pop(L, 1);
+    // reading the table may have run metamethods: the player is looked up again
+    const Player* p = CheckPlayer(L, 1);
+    return Bool(L, p && Self(L)->server.SetMoveLimits(p->serial, Current(L)->name, limits));
+}
+
+// -> { speed, rise, fall, check }: check is how the player is checked now (the server's movement_check may be milder)
+int getPlayerMovementLimits(lua_State* L) {
+    const Player* p = CheckPlayer(L, 1);
+    if (!p) return Bool(L, false);
+    const core::MoveLimits limits = p->limits;
+    const auto mode = Self(L)->server.MoveModeOf(p->serial);
+    lua_createtable(L, 0, 4);
+    lua_pushnumber(L, limits.speed);
+    lua_setfield(L, -2, "speed");
+    lua_pushnumber(L, limits.rise);
+    lua_setfield(L, -2, "rise");
+    lua_pushnumber(L, limits.fall);
+    lua_setfield(L, -2, "fall");
+    lua_pushstring(L, kModes[static_cast<int>(mode)]);
+    lua_setfield(L, -2, "check");
+    return 1;
+}
+
 // ---- keys ----
 
 // bindKey(player, key, "down" | "up" | "both", function, ...) -> true. The function gets the player, the key, "down" or
@@ -620,7 +668,8 @@ const luaL_Reg* LuaHost::Impl::Api() {
         // players and the interface
         MDMP_API(getPlayers), MDMP_API(isElement), MDMP_API(getPlayerName), MDMP_API(getPlayerID),
         MDMP_API(getPlayerPosition), MDMP_API(getPlayerRotation), MDMP_API(isPlayerReady), MDMP_API(kickPlayer), MDMP_API(showUI), MDMP_API(hideUI),
-        MDMP_API(setUIData), MDMP_API(bindKey), MDMP_API(unbindKey),
+        MDMP_API(setUIData), MDMP_API(bindKey), MDMP_API(unbindKey), MDMP_API(setPlayerMovementLimits),
+        MDMP_API(getPlayerMovementLimits),
         // resources
         MDMP_API(getResourceName), MDMP_API(call), MDMP_API(get), MDMP_API(set),
         // data

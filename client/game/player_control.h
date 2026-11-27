@@ -32,8 +32,12 @@ public:
     // window's messages, not a controller): the engine's own counted switches, given back when the window goes.
     void HoldInput(Unreal& unreal, const PlayerObjects& objects, bool taken, const Log& log);
 
-    // Orders. Teleport happens at once (false = refused); freezing is kept up by Tick.
-    bool Teleport(Unreal& unreal, const PlayerObjects& objects, float x, float y, float z, float yaw, const Log& log);
+    // Orders. Teleport happens at once (false = refused); freezing is kept up by Tick. turnView: the camera too looks the
+    // way the character faces there.
+    bool Teleport(Unreal& unreal, const PlayerObjects& objects, float x, float y, float z, float yaw, const Log& log,
+                  bool turnView = true);
+    // The server's correction: the character back at that place and standing still; the camera is left as it is.
+    bool PutBack(Unreal& unreal, const PlayerObjects& objects, float x, float y, float z, float yaw, const Log& log);
     // Where a place in the world is on the screen, in the viewport's pixels, by the game's own projection with the
     // camera of the frame before. False when it cannot be said, as for a place behind the camera. For markers and name
     // labels (stages M11 and M13).

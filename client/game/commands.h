@@ -18,6 +18,7 @@ struct Command {  // network -> game
         Welcome,     // a server has let this session in
         Features,    // the features of the game that are on
         Enter,       // be in the world there (EnterWorld)
+        Correct,     // put the character back there (the server did not accept its movement)
         ServerGone,  // there is no server any more
     };
     Kind kind;
@@ -30,6 +31,7 @@ struct Report {  // game -> network
     enum class Kind {
         Arrived,    // in the world, as the entry with this number asked
         LeftWorld,  // the player took the game back to the main menu
+        Corrected,  // the character was put back, as the correction with this number asked
     };
     Kind kind;
     uint32_t epoch = 0;
