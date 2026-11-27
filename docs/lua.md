@@ -76,6 +76,7 @@ W zdarzeniach graczy zmienna `source` to gracz. `removeEventHandler(nazwa [, fun
 | `onPlayerSpawn` | mapa | gracz jest w świecie tam, gdzie kazał ostatni `spawnPlayer` |
 | `onPlayerQuit` | powód | gracz jeszcze istnieje |
 | `onPlayerUIEvent` | plik, akcja, wartości | tylko zasób, który pokazał dokument |
+| `onPlayerWasted` | powód | postać umarła ([statystyki i śmierć](#statystyki-i-śmierć)) |
 | `onPlayerMoveViolation` | rodzaj, ile, ile wolno, czy będzie korekta | [sprawdzanie ruchu](#sprawdzanie-ruchu); `cancelEvent()` przepuszcza ruch |
 
 Restart zasobu odtwarza jego świat: okna i włączone przez niego funkcje gry znikają razem ze starą kopią, a nowa
@@ -173,6 +174,27 @@ unbindKey(gracz, "f2")                          -- albo z "down" i z funkcją: t
 - Przypisania należą do zasobu: znikają, gdy zostaje zatrzymany albo gracz wychodzi. Po restarcie przypisz je znowu
   (`onPlayerReady`). Najwyżej 10 000 na zasób.
 - Zmodyfikowany klient może przysłać dowolne naciśnięcia: sprawdzaj w funkcji, czy graczowi wolno.
+
+## Statystyki i śmierć
+
+```lua
+setPlayerStat(gracz, "health", 80, 100)       -- wartość i (opcjonalnie) maksimum
+local zdrowie, max = getPlayerStat(gracz, "health")   -- false, gdy takiej nie ma
+if zdrowie <= 0 then killPlayer(gracz, "upadek") end  -- onPlayerWasted("upadek")
+-- później: spawnPlayer(gracz, miejsce)        -- postać znów żyje
+```
+
+| Funkcja | Wynik |
+|---|---|
+| `setPlayerStat(g, nazwa, wartość [, max])` | wartość przycięta do 0..max (podanego, poprzedniego albo 100). Nazwa: 1–32 znaki `a-z 0-9 _`; najwyżej 64 na gracza |
+| `getPlayerStat(g, nazwa)` | `wartość, max` albo `false` |
+| `killPlayer(g [, powód])` | `false`, gdy gracz nie jest w świecie (ani w drodze do niego) albo już nie żyje |
+| `isPlayerDead(g)` | |
+
+Liczby trzyma **serwer**: zmiana w pamięci gry niczego tu nie zmienia. Znaczą tyle, ile nada im skrypt, i zostają,
+dopóki gracz jest na serwerze, także przez restarty zasobów. Na stałe zapisuje je skrypt (np. w bazie, jak
+[`rp_needs`](gamemode.md#potrzeby-i-śmierć)). Martwa postać leży, nie rusza się i inni jej nie widzą; wraca
+`spawnPlayer`.
 
 ## Sprawdzanie ruchu
 
@@ -334,6 +356,7 @@ Każdy uruchomiony zasób może banować i zmieniać grupy. Instaluj tylko zasob
 | `showUI(g, plik [, {modal=, data=}])` | `modal` domyślnie `true` |
 | `bindKey`, `unbindKey` | [klawisze](#klawisze) |
 | `setPlayerMovementLimits`, `getPlayerMovementLimits` | [sprawdzanie ruchu](#sprawdzanie-ruchu) |
+| `setPlayerStat`, `getPlayerStat`, `killPlayer`, `isPlayerDead` | [statystyki i śmierć](#statystyki-i-śmierć) |
 | `hideUI(g, plik)` | |
 | `setUIData(g, plik, tabela)` | tylko dla pokazanego dokumentu |
 | `getResourceName()` | |

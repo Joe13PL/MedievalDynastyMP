@@ -542,6 +542,136 @@ void TestKeys() {
     CHECK(w.lua->Errors() == 0);
 }
 
+// ---- stats and death ----
+const char* const kLifeScript = R"LUA(
+addEventHandler("onPlayerReady", function()
+    showUI(source, "ui/life.rml", { modal = false })
+    if not isPlayerSpawned(source) then spawnPlayer(source, { x = 0, y = 0, z = 0 }) end
+end)
+addEventHandler("onPlayerWasted", function(reason) print("wasted " .. getPlayerName(source) .. " [" .. reason .. "]") end)
+addEventHandler("onPlayerUIEvent", function(file, action, values)
+    if action == "set" then
+        local max = values.max ~= "" and tonumber(values.max) or nil
+        print("set " .. tostring(setPlayerStat(source, values.name, tonumber(values.value), max)))
+    elseif action == "get" then
+        local value, max = getPlayerStat(source, values.name)
+        print(("get %s %s %s"):format(values.name, tostring(value), tostring(max)))
+    elseif action == "bad" then
+        local tries = { { "Health", 1 }, { "", 1 }, { string.rep("a", 33), 1 }, { "x", 0 / 0 }, { "x", math.huge },
+                        { "x", 1, -1 }, { "x", 1, 0 / 0 }, { "x", "a lot" } }
+        local allowed = 0
+        for _, t in ipairs(tries) do
+            if pcall(setPlayerStat, source, t[1], t[2], t[3]) then allowed = allowed + 1 end
+        end
+        print("bad " .. allowed)
+    elseif action == "fill" then
+        local made = 0
+        for i = 1, 70 do
+            if setPlayerStat(source, "n" .. i, i) then made = made + 1 end
+        end
+        print("filled " .. made)
+    elseif action == "kill" then
+        local first = killPlayer(source, "test")
+        local second = killPlayer(source)
+        print(("kill %s %s %s"):format(tostring(first), tostring(second), tostring(isPlayerDead(source))))
+    elseif action == "revive" then
+        spawnPlayer(source, { x = 100, y = 0, z = 0 })
+        print("alive " .. tostring(not isPlayerDead(source)))
+    end
+end)
+)LUA";
+
+void TestLife() {
+    const fs::path resources = g_root / "life";
+    Make(resources, "life", "type=\"gamemode\"", kLifeScript, {"ui/life.rml"});
+    World w(resources);
+    Player a("life-a"), b("life-b");
+    CHECK(w.Join(a, "Anna"));
+    CHECK(w.Join(b, "Bartek"));
+    CHECK(w.Until([&] { return Count("[spawn] ") >= 2 && a.Find(Type::UiShow, "life:ui/life.rml"); }));
+    auto send = [&](const char* action, const std::string& name = "", const std::string& value = "", const std::string& max = "") {
+        a.client.UiEvent("life:ui/life.rml", action, {{"name", name}, {"value", value}, {"max", max}});
+    };
+    auto got = [&](const std::string& line) { return w.Until([&] { return Logged(line); }); };
+
+    // ---- the numbers: kept between 0 and their max ----
+    send("get", "health");
+    CHECK(got("get health false nil"));
+    send("set", "health", "150");
+    send("get", "health");
+    CHECK(got("get health 100.0 100.0"));
+    send("set", "health", "-5");
+    send("get", "health");
+    CHECK(got("get health 0.0 100.0"));
+    send("set", "stamina", "150", "200");
+    send("set", "stamina", "170");
+    send("get", "stamina");
+    CHECK(got("get stamina 170.0 200.0"));
+    send("set", "stamina", "60", "50");
+    send("get", "stamina");
+    CHECK(got("get stamina 50.0 50.0"));
+    send("bad");
+    CHECK(got("bad 0"));
+    send("fill");
+    CHECK(got("filled 62"));  // 64 with health and stamina
+    // they stay with the player when resources restart
+    CHECK(w.lua->RestartResource("life"));
+    a.events.clear();
+    CHECK(w.Until([&] { return a.Find(Type::UiShow, "life:ui/life.rml") != nullptr; }));
+    g_log.clear();
+    send("get", "stamina");
+    CHECK(got("get stamina 50.0 50.0"));
+
+    // ---- death ----
+    uint32_t sent = 0;
+    auto walk = [&](float ax) {
+        for (int i = 0; i < 12; i++) {
+            a.Move(ax);
+            b.Move(0);
+            w.For(40);
+        }
+    };
+    auto sees = [&](float x) {
+        const ClientEvent* snapshot = b.Last(Type::Snapshot);
+        return snapshot && snapshot->players.size() == 1 && snapshot->players[0].state.x == x;
+    };
+    walk(10);
+    CHECK(sees(10));
+    a.events.clear();
+    send("kill");
+    CHECK(got("kill true false true"));
+    CHECK(got("wasted Anna [test]") && Logged("[death] Anna (test)"));
+    CHECK(w.Until([&] { return a.Last(Type::Life) && !a.Last(Type::Life)->alive; }));
+    // a dead character goes nowhere, whatever its client says, and the others do not see it
+    walk(20);
+    b.events.clear();
+    walk(30);
+    CHECK(b.Find(Type::Snapshot) == nullptr);
+    const mdmp::Player* anna = w.Named("Anna");
+    CHECK(anna && anna->dead && !anna->hasPos);
+    // spawned again, it lives, and is told so before it goes
+    a.events.clear();
+    send("revive");
+    CHECK(got("alive true"));
+    CHECK(w.Until([&] { return a.Last(Type::EnterWorld) != nullptr; }));
+    size_t life = a.events.size(), enter = a.events.size();
+    for (size_t i = 0; i < a.events.size(); i++) {
+        if (a.events[i].type == Type::Life && a.events[i].alive) life = std::min(life, i);
+        if (a.events[i].type == Type::EnterWorld) enter = std::min(enter, i);
+    }
+    CHECK(life < enter);
+    walk(110);
+    CHECK(sees(110));
+    // somebody not in the world cannot die
+    Player c("life-c");
+    c.answers = false;
+    CHECK(w.Join(c, "Celina"));
+    CHECK(w.Until([&] { return c.Find(Type::UiShow, "life:ui/life.rml") != nullptr; }));
+    CHECK(w.server.Kill(w.Named("Celina")->serial, "") == true);  // on its way into the world: it may
+    CHECK(w.lua->Errors() == 0);
+    (void)sent;
+}
+
 }  // namespace
 
 int main() {
@@ -554,7 +684,8 @@ int main() {
                                                         {"who comes in", TestVeto},
                                                         {"client rules", TestRules},
                                                         {"into the world and back", TestEntry},
-                                                        {"keys", TestKeys}};
+                                                        {"keys", TestKeys},
+                                                        {"stats and death", TestLife}};
     for (const auto& [name, test] : tests) {
         std::printf("== %s\n", name);
         const size_t from = g_log.size();

@@ -334,6 +334,63 @@ int kickPlayer(lua_State* L) {
     return Bool(L, true);
 }
 
+// ---- stats and life. The server keeps them until the player leaves; what they mean is the scripts' business. ----
+
+std::string CheckStatName(lua_State* L, int index) {
+    const std::string name = Text(L, index);
+    luaL_argcheck(L, IsStatName(name), index, "a name of 1 to 32 letters a-z, digits and _");
+    return name;
+}
+
+double CheckNumber(lua_State* L, int index) {
+    const double value = luaL_checknumber(L, index);
+    luaL_argcheck(L, std::isfinite(value), index, "an ordinary number");
+    return value;
+}
+
+// setPlayerStat(player, name, value [, max]) -> true, or false when the player left or has too many stats. The value is
+// kept from 0 to max (the one given, the one before, or 100).
+int setPlayerStat(lua_State* L) {
+    CheckPlayer(L, 1);
+    const std::string name = CheckStatName(L, 2);
+    const double value = CheckNumber(L, 3);
+    double max = 0;
+    const bool withMax = !lua_isnoneornil(L, 4);
+    if (withMax) {
+        max = CheckNumber(L, 4);
+        luaL_argcheck(L, max >= 0 && max <= kMaxStatValue, 4, "from 0 to 1e12");
+    }
+    const Player* p = CheckPlayer(L, 1);
+    return Bool(L, p && Self(L)->server.SetStat(p->serial, name, value, withMax ? &max : nullptr));
+}
+
+// getPlayerStat(player, name) -> value, max; false when there is none
+int getPlayerStat(lua_State* L) {
+    CheckPlayer(L, 1);
+    const std::string name = CheckStatName(L, 2);
+    const Player* p = CheckPlayer(L, 1);
+    const Stat* stat = p ? Self(L)->server.GetStat(p->serial, name) : nullptr;
+    if (!stat) return Bool(L, false);
+    lua_pushnumber(L, stat->value);
+    lua_pushnumber(L, stat->max);
+    return 2;
+}
+
+// killPlayer(player [, reason]): the character in the world dies (onPlayerWasted); spawnPlayer brings it back
+int killPlayer(lua_State* L) {
+    CheckPlayer(L, 1);
+    const std::string reason = lua_isnoneornil(L, 2) ? std::string() : Text(L, 2);
+    Impl* self = Self(L);
+    if (self->depth >= kMaxNesting) return luaL_error(L, "events and exports call each other too deep");
+    const Player* p = CheckPlayer(L, 1);
+    return Bool(L, p && self->server.Kill(p->serial, reason));
+}
+
+int isPlayerDead(lua_State* L) {
+    const Player* p = CheckPlayer(L, 1);
+    return Bool(L, p && p->dead);
+}
+
 // ---- the movement check (server/core/movement.h) ----
 
 const char* const kModes[] = {"off", "log", "enforce"};  // as core::MoveMode
@@ -669,7 +726,8 @@ const luaL_Reg* LuaHost::Impl::Api() {
         MDMP_API(getPlayers), MDMP_API(isElement), MDMP_API(getPlayerName), MDMP_API(getPlayerID),
         MDMP_API(getPlayerPosition), MDMP_API(getPlayerRotation), MDMP_API(isPlayerReady), MDMP_API(kickPlayer), MDMP_API(showUI), MDMP_API(hideUI),
         MDMP_API(setUIData), MDMP_API(bindKey), MDMP_API(unbindKey), MDMP_API(setPlayerMovementLimits),
-        MDMP_API(getPlayerMovementLimits),
+        MDMP_API(getPlayerMovementLimits), MDMP_API(setPlayerStat), MDMP_API(getPlayerStat), MDMP_API(killPlayer),
+        MDMP_API(isPlayerDead),
         // resources
         MDMP_API(getResourceName), MDMP_API(call), MDMP_API(get), MDMP_API(set),
         // data

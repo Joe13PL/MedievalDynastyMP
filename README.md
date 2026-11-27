@@ -15,7 +15,7 @@ Wbudowany co-op gry **nie jest używany**.
 | Element | Stan |
 |---|---|
 | Serwer dedykowany (gracze, przekazywanie pozycji) | działa w testach |
-| Wejście na serwer (protokół 6) | decyduje gamemode: weto, zasady klienta, pliki, okna, wejście do świata; bez gamemode'u nikt nie wchodzi; czatu w rdzeniu nie ma. Całą drogę przechodzi bot w testach; w grze sprawdzone wejście, teleport i przełączanie HUD ([M4](docs/roadmap.md#m4-przebieg-wejścia-protokół-4-2026-11-26)) |
+| Wejście na serwer (protokół 7) | decyduje gamemode: weto, zasady klienta, pliki, okna, wejście do świata; bez gamemode'u nikt nie wchodzi; czatu w rdzeniu nie ma. Całą drogę przechodzi bot w testach; w grze sprawdzone wejście, teleport i przełączanie HUD ([M4](docs/roadmap.md#m4-przebieg-wejścia-protokół-4-2026-11-26)) |
 | Szyfrowanie połączeń, rozpoznawanie serwera po kluczu, limity | działa w testach, także przy 20% strat i z wrogimi datagramami; sprawdzone też w prawdziwej grze na jednym komputerze; **przez internet niesprawdzone** |
 | Lua na serwerze | piaskownica z limitami, zasoby z zależnościami, gamemode, eksporty, ustawienia, własne zdarzenia i weta, `async`, JSON, pliki; sprawdzone w testach ([opis](docs/lua.md)). Funkcji dotyczących świata gry jeszcze nie ma |
 | Konta, bany, uprawnienia, baza SQLite dla skryptów | działają w testach, także po zabiciu procesu w trakcie zapisu; logowanie w grze działa w gamemode'ie `rp`. MySQL: etap M14 |
@@ -41,6 +41,7 @@ Wbudowany co-op gry **nie jest używany**.
 | Klawisze ze skryptów, blokada sterowania przy oknie | `bindKey` w Lua, Enter w formularzach, ruch i kamera trzymane przy oknie modalnym; sprawdzone w grze na jednym komputerze, **pad niesprawdzony** ([tabela M6](docs/roadmap.md#m6-okna-w-grze-klawisze-i-błędy-2026-11-26)) |
 | Gamemode Roleplay (`rp`) | logowanie i rejestracja, postacie, powrót w zapisane miejsce także po restarcie serwera, HUD, czat z komendami RP; w testach i w grze na jednym komputerze ([opis](docs/gamemode.md), [tabela M7](docs/roadmap.md#m7-roleplay-część-1-2026-11-27)). Bez potrzeb, ekwipunku i pracy (kolejne etapy) |
 | Ruch kontrolowany przez serwer | zbyt szybka postać jest cofana, limity i reakcja w Lua; w testach (także z opóźnieniami i stratami) i w grze: zwykły ruch bez korekt, speedhack i teleport cofane ([tabela M8](docs/roadmap.md#m8-ruch-kontrolowany-przez-serwer-2026-11-27)). Bez znajomości ścian; Cheat Engine i prawdziwy lag **niesprawdzone** |
+| Zdrowie, głód, pragnienie, śmierć | po stronie serwera, w `rp` z paskami, oknem śmierci i odrodzeniem; w testach i w grze, także przy zmianie pamięci gry ([tabela M9](docs/roadmap.md#m9-potrzeby-śmierć-odrodzenie-2026-11-27)). Jedzenia i wody jeszcze nie ma |
 | Synchronizacja animacji, walki, ekwipunku, świata | brak |
 
 Nie sprawdzono: serwera pod Linuksem, połączeń przez internet i większej liczby graczy (obciążenia).

@@ -218,3 +218,26 @@ function getCharacterName(player)
     local character = playing[player]
     return character and character.entered and character.name or false
 end
+
+-- its id in the database, once it is in the world; false otherwise
+function getCharacterId(player)
+    local character = playing[player]
+    return character and character.entered and character.id or false
+end
+
+-- brings the character back at the map's start (after it died); it is saved there from now on
+function respawn(player)
+    local character = playing[player]
+    if not character then return false end
+    local map = getServerMap()
+    local place = startOf(map)
+    character.map = map
+    if place then
+        character.place = { place.x, place.y, place.z, place.yaw }
+        save(character)
+    else
+        character.place, character.stored = nil, nil
+        dbQuery("UPDATE rp_characters SET x = NULL, y = NULL, z = NULL, yaw = NULL WHERE id = ?", { character.id })
+    end
+    return spawnPlayer(player, place)
+end

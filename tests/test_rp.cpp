@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -50,6 +51,8 @@ const std::string kCharacters = "rp_characters:ui/characters.rml";
 const std::string kHud = "rp_ui:ui/hud.rml";
 const std::string kChat = "rp_chat:ui/chat.rml";
 const std::string kInput = "rp_chat:ui/input.rml";
+const std::string kNeeds = "rp_needs:ui/needs.rml";
+const std::string kDeath = "rp_needs:ui/death.rml";
 
 struct Player {
     mdmp::Client client;
@@ -116,7 +119,7 @@ struct World {
     std::vector<Player*> players;
     uint32_t ahead = 0;  // timers can be driven ahead without waiting
     uint32_t moved = 0;
-    explicit World(const char* movement = "off") {
+    explicit World(const char* movement = "off", std::map<std::string, std::string> settings = {}) {
         mdmp::ServerConfig config;
         config.port = 0;
         config.bind = "127.0.0.1";
@@ -129,6 +132,7 @@ struct World {
         options.dataDirectory = (g_root / "data").string();
         options.settings["rp_policy.movement"] = movement;  // off where players are put anywhere (test_movement)
         options.settings["rp_chat.floodMessages"] = "0";
+        for (const auto& [name, value] : settings) options.settings[name] = value;
         options.settings["rp_characters.saveSeconds"] = "5";
         lua = std::make_unique<mdmp::LuaHost>(server, [](const std::string& s) { g_log.push_back(s); }, options);
         lua->StartAll((fs::path(MDMP_SOURCE_DIR) / "server" / "resources").string());
@@ -492,6 +496,136 @@ void TestAfterRestart() {
     CHECK(Count(kPassword) == 0);
 }
 
+// ---- needs, death and coming back ----
+// A number of the needs window's data: "health":57 -> 57; -1 when it is not there.
+int Number(const Player& p, const std::string& name) {
+    const std::string data = p.Window(kNeeds);
+    const size_t at = data.find("\"" + name + "\":");
+    return at == std::string::npos ? -1 : std::atoi(data.c_str() + at + name.size() + 3);
+}
+// What the data of the character's needs window say now, from the whole run of updates.
+int Latest(const Player& p, const std::string& name) {
+    for (size_t i = p.events.size(); i-- > 0;) {
+        const ClientEvent& e = p.events[i];
+        if (e.doc != kNeeds) continue;
+        const size_t at = e.data.find("\"" + name + "\":");
+        if (at != std::string::npos) return std::atoi(e.data.c_str() + at + name.size() + 3);
+    }
+    return -1;
+}
+
+std::map<std::string, std::string> Hungry() {
+    return {{"rp_needs.hungerMinutes", "1"}, {"rp_needs.thirstMinutes", "0"}, {"rp_needs.starveMinutes", "1"},
+            {"rp_needs.regenMinutes", "1"}, {"rp_needs.respawnSeconds", "600"}, {"rp_needs.saveSeconds", "5"}};
+}
+
+bool Enter(World& w, Player& p, const std::string& nick, const std::string& account, const char* first) {
+    if (!w.Join(p, nick)) return false;
+    if (!Account(w, p, "register", account)) return false;
+    p.client.UiEvent(kCharacters, "create", {{"firstname", first}, {"lastname", "Głodny"}});
+    if (!w.Until([&] { return p.Shows(kCharacters, std::string(first) + " Głodny"); })) return false;
+    p.client.UiEvent(kCharacters, "pick1");
+    return w.Until([&] { return p.Open(kNeeds); });
+}
+
+void TestNeeds() {
+    Player hungry("hungry"), other("other");
+    std::string why;
+    {
+        World w("off", Hungry());
+        CHECK(Enter(w, hungry, "Glodny", "Glodek", "Gerard"));
+        CHECK(Latest(hungry, "health") == 100 && Latest(hungry, "hunger") == 100 && Latest(hungry, "thirst") == 100);
+        CHECK(hungry.Last(Type::UiShow, kNeeds) && !hungry.Last(Type::UiShow, kNeeds)->modal);
+        // a minute from full to empty; half a minute takes half
+        w.Advance(30000);
+        const int half = Latest(hungry, "hunger");
+        CHECK(half >= 40 && half <= 55 && Latest(hungry, "health") == 100 && Latest(hungry, "thirst") == 100);
+        // then health goes
+        w.Advance(40000);
+        CHECK(Latest(hungry, "hunger") == 0);
+        const int hurt = Latest(hungry, "health");
+        CHECK(hurt < 100 && hurt > 0);
+        CHECK(!hungry.Open(kDeath));
+        w.Advance(70000);
+        CHECK(w.Until([&] { return hungry.Open(kDeath); }));
+        CHECK(hungry.Last(Type::Life) && !hungry.Last(Type::Life)->alive);
+        CHECK(Latest(hungry, "health") == 0 && Count("[death] Glodny (głód)") == 1);
+        const ClientEvent* shown = hungry.Last(Type::UiShow, kDeath);
+        CHECK(shown && shown->data.find("głód") != std::string::npos && shown->modal);
+        // the dead do not speak, but out of character they may
+        CHECK(Chat(w, hungry, "pomocy"));
+        CHECK(Chat(w, hungry, "/me wstaje"));
+        CHECK(Chat(w, hungry, "/b chyba nie żyję"));
+        CHECK(w.Until([&] { return hungry.Heard("(( Gerard Głodny: chyba nie żyję ))"); }));
+        CHECK(hungry.Heard("Teraz twoja postać nic nie powie.") && hungry.Heard("Teraz twoja postać nic nie zrobi.") &&
+              !hungry.Heard("mówi: pomocy") && !hungry.Heard("* Gerard Głodny wstaje"));
+        // a button pressed too early, or one the window does not show yet, brings nobody back
+        const int entries = Count("[enter] ");
+        hungry.client.UiEvent(kDeath, "respawn");
+        w.For(300);
+        const mdmp::Player* p = w.Named("Glodny");
+        CHECK(p && p->dead && Count("[enter] ") == entries);
+        // dead through a restart of this part of the gamemode (which then waits only 3 s)
+        CHECK(w.lua->SetSetting("rp_needs.respawnSeconds", "3", &why));
+        hungry.events.erase(std::remove_if(hungry.events.begin(), hungry.events.end(),
+                                           [](const ClientEvent& e) { return e.doc == kDeath; }),
+                            hungry.events.end());
+        CHECK(w.lua->RestartResource("rp_needs"));
+        CHECK(w.Until([&] { return hungry.Open(kDeath); }));
+        p = w.Named("Glodny");
+        CHECK(p && p->dead && Count("[enter] ") == entries);
+        w.Advance(5000);
+        CHECK(w.Until([&] { return hungry.Shows(kDeath, "\"ready\":true"); }));
+        hungry.client.UiEvent(kDeath, "respawn");
+        CHECK(w.Until([&] { return !hungry.Open(kDeath) && hungry.Last(Type::Life)->alive; }));
+        CHECK(At(hungry.Last(Type::EnterWorld), 39419, 12047, 6796, -60));
+        CHECK(w.lua->SetSetting("rp_needs.hungerMinutes", "0", &why));  // the numbers stay still from here
+        CHECK(w.Until([&] { return Latest(hungry, "health") == 100 && Latest(hungry, "hunger") == 50; }));
+        // asking again while alive changes nothing
+        const int after = Count("[enter] ");
+        hungry.client.UiEvent(kDeath, "respawn");
+        w.For(300);
+        CHECK(Count("[enter] ") == after);
+
+        // ---- what a client's game says about its numbers does not matter: there is no message for it ----
+        p = w.Named("Glodny");
+        CHECK(p && p->stats.count("health") && p->stats.at("health").value == 100);
+
+        // ---- left while dead: dead again on the next visit ----
+        CHECK(Enter(w, other, "Drugi", "Drugi1", "Dagmara"));
+        const mdmp::Player* d = w.Named("Drugi");
+        CHECK(d != nullptr);
+        if (d) CHECK(w.server.Kill(d->serial, "upadek"));
+        CHECK(w.Until([&] {
+            const ClientEvent* e = other.Last(Type::UiShow, kDeath);
+            return e && e->data.find("upadek") != std::string::npos;
+        }));
+        w.For(300);
+        w.Leave(other);
+        CHECK(w.lua->Errors() == 0);
+    }
+    // ---- after a restart of the server ----
+    World w("off", {{"rp_needs.hungerMinutes", "0"}, {"rp_needs.thirstMinutes", "0"}, {"rp_needs.respawnSeconds", "1"}});
+    CHECK(w.Join(hungry, "Glodny"));
+    CHECK(Account(w, hungry, "login", "Glodek"));
+    hungry.client.UiEvent(kCharacters, "pick1");
+    CHECK(w.Until([&] { return hungry.Open(kNeeds); }));
+    CHECK(Latest(hungry, "health") == 100 && Latest(hungry, "hunger") == 50);
+    CHECK(!hungry.Open(kDeath));
+    CHECK(w.Join(other, "Drugi"));
+    CHECK(Account(w, other, "login", "Drugi1"));
+    other.client.UiEvent(kCharacters, "pick1");
+    CHECK(w.Until([&] { return other.Open(kDeath); }));
+    const mdmp::Player* d = w.Named("Drugi");
+    CHECK(d && d->dead);
+    w.Advance(3000);
+    CHECK(w.Until([&] { return other.Shows(kDeath, "\"ready\":true"); }));
+    other.client.UiEvent(kDeath, "respawn");
+    CHECK(w.Until([&] { return !other.Open(kDeath); }));
+    CHECK(w.Until([&] { return Latest(other, "health") == 100; }));
+    CHECK(w.lua->Errors() == 0);
+}
+
 // ---- the gamemode's movement rules ----
 void TestMovementRules() {
     World w("enforce");
@@ -550,7 +684,8 @@ int main() {
     const std::pair<const char*, void (*)()> tests[] = {{"the shipped config", TestShippedConfig},
                                                         {"the way into the world and the chat", TestTheWay},
                                                         {"after a restart of the server", TestAfterRestart},
-                                                        {"movement rules", TestMovementRules}};
+                                                        {"movement rules", TestMovementRules},
+                                                        {"needs and death", TestNeeds}};
     for (const auto& [name, test] : tests) {
         std::printf("== %s\n", name);
         const size_t from = g_log.size();

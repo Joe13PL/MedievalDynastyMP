@@ -10,6 +10,8 @@
     <setting name="startOxbow" value="" />
     <setting name="startBackwood" value="" />
     <export function="getCharacterName" />
+    <export function="getCharacterId" />
+    <export function="respawn" />
     <script src="main.lua" />
     <file src="ui/characters.rml" />
 </meta>

@@ -19,10 +19,12 @@ struct Command {  // network -> game
         Features,    // the features of the game that are on
         Enter,       // be in the world there (EnterWorld)
         Correct,     // put the character back there (the server did not accept its movement)
+        Life,        // the character died, or lives again
         ServerGone,  // there is no server any more
     };
     Kind kind;
     std::set<std::string> features{};
+    bool alive = true;
     uint32_t epoch = 0;
     SpawnPlace place{};
 };

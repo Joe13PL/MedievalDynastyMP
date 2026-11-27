@@ -1,4 +1,4 @@
-# Protokół (wersja 6)
+# Protokół (wersja 7)
 
 Jedna paczka ENet = jedna wiadomość: `u8` typ i treść, little-endian. Definicje: [`shared/protocol.h`](../shared/protocol.h).
 Pod ENet wszystko idzie w DTLS 1.2 ([bezpieczeństwo](security.md)); największy datagram ENet ma 1200 bajtów.
@@ -82,6 +82,14 @@ gracza, więc serwer na próbę ma `movement_check off`).
 
 Flagi stanu: `0x80` gracz nie ma teraz postaci w świecie (menu, ładowanie; inni przestają go widzieć), `0x01` postać
 jest przyczepiona do wierzchowca lub innego nośnika.
+
+## Życie
+
+`Life` (serwer) mówi, czy postać żyje. Serwer wysyła „nie żyje” po `killPlayer`, a „żyje” przed `EnterWorld`, które
+ją przywraca. Od śmierci do następnego `spawnPlayer` serwer **nie słucha ruchu** tego gracza i nie pokazuje go innym.
+Klient kładzie postać (bezwładny upadek z gry), trzyma ją tak i ignoruje jej chodzenie, a po „żyje” stawia ją na nogi.
+Statystyk (zdrowie, głód ...) serwer klientowi nie wysyła: pokazują je okna gamemode'u. Klient nie ma wiadomości,
+którą mógłby je zmienić.
 
 ## Klawisze
 

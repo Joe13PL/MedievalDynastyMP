@@ -45,6 +45,9 @@ public:
     // Turns the view (degrees).
     bool Look(Unreal& unreal, const PlayerObjects& objects, float pitch, float yaw, const Log& log);
     void Freeze(bool frozen) { frozen_ = frozen; }
+    // The server says the character died, or lives again. A dead one falls as the game's characters do after a hard
+    // landing (its ragdoll), cannot move, and stays down until the server brings it back. Kept up by Tick.
+    void SetDead(bool dead) { dead_ = dead; }
 
 private:
     bool CallOn(Unreal& unreal, uintptr_t object, const char* function, const std::function<void(Call&)>& set, const Log& log);
@@ -57,6 +60,13 @@ private:
     void KeepFrozen(Unreal& unreal, uintptr_t pawn, uintptr_t controller, const Log& log);
     void KeepRunning(Unreal& unreal, uintptr_t world, const Log& log);
     void KeepInventoryEmpty(Unreal& unreal, uintptr_t pawn, const Log& log);
+    void KeepDead(Unreal& unreal, uintptr_t pawn, uintptr_t controller, const Log& log);
+    bool dead_ = false;
+    ObjectRef deadPawn_;       // the character laid down, and the controller that holds its moving
+    ObjectRef deadController_;
+    uint64_t nextDeathCheck_ = 0;
+    int gettingUp_ = 0;  // how many times the game was asked to let the character get up
+    static constexpr int kGetUpTries = 6;
 
     const FeatureSwitches& features_;
     bool frozen_ = false;

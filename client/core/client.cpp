@@ -269,6 +269,12 @@ void Client::Handle(const uint8_t* data, size_t size) {
         Held(std::move(e));
         break;
     }
+    case Msg::Life: {
+        ClientEvent e{ClientEvent::Type::Life};
+        e.alive = r.U8() != 0;
+        if (r.Done()) Push(std::move(e));  // at once: it is about the world the player is in
+        break;
+    }
     case Msg::Correct: {
         ClientEvent e{ClientEvent::Type::Correct};
         e.number = r.U32();

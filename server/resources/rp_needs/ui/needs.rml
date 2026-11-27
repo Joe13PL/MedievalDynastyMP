@@ -1,0 +1,27 @@
+<rml>
+<head>
+    <title>Potrzeby</title>
+    <style>
+        body { width: 100%; height: 100%; font-size: 14dp; color: #f0e8d8; }
+        .needs { position: absolute; right: 16dp; bottom: 16dp; width: 240dp; padding: 6dp 12dp 10dp 12dp;
+                 background-color: #1e1812b0; border: 1dp #8a6d3b; }
+        .name { margin-top: 4dp; }
+        .bar { width: 100%; height: 10dp; margin-top: 2dp; background-color: #000000a0; }
+        .fill { height: 10dp; }
+        .health { background-color: #b04040; }
+        .hunger { background-color: #c08a40; }
+        .thirst { background-color: #4a7ab0; }
+        .low { color: #ffb040; font-weight: bold; }
+    </style>
+</head>
+<body data-model="server">
+    <div class="needs">
+        <div class="name health-name" data-class-low="health < 25">Zdrowie {{ health }}</div>
+        <div class="bar"><div class="fill health" data-style-width="health + '%'"></div></div>
+        <div class="name hunger-name" data-class-low="hunger < 25">Sytość {{ hunger }}</div>
+        <div class="bar"><div class="fill hunger" data-style-width="hunger + '%'"></div></div>
+        <div class="name thirst-name" data-class-low="thirst < 25">Nawodnienie {{ thirst }}</div>
+        <div class="bar"><div class="fill thirst" data-style-width="thirst + '%'"></div></div>
+    </div>
+</body>
+</rml>

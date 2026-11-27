@@ -621,6 +621,34 @@ uruchomieniem kopia zapisów, po zamknięciu wszystkie 11 plików bez zmian):
 wierzchowce i pływanie w limitach, mapy Oxbow i Backwood. Przy uporczywym speedhacku postać szarpie się co ok. 0,3 s.
 Okno po wyrzuceniu nie mówi graczowi, dlaczego go usunięto.
 
+### M9: potrzeby, śmierć, odrodzenie (2026-11-27)
+
+- **Serwer** trzyma statystyki gracza i to, czy postać żyje (protokół 7, `Life`); martwej nie słucha i nie pokazuje.
+  [Lua](lua.md#statystyki-i-śmierć): `setPlayerStat`, `getPlayerStat`, `killPlayer`, `isPlayerDead`, `onPlayerWasted`.
+- **`rp_needs`** ([opis](gamemode.md#potrzeby-i-śmierć)): zdrowie, sytość, nawodnienie, śmierć, odrodzenie, zapis
+  z postacią. Okno śmierci i paski to RmlUi.
+- **Klient** kładzie martwą postać funkcją gry `Ragdoll`, ignoruje jej chodzenie i stawia ją `Un_Ragdoll Event`.
+
+**Sprawdzone bez gry:** wartości i granice, śmierć (brak ruchu i widoczności, „żyje” przed wejściem), cały przebieg
+`rp` od pełnych pasków do śmierci i odrodzenia, przyciski naciśnięte za wcześnie, martwy po wyjściu i po restarcie
+serwera i zasobu, czat martwego, okna ([`test_join`](../tests/test_join.cpp), [`test_rp`](../tests/test_rp.cpp),
+[`test_ui`](../tests/test_ui.cpp)). Zepsute dwie reguły `rp_needs` dały 9 błędów.
+
+**W grze** (przed każdym uruchomieniem kopia zapisów, po zamknięciu wszystkie 11 plików bez zmian; czasy skrócone):
+
+| Próba | Wynik |
+|---|---|
+| zapis w pamięci gry jak z Cheat Engine (kompilacja badawcza): zdrowie 0, jedzenie i woda pełne, ochrona zdrowia wyłączona | w pamięci gry zdrowie 0,00 i jedzenie 1,00 ([`read_stats.py`](../tools/read_stats.py)); paski serwera bez zmian (zdrowie 100, sytość dalej spada), postać żyje; ochronę klient przywrócił po pół sekundy |
+| głód do końca | postać padła (kamera z zewnątrz), okno z przyczyną „głód” i odliczaniem, zdrowie 0 |
+| `F10`, spacja i W, gdy nie żyje | gra ignorowała chodzenie; spacja próbowała ją podnieść, klient kładł ją znowu; leżąc, zsunęła się ok. 2 m po zboczu |
+| pierwsze odrodzenie | **błąd:** klient wołał `Un_Ragdoll`, a funkcja nazywa się `Un_Ragdoll Event` (sprawdzone w działającej grze); postać przeniosła się na start, ale leżała |
+| po poprawce: śmierć i odrodzenie | gra potwierdziła, że nie leży; postać stanęła na starcie i przeszła ok. 11 m, bez zgłoszeń ruchu |
+
+**Niesprawdzone:** sam Cheat Engine (próba pisała w te same miejsca pamięci przez kompilację badawczą), drugi gracz
+widzący śmierć w prawdziwej grze, śmierć z pragnienia i powrót martwej postaci po wyjściu w grze (tylko w testach),
+śmierć na wierzchowcu, w wodzie i w trakcie wczytywania, mapy Oxbow i Backwood. Nie ma obrażeń od upadku ani
+jedzenia i wody (ekwipunek: M10).
+
 ## Etap 1. Tryb multiplayer w grze (po 0.1 i 0.2)
 
 Wyłączamy:

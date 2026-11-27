@@ -59,6 +59,10 @@ void Adapter::TakeCommands() {
             entry_.Ask(command.epoch, command.place);
             break;
         case Command::Kind::Correct: correction_ = std::move(command); break;
+        case Command::Kind::Life:
+            if (!command.alive) correction_.reset();  // a dead character is not moved about
+            control_.SetDead(!command.alive);
+            break;
         case Command::Kind::ServerGone: entry_.ServerGone(); break;
         }
     }

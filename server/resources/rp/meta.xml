@@ -5,6 +5,7 @@
     <include resource="rp_auth" />        <!-- logging in and registering -->
     <include resource="rp_characters" />  <!-- characters, the way into the world, saving where they are -->
     <include resource="rp_ui" />          <!-- the HUD -->
+    <include resource="rp_needs" />       <!-- health, hunger and thirst, death -->
     <include resource="rp_chat" />        <!-- the chat and its commands -->
     <script src="main.lua" />
 </meta>

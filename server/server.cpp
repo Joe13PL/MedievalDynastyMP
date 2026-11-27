@@ -297,6 +297,49 @@ std::vector<std::string> Server::Features(PlayerId id) const {
     return on;
 }
 
+void Server::SendLife(Session& s) {
+    Writer w(Msg::Life);
+    w.U8(s.player.dead ? 0 : 1);
+    net::Send(s.peer, net::kChanEvents, w.Data());
+}
+
+bool IsStatName(const std::string& name) {
+    return !name.empty() && name.size() <= kMaxStatName &&
+           name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") == std::string::npos;
+}
+
+bool Server::SetStat(PlayerId id, const std::string& name, double value, const double* max) {
+    Session* s = Find(id);
+    if (!s || !IsStatName(name) || !std::isfinite(value)) return false;
+    if (max && !(std::isfinite(*max) && *max >= 0 && *max <= kMaxStatValue)) return false;
+    auto& stats = s->player.stats;
+    const auto found = stats.find(name);
+    if (found == stats.end() && stats.size() >= kMaxStats) return false;
+    Stat& stat = stats[name];
+    if (max) stat.max = *max;
+    stat.value = std::clamp(value, 0.0, stat.max);
+    return true;
+}
+
+const Stat* Server::GetStat(PlayerId id, const std::string& name) const {
+    const Player* p = Get(id);
+    if (!p) return nullptr;
+    const auto found = p->stats.find(name);
+    return found == p->stats.end() ? nullptr : &found->second;
+}
+
+bool Server::Kill(PlayerId id, const std::string& reason) {
+    Session* s = Find(id);
+    if (!s || s->player.dead || !(s->player.spawned || s->player.spawning)) return false;
+    s->player.dead = true;
+    s->player.hasPos = false;  // nobody sees it, and nothing it says about moving counts, until it is spawned again
+    s->player.correcting = false;
+    SendLife(*s);
+    LogLine("[death] " + s->player.name + (reason.empty() ? std::string() : " (" + CleanText(reason).substr(0, 100) + ")"));
+    if (hooks.wasted) hooks.wasted(id, reason);
+    return true;
+}
+
 bool Server::Spawn(PlayerId id, SpawnPlace place) {
     Session* s = Find(id);
     if (!s) return false;
@@ -306,6 +349,10 @@ bool Server::Spawn(PlayerId id, SpawnPlace place) {
     FlushPolicy(*s);   // the rules and the files of the world come before the way into it
     FlushManifest();
     Player& p = s->player;
+    if (p.dead) {
+        p.dead = false;
+        SendLife(*s);  // before the way into the world: the character gets up, then goes
+    }
     p.epoch++;
     p.spawning = true;
     p.spawned = false;
@@ -766,6 +813,7 @@ core::MoveMode Server::MoveModeOf(PlayerId id) const {
 
 void Server::Move(Session& s, uint32_t sentAt, MoveState state, uint32_t now) {
     Player& p = s.player;
+    if (p.dead) return;  // wherever a dead character claims to go
     if (state.flags & kMoveNotInWorld) {  // no character now; where it was last is still where it counts from
         p.state = state;
         p.stateTime = s.clock.Take(sentAt, now);

@@ -12,7 +12,8 @@ bool IsBuiltInEvent(const std::string& name) {
     static const char* const kEvents[] = {"onResourceStart",     "onResourceStop",   "onSettingChange",    "onPlayerConnect",
                                           "onPlayerJoin",        "onPlayerReady",    "onPlayerSpawn",      "onPlayerQuit",
                                           "onPlayerUIEvent",     "onPlayerAuthRequest", "onPlayerRegister", "onPlayerLogin",
-                                          "onPlayerAuthFailed",  "onPlayerLogout",   "onPlayerMoveViolation"};
+                                          "onPlayerAuthFailed",  "onPlayerLogout",   "onPlayerMoveViolation",
+                                          "onPlayerWasted"};
     return std::any_of(std::begin(kEvents), std::end(kEvents), [&](const char* e) { return name == e; });
 }
 
@@ -265,6 +266,10 @@ void LuaHost::Impl::InstallServerHooks() {
         for (auto it = keys.lower_bound({id, std::string()}); it != keys.end() && it->first.first == id;) it = keys.erase(it);
     };
     server.hooks.key = [this](PlayerId id, const std::string& key, bool down) { KeyPressed(id, key, down); };
+    server.hooks.wasted = [this, text](PlayerId id, const std::string& reason) {
+        text(reason);
+        Fire(main, "onPlayerWasted", id, 1);
+    };
     server.hooks.movementViolation = [this, text](PlayerId id, const std::string& kind, float moved, float allowed, bool corrects) {
         text(kind);
         lua_pushnumber(main, moved);

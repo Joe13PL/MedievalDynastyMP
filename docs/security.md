@@ -52,8 +52,8 @@ biblioteką ([`secure_transport.cpp`](../shared/secure_transport.cpp)); testy w
 - W DTLS 1.2 certyfikat serwera i przebieg zestawiania połączenia są jawne. Treść, nicki i pliki nie są.
 - Widać, kto z kim się łączy, ile i kiedy wysyła.
 - Szyfrowanie **nie powstrzymuje oszustw gracza**: zmodyfikowany klient mówi po tym samym łączu. Od tego jest
-  autorytatywność serwera. Ruch ma już [limity](protocol.md#sprawdzanie-ruchu) (bez znajomości ścian i terenu);
-  statystyki, przedmioty i świat to kolejne etapy.
+  autorytatywność serwera. Ruch ma [limity](protocol.md#sprawdzanie-ruchu) (bez znajomości ścian i terenu),
+  a [statystyki i śmierć](lua.md#statystyki-i-śmierć) są po stronie serwera; przedmioty i świat to kolejne etapy.
 - Silny atak zalewający z wielu prawdziwych adresów może zapełnić limity i utrudnić wejście innym.
 - Nie było niezależnego przeglądu tego kodu. Testy sprawdzają to, co opisują, na jednym komputerze.
 

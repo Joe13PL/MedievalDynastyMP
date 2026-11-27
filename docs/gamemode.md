@@ -1,9 +1,9 @@
 # Gamemode Roleplay (`rp`)
 
 Przykład całego trybu gry, domyślny w `server.cfg` (`gamemode rp`). Wszystkie jego zasady są w Lua
-([`server/resources/`](../server/resources)); serwer w C++ o nich nie wie. Tak jest teraz (etap M7): logowanie,
-postacie, powrót w to samo miejsce, HUD i czat. Potrzeby, ekwipunek, praca, pieniądze i administracja to kolejne
-etapy ([plan](roadmap.md)).
+([`server/resources/`](../server/resources)); serwer w C++ o nich nie wie. Teraz jest logowanie, postacie,
+powrót w to samo miejsce, HUD, czat, potrzeby i śmierć. Ekwipunek (także jedzenie i woda), praca, pieniądze
+i administracja to kolejne etapy ([plan](roadmap.md)).
 
 **Wymaga kont** (`accounts` w `server.cfg` nie może być `off`). Postacie są w bazie skryptów (`data/game.db`),
 konta w osobnej bazie serwera (`data/core.db`). Obie warto kopiować.
@@ -18,7 +18,7 @@ konta w osobnej bazie serwera (`data/core.db`). Obie warto kopiować.
 3. Postać wchodzi do świata tam, gdzie była ostatnio, a nowa (albo ostatnio widziana na innej mapie niż mapa serwera)
    w miejscu startu mapy (`startValley`, `startOxbow`, `startBackwood`; dla Valley to start nowej gry, dla pozostałych
    puste, więc decyduje gra).
-4. W świecie widać HUD (postać, liczba graczy) i czat.
+4. W świecie widać HUD (postać, liczba graczy), czat i [paski potrzeb](#potrzeby-i-śmierć).
 
 Pozycja jest zapisywana co `saveSeconds` sekund, gdy gracz wychodzi (także przez „Menu główne” w grze) i gdy serwer
 się zatrzymuje. Po awarii serwera ginie najwyżej ostatnie kilkanaście sekund drogi. Zapisywane jest tylko to, co
@@ -29,6 +29,19 @@ serwer przyjął.
 `rp_policy` ustawia [limity ruchu](lua.md#sprawdzanie-ruchu): z funkcją `sprint` 800 cm/s, bez niej 500, w górę 1000,
 w dół 6000. Za szybką postać serwer cofa, a kto zbierze `kickAfter` (30) korekt w ciągu minuty, jest wyrzucany.
 `setting rp_policy.movement log` tylko zapisuje (np. przy dobieraniu limitów po włączeniu wierzchowców).
+
+## Potrzeby i śmierć
+
+W prawym dolnym rogu są trzy paski: **Zdrowie**, **Sytość** i **Nawodnienie** (0–100). W świecie sytość i nawodnienie
+spadają (domyślnie przez 120 i 90 minut od pełnych do zera). Gdy któryś jest pusty, ubywa zdrowia (od pełnego w 20
+minut, przy obu pustych dwa razy szybciej); gdy oba są powyżej połowy, zdrowie wraca. Przy zerze postać **umiera**:
+pada tam, gdzie stała, a okno podaje przyczynę. Po `respawnSeconds` (10 s) przycisk „Odródź postać” przenosi ją na
+miejsce startu mapy ze zdrowiem 100 i sytością oraz nawodnieniem co najmniej 50. Postać, która umarła i wyszła
+z serwera, po powrocie dalej nie żyje.
+
+Martwa postać nie mówi i nie wykonuje `/me`, `/do`, `/k`, `/sz`; poza postacią (`/b`, `/o`) można pisać.
+**Jedzenia i wody jeszcze nie ma** (przyjdą z ekwipunkiem), więc na razie potrzeby wracają tylko przy odrodzeniu.
+Czasy zmienia `setting rp_needs.hungerMinutes 240` itd.; 0 wyłącza.
 
 ## Czat
 
@@ -62,12 +75,14 @@ od `/`, do [`executeCommand`](lua.md#wejście-do-świata-i-zasady-klienta), wię
 | `rp_auth` | okno logowania i rejestracji; haseł skrypt nie widzi | |
 | `rp_characters` | postacie, wejście do świata, zapis pozycji | `maxCharacters` (1–3), `saveSeconds` (5–600), `startValley`, `startOxbow`, `startBackwood` |
 | `rp_ui` | HUD | `title` |
+| `rp_needs` | zdrowie, sytość, nawodnienie, śmierć i odrodzenie | `hungerMinutes`, `thirstMinutes`, `starveMinutes`, `regenMinutes`, `respawnSeconds`, `saveSeconds` |
 | `rp_chat` | czat i komendy | `sayRange`, `shoutRange`, `whisperRange`, `actionRange`, `floodMessages` |
 
 Ustawienia zmienia się w `server.cfg` (`setting rp_policy.features sprint hud`) albo w konsoli (`set`). Zmiana
 `saveSeconds` działa po `restart rp_characters`.
 
-**Dla innych zasobów:** `exports.rp_characters:getCharacterName(gracz)` zwraca nazwisko postaci w świecie albo `false`;
+**Dla innych zasobów:** `exports.rp_characters:getCharacterName(gracz)` zwraca nazwisko postaci w świecie albo `false`
+(`getCharacterId` jej numer w bazie, a `respawn(gracz)` przenosi ją na start mapy);
 zdarzenie `rp:characterEntered` (`source` to gracz, argument to nazwisko) mówi, że postać weszła do świata.
 
 **Restart części w trakcie gry:** `restart rp_chat` (albo `rp_ui`, `rp_characters`) odtwarza okna i klawisze graczom,

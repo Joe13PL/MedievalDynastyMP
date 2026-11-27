@@ -61,6 +61,8 @@ local function handle(player, text)
     if tooFast(player) then return push(player, "system", "Zwolnij trochę.") end
     if text:sub(1, 1) == "/" then
         if not executeCommand(player, text) then push(player, "system", "Nie ma takiej komendy. /pomoc") end
+    elseif isPlayerDead(player) then
+        push(player, "system", "Teraz twoja postać nic nie powie.")
     else
         around(player, get("sayRange"), "say", names[player] .. " mówi: " .. text)
     end
@@ -108,10 +110,11 @@ local HELP = {
     "/gracze — kto jest w świecie",
 }
 
--- a command with words after it: runs `with` on them when the player takes part
-local function command(name, usage, with)
+-- a command with words after it: runs `with` on them when the player takes part. inCharacter: not while dead
+local function command(name, usage, with, inCharacter)
     addCommandHandler(name, function(player, _, ...)
         if not names[player] then return end
+        if inCharacter and isPlayerDead(player) then return push(player, "system", "Teraz twoja postać nic nie zrobi.") end
         local text = table.concat({ ... }, " ")
         if text == "" then return push(player, "system", "Użycie: /" .. name .. " " .. usage) end
         with(player, names[player], text)
@@ -120,16 +123,16 @@ end
 
 command("me", "czynność", function(player, name, text)
     around(player, get("actionRange"), "me", "* " .. name .. " " .. text)
-end)
+end, true)
 command("do", "opis", function(player, name, text)
     around(player, get("actionRange"), "do", "* " .. text .. " (( " .. name .. " ))")
-end)
+end, true)
 command("k", "tekst", function(player, name, text)
     around(player, get("shoutRange"), "shout", name .. " krzyczy: " .. text)
-end)
+end, true)
 command("sz", "tekst", function(player, name, text)
     around(player, get("whisperRange"), "whisper", name .. " szepcze: " .. text)
-end)
+end, true)
 command("b", "tekst", function(player, name, text)
     around(player, get("sayRange"), "ooc", "(( " .. name .. ": " .. text .. " ))")
 end)

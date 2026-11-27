@@ -401,6 +401,13 @@ void Session() {
                 tell(std::move(command));
                 break;
             }
+            case Type::Life: {
+                log.Line(e.alive ? "the server: the character lives again" : "the server: the character died");
+                mdmp::game::Command command{mdmp::game::Command::Kind::Life};
+                command.alive = e.alive;
+                tell(std::move(command));
+                break;
+            }
             case Type::Rejected: log.Line("rejected: " + e.text); break;
             case Type::Disconnected: log.Line("disconnected " + e.text); break;
             case Type::PlayerJoined: log.Line("player " + std::to_string(e.id) + " joined: " + e.text); break;

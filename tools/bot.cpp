@@ -104,6 +104,7 @@ int main(int argc, char** argv) {
                     client.Corrected(e.number);
                 }
                 break;
+            case Type::Life: std::printf(e.alive ? "alive again\n" : "died\n"); break;
             case Type::AssetsReady:
                 std::printf("files ready: %zu, downloaded %llu bytes\n", client.Files().size(), static_cast<unsigned long long>(client.DownloadedBytes()));
                 break;

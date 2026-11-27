@@ -1,0 +1,22 @@
+<rml>
+<head>
+    <title>Śmierć</title>
+    <style>
+        body { width: 100%; height: 100%; font-size: 18dp; color: #e8dcc0; background-color: #140000a0; }
+        .window { position: absolute; left: 50%; top: 340dp; width: 420dp; margin-left: -232dp; padding: 20dp;
+                  text-align: center; background-color: #1e1210f2; border: 2dp #8a3b3b; }
+        h1 { font-size: 28dp; margin-bottom: 14dp; }
+        p { margin-bottom: 10dp; }
+        button { padding: 10dp 24dp; background-color: #6b2f24; }
+        button:hover { background-color: #8a3f30; }
+    </style>
+</head>
+<body data-model="server">
+    <div class="window">
+        <h1>Twoja postać nie żyje</h1>
+        <p class="reason" data-if="reason != ''">Przyczyna: {{ reason }}.</p>
+        <p class="wait" data-if="!ready">Można wrócić za {{ seconds }} s.</p>
+        <button data-action="respawn" data-if="ready">Odródź postać</button>
+    </div>
+</body>
+</rml>

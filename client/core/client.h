@@ -28,7 +28,7 @@ struct RemoteState {
 struct ClientEvent {
     enum class Type {
         Welcome, Rejected, Disconnected, PlayerJoined, PlayerLeft, Snapshot, AssetsReady, UiShow, UiHide, UiData, Policy,
-        EnterWorld, Keys, Correct, Error
+        EnterWorld, Keys, Correct, Life, Error
     };
     Type type;
     uint16_t id = 0;        // Welcome (own id), PlayerJoined / PlayerLeft
@@ -41,6 +41,7 @@ struct ClientEvent {
     std::string path;       // UiShow: virtual asset path
     std::string data;       // UiShow / UiData: JSON from the server
     bool modal = false;     // UiShow
+    bool alive = true;      // Life
     std::vector<RemoteState> players;  // Snapshot
 };
 

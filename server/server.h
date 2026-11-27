@@ -43,6 +43,16 @@ struct ServerConfig {
     int passwordMin = 8;               // characters a new password has at least
 };
 
+// A number the server keeps for a player (health, hunger, ...: whatever the gamemode makes of it), from 0 to max.
+struct Stat {
+    double value = 0, max = 100;
+};
+constexpr size_t kMaxStats = 64;
+constexpr size_t kMaxStatName = 32;
+constexpr double kMaxStatValue = 1.0e12;
+// 1..32 of a-z 0-9 _
+bool IsStatName(const std::string& name);
+
 // A player is named by a serial number that is never used twice, so a stale handle cannot reach another player.
 using PlayerId = uint32_t;
 
@@ -68,6 +78,9 @@ struct Player {
     std::vector<std::string> groups;
     MoveState state;
     uint32_t stateTime = 0;  // when the player measured it, by their own clock
+    // ---- the server's numbers about the character, and whether it lives ----
+    std::map<std::string, Stat> stats;
+    bool dead = false;  // from Kill until the next Spawn: its movement is not heard and others do not see it
     // ---- the movement check ----
     core::MoveLimits limits;   // as the gamemode set them (the mode is further limited by ServerConfig::movement)
     bool correcting = false;   // a Correct is out and the client has not moved from where it was put yet
@@ -93,6 +106,7 @@ struct ServerHooks {
     // character), or a correction the client has not obeyed for a while ("ignored"). `corrects`: the character is to be
     // put back, unless this returns false (then the movement stands). At most once in a second for each player.
     std::function<bool(PlayerId, const std::string& kind, float moved, float allowed, bool corrects)> movementViolation;
+    std::function<void(PlayerId, const std::string& reason)> wasted;  // the character died (Kill)
     // Somebody asks to "login" or "register". False refuses it, with `reason` for the player. No password is handed out.
     std::function<bool(PlayerId, const std::string& action, const std::string& account, std::string* reason)> authRequest;
     // How it ended: "ok", or "wrong-credentials", "name-taken", "bad-name", "bad-password", "banned", "already-logged-in",
@@ -144,6 +158,14 @@ public:
     // ---- keys (shared/protocol.h, kKeys). The client tells about a key while any owner wants to hear it. ----
     bool BindKey(PlayerId id, const std::string& owner, const std::string& key, bool wanted);  // false: unknown, gone
 
+    // ---- stats and life. They are kept until the player leaves, whatever resources start and stop. ----
+    // Sets a number (clamped to 0..max); max: the given one, or the one it has, or 100. False: no such player, a bad
+    // name or number, or too many stats.
+    bool SetStat(PlayerId id, const std::string& name, double value, const double* max = nullptr);
+    const Stat* GetStat(PlayerId id, const std::string& name) const;  // null: no such player or stat
+    // The character in the world (or on its way there) dies. False: no such player, not in the world, or dead already.
+    bool Kill(PlayerId id, const std::string& reason);
+
     // ---- the movement check (server/core/movement.h) ----
     // The owner's limits for a player, in place of the ones before; gone with the owner (RemoveOwner).
     bool SetMoveLimits(PlayerId id, const std::string& owner, const core::MoveLimits& limits);
@@ -152,7 +174,8 @@ public:
 
     // ---- the way into the world ----
     // Starts a new entry: the client is told to be at `place` (map empty = the server's). The player is spawned once the
-    // client says it is there; until then, and for anything older, what it says about its movement is not heard.
+    // client says it is there; until then, and for anything older, what it says about its movement is not heard. A dead
+    // character lives again.
     bool Spawn(PlayerId id, SpawnPlace place);  // false: no such player, unknown map, or a place that is no number
 
     // ---- client asset files, grouped by owner (a resource). Paths are "<owner>/<file>". ----
@@ -188,6 +211,7 @@ private:
     void FlushKeys(Session& s);    // sends the keys wanted when they changed
     void Move(Session& s, uint32_t sentAt, MoveState state, uint32_t now);
     void Correct(Session& s, uint32_t now);  // puts the character back where it was last accepted
+    void SendLife(Session& s);
     // Reports a movement outside the limits (at most once a second a player). False: it is let stand.
     bool Violation(PlayerId id, const core::MoveViolation& violation, bool corrects, uint32_t now);
     void Reject(ENetPeer* peer, RejectReason reason, const std::string& text);

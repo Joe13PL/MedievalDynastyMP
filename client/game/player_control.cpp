@@ -131,6 +131,54 @@ void PlayerControl::KeepHud(Unreal& unreal, uintptr_t hud, const Log& log) {
     log(hide ? "player control: the game's HUD is hidden" : "player control: the game's HUD is shown");
 }
 
+// The ragdoll is the game's own: the one after a hard landing, which Space ends. So it is looked at again and again,
+// and started anew whenever it has ended while the character is dead. Its moving is ignored too (a counted switch of the
+// controller, given back once).
+void PlayerControl::KeepDead(Unreal& unreal, uintptr_t pawn, uintptr_t controller, const Log& log) {
+    const bool laid = unreal.Alive(deadPawn_) && deadPawn_.object == pawn;
+    const uint64_t now = GetTickCount64();
+    const auto ignore = [&](uintptr_t on, bool value) {
+        return CallOn(unreal, on, "SetIgnoreMoveInput", [value](Call& c) { c.Set("bNewMoveInput", value); }, log);
+    };
+    const auto lies = [&] { return std::string_view(Ask(unreal, pawn, "IsRagdolling", log)) == "yes"; };
+    if (!dead_) {
+        if (!deadPawn_.object) return;
+        if (laid) {
+            if (gettingUp_ && now < nextDeathCheck_) return;
+            // the game's own way up, without its animation: the character may be moved at once. Looked at again a moment
+            // later, and asked once more while the game says it still lies.
+            if (lies() && gettingUp_ < kGetUpTries) {
+                gettingUp_++;
+                nextDeathCheck_ = now + kCheckEveryMs;
+                CallOn(unreal, pawn, "Un_Ragdoll Event", [](Call& c) { c.Set("SkipAnim", true); }, log);
+                return;
+            }
+            log(std::string("player control: the character is up (the game says it lies: ") + (lies() ? "yes" : "no") + ")");
+        }
+        if (unreal.Alive(deadController_)) ignore(deadController_.object, false);
+        deadPawn_ = {};
+        deadController_ = {};
+        gettingUp_ = 0;
+        return;
+    }
+    gettingUp_ = 0;
+    if (!laid) {
+        if (!ignore(controller, true)) return;
+        deadPawn_ = unreal.Reference(pawn);
+        deadController_ = unreal.Reference(controller);
+        nextDeathCheck_ = 0;
+        log("player control: the character is dead");
+    }
+    if (now < nextDeathCheck_) return;
+    nextDeathCheck_ = now + kCheckEveryMs;
+    // the game may reset the counted switches (its ragdoll did, once): then ours is set again
+    if (std::string_view(Ask(unreal, controller, "IsMoveInputIgnored", log)) == "no") ignore(controller, true);
+    if (!lies()) {
+        CallOn(unreal, pawn, "Ragdoll", {}, log);
+        log("player control: the character falls");
+    }
+}
+
 void PlayerControl::KeepFrozen(Unreal& unreal, uintptr_t pawn, uintptr_t controller, const Log& log) {
     const uintptr_t movement = unreal.Member(pawn, "CharacterMovement");
     const bool held = unreal.Alive(frozenPawn_) && frozenPawn_.object == pawn;
@@ -245,6 +293,7 @@ void PlayerControl::Tick(Unreal& unreal, const PlayerObjects& objects, const Log
     const uintptr_t controller = unreal.Member(objects.pawn, "Controller");
     if (!controller) return;
     if (frozen_ || frozenPawn_.object) KeepFrozen(unreal, objects.pawn, controller, log);  // every frame while it matters
+    if (dead_ || deadPawn_.object) KeepDead(unreal, objects.pawn, controller, log);
     if (features_.On("sprint")) {
         sprintStopped_ = false;
     } else if (!sprintStopped_) {

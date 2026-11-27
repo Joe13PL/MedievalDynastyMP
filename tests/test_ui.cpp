@@ -349,7 +349,7 @@ void TestOnTop() {
 
 void TestRoleplay() {
     Harness h;
-    for (const char* resource : {"rp_auth", "rp_characters", "rp_ui", "rp_chat"}) h.AddResource(resource);
+    for (const char* resource : {"rp_auth", "rp_characters", "rp_ui", "rp_chat", "rp_needs"}) h.AddResource(resource);
     auto press = [&](Rml::Input::KeyIdentifier key) {
         if (Rml::Context* context = h.ui.InputContext()) {
             context->ProcessKeyDown(key, 0);
@@ -430,6 +430,31 @@ void TestRoleplay() {
     press(Rml::Input::KI_ESCAPE);
     actions = h.Actions();
     CHECK(actions.size() == 1 && actions[0].action == "close");
+
+    // the needs: bars as wide as the numbers, low ones marked
+    const std::string needs = "rp_needs:ui/needs.rml";
+    CHECK(h.ui.Hide(input));
+    CHECK(h.Show(needs, "rp_needs/ui/needs.rml", R"({"health":80,"hunger":20,"thirst":100})", false));
+    auto width = [&](const char* bar) {
+        return h.Find(needs, bar)->GetBox().GetSize(Rml::BoxArea::Content).x;
+    };
+    h.ui.Update();
+    CHECK(width(".fill.health") > 0 && std::fabs(width(".fill.hunger") / width(".fill.thirst") - 0.2f) < 0.02f);
+    CHECK(h.Count(needs, ".name.low") == 1);
+    CHECK(h.ui.SetData(needs, R"({"health":10,"hunger":0})", &error));
+    h.ui.Update();
+    CHECK(h.Count(needs, ".name.low") == 2 && width(".fill.hunger") == 0);
+
+    // the death window: the button comes when the wait is over
+    const std::string death = "rp_needs:ui/death.rml";
+    CHECK(h.Show(death, "rp_needs/ui/death.rml", R"({"reason":"głód","seconds":3,"ready":false})"));
+    CHECK(h.Text(death, "p.reason") == "Przyczyna: głód." && !h.Find(death, "button")->IsVisible(true));
+    CHECK(h.ui.SetData(death, R"({"seconds":0,"ready":true})", &error));
+    h.ui.Update();
+    CHECK(h.Find(death, "button")->IsVisible(true) && !h.Find(death, "p.wait")->IsVisible(true));
+    CHECK(h.Click("button[data-action=respawn]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "respawn");
     h.ui.Update();
     h.ui.Render();
     CHECK(h.log.empty());
