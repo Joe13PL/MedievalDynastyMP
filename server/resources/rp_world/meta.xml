@@ -1,0 +1,20 @@
+<!-- Roleplay: the world's time (kept across restarts), named places and the well. The positions are the maps' own;
+     a map without one has no well and no places here. -->
+<meta autostart="false">
+    <include resource="rp_characters" />
+    <include resource="rp_chat" />
+    <include resource="rp_inventory" />
+    <include resource="rp_ui" />
+    <setting name="dayMinutes" value="48" />     <!-- real minutes a whole day takes; 0 = time stands -->
+    <setting name="startHour" value="8" />       <!-- the time of a new world -->
+    <setting name="wellSeconds" value="5" />     <!-- between two portions of water from the well -->
+    <!-- "x y z" of the well; empty = none -->
+    <setting name="wellValley" value="39700 11560 6760" />
+    <setting name="wellOxbow" value="" />
+    <setting name="wellBackwood" value="" />
+    <!-- "x y z radius name" of a place whose name the HUD shows -->
+    <setting name="placeValley" value="39419 12047 6796 2500 Rozstaje" />
+    <setting name="placeOxbow" value="" />
+    <setting name="placeBackwood" value="" />
+    <script src="main.lua" />
+</meta>

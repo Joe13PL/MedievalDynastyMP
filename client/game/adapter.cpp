@@ -6,6 +6,7 @@
 #include <cstdio>
 
 #include "../core/clock.h"
+#include "own_windows.h"
 
 namespace mdmp::game {
 
@@ -60,10 +61,14 @@ void Adapter::TakeCommands() {
             break;
         case Command::Kind::Correct: correction_ = std::move(command); break;
         case Command::Kind::Life:
+            alive_ = command.alive;
             if (!command.alive) correction_.reset();  // a dead character is not moved about
             control_.SetDead(!command.alive);
             break;
-        case Command::Kind::ServerGone: entry_.ServerGone(); break;
+        case Command::Kind::ServerGone:
+            entry_.ServerGone();
+            marksShown_ = false;  // its windows are all gone
+            break;
         }
     }
 }
@@ -127,6 +132,46 @@ void Adapter::Tick() {
     Correct(player, objects);
     Travel(player, objects, now);
     if (canSpawn_ && player.inWorld && !entry_.Left() && !entry_.Switching()) avatars_.Update(unreal_, objects, wanted, log_);
+    if (latched && player.inWorld && !entry_.Left() && !entry_.Switching()) ShowWorld(player, objects);
+    else HideMarks();
+}
+
+void Adapter::HideMarks() {
+    link_.useTarget = 0;
+    if (!marksShown_ || marksData_ == NoMarks().data) return;
+    marksData_ = NoMarks().data;
+    windows_.SetData(kMarksDoc, marksData_);
+}
+
+void Adapter::ShowWorld(const LocalPlayer& player, const PlayerObjects& objects) {
+    std::map<uint32_t, Mark> marks;
+    Link::WorldTime time;
+    {
+        std::lock_guard<std::mutex> lock(link_.mutex);
+        marks = link_.marks;
+        time = link_.time;
+    }
+    double seconds = 0;
+    if (time.on) seconds = std::fmod(time.seconds + (NowMs() - time.toldMs) / 1000.0 * time.rate, 86400.0);
+    control_.KeepTime(unreal_, time.on, seconds, log_);
+    if (marks.empty()) return HideMarks();
+    if (!marksShown_) {
+        marksShown_ = true;
+        marksData_ = NoMarks().data;
+        windows_.ShowOwn(kMarksDoc, kMarksPath, kMarksRml, false, marksData_, true);
+    }
+    // a window of the server over them: nothing to mark, nothing to use
+    const bool covered = windows_.InputTaken();
+    MarksView view = NoMarks();
+    if (!covered)
+        view = ViewMarks(marks, player.x, player.y, player.z, alive_,
+                         [&](float x, float y, float z, float* screenX, float* screenY) {
+                             return control_.Project(unreal_, objects, x, y, z, screenX, screenY);
+                         });
+    link_.useTarget = view.target;
+    if (view.data == marksData_) return;
+    marksData_ = view.data;
+    windows_.SetData(kMarksDoc, marksData_);
 }
 
 // The character in a multiplayer world (client/game/player_control.h).

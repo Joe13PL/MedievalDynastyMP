@@ -26,9 +26,11 @@ end
 -- to the speaker, and to those within `range` of them
 local function around(speaker, range, kind, text)
     local x, y, z = getPlayerPosition(speaker)
+    local dimension = getPlayerDimension(speaker)
     for player in pairs(logs) do
         local px, py, pz = getPlayerPosition(player)
-        if player == speaker or (x and px and (x - px) ^ 2 + (y - py) ^ 2 + (z - pz) ^ 2 <= range * range) then
+        if player == speaker or (x and px and getPlayerDimension(player) == dimension and
+            (x - px) ^ 2 + (y - py) ^ 2 + (z - pz) ^ 2 <= range * range) then
             push(player, kind, text)
         end
     end

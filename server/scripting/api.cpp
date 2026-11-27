@@ -391,6 +391,159 @@ int isPlayerDead(lua_State* L) {
     return Bool(L, p && p->dead);
 }
 
+// ---- the world (server/core/world.h): places, zones, dimensions and the time of day ----
+
+float CheckCoordinate(lua_State* L, int index) {
+    const double value = luaL_checknumber(L, index);
+    luaL_argcheck(L, std::isfinite(value) && std::fabs(value) <= 1.0e8, index, "a coordinate");
+    return static_cast<float>(value);
+}
+
+// Only these names may be in the table of settings at `index` (a typo must not pass unnoticed).
+void OnlyNames(lua_State* L, int index, std::initializer_list<const char*> names) {
+    if (lua_isnoneornil(L, index)) return;
+    luaL_checktype(L, index, LUA_TTABLE);
+    index = lua_absindex(L, index);
+    for (lua_pushnil(L); lua_next(L, index); lua_pop(L, 1)) {
+        const char* name = lua_type(L, -2) == LUA_TSTRING ? lua_tostring(L, -2) : "";
+        if (std::none_of(names.begin(), names.end(), [name](const char* one) { return std::strcmp(one, name) == 0; }))
+            luaL_error(L, "there is no setting '%s' here", name);
+    }
+}
+std::string OptionText(lua_State* L, int index, const char* name, size_t most) {
+    if (lua_isnoneornil(L, index)) return {};
+    const int type = lua_getfield(L, index, name);
+    std::string value;
+    if (type != LUA_TNIL) {
+        if (type != LUA_TSTRING) luaL_error(L, "'%s' is a text", name);
+        size_t length = 0;
+        const char* text = lua_tolstring(L, -1, &length);
+        value.assign(text, length);
+        if (!core::IsMarkText(value, most))
+            luaL_error(L, "'%s' is a text without control characters, at most %d bytes", name, static_cast<int>(most));
+    }
+    lua_pop(L, 1);
+    return value;
+}
+uint16_t CheckDimension(lua_State* L, int index) {
+    const lua_Integer value = luaL_checkinteger(L, index);
+    luaL_argcheck(L, value >= 0 && value <= 0xFFFF, index, "a dimension from 0 to 65535");
+    return static_cast<uint16_t>(value);
+}
+// the setting "dimension", or `otherwise`
+int OptionDimension(lua_State* L, int index, int otherwise) {
+    if (lua_isnoneornil(L, index)) return otherwise;
+    if (lua_getfield(L, index, "dimension") != LUA_TNIL) otherwise = CheckDimension(L, lua_gettop(L));
+    lua_pop(L, 1);
+    return otherwise;
+}
+
+// createWorldObject(x, y, z [, { label =, prompt =, useRange =, showRange =, dimension = }]) -> id, or false when there
+// are too many. Players near it see it marked; with a prompt they can use it (onPlayerInteract, here). It goes when this
+// resource stops.
+int createWorldObject(lua_State* L) {
+    core::WorldObject object;
+    object.x = CheckCoordinate(L, 1);
+    object.y = CheckCoordinate(L, 2);
+    object.z = CheckCoordinate(L, 3);
+    OnlyNames(L, 4, {"label", "prompt", "useRange", "showRange", "dimension"});
+    object.label = OptionText(L, 4, "label", kMaxMarkLabel);
+    object.prompt = OptionText(L, 4, "prompt", kMaxMarkPrompt);
+    if (!lua_isnoneornil(L, 4)) {
+        if (OptionNumber(L, 4, "useRange", &object.useRange) && !(object.useRange >= 0 && object.useRange <= kMaxUseRange))
+            return luaL_error(L, "'useRange' is from 0 to %d", static_cast<int>(kMaxUseRange));
+        if (OptionNumber(L, 4, "showRange", &object.showRange) &&
+            !(object.showRange >= 0 && object.showRange <= core::kMaxShowRange))
+            return luaL_error(L, "'showRange' is from 0 to %d", static_cast<int>(core::kMaxShowRange));
+    }
+    object.dimension = static_cast<uint16_t>(OptionDimension(L, 4, 0));
+    object.owner = Current(L)->name;
+    const uint32_t id = Self(L)->server.CreateObject(object);
+    if (!id) return Bool(L, false);
+    lua_pushinteger(L, id);
+    return 1;
+}
+uint32_t CheckWorldId(lua_State* L, int index) {
+    const lua_Integer value = luaL_checkinteger(L, index);
+    return value > 0 && value <= 0xFFFFFFFFll ? static_cast<uint32_t>(value) : 0;
+}
+// only this resource's: false for any other, and for one that is gone
+int destroyWorldObject(lua_State* L) {
+    const uint32_t id = CheckWorldId(L, 1);
+    return Bool(L, Self(L)->server.DestroyObject(Current(L)->name, id));
+}
+
+// createZone(x, y, z, radius [, { dimension = }]) -> id; without a dimension it is in every one. Its comings and goings
+// (onPlayerEnterZone, onPlayerLeaveZone) are told to this resource.
+int createZone(lua_State* L) {
+    core::Zone zone;
+    zone.x = CheckCoordinate(L, 1);
+    zone.y = CheckCoordinate(L, 2);
+    zone.z = CheckCoordinate(L, 3);
+    const double radius = luaL_checknumber(L, 4);
+    luaL_argcheck(L, radius > 0 && radius <= core::kMaxZoneRadius, 4, "a radius above 0");
+    zone.radius = static_cast<float>(radius);
+    OnlyNames(L, 5, {"dimension"});
+    zone.dimension = OptionDimension(L, 5, -1);
+    zone.owner = Current(L)->name;
+    const uint32_t id = Self(L)->server.CreateZone(zone);
+    if (!id) return Bool(L, false);
+    lua_pushinteger(L, id);
+    return 1;
+}
+int destroyZone(lua_State* L) {
+    const uint32_t id = CheckWorldId(L, 1);
+    return Bool(L, Self(L)->server.DestroyZone(Current(L)->name, id));
+}
+int isPlayerInZone(lua_State* L) {
+    CheckPlayer(L, 1);
+    const uint32_t id = CheckWorldId(L, 2);
+    const Player* p = CheckPlayer(L, 1);
+    return Bool(L, p && Self(L)->server.InZone(p->serial, id));
+}
+
+int setPlayerDimension(lua_State* L) {
+    CheckPlayer(L, 1);
+    const uint16_t dimension = CheckDimension(L, 2);
+    const Player* p = CheckPlayer(L, 1);
+    return Bool(L, p && Self(L)->server.SetDimension(p->serial, dimension));
+}
+int getPlayerDimension(lua_State* L) {
+    const Player* p = CheckPlayer(L, 1);
+    if (!p) return Bool(L, false);
+    lua_pushinteger(L, p->dimension);
+    return 1;
+}
+
+// setWorldTime(hour, minute [, minutesPerDay]): the time everybody's world has from now on. minutesPerDay: real minutes
+// a whole day takes, 0 = time stands; left out: as it was (standing at first). The clock goes when this resource stops,
+// and each game keeps its own again.
+int setWorldTime(lua_State* L) {
+    const lua_Integer hour = luaL_checkinteger(L, 1), minute = luaL_checkinteger(L, 2);
+    luaL_argcheck(L, hour >= 0 && hour < 24, 1, "an hour from 0 to 23");
+    luaL_argcheck(L, minute >= 0 && minute < 60, 2, "a minute from 0 to 59");
+    Impl* self = Self(L);
+    double rate = self->server.ClockOn() ? self->server.ClockRate() : 0;
+    if (!lua_isnoneornil(L, 3)) {
+        const double minutes = luaL_checknumber(L, 3);
+        luaL_argcheck(L, minutes == 0 || (minutes >= core::Clock::kDay / (core::kDayRateLimit * 60) && minutes <= 1.0e6), 3,
+                      "real minutes for a whole day: 0, or from 0.4 to 1000000");
+        rate = minutes > 0 ? core::Clock::kDay / (minutes * 60) : 0;
+    }
+    return Bool(L, self->server.SetClock(Current(L)->name, static_cast<double>(hour * 3600 + minute * 60), rate));
+}
+// -> hour, minute, minutesPerDay (0 = standing); false while no script has set the time
+int getWorldTime(lua_State* L) {
+    const Impl* self = Self(L);
+    if (!self->server.ClockOn()) return Bool(L, false);
+    const auto seconds = static_cast<lua_Integer>(self->server.ClockSeconds());
+    lua_pushinteger(L, seconds / 3600 % 24);
+    lua_pushinteger(L, seconds / 60 % 60);
+    const double rate = self->server.ClockRate();
+    lua_pushnumber(L, rate > 0 ? core::Clock::kDay / rate / 60 : 0.0);
+    return 3;
+}
+
 // ---- the movement check (server/core/movement.h) ----
 
 const char* const kModes[] = {"off", "log", "enforce"};  // as core::MoveMode
@@ -728,6 +881,10 @@ const luaL_Reg* LuaHost::Impl::Api() {
         MDMP_API(setUIData), MDMP_API(bindKey), MDMP_API(unbindKey), MDMP_API(setPlayerMovementLimits),
         MDMP_API(getPlayerMovementLimits), MDMP_API(setPlayerStat), MDMP_API(getPlayerStat), MDMP_API(killPlayer),
         MDMP_API(isPlayerDead),
+        // the world
+        MDMP_API(createWorldObject), MDMP_API(destroyWorldObject), MDMP_API(createZone), MDMP_API(destroyZone),
+        MDMP_API(isPlayerInZone), MDMP_API(setPlayerDimension), MDMP_API(getPlayerDimension), MDMP_API(setWorldTime),
+        MDMP_API(getWorldTime),
         // resources
         MDMP_API(getResourceName), MDMP_API(call), MDMP_API(get), MDMP_API(set),
         // data

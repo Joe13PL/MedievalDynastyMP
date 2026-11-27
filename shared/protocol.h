@@ -11,13 +11,14 @@
 namespace mdmp {
 
 constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
+// 8: the world: places a player sees marked and uses (ObjectAdd, ObjectRemove, Interact), and its clock (Clock).
 // 7: the server says whether the character lives (Life).
 // 6: the server checks the movement and puts a character back (Correct).
 // 5: the keys a server's scripts want to hear about (Keys, Key).
 // 4: the way in is the gamemode's (Policy, EnterWorld, Spawned), moves carry the entry they belong to, no chat.
 // 3: Welcome names the map. 2: every movement state carries the time its sender measured it.
-constexpr uint16_t kProtocolVersion = 7;
-constexpr const char* kClientVersion = "0.7.0";  // of this client (the DLL and the bot)
+constexpr uint16_t kProtocolVersion = 8;
+constexpr const char* kClientVersion = "0.8.0";  // of this client (the DLL and the bot)
 constexpr size_t kMaxVersion = 32;
 constexpr size_t kMaxMapName = 32;
 // The maps a server can choose, and their number in the game's own list (E_Map).
@@ -81,6 +82,12 @@ inline bool IsFunctionKey(std::string_view name) {
 constexpr size_t kMaxKeys = 128;  // in a Keys message
 constexpr size_t kMaxKeyName = 16;
 
+// The places of the world a player is told of (ObjectAdd).
+constexpr size_t kMaxShownObjects = 64;  // at once to one player: the nearest
+constexpr size_t kMaxMarkLabel = 64, kMaxMarkPrompt = 64;
+constexpr float kMaxUseRange = 1000;
+constexpr const char* kInteractKey = "e";  // the player's key for using the place the prompt is about
+
 constexpr size_t kMaxName = 24;
 constexpr size_t kMaxText = 480;         // a reason for a refusal or a kick
 constexpr size_t kMaxDocId = 220;        // "<resource>:<path>"
@@ -105,6 +112,7 @@ enum class Msg : uint8_t {
     PolicyAck,     // u32 policyRevision, u16 count, count * str feature the client cannot switch
     Spawned,       // u32 epoch: the client is in the world as that EnterWorld asked
     Key,           // str key, u8 down: a key the server asked to hear about went down or up
+    Interact,      // u32 object: the player wants to use that place of the world
 
     // server -> client
     Welcome = 64,  // u16 id, u16 maxPlayers, str serverName
@@ -126,6 +134,11 @@ enum class Msg : uint8_t {
                    // movement counts again once it carries this epoch
     Life,          // u8 alive: the character died (it lies and cannot move), or lives again (before the EnterWorld that
                    // brings it back)
+    ObjectAdd,     // u32 id, f32 x, y, z, f32 useRange, str label, str prompt (empty: it cannot be used): a place of the
+                   // world to show, also again with new words
+    ObjectRemove,  // u32 id
+    Clock,         // u8 on, f32 secondsOfDay, f32 rate (game seconds in a real one): the world's time now; off: the
+                   // player's game keeps its own
 };
 
 enum class RejectReason : uint8_t { BadVersion = 1, ServerFull, BadName, NameTaken, Kicked, Protocol, Refused };

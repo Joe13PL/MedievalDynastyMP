@@ -13,7 +13,8 @@ bool IsBuiltInEvent(const std::string& name) {
                                           "onPlayerJoin",        "onPlayerReady",    "onPlayerSpawn",      "onPlayerQuit",
                                           "onPlayerUIEvent",     "onPlayerAuthRequest", "onPlayerRegister", "onPlayerLogin",
                                           "onPlayerAuthFailed",  "onPlayerLogout",   "onPlayerMoveViolation",
-                                          "onPlayerWasted"};
+                                          "onPlayerWasted",      "onPlayerInteract", "onPlayerEnterZone",
+                                          "onPlayerLeaveZone"};
     return std::any_of(std::begin(kEvents), std::end(kEvents), [&](const char* e) { return name == e; });
 }
 
@@ -269,6 +270,19 @@ void LuaHost::Impl::InstallServerHooks() {
     server.hooks.wasted = [this, text](PlayerId id, const std::string& reason) {
         text(reason);
         Fire(main, "onPlayerWasted", id, 1);
+    };
+    // a place or a zone belongs to the resource that made it: only it hears of them
+    const auto owned = [this](PlayerId id, const std::string& owner, uint32_t what, const char* event) {
+        Resource* resource = Find(owner);
+        if (!resource || !resource->running) return;
+        lua_pushinteger(main, what);
+        Fire(main, event, id, 1, resource);
+    };
+    server.hooks.interact = [owned](PlayerId id, uint32_t object, const std::string& owner) {
+        owned(id, owner, object, "onPlayerInteract");
+    };
+    server.hooks.zone = [owned](PlayerId id, uint32_t zone, const std::string& owner, bool entered) {
+        owned(id, owner, zone, entered ? "onPlayerEnterZone" : "onPlayerLeaveZone");
     };
     server.hooks.movementViolation = [this, text](PlayerId id, const std::string& kind, float moved, float allowed, bool corrects) {
         text(kind);

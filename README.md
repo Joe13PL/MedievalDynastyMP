@@ -15,7 +15,7 @@ Wbudowany co-op gry **nie jest używany**.
 | Element | Stan |
 |---|---|
 | Serwer dedykowany (gracze, przekazywanie pozycji) | działa w testach |
-| Wejście na serwer (protokół 7) | decyduje gamemode: weto, zasady klienta, pliki, okna, wejście do świata; bez gamemode'u nikt nie wchodzi; czatu w rdzeniu nie ma. Całą drogę przechodzi bot w testach; w grze sprawdzone wejście, teleport i przełączanie HUD ([M4](docs/roadmap.md#m4-przebieg-wejścia-protokół-4-2026-11-26)) |
+| Wejście na serwer (protokół 8) | decyduje gamemode: weto, zasady klienta, pliki, okna, wejście do świata; bez gamemode'u nikt nie wchodzi; czatu w rdzeniu nie ma. Całą drogę przechodzi bot w testach; w grze sprawdzone wejście, teleport i przełączanie HUD ([M4](docs/roadmap.md#m4-przebieg-wejścia-protokół-4-2026-11-26)) |
 | Szyfrowanie połączeń, rozpoznawanie serwera po kluczu, limity | działa w testach, także przy 20% strat i z wrogimi datagramami; sprawdzone też w prawdziwej grze na jednym komputerze; **przez internet niesprawdzone** |
 | Lua na serwerze | piaskownica z limitami, zasoby z zależnościami, gamemode, eksporty, ustawienia, własne zdarzenia i weta, `async`, JSON, pliki; sprawdzone w testach ([opis](docs/lua.md)). Funkcji dotyczących świata gry jeszcze nie ma |
 | Konta, bany, uprawnienia, baza SQLite dla skryptów | działają w testach, także po zabiciu procesu w trakcie zapisu; logowanie w grze działa w gamemode'ie `rp`. MySQL: etap M14 |
@@ -43,7 +43,8 @@ Wbudowany co-op gry **nie jest używany**.
 | Ruch kontrolowany przez serwer | zbyt szybka postać jest cofana, limity i reakcja w Lua; w testach (także z opóźnieniami i stratami) i w grze: zwykły ruch bez korekt, speedhack i teleport cofane ([tabela M8](docs/roadmap.md#m8-ruch-kontrolowany-przez-serwer-2026-11-27)). Bez znajomości ścian; Cheat Engine i prawdziwy lag **niesprawdzone** |
 | Zdrowie, głód, pragnienie, śmierć | po stronie serwera, w `rp` z paskami, oknem śmierci i odrodzeniem; w testach i w grze, także przy zmianie pamięci gry ([tabela M9](docs/roadmap.md#m9-potrzeby-śmierć-odrodzenie-2026-11-27)) |
 | Przedmioty i ekwipunek | stosy w pojemnikach po stronie serwera, transakcje (wszystko albo nic, razem z SQL skryptu); w `rp` okno `I`, jedzenie, woda, przekazywanie; w testach także przy zabijaniu serwera, w grze z botem jako drugim graczem ([tabela M10](docs/roadmap.md#m10-przedmioty-transakcje-ekwipunek-2026-11-27)) |
-| Synchronizacja animacji, walki, świata, rzeczy w rękach | brak |
+| Świat serwera | obiekty z użyciem pod `E`, strefy, wymiary, wspólny czas doby; o użyciu decyduje serwer (fałszywe i dalekie prośby odrzucane w testach); w `rp` studnia, rzeczy na ziemi, nazwane miejsca; w grze sprawdzone na jednym komputerze ([tabela M11](docs/roadmap.md#m11-świat-interakcje-strefy-wymiary-czas-2026-11-27)) |
+| Synchronizacja animacji, walki, świata gry (drzewa, budynki), rzeczy w rękach | brak |
 
 Nie sprawdzono: serwera pod Linuksem, połączeń przez internet i większej liczby graczy (obciążenia).
 

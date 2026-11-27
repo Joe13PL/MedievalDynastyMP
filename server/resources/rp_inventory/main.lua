@@ -1,11 +1,21 @@
--- What characters carry. Each has a container of the platform's items, and every change is a transaction: it happens
--- whole or not at all, also when the same stack is asked for twice at once or the server is killed. The window only
--- asks; who may do what is decided here, and whether the things are there, inside the transaction.
+-- What characters carry, and what lies on the ground. Each character and each pile is a container of the platform's
+-- items, and every change is a transaction: it happens whole or not at all, also when the same stack is asked for twice
+-- at once or the server is killed. The window only asks; who may do what is decided here, and whether the things are
+-- there, inside the transaction.
 local WINDOW = "ui/inventory.rml"
 
 local playing = {}   -- player -> { id, key, open, selected, items = id -> stack, offered = id -> player, busy, message }
+local piles = {}     -- the world's object -> { number, item, amount }: things lying on the ground
+local lying = 0      -- how many
+local nextPile       -- the number of the next one; nil until the database has said which are taken
 
-dbMigrate({ "CREATE TABLE rp_inventory_kits(character INTEGER PRIMARY KEY, given INTEGER NOT NULL)" })
+dbMigrate({
+    "CREATE TABLE rp_inventory_kits(character INTEGER PRIMARY KEY, given INTEGER NOT NULL)",
+    [[CREATE TABLE rp_ground(
+        id INTEGER PRIMARY KEY,
+        map TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL, z REAL NOT NULL, dimension INTEGER NOT NULL,
+        item TEXT NOT NULL, amount INTEGER NOT NULL)]],
+})
 
 local function limits()
     local slots = math.max(1, math.min(1000, math.tointeger(tonumber(get("slots"))) or 20))
@@ -35,7 +45,8 @@ local function near(a, b)
     local x, y, z = getPlayerPosition(a)
     local bx, by, bz = getPlayerPosition(b)
     local range = tonumber(get("giveRange")) or 0
-    return x and bx and (x - bx) ^ 2 + (y - by) ^ 2 + (z - bz) ^ 2 <= range * range or false
+    return x and bx and getPlayerDimension(a) == getPlayerDimension(b) and
+        (x - bx) ^ 2 + (y - by) ^ 2 + (z - bz) ^ 2 <= range * range or false
 end
 
 -- ---- the window ----
@@ -187,6 +198,112 @@ local function give(player, bag, id, whom, typed)
     end)
 end
 
+-- ---- on the ground ----
+local function pileKey(number)
+    return "rp:ground:" .. number
+end
+
+local function putDown(number, x, y, z, dimension, item, amount)
+    local what = nameOf(item) .. " × " .. amount
+    -- the prompt says what it takes: a pile at the character's feet is often out of sight
+    local object = createWorldObject(x, y, z, { label = what, prompt = "Podnieś: " .. amount .. " × " .. nameOf(item),
+        dimension = dimension, showRange = 2000 })
+    if not object then return print("too many things lie in the world: pile " .. number .. " is not shown") end
+    piles[object] = { number = number, item = item, amount = amount }
+    lying = lying + 1
+end
+
+-- what lay there when the server stopped
+dbQuery("SELECT COALESCE(MAX(id), 0) AS last FROM rp_ground", function(ok, rows)
+    if not ok then return print("cannot read what lies on the ground: " .. rows) end
+    nextPile = rows[1].last + 1
+end)
+dbQuery("SELECT id, x, y, z, dimension, item, amount FROM rp_ground WHERE map = ? ORDER BY id", { getServerMap() },
+    function(ok, rows)
+        if not ok then return print("cannot read what lies on the ground: " .. rows) end
+        for _, row in ipairs(rows) do
+            putDown(row.id, row.x, row.y, row.z, row.dimension, row.item, row.amount)
+        end
+    end)
+
+-- Out of the character's things, onto the ground where it stands: a container of its own, written down in the same
+-- transaction, so a thing is never in both places or in neither.
+local function drop(player, bag, id, typed)
+    local stack = bag.items[id]
+    if bag.busy or not stack or not nextPile or not able(player) then return end
+    local amount = math.tointeger(tonumber(typed))
+    if not amount or amount < 1 or amount > stack.amount then
+        return say(player, bag, "Podaj liczbę od 1 do " .. stack.amount .. ".")
+    end
+    if lying >= (math.tointeger(tonumber(get("maxPiles"))) or 500) then
+        return say(player, bag, "Na świecie leży już za dużo rzeczy.")
+    end
+    local x, y, z = getPlayerPosition(player)
+    if not x then return end
+    z = z - 60   -- the position is the middle of the character
+    local dimension, map, number = getPlayerDimension(player), getServerMap(), nextPile
+    nextPile = number + 1
+    bag.busy = true
+    createContainer(pileKey(number), { slots = 4 })
+    inventoryTransaction({ { "move", bag.key, stack.id, pileKey(number), amount } },
+        { { "INSERT INTO rp_ground(id, map, x, y, z, dimension, item, amount) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+            { number, map, x, y, z, dimension, stack.item, amount } } },
+        function(ok, result)
+            bag.busy = false
+            if ok then
+                putDown(number, x, y, z, dimension, result[1].item, result[1].amount)
+            else
+                inventoryTransaction({ { "destroy", pileKey(number) } })   -- the container made for it stays empty
+                if result ~= "no-item" and result ~= "not-enough" then print("cannot drop an item: " .. result) end
+            end
+            if playing[player] ~= bag or not isElement(player) then return end
+            say(player, bag, ok and ("Wyrzucono: " .. result[1].amount .. " × " .. nameOf(result[1].item) .. ".")
+                or WHY[result] or "Nie udało się.")
+            refresh(player, bag)
+        end)
+end
+
+local TAKEN = "Ktoś był szybszy."
+local FULL = { full = "Nie masz już wolnego miejsca.", ["too-heavy"] = "Więcej nie udźwigniesz." }
+
+-- Two may reach for the same pile at once: the transaction lets one of them have it.
+local function pickUp(player, bag, object)
+    local pile = piles[object]
+    if not pile or bag.busy or not able(player) then return end
+    bag.busy = true
+    local key = pileKey(pile.number)
+    getContainerItems(key, function(ok, stacks)
+        if not ok or #stacks == 0 then
+            bag.busy = false
+            if isElement(player) then exports.rp_chat:notice(player, TAKEN) end
+            return
+        end
+        local operations = {}
+        for _, stack in ipairs(stacks) do operations[#operations + 1] = { "move", key, stack.id, bag.key } end
+        operations[#operations + 1] = { "destroy", key }
+        inventoryTransaction(operations, { { "DELETE FROM rp_ground WHERE id = ?", { pile.number } } },
+            function(ok, why)
+                bag.busy = false
+                if ok then
+                    destroyWorldObject(object)
+                    piles[object] = nil
+                    lying = lying - 1
+                elseif not FULL[why] and why ~= "no-container" and why ~= "no-item" then
+                    print("cannot pick up: " .. why)
+                end
+                if playing[player] ~= bag or not isElement(player) then return end
+                exports.rp_chat:notice(player, ok and ("Podnosisz: " .. pile.amount .. " × " .. nameOf(pile.item) .. ".")
+                    or FULL[why] or TAKEN)
+                refresh(player, bag)
+            end)
+    end)
+end
+
+addEventHandler("onPlayerInteract", function(object)
+    local bag = playing[source]
+    if bag and bag.ready then pickUp(source, bag, object) end
+end)
+
 addEventHandler("onPlayerUIEvent", function(file, action, values)
     local bag = playing[source]
     if file ~= WINDOW or not bag or not bag.open then return end
@@ -203,6 +320,8 @@ addEventHandler("onPlayerUIEvent", function(file, action, values)
     end
     id = action:match("^use_(%d+)$")
     if id then return use(source, bag, id) end
+    id = action:match("^drop_(%d+)$")
+    if id then return drop(source, bag, id, values.amount) end
     local what, whom = action:match("^give_(%d+)_(%d+)$")
     if what then give(source, bag, what, whom, values.amount) end
 end)

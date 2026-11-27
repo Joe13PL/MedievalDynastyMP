@@ -53,9 +53,10 @@ public:
     void ForgetCachedFiles();
 
     // doc: the server's name of the window ("<resource>:<file>"). Showing it again replaces it, on top.
-    // onTop: over every other window, and it never takes input (the client's list of problems).
+    // onTop: over every other window, and it never takes input (the client's list of problems). underneath: under every
+    // other window, and it never takes input either (the client's marks over places of the world).
     bool Show(const std::string& doc, const std::string& path, bool modal, const std::string& data, std::string* error,
-              bool onTop = false);
+              bool onTop = false, bool underneath = false);
     bool Hide(const std::string& doc);
     void HideAll();
     // The keys given replace the window's, the others stay. A key the window did not have makes it load again, keeping what

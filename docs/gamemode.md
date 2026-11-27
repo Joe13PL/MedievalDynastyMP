@@ -2,8 +2,8 @@
 
 Przykład całego trybu gry, domyślny w `server.cfg` (`gamemode rp`). Wszystkie jego zasady są w Lua
 ([`server/resources/`](../server/resources)); serwer w C++ o nich nie wie. Teraz jest logowanie, postacie,
-powrót w to samo miejsce, HUD, czat, potrzeby i śmierć, ekwipunek z jedzeniem i przekazywaniem rzeczy. Świat
-z przedmiotami, praca, bank, sklepy i administracja to kolejne etapy ([plan](roadmap.md)).
+powrót w to samo miejsce, HUD, czat, potrzeby i śmierć, ekwipunek, rzeczy na ziemi, studnia, nazwane miejsca
+i wspólny czas. Praca, bank, sklepy i administracja to kolejne etapy ([plan](roadmap.md)).
 
 **Wymaga kont** (`accounts` w `server.cfg` nie może być `off`). Postacie są w bazie skryptów (`data/game.db`),
 konta w osobnej bazie serwera (`data/core.db`). Obie warto kopiować.
@@ -18,7 +18,8 @@ konta w osobnej bazie serwera (`data/core.db`). Obie warto kopiować.
 3. Postać wchodzi do świata tam, gdzie była ostatnio, a nowa (albo ostatnio widziana na innej mapie niż mapa serwera)
    w miejscu startu mapy (`startValley`, `startOxbow`, `startBackwood`; dla Valley to start nowej gry, dla pozostałych
    puste, więc decyduje gra).
-4. W świecie widać HUD (postać, liczba graczy), czat i [paski potrzeb](#potrzeby-i-śmierć).
+4. W świecie widać HUD (postać, liczba graczy, godzina, okolica), czat, [paski potrzeb](#potrzeby-i-śmierć)
+   i znaczniki [miejsc](#świat).
 
 Pozycja jest zapisywana co `saveSeconds` sekund, gdy gracz wychodzi (także przez „Menu główne” w grze) i gdy serwer
 się zatrzymuje. Po awarii serwera ginie najwyżej ostatnie kilkanaście sekund drogi. Zapisywane jest tylko to, co
@@ -52,13 +53,26 @@ Po zaznaczeniu rzeczy:
   i +7 nawodnienia, porcja wody +35 nawodnienia.
 - **Daj:** komuś, kto stoi w odległości do 3 m, wybraną liczbę sztuk. Oboje dostają wiadomość na czacie. Odbiorca
   musi mieć miejsce i udźwignąć rzeczy.
+- **Wyrzuć na ziemię:** wybrana liczba sztuk leży tam, gdzie stoi postać, ze znacznikiem. Każdy, kto podejdzie,
+  podnosi je klawiszem `E` (całą stertę naraz). Gdy po jedno sięgnie dwóch jednocześnie, dostaje je jeden.
 
 Każda nowa postać dostaje raz zestaw startowy: 3 chleby, 2 jabłka, 3 porcje wody i 20 monet. Rzeczy zostają przy
-postaci po śmierci i po restarcie serwera. Martwa postać nic z nimi nie robi i nic nie dostaje. Rzeczy nie można
-jeszcze wyrzucić na ziemię (przyjdzie z obiektami świata, M11).
+postaci po śmierci i po restarcie serwera, a rzeczy na ziemi leżą dalej po restarcie. Martwa postać nic z nimi nie
+robi i nic nie dostaje.
 
 O wszystkim decyduje serwer ([przedmioty](lua.md#przedmioty-i-pojemniki)): okno tylko prosi. Posiłek zapisuje się
 w tej samej transakcji, która zabiera jedzenie, więc zabicie serwera w złej chwili nie zje chleba bez sytości.
+Sterta to osobny pojemnik zapisany w tej samej transakcji, która zabiera rzeczy z postaci.
+
+## Świat
+
+- **Czas** jest jeden dla wszystkich i płynie: domyślnie doba trwa 48 prawdziwych minut (`dayMinutes`), nowy świat
+  zaczyna o 8:00. Godzinę widać na HUD, a niebo w grze jej odpowiada. Serwer zapisuje czas co minutę i przy
+  zatrzymaniu.
+- **Studnia** (w Valley kilka kroków od startu): „[E] Nabierz wody” daje porcję wody, co `wellSeconds` sekund, jeśli
+  postać ma miejsce i ją udźwignie.
+- **Nazwane miejsca:** na HUD widać „Okolica: …” (w Valley „Rozstaje” wokół startu).
+- Miejsca są w ustawieniach `rp_world` dla każdej mapy osobno; Oxbow i Backwood nie mają jeszcze żadnych.
 
 ## Czat
 
@@ -93,7 +107,8 @@ od `/`, do [`executeCommand`](lua.md#wejście-do-świata-i-zasady-klienta), wię
 | `rp_characters` | postacie, wejście do świata, zapis pozycji | `maxCharacters` (1–3), `saveSeconds` (5–600), `startValley`, `startOxbow`, `startBackwood` |
 | `rp_ui` | HUD | `title` |
 | `rp_needs` | zdrowie, sytość, nawodnienie, śmierć i odrodzenie | `hungerMinutes`, `thirstMinutes`, `starveMinutes`, `regenMinutes`, `respawnSeconds`, `saveSeconds` |
-| `rp_inventory` | ekwipunek: jedzenie, woda, przekazywanie | `slots`, `capacity` (kg), `giveRange` (cm), `starterKit` (`przedmiot:ile ...`) |
+| `rp_inventory` | ekwipunek: jedzenie, woda, przekazywanie, rzeczy na ziemi | `slots`, `capacity` (kg), `giveRange` (cm), `maxPiles`, `starterKit` (`przedmiot:ile ...`) |
+| `rp_world` | czas, nazwane miejsca, studnia | `dayMinutes`, `startHour`, `wellSeconds`, `wellValley` (`x y z`), `placeValley` (`x y z promień nazwa`) i tak samo dla `Oxbow`, `Backwood` |
 | `rp_chat` | czat i komendy | `sayRange`, `shoutRange`, `whisperRange`, `actionRange`, `floodMessages` |
 
 Ustawienia zmienia się w `server.cfg` (`setting rp_policy.features sprint hud`) albo w konsoli (`set`). Zmiana
@@ -102,7 +117,8 @@ Ustawienia zmienia się w `server.cfg` (`setting rp_policy.features sprint hud`)
 **Dla innych zasobów:** `exports.rp_characters:getCharacterName(gracz)` zwraca nazwisko postaci w świecie albo `false`
 (`getCharacterId` jej numer w bazie, a `respawn(gracz)` przenosi ją na start mapy);
 zdarzenie `rp:characterEntered` (`source` to gracz, argument to nazwisko) mówi, że postać weszła do świata.
-`exports.rp_chat:notice(gracz, tekst)` dopisuje linię na jego czacie. Ekwipunek postaci to pojemnik
+`exports.rp_chat:notice(gracz, tekst)` dopisuje linię na jego czacie, a `exports.rp_ui:setPlace(gracz, nazwa)`
+ustawia „Okolica: …” na HUD. Ekwipunek postaci to pojemnik
 `rp:character:<numer z getCharacterId>`: inne zasoby dają i zabierają rzeczy przez `inventoryTransaction`.
 `exports.rp_needs:mealStatement(gracz, { hunger, thirst })` daje instrukcję do tej transakcji, a po niej
 `exports.rp_needs:ate(gracz, numer, posiłek)` nakarmi postać.

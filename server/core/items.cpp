@@ -86,6 +86,13 @@ public:
             }
             return {stack.item, amount};
         }
+        case ItemOp::Kind::Destroy: {
+            const int64_t container = Touch(op.container).id;
+            if (Count(container).stacks) throw Refused{"not-empty"};
+            Run("DELETE FROM mdmp_containers WHERE id = ?", {Int(container)});
+            touched_.erase(op.container);  // no limits to check any more; anything more with it finds no container
+            return {};
+        }
         }
         throw Refused{"bad-operation"};
     }
@@ -189,6 +196,7 @@ bool Sound(const ItemOp& op) {
     case ItemOp::Kind::Remove: return amount && IsItemName(op.item);
     case ItemOp::Kind::Take: return amount && op.id > 0;
     case ItemOp::Kind::Move: return (amount || op.amount == 0) && op.id > 0 && IsContainerKey(op.to);
+    case ItemOp::Kind::Destroy: return true;
     }
     return false;
 }

@@ -5,7 +5,9 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
+#include <vector>
 
 #include "../core/client.h"
 #include "../game/game_ui.h"
@@ -37,18 +39,37 @@ public:
             std::string list;
             for (const auto& key : e.keys) list += (list.empty() ? "" : ", ") + key;
             log_("keys the server wants to hear about: " + (list.empty() ? std::string("none") : list));
-            windows_.SetKeys(e.keys);
+            serverKeys_ = std::set<std::string>(e.keys.begin(), e.keys.end());
+            Watch();
             return true;
         }
         default: return false;
         }
     }
 
+    // useTarget: the place of the world the interaction key is about now (0 = none): then the key is watched too, and
+    // pressing it asks the server for that place.
+    void UseTarget(uint32_t useTarget) {
+        if ((useTarget != 0) == (useTarget_ != 0)) {
+            useTarget_ = useTarget;
+            return;
+        }
+        useTarget_ = useTarget;
+        Watch();
+    }
+
     // What was pressed and clicked since the last call. Neither the keys nor the values are logged: a window's values may
     // be a password.
     void Send(Client& client) {
-        for (const auto& key : windows_.TakeKeys())
-            if (!client.Closed()) client.Key(key.key, key.down);
+        for (const auto& key : windows_.TakeKeys()) {
+            if (client.Closed()) continue;
+            if (key.down && key.key == kInteractKey && useTarget_) {
+                log_("use of the place " + std::to_string(useTarget_));
+                client.Interact(useTarget_);
+            }
+            // what the server did not ask for stays here
+            if (serverKeys_.count(key.key)) client.Key(key.key, key.down);
+        }
         for (const auto& action : windows_.TakeActions()) {
             log_("windows: " + action.doc + ": " + action.action);
             // the client's own window is there only without a server: until then even its name is the server's to use
@@ -59,6 +80,8 @@ public:
 
     // Without a server its windows mean nothing; `ownWindow`: say so over the whole screen.
     void ServerGone(bool ownWindow) {
+        serverKeys_.clear();
+        useTarget_ = 0;
         windows_.SetKeys({});
         windows_.ShowProblems(false);
         windows_.HideAll();
@@ -66,6 +89,14 @@ public:
     }
 
 private:
+    void Watch() {
+        std::set<std::string> watched = serverKeys_;
+        if (useTarget_) watched.insert(kInteractKey);
+        windows_.SetKeys(std::vector<std::string>(watched.begin(), watched.end()));
+    }
+
+    std::set<std::string> serverKeys_;
+    uint32_t useTarget_ = 0;
     game::GameUi& windows_;
     std::function<void(const std::string&)> log_;
     std::function<void()> closeGame_;

@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "../client/game/marks.h"
 #include "../client/game/own_windows.h"
 #include "../client/ui/json.h"
 #include "../client/ui/ui_runtime.h"
@@ -403,7 +404,16 @@ void TestRoleplay() {
     CHECK(h.ui.Hide(chars));
 
     // the HUD and the chat take no input; the log starts empty and shows what it is given as text
-    CHECK(h.Show("rp_ui:ui/hud.rml", "rp_ui/ui/hud.rml", R"({"title":"Roleplay","name":"Jan Kowalski","online":2})", false));
+    const std::string hud = "rp_ui:ui/hud.rml";
+    CHECK(h.Show(hud, "rp_ui/ui/hud.rml",
+                 R"({"title":"Roleplay","name":"Jan Kowalski","online":2,"time":"08:15","place":""})", false));
+    CHECK(h.Text(hud, ".time") == "Godzina: 08:15" && !h.Find(hud, ".place")->IsVisible(true));
+    {
+        std::string why;
+        CHECK(h.ui.SetData(hud, R"({"place":"Rozstaje"})", &why));
+        h.ui.Update();
+        CHECK(h.Find(hud, ".place")->IsVisible(true) && h.Text(hud, ".place") == "Okolica: Rozstaje");
+    }
     const std::string chat = "rp_chat:ui/chat.rml";
     CHECK(h.Show(chat, "rp_chat/ui/chat.rml", R"({"lines":{}})", false));
     CHECK(h.ui.InputContext() == nullptr && !h.Find(chat, ".log")->IsVisible());
@@ -487,6 +497,9 @@ void TestRoleplay() {
         "people":[{"id":"2","name":"Olek Kowal"},{"id":"5","name":"Żaneta Nowak"}]})", &error));
     h.ui.Update();
     CHECK(seen(".use") == 1 && seen(".nobody") == 0 && seen(".person button") == 2);
+    CHECK(h.Click("button[data-action=drop_7]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "drop_7" && Value(actions[0], "amount") == "1");
     CHECK(h.Click("button[data-action=use_7]"));
     actions = h.Actions();
     CHECK(actions.size() == 1 && actions[0].action == "use_7" && Value(actions[0], "amount") == "1");
@@ -508,6 +521,58 @@ void TestRoleplay() {
     CHECK(seen(".row") == 0 && seen(".empty") == 1 && seen(".details") == 0 &&
           h.Text(bag, ".message") == "Przekazano: 3 × Chleb.");
     CHECK(h.Find(bag, ".list")->GetAbsoluteOffset(Rml::BoxArea::Border).y == listTop);
+    h.ui.Update();
+    h.ui.Render();
+    CHECK(h.log.empty());
+    if (!h.log.empty()) std::printf("%s", h.Logged().c_str());
+}
+
+// ---------------------------------------------------------------- the marks over places of the world
+
+void TestMarks() {
+    Harness h;
+    h.files[mdmp::game::kMarksPath] = mdmp::game::kMarksRml;
+    h.files["shop/ui/list.rml"] = Window("<button data-action=\"buy\">Kup</button>");
+    const std::string marks = mdmp::game::kMarksDoc;
+    std::map<uint32_t, mdmp::game::Mark> places;
+    places[1] = {1, 100, 0, 0, 250, "Studnia", "Nabierz wody"};
+    places[2] = {2, 900, 0, 0, 250, "Chleb \"świeży\" <b>x</b>", "Podnieś"};
+    // the screen: x across, y down the page, as the game's projection would say
+    const auto screen = [](float x, float, float, float* sx, float* sy) {
+        *sx = 300 + x * 0.5f;
+        *sy = 400;
+        return x >= 0;
+    };
+    mdmp::game::MarksView view = mdmp::game::ViewMarks(places, 0, 0, 0, true, screen);
+    CHECK(view.target == 1);
+    std::string error;
+    CHECK(h.ui.Show(marks, mdmp::game::kMarksPath, false, view.data, &error, false, true));
+    CHECK(h.Show("shop:ui/list.rml", "shop/ui/list.rml"));  // a window of the server over them
+    CHECK((h.ui.Windows() == std::vector<std::string>{marks, "shop:ui/list.rml"}));
+    CHECK(h.ui.InputContext() == h.ui.Document("shop:ui/list.rml")->GetContext());
+    CHECK(h.ui.Hide("shop:ui/list.rml"));
+    CHECK(h.ui.InputContext() == nullptr);  // the marks take no input
+    h.ui.Update();
+    auto at = [&](const char* label) -> Rml::Element* {
+        Rml::ElementList found;
+        h.ui.Document(marks)->QuerySelectorAll(found, ".at");
+        for (Rml::Element* element : found)
+            if (element->IsVisible(true) && element->QuerySelector(".label")->GetInnerRML() == label) return element;
+        return nullptr;
+    };
+    Rml::Element* well = at("Studnia");
+    CHECK(well && std::fabs(well->GetAbsoluteOffset(Rml::BoxArea::Border).x - 350) < 1 &&
+          std::fabs(well->GetAbsoluteOffset(Rml::BoxArea::Border).y - 400) < 1 && well->IsClassSet("near"));
+    // the server's words are shown as they are, never read as markup
+    CHECK(h.Count(marks, "b") == 0);
+    CHECK(h.Find(marks, ".prompt")->IsVisible(true));
+    // nothing near: no prompt, and the list gets shorter without a warning
+    places.erase(1);
+    view = mdmp::game::ViewMarks(places, 0, 0, 0, true, screen);
+    CHECK(view.target == 0 && h.ui.SetData(marks, view.data, &error));
+    h.ui.Update();
+    CHECK(!at("Studnia") && !h.Find(marks, ".prompt")->IsVisible(true));
+    CHECK(h.ui.SetData(marks, mdmp::game::NoMarks().data, &error));
     h.ui.Update();
     h.ui.Render();
     CHECK(h.log.empty());
@@ -776,6 +841,7 @@ int main() {
     const std::pair<const char*, void (*)()> tests[] = {
         {"json", TestJson},       {"welcome", TestWelcome}, {"login", TestLogin},     {"data", TestData},
         {"new names", TestNewNames}, {"forms", TestForms},  {"submit", TestSubmit},   {"on top", TestOnTop},   {"roleplay", TestRoleplay},
+        {"marks", TestMarks},
         {"windows", TestWindows}, {"files", TestFiles},
         {"fonts", TestFonts},     {"again", TestAgain},
 #ifdef MDMP_TEST_DX12

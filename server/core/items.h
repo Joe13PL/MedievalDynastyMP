@@ -53,6 +53,7 @@ struct ItemOp {
         Remove,  // `amount` of `item` out of `container`, from whichever stacks: they are gone
         Take,    // `amount` out of the stack `id`, which must be in `container`: they are gone
         Move,    // `amount` (0 = all) of the stack `id` from `container` into `to`
+        Destroy,  // `container`, which must be empty by then, is no more
     };
     Kind kind = Kind::Add;
     std::string container, to, item;
@@ -68,7 +69,8 @@ struct ItemDone {
 struct ItemResult {
     bool ok = false;
     // "no-container", "no-item" (that stack is not in that container), "not-enough", "full" (no slot left), "too-heavy",
-    // "unknown-item", "same-container", "bad-operation"; or "statement: ..." / "failed: ..." with SQLite's words
+    // "unknown-item", "same-container", "not-empty", "bad-operation"; or "statement: ..." / "failed: ..." with SQLite's
+    // words
     std::string error;
     std::vector<ItemDone> done;  // one for each operation, when it worked
 };

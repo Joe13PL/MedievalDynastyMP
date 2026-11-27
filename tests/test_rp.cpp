@@ -60,6 +60,7 @@ struct Player {
     std::vector<ClientEvent> events;
     mdmp::MoveState at;
     int corrections = 0;
+    std::map<uint32_t, mdmp::WorldPlace> places;  // of the world, as the client has been told of them
     explicit Player(const std::string& name) : client(g_root / "clients" / name / "cache", g_root / "clients" / name / "known.txt") {}
     void Drain() {
         client.Poll(0);
@@ -67,6 +68,8 @@ struct Player {
         while (client.NextEvent(&e)) {
             if (e.type == Type::Policy) client.AckPolicy(e.number);
             if (e.type == Type::EnterWorld) client.Spawned(e.number);  // a client with no world is there at once
+            if (e.type == Type::ObjectAdd) places[e.object.id] = e.object;
+            if (e.type == Type::ObjectRemove) places.erase(e.object.id);
             if (e.type == Type::Correct) {  // and back where it was, as the game's character would be
                 corrections++;
                 at.x = e.place.x;
@@ -489,7 +492,8 @@ void TestAfterRestart() {
     CHECK(w.lua->Gamemode() == "welcome");
     CHECK(w.Until([&] { return !borys.Open(kHud) && borys.Last(Type::UiHide, kHud) && borys.Last(Type::UiHide, kChat); }));
     const std::string running = w.lua->Describe();
-    for (const char* part : {"rp", "rp_policy", "rp_auth", "rp_characters", "rp_ui", "rp_chat", "rp_needs", "rp_inventory"})
+    for (const char* part :
+         {"rp", "rp_policy", "rp_auth", "rp_characters", "rp_ui", "rp_chat", "rp_needs", "rp_inventory", "rp_world"})
         CHECK(running.find(std::string(part) + (std::string(part) == "rp" ? " [gamemode] (stopped)" : " (stopped)")) !=
               std::string::npos);
     CHECK(w.Until([&] { return borys.Wants("f2") && !borys.Wants("t"); }));
@@ -909,6 +913,219 @@ void TestInventory() {
     CHECK(w.lua->Errors() == 0);
 }
 
+// ---- the world: time, places, the well, things on the ground ----
+std::map<std::string, std::string> Village() {
+    return {{"rp_needs.hungerMinutes", "0"}, {"rp_needs.thirstMinutes", "0"}, {"rp_world.wellValley", "1150 0 -60"},
+            {"rp_world.placeValley", "1000 0 0 500 Rozstaje"}, {"rp_world.wellSeconds", "1"}};
+}
+
+// the place the player was told of whose label is this; 0 = none
+uint32_t Marked(const Player& p, const std::string& label) {
+    for (const auto& [id, place] : p.places)
+        if (place.label == label) return id;
+    return 0;
+}
+// The ids of the places with this label, as the player knows them now.
+std::vector<uint32_t> AllMarked(const Player& p, const std::string& label) {
+    std::vector<uint32_t> ids;
+    for (const auto& [id, place] : p.places)
+        if (place.label == label) ids.push_back(id);
+    return ids;
+}
+
+// What lies on the ground, as the database says: rows, how many things they hold, and whether each row has its container
+// with exactly its things (and no other container of the ground has any).
+struct Ground {
+    int rows = 0;
+    int64_t things = 0;
+    bool sound = false;
+};
+Ground OnGround() {
+    mdmp::db::Database database;
+    std::string error;
+    Ground out;
+    if (!database.Open((g_root / "data" / "game.db").string(), {}, &error)) return out;
+    const auto rows = database.Run(
+        {"SELECT g.amount, (SELECT COALESCE(SUM(i.amount), 0) FROM mdmp_items i JOIN mdmp_containers c ON c.id = i.container "
+         "WHERE c.key = 'rp:ground:' || g.id AND i.item = g.item) FROM rp_ground g", {}});
+    const auto lost = database.Run(
+        {"SELECT COUNT(*) FROM mdmp_containers c WHERE c.key LIKE 'rp:ground:%' AND NOT EXISTS "
+         "(SELECT 1 FROM rp_ground g WHERE c.key = 'rp:ground:' || g.id)", {}});
+    if (!rows.ok || !lost.ok) return out;
+    out.rows = static_cast<int>(rows.rows.size());
+    out.sound = lost.rows[0][0].integer == 0;  // no container of a pile that is not there
+    for (const auto& row : rows.rows) {
+        out.things += row[0].integer;
+        out.sound = out.sound && row[0].integer == row[1].integer;
+    }
+    return out;
+}
+
+std::string Hud(const Player& p, const std::string& name) {
+    for (size_t i = p.events.size(); i-- > 0;) {
+        const ClientEvent& e = p.events[i];
+        if (e.doc != kHud || (e.type != Type::UiShow && e.type != Type::UiData)) continue;
+        const std::string value = TopValue(e.data, name);
+        if (!value.empty()) return value;
+    }
+    return "(not said)";
+}
+
+// Drops `amount` of what the open inventory calls `item`.
+void Drop(World& w, Player& p, const std::string& item, const std::string& amount) {
+    if (!p.Open(kBag)) Press(p, "i");
+    CHECK(w.Until([&] { return p.Open(kBag) && !RowId(p, "items", item).empty(); }));
+    Click(p, "drop_" + RowId(p, "items", item), amount);
+}
+
+void TestWorld() {
+    const std::string kAda = "Ada Głodny", kBen = "Benek Głodny";
+    Player ada("ada"), ben("benek");
+    std::string why;
+    {
+        World w("off", Village());
+        ada.Move(1000, 0, 0, 0);
+        ben.Move(1100, 0, 0, 0);
+        CHECK(Enter(w, ada, "Ada", "Adrian", "Ada"));
+        CHECK(Enter(w, ben, "Benek", "Beniamin", "Benek"));
+        // ---- the time and the place on the HUD ----
+        CHECK(w.Until([&] { return Hud(ada, "time").rfind("\"08:", 0) == 0; }));
+        CHECK(w.Until([&] { return Hud(ada, "place") == "\"Rozstaje\""; }));
+        CHECK(w.Until([&] { return ada.Last(Type::Clock) && ada.Last(Type::Clock)->clockOn; }));
+        CHECK(std::fabs(ada.Last(Type::Clock)->rate - 30) < 0.01f);  // a day in 48 minutes
+        ada.Move(3000, 0, 0, 0);
+        CHECK(w.Until([&] { return Hud(ada, "place") == "\"\""; }));
+        ada.Move(1000, 0, 0, 0);
+        CHECK(w.Until([&] { return Hud(ada, "place") == "\"Rozstaje\""; }));
+
+        // ---- the well ----
+        CHECK(w.Until([&] { return Marked(ada, "Studnia") && Carried(kAda).count("water"); }));
+        const uint32_t well = Marked(ada, "Studnia");
+        CHECK(ada.places[well].prompt == "Nabierz wody" && Carried(kAda)["water"] == 3);
+        ada.client.Interact(well);
+        CHECK(w.Until([&] { return ada.Heard("Nabierasz porcję wody.") && Carried(kAda)["water"] == 4; }));
+        w.For(600);
+        ada.client.Interact(well);
+        CHECK(w.Until([&] { return ada.Heard("Studnia: poczekaj chwilę."); }));
+        w.For(1500);
+        CHECK(Carried(kAda)["water"] == 4);
+        CHECK(w.lua->SetSetting("rp_inventory.capacity", "3", &why));
+        w.For(600);
+        ada.client.Interact(well);
+        CHECK(w.Until([&] { return ada.Heard("Więcej nie udźwigniesz."); }));
+        CHECK(Carried(kAda)["water"] == 4);
+        CHECK(w.lua->SetSetting("rp_inventory.capacity", "30", &why));
+
+        // ---- onto the ground ----
+        const Things total = Together(Carried(kAda), Carried(kBen));
+        const int errors = w.lua->Errors();
+        Drop(w, ada, "Moneta", "0");
+        CHECK(w.Until([&] { return Said(ada, "message") == "\"Podaj liczbę od 1 do 20.\""; }));
+        CHECK(OnGround().rows == 0);
+        Drop(w, ada, "Moneta", "5");
+        CHECK(w.Until([&] { return Marked(ben, "Moneta × 5") != 0; }));
+        CHECK(w.Until([&] { return Said(ada, "message") == "\"Wyrzucono: 5 × Moneta.\""; }));
+        CHECK(Carried(kAda)["coin"] == 15 && OnGround().rows == 1 && OnGround().things == 5 && OnGround().sound);
+        const uint32_t coins = Marked(ben, "Moneta × 5");
+        CHECK(ben.places[coins].prompt == "Podnieś: 5 × Moneta" && ben.places[coins].z == -60 &&
+              ben.places[coins].x == 1000);
+        // from too far, nothing: the server refuses it before any script hears
+        ben.Move(2000, 0, 0, 0);
+        w.For(500);
+        ben.client.Interact(coins);
+        w.For(500);
+        CHECK(OnGround().rows == 1 && Carried(kBen)["coin"] == 20);
+        ben.Move(1100, 0, 0, 0);
+        w.For(500);
+
+        // ---- two reach for the same pile at once, again and again: one gets it, nothing is lost or doubled ----
+        CHECK(w.Until([&] { return Marked(ada, "Moneta × 5") != 0; }));
+        Click(ada, "close");
+        CHECK(w.Until([&] { return !ada.Open(kBag); }));
+        w.For(600);
+        ada.client.Interact(coins);
+        ben.client.Interact(coins);
+        CHECK(w.Until([&] { return OnGround().rows == 0; }));
+        w.For(500);
+        const int quicker = (ada.Heard("Ktoś był szybszy.") ? 1 : 0) + (ben.Heard("Ktoś był szybszy.") ? 1 : 0);
+        const int got = (ada.Heard("Podnosisz: 5 × Moneta.") ? 1 : 0) + (ben.Heard("Podnosisz: 5 × Moneta.") ? 1 : 0);
+        CHECK(got == 1 && quicker <= 1);  // the loser hears so, unless the place was gone before its request came
+        CHECK(Together(Carried(kAda), Carried(kBen)) == total && OnGround().sound);
+        CHECK(!Marked(ada, "Moneta × 5") && !Marked(ben, "Moneta × 5"));
+        for (int round = 0; round < 6; round++) {
+            Drop(w, ada, "Moneta", "1");
+            CHECK(w.Until([&] { return Marked(ada, "Moneta × 1") && Marked(ben, "Moneta × 1"); }));
+            Click(ada, "close");
+            CHECK(w.Until([&] { return !ada.Open(kBag); }));
+            const uint32_t one = Marked(ada, "Moneta × 1");
+            w.For(250);
+            ada.client.Interact(one);
+            ben.client.Interact(one);
+            CHECK(w.Until([&] { return OnGround().rows == 0 && !Marked(ada, "Moneta × 1"); }));
+            CHECK(Together(Carried(kAda), Carried(kBen)) == total && OnGround().sound);
+        }
+        CHECK(w.lua->Errors() == errors);
+
+        // ---- full: it stays on the ground ----
+        Drop(w, ada, "Chleb", "2");
+        CHECK(w.Until([&] { return Marked(ben, "Chleb × 2") != 0; }));
+        Click(ada, "close");
+        CHECK(w.lua->SetSetting("rp_inventory.capacity", "1", &why));
+        w.For(600);
+        ben.client.Interact(Marked(ben, "Chleb × 2"));
+        CHECK(w.Until([&] { return ben.Heard("Więcej nie udźwigniesz."); }));
+        CHECK(OnGround().rows == 1 && OnGround().things == 2 && Marked(ben, "Chleb × 2"));
+        CHECK(w.lua->SetSetting("rp_inventory.capacity", "30", &why));
+
+        // ---- dimensions: out of sight, out of reach, out of earshot ----
+        const mdmp::Player* a = w.Named("Ada");
+        CHECK(a && w.server.SetDimension(a->serial, 3));
+        CHECK(w.Until([&] { return !Marked(ada, "Chleb × 2") && !Marked(ada, "Studnia") == false; }, 1000) == false);
+        CHECK(w.Until([&] { return !Marked(ada, "Chleb × 2"); }));
+        CHECK(Chat(w, ada, "czy ktoś mnie słyszy"));
+        w.For(400);
+        CHECK(ada.Heard("czy ktoś mnie słyszy") && !ben.Heard("czy ktoś mnie słyszy"));
+        Press(ada, "i");
+        CHECK(w.Until([&] { return ada.Open(kBag) && Said(ada, "items") != "(not said)"; }));
+        CHECK(RowId(ada, "people", kBen).empty());
+        Drop(w, ada, "Jabłko", "1");
+        CHECK(w.Until([&] { return Marked(ada, "Jabłko × 1") != 0; }));
+        w.For(500);
+        CHECK(!Marked(ben, "Jabłko × 1"));
+        Click(ada, "close");
+        CHECK(w.server.SetDimension(w.Named("Ada")->serial, 0));
+        CHECK(w.Until([&] { return Marked(ada, "Chleb × 2") && !Marked(ada, "Jabłko × 1"); }));
+
+        // ---- a restart of the part: what lies there lies there still, once ----
+        CHECK(w.lua->RestartResource("rp_inventory"));
+        CHECK(w.Until([&] { return AllMarked(ben, "Chleb × 2").size() == 1; }));
+        w.For(600);
+        CHECK(AllMarked(ben, "Chleb × 2").size() == 1 && OnGround().rows == 2 && OnGround().sound);
+        CHECK(w.Until([&] { return AllMarked(ben, "Studnia").size() == 1 && Hud(ben, "place") == "\"Rozstaje\""; }));
+        CHECK(w.lua->Errors() == 0);
+        w.Advance(61000);  // the time is written down once a minute, and when the server stops
+        w.Leave(ada);
+        w.Leave(ben);
+    }
+    // ---- after a restart of the server ----
+    const Ground left = OnGround();
+    CHECK(left.rows == 2 && left.things == 3 && left.sound);
+    ada.places.clear();
+    World w("off", Village());
+    ada.Move(1000, 0, 0, 0);
+    CHECK(w.Join(ada, "Ada"));
+    CHECK(Account(w, ada, "login", "Adrian"));
+    ada.client.UiEvent(kCharacters, "pick1");
+    CHECK(w.Until([&] { return ada.Open(kHud) && Marked(ada, "Chleb × 2") != 0; }));
+    CHECK(!Marked(ada, "Jabłko × 1"));  // that one lies in another dimension
+    CHECK(w.Until([&] { return Hud(ada, "time").rfind("\"08:", 0) == 0 || Hud(ada, "time").rfind("\"09:", 0) == 0; }));
+    const Things before = Carried(kAda);
+    ada.client.Interact(Marked(ada, "Chleb × 2"));
+    CHECK(w.Until([&] { return ada.Heard("Podnosisz: 2 × Chleb.") && OnGround().rows == 1; }));
+    CHECK(Carried(kAda)["bread"] == before.at("bread") + 2 && OnGround().sound);
+    CHECK(w.lua->Errors() == 0);
+}
+
 // ---- the gamemode's movement rules ----
 void TestMovementRules() {
     World w("enforce");
@@ -969,7 +1186,8 @@ int main() {
                                                         {"after a restart of the server", TestAfterRestart},
                                                         {"movement rules", TestMovementRules},
                                                         {"needs and death", TestNeeds},
-                                                        {"what characters carry", TestInventory}};
+                                                        {"what characters carry", TestInventory},
+                                                        {"the world", TestWorld}};
     for (const auto& [name, test] : tests) {
         std::printf("== %s\n", name);
         const size_t from = g_log.size();

@@ -18,6 +18,7 @@
 #include "features.h"
 #include "game_rules.h"
 #include "game_ui.h"
+#include "marks.h"
 #include "player_control.h"
 #include "unreal.h"
 
@@ -32,6 +33,13 @@ struct Link {
     LocalPlayer local;                  // game -> network: where the local player is
     double localTime = 0;               // when the game thread read it
     bool localFresh = false;
+    std::map<uint32_t, Mark> marks;     // network -> game: the places of the world the server has told of
+    struct WorldTime {
+        bool on = false;
+        double seconds = 0, rate = 0;  // the time of day when it was told, and how it goes on
+        double toldMs = 0;
+    } time;                             // network -> game
+    std::atomic<uint32_t> useTarget{0};  // game -> network: the place the interaction key is about now; 0 = none
     std::vector<Rule> hooks;            // network -> game: hooks.cfg (research builds)
     bool hooksChanged = false;
 };
@@ -63,6 +71,12 @@ private:
     // what the network sends next is measured after this, not the place from before a jump
     void DropMeasurement();
     void Join(const std::string& map, const PlayerObjects& objects);
+    // The marks over the places of the world, and the server's time in the game.
+    void ShowWorld(const LocalPlayer& player, const PlayerObjects& objects);
+    void HideMarks();
+    bool alive_ = true;
+    bool marksShown_ = false;
+    std::string marksData_;
 
     Unreal& unreal_;
     Avatars& avatars_;

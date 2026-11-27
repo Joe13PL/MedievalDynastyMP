@@ -1,5 +1,6 @@
-<!-- Roleplay: what characters carry. I opens the window: eating and drinking, giving things to someone nearby. The
-     items are the server's, and every change is a transaction (docs/lua.md): nothing is lost or doubled. -->
+<!-- Roleplay: what characters carry. I opens the window: eating and drinking, giving things to someone nearby,
+     dropping them on the ground, where E picks them up. The items are the server's, and every change is a transaction
+     (docs/lua.md): nothing is lost or doubled. -->
 <meta autostart="false">
     <include resource="rp_characters" />
     <include resource="rp_needs" />
@@ -7,6 +8,7 @@
     <setting name="slots" value="20" />          <!-- how many stacks a character carries -->
     <setting name="capacity" value="30" />       <!-- how many kilograms -->
     <setting name="giveRange" value="300" />     <!-- in the game's units, centimetres -->
+    <setting name="maxPiles" value="500" />      <!-- the most things lying on the ground at once -->
     <!-- what a character gets the first time it enters the world: item:amount ... -->
     <setting name="starterKit" value="bread:3 apple:2 water:3 coin:20" />
     <script src="items.lua" />

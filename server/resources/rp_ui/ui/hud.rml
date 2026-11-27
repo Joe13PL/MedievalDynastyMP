@@ -6,6 +6,7 @@
         .hud { position: absolute; right: 16dp; top: 16dp; width: 260dp; padding: 10dp 14dp; text-align: right;
                background-color: #1e1812b0; border: 1dp #8a6d3b; }
         .title { font-size: 13dp; color: #b0a58c; }
+        .place { color: #e0c890; }
         .name { font-size: 21dp; font-weight: bold; margin-bottom: 4dp; }
         .hint { margin-top: 4dp; font-size: 13dp; color: #b0a58c; }
     </style>
@@ -15,7 +16,9 @@
         <div class="title">{{ title }}</div>
         <div class="name">{{ name }}</div>
         <div>Graczy: {{ online }}</div>
-        <div class="hint">T — czat · /pomoc — komendy</div>
+        <div class="time" data-if="time != ''">Godzina: {{ time }}</div>
+        <div class="place" data-if="place != ''">Okolica: {{ place }}</div>
+        <div class="hint">T — czat · I — ekwipunek · E — użyj</div>
     </div>
 </body>
 </rml>

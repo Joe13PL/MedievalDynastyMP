@@ -18,6 +18,10 @@ constexpr size_t kMaxLimited = 4096;        // addresses and names whose attempt
 constexpr uint32_t kRecorrectMs = 500;       // a correction gets this long before another one
 constexpr uint32_t kIgnoredMs = 10000;       // one not obeyed for this long is reported, and sent again
 constexpr uint32_t kReportMs = 1000;         // violations of one player are logged at most this often
+constexpr uint32_t kWorldMs = 200;           // how often the places and zones of the world are looked at
+constexpr uint32_t kClockMs = 30000;         // how often a player is told the time again
+constexpr uint32_t kUseAgainMs = 500;        // the same place used again sooner does not count
+constexpr uint32_t kRefusedLogMs = 60000;    // refused uses of one player are logged at most this often
 
 std::string AddressText(const ENetAddress& address) {
     const auto* b = reinterpret_cast<const uint8_t*>(&address.host);  // IPv4 (shared/net.h)
@@ -77,6 +81,12 @@ struct Server::Session {
     Bucket messages{200, 400};
     Bucket uiEvents{20, 40};
     Bucket keyPresses{30, 60};
+    Bucket uses{5, 10};
+    std::set<uint32_t> shownObjects;  // the places the client has been told of
+    std::set<uint32_t> inZones;
+    std::map<uint32_t, uint32_t> usedAt;  // object id -> when it was last used
+    uint32_t clockRevision = 0, clockSent = 0;
+    uint32_t refusedUses = 0, refusedLoggedAt = 0;
     std::map<std::string, std::set<std::string>> keys;  // key -> the owners that want to hear it
     std::set<std::string> keysDown;                     // the ones the scripts were told are held
     bool keysDirty = false;                             // the client is to be told which keys are wanted
@@ -545,6 +555,11 @@ void Server::HandleMessage(Session& s, Msg type, Reader& r) {
         if (hooks.key) hooks.key(id, key, down != 0);
         break;
     }
+    case Msg::Interact: {
+        const uint32_t object = r.U32();
+        if (r.Done()) Interact(s, object, now);
+        break;
+    }
     case Msg::Spawned: {
         const uint32_t epoch = r.U32();
         if (!r.Done() || !s.player.spawning || epoch != s.player.epoch) return;
@@ -704,6 +719,9 @@ void Server::Poll(uint32_t timeoutMs) {
         FlushKeys(*kv.second);
     }
     FlushManifest();
+    UpdateWorld(now);
+    if (!host_) return;
+    for (auto& kv : sessions_) SendClock(*kv.second, now);
     SendSnapshots(now);
     SendFiles(now);
     enet_host_flush(host_);
@@ -723,7 +741,7 @@ void Server::SendSnapshots(uint32_t now) {
         nearby.clear();
         for (auto& other : sessions_) {
             const Player& p = other.second->player;
-            if (other.first == viewer.first || !p.hasPos) continue;
+            if (other.first == viewer.first || !p.hasPos || p.dimension != me.dimension) continue;
             const float dx = p.state.x - me.state.x, dy = p.state.y - me.state.y, dz = p.state.z - me.state.z;
             const float d = dx * dx + dy * dy + dz * dz;
             if (d <= limit) nearby.emplace_back(d, &p);
@@ -743,6 +761,122 @@ void Server::SendSnapshots(uint32_t now) {
             net::Send(viewer.second->peer, net::kChanMovement, w.Data());
         }
     }
+}
+
+bool Server::SetDimension(PlayerId id, uint16_t dimension) {
+    Session* s = Find(id);
+    if (!s) return false;
+    s->player.dimension = dimension;  // the next look at the world brings and takes what there is
+    return true;
+}
+
+bool Server::InZone(PlayerId id, uint32_t zone) const {
+    const auto found = sessions_.find(id);
+    return found != sessions_.end() && found->second->inZones.count(zone) != 0 && world_.FindZone(zone);
+}
+
+bool Server::SetClock(const std::string& owner, double seconds, double rate) {
+    return clock_.Set(owner, seconds, rate, enet_time_get());
+}
+
+double Server::ClockSeconds() const { return clock_.At(enet_time_get()); }
+
+void Server::SendClock(Session& s, uint32_t now) {
+    if (s.clockRevision == clock_.Revision() && (!clock_.On() || now - s.clockSent < kClockMs)) return;
+    // a clock that was never set is not news to somebody new
+    const bool news = clock_.On() || s.clockRevision != 0;
+    s.clockRevision = clock_.Revision();
+    s.clockSent = now;
+    if (!news) return;
+    Writer w(Msg::Clock);
+    w.U8(clock_.On() ? 1 : 0);
+    w.F32(static_cast<float>(clock_.At(now)));
+    w.F32(static_cast<float>(clock_.Rate()));
+    net::Send(s.peer, net::kChanEvents, w.Data());
+}
+
+void Server::UpdateWorld(uint32_t now) {
+    if (now - lastWorld_ < kWorldMs) return;
+    lastWorld_ = now;
+    struct Crossing {
+        PlayerId player;
+        uint32_t zone;
+        std::string owner;
+        bool entered;
+    };
+    std::vector<Crossing> crossed;
+    for (auto& [id, session] : sessions_) {
+        Session& s = *session;
+        const Player& p = s.player;
+        const bool there = p.spawned && p.hasPos && !p.dead;  // somebody who is nowhere sees nothing and is in no zone
+
+        std::vector<const core::WorldObject*> seen;
+        if (there)
+            seen = world_.Seen(p.state.x, p.state.y, p.state.z, p.dimension,
+                               [&s](uint32_t object) { return s.shownObjects.count(object) != 0; });
+        std::set<uint32_t> shown;
+        for (const core::WorldObject* object : seen) shown.insert(object->id);
+        for (const uint32_t object : s.shownObjects) {
+            if (shown.count(object)) continue;
+            Writer w(Msg::ObjectRemove);
+            w.U32(object);
+            net::Send(s.peer, net::kChanEvents, w.Data());
+            s.usedAt.erase(object);
+        }
+        for (const core::WorldObject* object : seen) {
+            if (s.shownObjects.count(object->id)) continue;
+            Writer w(Msg::ObjectAdd);
+            w.U32(object->id);
+            for (const float v : {object->x, object->y, object->z}) w.F32(v);
+            w.F32(object->prompt.empty() ? 0.0f : object->useRange);
+            w.Str(object->label);
+            w.Str(object->useRange > 0 ? object->prompt : std::string());
+            net::Send(s.peer, net::kChanEvents, w.Data());
+        }
+        s.shownObjects = std::move(shown);
+
+        std::set<uint32_t> in;
+        if (there)
+            for (const auto& [zone, area] : world_.Zones())
+                if (area.Holds(p.state.x, p.state.y, p.state.z, p.dimension)) in.insert(zone);
+        for (const uint32_t zone : s.inZones)
+            if (const core::Zone* area = world_.FindZone(zone); area && !in.count(zone)) crossed.push_back({id, zone, area->owner, false});
+        for (const uint32_t zone : in)
+            if (!s.inZones.count(zone)) crossed.push_back({id, zone, world_.FindZone(zone)->owner, true});
+        s.inZones = std::move(in);
+    }
+    // the scripts hear of it after all is looked at: what they do may change the world and who is here
+    for (const Crossing& c : crossed) {
+        if (!Find(c.player) || !world_.FindZone(c.zone)) continue;
+        if (hooks.zone) hooks.zone(c.player, c.zone, c.owner, c.entered);
+        if (!host_) return;
+    }
+    ProcessKicks();
+}
+
+// A client only asks. Whether the use is possible is decided here, by what the server knows; what it does, by a script.
+void Server::Interact(Session& s, uint32_t object, uint32_t now) {
+    const Player& p = s.player;
+    const auto refuse = [&](const char* why) {
+        s.refusedUses++;
+        if (s.refusedLoggedAt && now - s.refusedLoggedAt < kRefusedLogMs) return;
+        s.refusedLoggedAt = now ? now : 1;
+        LogLine("[interact] " + p.name + ": refused (" + why + ")" +
+                (s.refusedUses > 1 ? ", " + std::to_string(s.refusedUses) + " refused since joining" : ""));
+    };
+    if (!s.uses.Take(now)) return refuse("too often");
+    if (!p.spawned || p.dead || !p.hasPos) return refuse("not in the world, or dead");
+    if (p.correcting) return refuse("the movement is being corrected");
+    const core::WorldObject* found = world_.Find(object);
+    if (!found || !s.shownObjects.count(object)) return refuse("no such place for this player");
+    if (found->dimension != p.dimension) return refuse("another dimension");
+    if (found->useRange <= 0 || found->prompt.empty()) return refuse("it cannot be used");
+    const float reach = found->useRange + core::kUseSlack;
+    if (core::Distance2(*found, p.state.x, p.state.y, p.state.z) > reach * reach) return refuse("too far");
+    const auto last = s.usedAt.find(object);
+    if (last != s.usedAt.end() && now - last->second < kUseAgainMs) return refuse("again too soon");
+    s.usedAt[object] = now;
+    if (hooks.interact) hooks.interact(p.serial, object, found->owner);
 }
 
 void Server::SendFiles(uint32_t now) {
@@ -1074,6 +1208,8 @@ bool Server::SetAssets(const std::string& owner, std::vector<std::pair<std::stri
 }
 
 void Server::RemoveOwner(const std::string& owner) {
+    world_.RemoveOwner(owner);
+    clock_.RemoveOwner(owner);
     const std::string prefix = owner + ":";
     for (auto& kv : sessions_) {
         Session& session = *kv.second;

@@ -78,6 +78,8 @@ W zdarzeniach graczy zmienna `source` to gracz. `removeEventHandler(nazwa [, fun
 | `onPlayerUIEvent` | plik, akcja, wartości | tylko zasób, który pokazał dokument |
 | `onPlayerWasted` | powód | postać umarła ([statystyki i śmierć](#statystyki-i-śmierć)) |
 | `onPlayerMoveViolation` | rodzaj, ile, ile wolno, czy będzie korekta | [sprawdzanie ruchu](#sprawdzanie-ruchu); `cancelEvent()` przepuszcza ruch |
+| `onPlayerInteract` | numer obiektu | gracz użył Twojego obiektu świata i **wolno mu było** ([świat](#świat-obiekty-strefy-wymiary-i-czas)) |
+| `onPlayerEnterZone`, `onPlayerLeaveZone` | numer strefy | wejście i wyjście z Twojej strefy |
 
 Restart zasobu odtwarza jego świat: okna i włączone przez niego funkcje gry znikają razem ze starą kopią, a nowa
 dostaje `onPlayerReady` dla każdego gracza i może je przywrócić. Gracze, którzy są w świecie, w nim zostają
@@ -195,6 +197,54 @@ Liczby trzyma **serwer**: zmiana w pamięci gry niczego tu nie zmienia. Znaczą 
 dopóki gracz jest na serwerze, także przez restarty zasobów. Na stałe zapisuje je skrypt (np. w bazie, jak
 [`rp_needs`](gamemode.md#potrzeby-i-śmierć)). Martwa postać leży, nie rusza się i inni jej nie widzą; wraca
 `spawnPlayer`.
+
+## Świat: obiekty, strefy, wymiary i czas
+
+```lua
+local studnia = createWorldObject(39700, 11560, 6760,
+    { label = "Studnia", prompt = "Nabierz wody", useRange = 250, showRange = 5000 })
+addEventHandler("onPlayerInteract", function(obiekt)
+    if obiekt == studnia then outputServerLog(getPlayerName(source) .. " nabiera wody") end
+end)
+
+local rynek = createZone(39419, 12047, 6796, 2500)
+addEventHandler("onPlayerEnterZone", function(strefa) --[[ ... ]] end)
+
+setWorldTime(8, 0, 48)          -- 8:00, doba trwa 48 prawdziwych minut (0 = czas stoi)
+setPlayerDimension(gracz, 3)    -- widzi i dosięga tylko tego, co w wymiarze 3
+```
+
+| Funkcja | Wynik |
+|---|---|
+| `createWorldObject(x, y, z [, { label, prompt, useRange, showRange, dimension }])` | numer (nigdy nie dany drugi raz) albo `false`, gdy obiektów jest za dużo (20 000). `showRange` 0–20000 (domyślnie 3000), `useRange` 0–1000 (domyślnie 250, 0 = nie do użycia), `label` i `prompt` do 64 bajtów, `dimension` domyślnie 0 |
+| `destroyWorldObject(numer)` | tylko obiekt tego zasobu |
+| `createZone(x, y, z, promień [, { dimension }])` | numer; kula; bez `dimension` we wszystkich wymiarach |
+| `destroyZone(numer)`, `isPlayerInZone(gracz, numer)` | |
+| `setPlayerDimension(gracz, 0–65535)`, `getPlayerDimension(gracz)` | |
+| `setWorldTime(godzina, minuta [, minuty_na_dobę])` | 0 = czas stoi, od 0,4; bez trzeciego: tempo zostaje (na początku stoi) |
+| `getWorldTime()` | `godzina, minuta, minuty_na_dobę` albo `false`, gdy nikt nie ustawił czasu |
+
+**Obiekty.** Gracz dowiaduje się o obiektach swojego wymiaru w zasięgu `showRange` (do 64 najbliższych) i widzi nad
+nimi znacznik z `label`. Przy obiekcie z `prompt`, w zasięgu `useRange`, widzi „[E] *prompt*”. Po `E` klient tylko
+**prosi**. Skrypt dostaje `onPlayerInteract` dopiero, gdy serwer sprawdzi:
+
+- postać jest w świecie, żyje i jej ruch nie jest właśnie korygowany;
+- serwer sam wcześniej powiedział graczowi o tym obiekcie i jest on w jego wymiarze;
+- odległość od **ostatniego przyjętego przez serwer** położenia to najwyżej `useRange` + 1 m (gra gracza może być
+  o ułamek sekundy z przodu);
+- najwyżej 5 próśb na sekundę (10 naraz), a ten sam obiekt najwyżej raz na pół sekundy.
+
+Odrzucone prośby serwer zapisuje w logu (najwyżej raz na minutę dla gracza). Czy temu graczowi wolno, sprawdza skrypt.
+
+**Strefy** liczą się pięć razy na sekundę z przyjętych położeń żywych postaci w świecie. Wyjście z gry i usunięcie
+strefy nie wywołują `onPlayerLeaveZone`.
+
+**Wymiar** dzieli graczy (nie widzą się), obiekty i strefy. Czat i przekazywanie rzeczy w `rp` też go sprawdzają.
+
+**Czas** jest jeden dla wszystkich: klient trzyma zegar gry na czasie serwera (godzina i minuta; dzień i pora roku
+zostają z gry każdego gracza). Dopóki żaden skrypt nie ustawi czasu, każda gra ma swój.
+
+Obiekty, strefy i czas należą do zasobu i znikają razem z nim.
 
 ## Sprawdzanie ruchu
 
@@ -337,11 +387,12 @@ inventoryTransaction(
 | `{ "remove", pojemnik, przedmiot, ile }` | znika tyle sztuk, z dowolnych stosów (od najnowszych) |
 | `{ "take", pojemnik, numer, ile }` | znika tyle ze stosu, który **musi być w tym pojemniku** |
 | `{ "move", z, numer, do [, ile] }` | cały stos albo jego część do innego pojemnika; cały przenoszony zachowuje numer (chyba że w całości dopełnił inne) |
+| `{ "destroy", pojemnik }` | usuwa pusty pojemnik (np. stertę po podniesieniu rzeczy); niepusty: `not-empty`. Wynik tej operacji to pusta tabela |
 
 - **Numer od gracza sprawdza operacja:** `take` i `move` działają tylko na stos z podanego pojemnika. Który pojemnik
   należy do kogo, wie Twój skrypt: nigdy nie bierz klucza z okna gracza.
 - Błędy: `no-container`, `no-item` (nie ma takiego stosu w tym pojemniku), `not-enough`, `full`, `too-heavy`,
-  `unknown-item`, `same-container`, `bad-operation`, a od Twoich instrukcji `statement: ...` (np.
+  `unknown-item`, `same-container`, `not-empty`, `bad-operation`, a od Twoich instrukcji `statement: ...` (np.
   `statement: UNIQUE constraint failed: ...`). Błąd bez funkcji zwrotnej trafia do logu.
 - Limity liczą się **po wszystkich operacjach** (dwie rzeczy mogą zamienić się miejscami). Pojemnik ponad limitem
   (np. po jego zmniejszeniu) zachowuje, co ma, ale nic nie może do niego dojść; wyjmować wolno.
@@ -411,12 +462,13 @@ Każdy uruchomiony zasób może banować i zmieniać grupy. Instaluj tylko zasob
 | `setPlayerMovementLimits`, `getPlayerMovementLimits` | [sprawdzanie ruchu](#sprawdzanie-ruchu) |
 | `setPlayerStat`, `getPlayerStat`, `killPlayer`, `isPlayerDead` | [statystyki i śmierć](#statystyki-i-śmierć) |
 | `defineItem`, `createContainer`, `getContainerItems`, `inventoryTransaction` | [przedmioty](#przedmioty-i-pojemniki) |
+| `createWorldObject`, `destroyWorldObject`, `createZone`, `destroyZone`, `isPlayerInZone`, `setPlayerDimension`, `getPlayerDimension`, `setWorldTime`, `getWorldTime` | [świat](#świat-obiekty-strefy-wymiary-i-czas) |
 | `hideUI(g, plik)` | |
 | `setUIData(g, plik, tabela)` | tylko dla pokazanego dokumentu |
 | `getResourceName()` | |
 
-**Jeszcze nie ma** (kolejne etapy planu): zapytań HTTP, funkcji dotyczących świata gry (M11–M12), danych
-przedmiotu (np. zużycie narzędzia), MySQL/MariaDB (M14).
+**Jeszcze nie ma** (kolejne etapy planu): zapytań HTTP, danych przedmiotu (np. zużycie narzędzia), pogody i pory
+roku, wyglądu obiektów w świecie (są znaczniki), MySQL/MariaDB (M14).
 
 ## Interfejs
 

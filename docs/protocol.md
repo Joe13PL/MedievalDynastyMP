@@ -1,4 +1,4 @@
-# Protokół (wersja 7)
+# Protokół (wersja 8)
 
 Jedna paczka ENet = jedna wiadomość: `u8` typ i treść, little-endian. Definicje: [`shared/protocol.h`](../shared/protocol.h).
 Pod ENet wszystko idzie w DTLS 1.2 ([bezpieczeństwo](security.md)); największy datagram ENet ma 1200 bajtów.
@@ -90,6 +90,23 @@ ją przywraca. Od śmierci do następnego `spawnPlayer` serwer **nie słucha ruc
 Klient kładzie postać (bezwładny upadek z gry), trzyma ją tak i ignoruje jej chodzenie, a po „żyje” stawia ją na nogi.
 Statystyk (zdrowie, głód ...) serwer klientowi nie wysyła: pokazują je okna gamemode'u. Klient nie ma wiadomości,
 którą mógłby je zmienić.
+
+## Świat
+
+| Wiadomość | Treść | Uwagi |
+|---|---|---|
+| serwer: `ObjectAdd` | numer, położenie, zasięg użycia, napis, podpowiedź | gdy obiekt wchodzi w zasięg pokazywania; pusta podpowiedź = nie do użycia |
+| serwer: `ObjectRemove` | numer | wyszedł z zasięgu, zniknął, zmienił się wymiar, postać umarła albo nie ma jej w świecie |
+| klient: `Interact` | numer | prośba o użycie; serwer sprawdza ją [tak](lua.md#świat-obiekty-strefy-wymiary-i-czas) i dopiero wtedy mówi skryptowi |
+| serwer: `Clock` | czy czas należy do serwera, sekunda doby, sekundy gry na sekundę | po zmianie i co 30 s |
+
+Serwer patrzy na obiekty i strefy co 200 ms. Gracz dostaje najwyżej 64 obiekty naraz (najbliższe); raz pokazany
+znika dopiero 10% za zasięgiem, żeby nie migał na granicy.
+
+Klient rysuje znaczniki nad miejscami (własne okno pod oknami serwera, położenie z rzutu kamery gry, o klatkę
+spóźnione przy szybkim obracaniu) i sam wybiera, którego miejsca dotyczy `E`: najbliższego w zasięgu. Klawisz `E`
+słyszy tylko, gdy coś jest do użycia i żadne okno serwera nie przyjmuje pisania. Czas klient ustawia funkcjami
+zegara gry (`StopTimer`, `SetTimeAndWeather`).
 
 ## Klawisze
 

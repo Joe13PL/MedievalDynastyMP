@@ -163,7 +163,7 @@ int getContainerItems(lua_State* L) {
 }
 
 // One operation: { "add", container, item, amount }, { "remove", container, item, amount },
-// { "take", container, id, amount }, { "move", from, id, to [, amount] }
+// { "take", container, id, amount }, { "move", from, id, to [, amount] }, { "destroy", container }
 core::ItemOp CheckOperation(lua_State* L, int index, int number) {
     if (!lua_istable(L, index)) luaL_error(L, "operation %d is not a table", number);
     const int table = lua_absindex(L, index);
@@ -213,8 +213,11 @@ core::ItemOp CheckOperation(lua_State* L, int index, int number) {
         op.to = key(4);
         if (!lua_isnil(L, top + 5)) op.amount = amount(5);
         parts = 5;
+    } else if (kind == "destroy") {
+        op.kind = core::ItemOp::Kind::Destroy;
+        parts = 2;
     } else {
-        luaL_error(L, "operation %d: add, remove, take or move", number);
+        luaL_error(L, "operation %d: add, remove, take, move or destroy", number);
     }
     // nothing more: a misplaced amount must not pass unnoticed
     for (lua_pushnil(L); lua_next(L, table); lua_pop(L, 1))
@@ -256,7 +259,8 @@ int inventoryTransaction(lua_State* L) {
             lua_createtable(state, static_cast<int>(done.size()), 0);
             for (size_t i = 0; i < done.size(); i++) {
                 lua_createtable(state, 0, 2);
-                Field(state, "item", done[i].item);
+                // a "destroy" is about no item: its entry is an empty table, so that the entries stay in their places
+                if (!done[i].item.empty()) Field(state, "item", done[i].item);
                 Field(state, "amount", done[i].amount);
                 lua_rawseti(state, -2, static_cast<lua_Integer>(i + 1));
             }

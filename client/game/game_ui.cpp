@@ -186,6 +186,7 @@ struct Command {
     enum class Type { Files, Show, Own, Hide, HideAll, Data, ShowProblems, Problem } type;
     std::string doc, path, data, rml;  // Problem: the line in `data`
     bool modal = true;                 // ShowProblems: whether
+    bool underneath = false;           // Own
     std::map<std::string, std::filesystem::path> files;
 };
 
@@ -501,8 +502,9 @@ struct GameUi::Impl {
             break;
         case Command::Type::Own:
             own[command.path] = std::move(command.rml);
-            hidden = false;  // F10 was about the server's windows
-            if (runtime.Show(command.doc, command.path, command.modal, command.data, &error)) Log("windows: showing " + command.doc);
+            if (!command.underneath) hidden = false;  // F10 was about the server's windows
+            if (runtime.Show(command.doc, command.path, command.modal, command.data, &error, false, command.underneath))
+                Log("windows: showing " + command.doc);
             else Trouble("cannot show " + command.doc + ": " + error);
             break;
         case Command::Type::Hide: runtime.Hide(command.doc); break;
@@ -556,8 +558,9 @@ void GameUi::Hide(std::string doc) {
     impl_->Put(std::move(command));
 }
 void GameUi::HideAll() { impl_->Put(Command{Command::Type::HideAll}); }
-void GameUi::ShowOwn(std::string doc, std::string path, std::string rml, bool modal, std::string data) {
+void GameUi::ShowOwn(std::string doc, std::string path, std::string rml, bool modal, std::string data, bool underneath) {
     Command command{Command::Type::Own};
+    command.underneath = underneath;
     command.doc = std::move(doc);
     command.path = std::move(path);
     command.rml = std::move(rml);

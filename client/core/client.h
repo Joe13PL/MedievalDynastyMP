@@ -25,10 +25,18 @@ struct RemoteState {
     MoveState state;
 };
 
+// A place of the world the server tells of (ObjectAdd).
+struct WorldPlace {
+    uint32_t id = 0;
+    float x = 0, y = 0, z = 0;
+    float useRange = 0;  // 0 = it cannot be used
+    std::string label, prompt;
+};
+
 struct ClientEvent {
     enum class Type {
         Welcome, Rejected, Disconnected, PlayerJoined, PlayerLeft, Snapshot, AssetsReady, UiShow, UiHide, UiData, Policy,
-        EnterWorld, Keys, Correct, Life, Error
+        EnterWorld, Keys, Correct, Life, ObjectAdd, ObjectRemove, Clock, Error
     };
     Type type;
     uint16_t id = 0;        // Welcome (own id), PlayerJoined / PlayerLeft
@@ -42,6 +50,9 @@ struct ClientEvent {
     std::string data;       // UiShow / UiData: JSON from the server
     bool modal = false;     // UiShow
     bool alive = true;      // Life
+    WorldPlace object;      // ObjectAdd; ObjectRemove: only its id
+    bool clockOn = false;   // Clock
+    float seconds = 0, rate = 0;  // Clock: the time of day now, game seconds in a real one
     std::vector<RemoteState> players;  // Snapshot
 };
 
@@ -86,6 +97,8 @@ public:
     void UiEvent(const std::string& doc, const std::string& action, const std::vector<std::pair<std::string, std::string>>& values = {});
     // A key of the latest Keys event went down or up. The server ignores a key it did not ask for.
     void Key(const std::string& name, bool down);
+    // the player wants to use a place of the world the server told of; the server decides
+    void Interact(uint32_t object);
 
     const assets::Manifest& Files() const { return manifest_; }
     // Where the content of a virtual path "<resource>/<file>" lies in the cache; empty when unknown or not downloaded yet.

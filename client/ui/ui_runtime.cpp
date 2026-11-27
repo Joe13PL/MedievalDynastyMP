@@ -256,6 +256,7 @@ struct Window {
     std::string doc, path, context;
     bool modal = true;
     bool onTop = false;  // over all the others, and never takes input
+    bool underneath = false;  // under all the others, and never takes input
     Json data;  // an object; its values are what the data model's variables point at, so they stay where they are
     std::vector<std::unique_ptr<std::pair<std::string, Json>>> slots;
     Rml::Context* rml = nullptr;
@@ -315,12 +316,15 @@ struct Runtime::Impl {
         return nullptr;
     }
 
-    // Windows that are not modal first, then the modal ones, then those on top, each group in the order they were shown.
+    // Those underneath first, then the windows that are not modal, the modal ones, and those on top; each group in the
+    // order they were shown.
     std::vector<Window*> Drawn() const {
         std::vector<Window*> out;
+        for (auto& window : windows)
+            if (window->underneath) out.push_back(window.get());
         for (bool modal : {false, true})
             for (auto& window : windows)
-                if (window->modal == modal && !window->onTop) out.push_back(window.get());
+                if (window->modal == modal && !window->onTop && !window->underneath) out.push_back(window.get());
         for (auto& window : windows)
             if (window->onTop) out.push_back(window.get());
         return out;
@@ -494,7 +498,7 @@ void Runtime::ForgetCachedFiles() {
 }
 
 bool Runtime::Show(const std::string& doc, const std::string& path, bool modal, const std::string& data, std::string* error,
-                   bool onTop) {
+                   bool onTop, bool underneath) {
     if (!impl_->started) {
         if (error) *error = "the interface is not running";
         return false;
@@ -506,8 +510,9 @@ bool Runtime::Show(const std::string& doc, const std::string& path, bool modal, 
     auto window = std::make_unique<Window>();
     window->doc = doc;
     window->path = path;
-    window->modal = modal && !onTop;
+    window->modal = modal && !onTop && !underneath;
     window->onTop = onTop;
+    window->underneath = underneath && !onTop;
     Json parsed;
     if (!ParseData(data, &parsed, error)) return false;
     for (size_t i = 0; i < parsed.keys.size(); i++)

@@ -690,6 +690,48 @@ bez błędu). Starsza luka piaskownicy SQL: skrypt może nadać **własnej** tab
 **Niesprawdzone:** dwie prawdziwe gry przekazujące sobie rzeczy, sieć z opóźnieniami (jest w testach ruchu, nie
 przedmiotów), mapy Oxbow i Backwood, duża liczba przedmiotów i graczy. Rzeczy nie leżą w świecie (M11).
 
+### M11: świat, interakcje, strefy, wymiary, czas (2026-11-27)
+
+- **Serwer** ([`world.h`](../server/core/world.h)): obiekty pokazywane graczom w pobliżu i w ich wymiarze, strefy,
+  wymiary i czas doby. Prośbę o użycie sprawdza sam, zanim usłyszy o niej skrypt (protokół 8).
+  [Lua](lua.md#świat-obiekty-strefy-wymiary-i-czas); transakcje przedmiotów dostały operację `destroy`.
+- **Klient** rysuje znaczniki nad miejscami (RmlUi pod oknami serwera), słucha `E`, gdy jest czego użyć, i ustawia
+  zegar gry na czas serwera.
+- **`rp_world`** ([opis](gamemode.md#świat)): czas, studnia, „Rozstaje”. `rp_inventory`: rzeczy na ziemi.
+
+**Sprawdzone bez gry** ([`test_world`](../tests/test_world.cpp), [`test_rp`](../tests/test_rp.cpp),
+[`test_ui`](../tests/test_ui.cpp), [`test_client_game`](../tests/test_client_game.cpp)):
+
+- **fałszywe i dalekie prośby:** za daleko, tuż za zasięgiem z zapasem, nieistniejący i nieznany graczowi numer,
+  inny wymiar, obiekt nie do użycia, martwa postać, gracz bez postaci w świecie, podczas korekty ruchu, zalew 100
+  próśb, powtórka w ciągu pół sekundy, obiekt zatrzymanego zasobu: żadna nie dociera do skryptu;
+- zasób nie zniszczy obiektów ani stref innego; zdarzenia trafiają tylko do właściciela;
+- dwóch graczy sięga naraz po tę samą stertę (7 razy): dostaje ją jeden, nic nie ginie ani się nie mnoży, a każdy
+  wpis na ziemi ma swój pojemnik z dokładnie tymi rzeczami;
+- rzeczy na ziemi i czas po restarcie zasobu i serwera.
+
+**Znalezione przez testy:** próg najkrótszej doby w `setWorldTime` był źle policzony (24 minuty zamiast 0,4),
+a studnia mierzyła przerwę z dokładnością do całej sekundy.
+
+**W grze** (jeden komputer; przed każdym uruchomieniem kopia zapisów, po zamknięciu wszystkie 11 plików bez zmian;
+dla prób doba 10 minut i start o północy):
+
+| Próba | Wynik |
+|---|---|
+| wejście do świata | noc z księżycem (nowa gra zaczyna się rano); zegar w pamięci gry szedł w tempie serwera (3 s: 03:50 → 03:57), potem świt i dzień |
+| HUD i znacznik | „Godzina: …”, „Okolica: Rozstaje”, nad ścieżką „Studnia”; po podejściu znacznik podświetlony i „[E] Nabierz wody” |
+| `E` przy studni, od razu drugi raz | woda 3 → 4, potem „Studnia: poczekaj chwilę.” |
+| „Wyrzuć na ziemię” 5 monet, krok w tył, `E` | monety 20 → 15, znacznik sterty, po podniesieniu z powrotem 20 |
+| zabicie serwera z monetą na ziemi, restart serwera i gry | „[E] Podnieś: 1 × Moneta” w tym samym miejscu, czas dalej od zapisanego; po podniesieniu monet 20 |
+
+**Poprawione po pierwszej próbie** (w drugiej sprawdzone): napisy znaczników są nad kropką (przy dole ekranu
+wypadały poza kadr), podpowiedź przy stercie mówi, co się podnosi (sterta pod nogami bywa poza kadrem), a przycisk
+wyrzucania ma własny wiersz.
+
+**Niesprawdzone:** dwie prawdziwe gry (2PC): jak drugi gracz widzi stertę i czas oraz wyścig o rzecz z prawdziwym
+opóźnieniem; pora roku i pogoda (zostają z gry każdego gracza); mapy Oxbow i Backwood; wiele obiektów naraz
+(limit 64 na gracza sprawdzony tylko w testach). Znaczniki to nie przedmioty w świecie: widać je przez ściany.
+
 ## Etap 1. Tryb multiplayer w grze (po 0.1 i 0.2)
 
 Wyłączamy:

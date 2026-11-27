@@ -408,6 +408,27 @@ void Session() {
                 tell(std::move(command));
                 break;
             }
+            case Type::ObjectAdd: {
+                const mdmp::WorldPlace& place = e.object;
+                std::lock_guard<std::mutex> lock(link.mutex);
+                link.marks[place.id] = {place.id, place.x, place.y, place.z, place.useRange, place.label, place.prompt};
+                break;
+            }
+            case Type::ObjectRemove: {
+                std::lock_guard<std::mutex> lock(link.mutex);
+                link.marks.erase(e.object.id);
+                break;
+            }
+            case Type::Clock: {
+                char text[96];
+                std::snprintf(text, sizeof(text), e.clockOn ? "the server's time: %.0f s of the day, %.1f a second"
+                                                            : "the server keeps no time any more",
+                              e.seconds, e.rate);
+                std::lock_guard<std::mutex> lock(link.mutex);
+                if (e.clockOn != link.time.on || static_cast<double>(e.rate) != link.time.rate) log.Line(text);
+                link.time = {e.clockOn, e.seconds, e.rate, mdmp::NowMs()};
+                break;
+            }
             case Type::Rejected: log.Line("rejected: " + e.text); break;
             case Type::Disconnected: log.Line("disconnected " + e.text); break;
             case Type::PlayerJoined: log.Line("player " + std::to_string(e.id) + " joined: " + e.text); break;
@@ -430,6 +451,7 @@ void Session() {
             default: break;  // the windows' own went to the bridge
             }
         }
+        bridge.UseTarget(link.useTarget);
         bridge.Send(client);
         for (const mdmp::game::Report& report : link.reports.TakeAll()) {
             if (client.Closed()) break;
@@ -457,6 +479,8 @@ void Session() {
             {
                 std::lock_guard<std::mutex> lock(link.mutex);
                 link.remotes.clear();
+                link.marks.clear();
+                link.time = {};
             }
             if (game.Latched())
                 log.Line("no server any more. Saving and loading stay blocked until the game is closed; "

@@ -21,6 +21,7 @@
         .empty { padding: 10dp; color: #c8b890; }
         .details { width: 310dp; margin-left: 20dp; }
         .use { margin-bottom: 16dp; }
+        .drop { display: block; margin-bottom: 14dp; }
         input.text { width: 100dp; padding: 5dp 8dp; margin-bottom: 8dp; background-color: #0f0c09; }
         .person button { display: block; width: 100%; box-sizing: border-box; margin-bottom: 6dp; }
         .nobody { color: #c8b890; }
@@ -51,8 +52,9 @@
                 <h2>{{ selectedName }} × {{ selectedAmount }}</h2>
                 <button class="use" data-if="usable" data-attr-data-action="'use_' + selected">Użyj</button>
                 <div class="give">
-                    Ile przekazać:
+                    Ile:
                     <input type="text" name="amount" value="1" maxlength="7" />
+                    <button class="drop" data-attr-data-action="'drop_' + selected">Wyrzuć na ziemię</button>
                     <div class="person" data-for="p : people">
                         <button data-attr-data-action="'give_' + selected + '_' + p.id">Daj: {{ p.name }}</button>
                     </div>

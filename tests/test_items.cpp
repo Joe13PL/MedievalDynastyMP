@@ -168,6 +168,18 @@ void TestOperations() {
     CHECK(w.Do({Add("a", "coin", 50), Take("b", ring, 1)}).done.size() == 2);
     CHECK(w.Stacks("a") == "coin:50" && w.Stacks("b") == "bread:3 bread:10");
 
+    // an empty container can go, also at the end of the transaction that empties it
+    CHECK(w.Make("pile") && w.Try({Add("pile", "bread", 2)}) == "ok");
+    const ItemOp destroy{Kind::Destroy, "pile"};
+    CHECK(w.Try({destroy}) == "not-empty");
+    CHECK(w.Try({Move("pile", w.Id("pile"), "b"), destroy, Add("pile", "coin", 1)}) == "no-container" &&
+          w.Stacks("pile") == "bread:2");  // all of it undone
+    CHECK(w.Try({Move("pile", w.Id("pile"), "b"), destroy}) == "ok");
+    Container gone;
+    CHECK(mdmp::core::ReadContainer(w.db, kTypes, "pile", &gone).error == "no-container");
+    CHECK(w.Try({destroy}) == "no-container");
+    CHECK(w.Try({Remove("b", "bread", 2)}) == "ok");
+
     // an id is never given out again
     const int64_t last = w.Id("a");
     CHECK(w.Try({Take("a", last, 50), Add("a", "coin", 1)}) == "ok" && w.Id("a") > last);
@@ -424,7 +436,8 @@ refused("slots from 1", createContainer, "a", {})
 refused("slots from 1", createContainer, "a", { slots = 5000 })
 refused("there is no setting 'weight'", createContainer, "a", { slots = 5, weight = 10 })
 refused("1 to 64 operations", inventoryTransaction, {})
-refused("add, remove, take or move", inventoryTransaction, { { "make", "a", "bread", 1 } })
+refused("add, remove, take, move or destroy", inventoryTransaction, { { "make", "a", "bread", 1 } })
+refused("more than it takes", inventoryTransaction, { { "destroy", "a", 1 } })
 refused("an amount is 1 or more", inventoryTransaction, { { "add", "a", "bread", 0 } })
 refused("part 4 is a whole number", inventoryTransaction, { { "add", "a", "bread", 1.5 } })
 refused("part 4 is a whole number", inventoryTransaction, { { "add", "a", "bread", "1" } })

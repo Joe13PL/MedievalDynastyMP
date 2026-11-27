@@ -18,6 +18,7 @@
 #include "../shared/secure_transport.h"
 #include "core/accounts.h"
 #include "core/movement.h"
+#include "core/world.h"
 
 namespace mdmp {
 
@@ -78,6 +79,7 @@ struct Player {
     std::vector<std::string> groups;
     MoveState state;
     uint32_t stateTime = 0;  // when the player measured it, by their own clock
+    uint16_t dimension = 0;  // players see, use and are near only what is in theirs
     // ---- the server's numbers about the character, and whether it lives ----
     std::map<std::string, Stat> stats;
     bool dead = false;  // from Kill until the next Spawn: its movement is not heard and others do not see it
@@ -107,6 +109,10 @@ struct ServerHooks {
     // put back, unless this returns false (then the movement stands). At most once in a second for each player.
     std::function<bool(PlayerId, const std::string& kind, float moved, float allowed, bool corrects)> movementViolation;
     std::function<void(PlayerId, const std::string& reason)> wasted;  // the character died (Kill)
+    // The player uses a place of the world, and may: alive, in its dimension, near enough, not too often.
+    std::function<void(PlayerId, uint32_t object, const std::string& owner)> interact;
+    // The player came into a zone, or out of it (not told when the zone or the player goes away).
+    std::function<void(PlayerId, uint32_t zone, const std::string& owner, bool entered)> zone;
     // Somebody asks to "login" or "register". False refuses it, with `reason` for the player. No password is handed out.
     std::function<bool(PlayerId, const std::string& action, const std::string& account, std::string* reason)> authRequest;
     // How it ended: "ok", or "wrong-credentials", "name-taken", "bad-name", "bad-password", "banned", "already-logged-in",
@@ -172,6 +178,21 @@ public:
     // How the player is checked: their limits' mode, but never stricter than the server's.
     core::MoveMode MoveModeOf(PlayerId id) const;
 
+    // ---- the world (server/core/world.h). What an owner puts there goes with it (RemoveOwner). ----
+    uint32_t CreateObject(const core::WorldObject& object) { return world_.Add(object); }  // 0: not one that can be
+    bool DestroyObject(const std::string& owner, uint32_t id) { return world_.Remove(owner, id); }
+    const core::WorldObject* Object(uint32_t id) const { return world_.Find(id); }
+    uint32_t CreateZone(const core::Zone& zone) { return world_.AddZone(zone); }
+    bool DestroyZone(const std::string& owner, uint32_t id) { return world_.RemoveZone(owner, id); }
+    const core::Zone* ZoneById(uint32_t id) const { return world_.FindZone(id); }
+    bool InZone(PlayerId id, uint32_t zone) const;  // as the zones were last looked at
+    bool SetDimension(PlayerId id, uint16_t dimension);
+    // The world's time of day. rate: game seconds in a real second, 0 = time stands. The clock goes with its owner.
+    bool SetClock(const std::string& owner, double seconds, double rate);
+    bool ClockOn() const { return clock_.On(); }
+    double ClockSeconds() const;  // from midnight, now
+    double ClockRate() const { return clock_.Rate(); }
+
     // ---- the way into the world ----
     // Starts a new entry: the client is told to be at `place` (map empty = the server's). The player is spawned once the
     // client says it is there; until then, and for anything older, what it says about its movement is not heard. A dead
@@ -206,6 +227,9 @@ private:
     void AuthEnded(PlayerId id, const std::string& action, const std::string& code, const std::string& account,
                    const std::string& reason = {});
     void SendSnapshots(uint32_t now);
+    void UpdateWorld(uint32_t now);  // who is told of which places, who is in which zones
+    void SendClock(Session& s, uint32_t now);
+    void Interact(Session& s, uint32_t object, uint32_t now);
     void SendFiles(uint32_t now);
     void FlushPolicy(Session& s);  // sends the client's rules when they changed
     void FlushKeys(Session& s);    // sends the keys wanted when they changed
@@ -234,6 +258,9 @@ private:
     std::vector<std::pair<PlayerId, std::string>> kicks_;
     PlayerId nextSerial_ = 1;
     uint32_t lastSnapshot_ = 0;
+    core::World world_;
+    core::Clock clock_;
+    uint32_t lastWorld_ = 0;
 
     // owner -> path -> content
     std::map<std::string, std::map<std::string, std::shared_ptr<const std::string>>> owners_;

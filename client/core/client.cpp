@@ -275,6 +275,34 @@ void Client::Handle(const uint8_t* data, size_t size) {
         if (r.Done()) Push(std::move(e));  // at once: it is about the world the player is in
         break;
     }
+    case Msg::ObjectAdd: {
+        ClientEvent e{ClientEvent::Type::ObjectAdd};
+        WorldPlace& place = e.object;
+        place.id = r.U32();
+        place.x = r.F32();
+        place.y = r.F32();
+        place.z = r.F32();
+        place.useRange = r.F32();
+        place.label = CleanText(r.Str(kMaxMarkLabel));
+        place.prompt = CleanText(r.Str(kMaxMarkPrompt));
+        SpawnPlace where{{}, true, place.x, place.y, place.z, 0};
+        if (r.Done() && IsFinitePlace(where) && place.useRange >= 0 && place.useRange <= kMaxUseRange) Push(std::move(e));
+        break;
+    }
+    case Msg::ObjectRemove: {
+        ClientEvent e{ClientEvent::Type::ObjectRemove};
+        e.object.id = r.U32();
+        if (r.Done()) Push(std::move(e));
+        break;
+    }
+    case Msg::Clock: {
+        ClientEvent e{ClientEvent::Type::Clock};
+        e.clockOn = r.U8() != 0;
+        e.seconds = r.F32();
+        e.rate = r.F32();
+        if (r.Done() && e.seconds >= 0 && e.seconds < 86400 && e.rate >= 0 && e.rate <= 3600) Push(std::move(e));
+        break;
+    }
     case Msg::Correct: {
         ClientEvent e{ClientEvent::Type::Correct};
         e.number = r.U32();
@@ -524,6 +552,13 @@ void Client::UiEvent(const std::string& doc, const std::string& action, const st
         w.Str(value);
     }
     if (w.Data().size() <= kMaxClientPacket) net::Send(peer_, net::kChanEvents, w.Data());
+}
+
+void Client::Interact(uint32_t object) {
+    if (!joined_) return;
+    Writer w(Msg::Interact);
+    w.U32(object);
+    net::Send(peer_, net::kChanEvents, w.Data());
 }
 
 void Client::Key(const std::string& name, bool down) {

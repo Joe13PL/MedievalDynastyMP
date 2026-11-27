@@ -1,5 +1,7 @@
 // The client's side of the game without the game: the way into a world and out of it (client/game/entry.h), the catalogue
-// of features (client/game/features.h) and the queues between the network and the game thread (client/game/commands.h).
+// of features (client/game/features.h), the queues between the network and the game thread (client/game/commands.h), the
+// keys the server hears about (client/game/keys.h) and the marks over places of the world (client/game/marks.h).
+#include <cmath>
 #include <cstdio>
 #include <set>
 #include <string>
@@ -10,6 +12,7 @@
 #include "../client/game/entry.h"
 #include "../client/game/features.h"
 #include "../client/game/keys.h"
+#include "../client/game/marks.h"
 
 using mdmp::SpawnPlace;
 using mdmp::game::Entry;
@@ -337,6 +340,52 @@ void TestKeys() {
     CHECK(downs == ups && downs > 0 && downs <= 64);
 }
 
+void TestMarks() {
+    using mdmp::game::Mark;
+    std::map<uint32_t, Mark> marks;
+    marks[1] = {1, 100, 0, 0, 250, "near", "Take"};
+    marks[2] = {2, 50, 0, 0, 0, "sign", ""};  // nearer, but never used
+    marks[3] = {3, 200, 0, 0, 250, "farther", "Open"};
+    marks[4] = {4, -80, 0, 0, 250, "behind", "Push"};
+    // behind the camera: whatever has a negative x; one place comes out as no number
+    std::vector<float> asked;
+    const auto screen = [&asked](float x, float, float, float* sx, float* sy) {
+        asked.push_back(x);
+        if (x == 200) {
+            *sx = std::nanf("");
+            *sy = 0;
+            return true;
+        }
+        *sx = x * 2 + 0.4f;
+        *sy = 99.6f;
+        return x >= 0;
+    };
+    // the nearest that can be used, seen or not: the one behind
+    auto view = mdmp::game::ViewMarks(marks, 0, 0, 0, true, screen);
+    CHECK(view.target == 4);
+    CHECK(view.data == "{\"marks\":[{\"x\":200,\"y\":100,\"label\":\"near\",\"near\":false},"
+                       "{\"x\":100,\"y\":100,\"label\":\"sign\",\"near\":false}],\"prompt\":\"Push\"}");
+    marks.erase(4);
+    view = mdmp::game::ViewMarks(marks, 0, 0, 0, true, screen);
+    CHECK(view.target == 1 && view.data.find("\"label\":\"near\",\"near\":true") != std::string::npos);
+    // out of everything's reach; and a character that may not use anything (dead)
+    CHECK(mdmp::game::ViewMarks(marks, 0, 500, 0, true, screen).target == 0);
+    view = mdmp::game::ViewMarks(marks, 0, 0, 0, false, screen);
+    CHECK(view.target == 0 && view.data.find("\"prompt\":\"\"") != std::string::npos);
+    // only the nearest are drawn, the nearest of them last
+    std::map<uint32_t, Mark> many;
+    for (uint32_t i = 1; i <= 40; i++) many[i] = {i, static_cast<float>(i), 0, 0, 0, std::to_string(i), ""};
+    view = mdmp::game::ViewMarks(many, 0, 0, 0, true, screen);
+    size_t drawn = 0;
+    for (size_t at = view.data.find("\"label\""); at != std::string::npos; at = view.data.find("\"label\"", at + 1)) drawn++;
+    CHECK(drawn == mdmp::game::kMarksDrawn && view.data.find("\"label\":\"25\"") == std::string::npos);
+    CHECK(view.data.find("\"label\":\"24\"") < view.data.find("\"label\":\"1\""));
+    // the server's words are data, whatever they hold
+    const std::string typed = R"(a"b\c)", escaped = R"("a\"b\\c")", control = R"("\u0001")";  // not inside CHECK
+    CHECK(mdmp::game::JsonText(typed) == escaped && mdmp::game::JsonText(std::string(1, 1)) == control);
+    CHECK(mdmp::game::NoMarks().target == 0 && mdmp::game::NoMarks().data == "{\"marks\":[],\"prompt\":\"\"}");
+}
+
 }  // namespace
 
 int main() {
@@ -351,6 +400,7 @@ int main() {
     TestFeatures();
     TestQueue();
     TestKeys();
+    TestMarks();
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

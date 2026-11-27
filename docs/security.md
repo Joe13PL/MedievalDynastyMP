@@ -54,8 +54,10 @@ biblioteką ([`secure_transport.cpp`](../shared/secure_transport.cpp)); testy w
 - Widać, kto z kim się łączy, ile i kiedy wysyła.
 - Szyfrowanie **nie powstrzymuje oszustw gracza**: zmodyfikowany klient mówi po tym samym łączu. Od tego jest
   autorytatywność serwera. Ruch ma [limity](protocol.md#sprawdzanie-ruchu) (bez znajomości ścian i terenu),
-  a [statystyki, śmierć](lua.md#statystyki-i-śmierć) i [przedmioty](lua.md#przedmioty-i-pojemniki) są po stronie
-  serwera; świat to kolejne etapy.
+  a [statystyki, śmierć](lua.md#statystyki-i-śmierć), [przedmioty](lua.md#przedmioty-i-pojemniki) i
+  [świat](lua.md#świat-obiekty-strefy-wymiary-i-czas) są po stronie serwera: o użyciu miejsca decyduje serwer, nie
+  to, co widzi gra. Klient widzi jednak wszystko, o czym serwer mu powie (np. obiekty w zasięgu pokazywania).
+  Świata samej gry (drzew, budynków) serwer nie zna.
 - Silny atak zalewający z wielu prawdziwych adresów może zapełnić limity i utrudnić wejście innym.
 - Nie było niezależnego przeglądu tego kodu. Testy sprawdzają to, co opisują, na jednym komputerze.
 

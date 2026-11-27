@@ -265,12 +265,72 @@ void PlayerControl::KeepInventoryEmpty(Unreal& unreal, uintptr_t pawn, const Log
         Problem("the inventory is not empty after the game's own ClearInventory_BPI", log);
 }
 
+namespace {
+// the game's ST_Time, in the order of its fields
+struct GameTime {
+    int32_t hour, minute, second, day, season, year;
+};
+}  // namespace
+
+// BP_TimeManager_C keeps the game's time: StopTimer and StartTimer hold it and let it go, SetTimeAndWeather sets the time
+// and the sky with it. Only the time of day is the server's; the day, season and year stay the game's.
+void PlayerControl::KeepTime(Unreal& unreal, bool on, double seconds, const Log& log) {
+    const uint64_t now = GetTickCount64();
+    if (now < nextTimeCheck_) return;
+    nextTimeCheck_ = now + kCheckEveryMs;
+    if (!on && !timeStopped_) return;
+    if (!unreal.Alive(timeManager_)) {
+        timeStopped_ = false;  // another world: its time was not touched yet
+        timeShown_ = -1;
+        if (now < nextTimeSearch_) return;
+        nextTimeSearch_ = now + 3000;  // looking for it goes through every object of the game
+        const std::vector<uintptr_t> found = unreal.FindInstances("BP_TimeManager_C");
+        if (found.empty()) return;
+        timeManager_ = unreal.Reference(found.front());
+    }
+    const uintptr_t keeper = timeManager_.object;
+    if (!on) {
+        if (CallOn(unreal, keeper, "StartTimer", {}, log)) log("player control: the game's own time goes on again");
+        timeStopped_ = false;
+        timeShown_ = -1;
+        return;
+    }
+    if (!timeStopped_) {
+        if (!CallOn(unreal, keeper, "StopTimer", {}, log)) return;
+        timeStopped_ = true;
+    }
+    const int minute = static_cast<int>(seconds / 60) % 1440;
+    GameTime time{};
+    const int32_t offset = unreal.PropertyOffset(keeper, "Time");
+    if (offset < 0 || !unreal.Read(keeper + offset, &time, sizeof(time))) return Problem("the game's time cannot be read", log);
+    if (time.hour == minute / 60 && time.minute == minute % 60 && timeShown_ == minute) return;
+    time.hour = minute / 60;
+    time.minute = minute % 60;
+    time.second = 0;
+    int32_t variation = 0;  // of the day's weather: the game's own
+    if (const int32_t at = unreal.PropertyOffset(keeper, "StartWeatherVariation"); at >= 0)
+        unreal.Read(keeper + at, &variation, sizeof(variation));
+    if (!CallOn(unreal, keeper, "SetTimeAndWeather",
+                [&](Call& c) { c.Set("Time", time).Set("DayVariation", variation); }, log))
+        return;
+    if (timeShown_ < 0) {
+        char text[80];
+        std::snprintf(text, sizeof(text), "player control: the server's time in the game: %02d:%02d", time.hour, time.minute);
+        log(text);
+    }
+    timeShown_ = minute;
+}
+
 bool PlayerControl::Project(Unreal& unreal, const PlayerObjects& objects, float x, float y, float z, float* screenX,
                             float* screenY) {
     const uintptr_t controller = objects.pawn ? unreal.Member(objects.pawn, "Controller") : 0;
     if (!controller) return false;
-    const Function description = unreal.Describe(unreal.FindFunction(controller, "ProjectWorldLocationToScreen"));
-    Call call(description);
+    // asked for many places every frame: what the function takes is read once for each controller
+    if (!unreal.Alive(projectOn_) || projectOn_.object != controller) {
+        project_ = unreal.Describe(unreal.FindFunction(controller, "ProjectWorldLocationToScreen"));
+        projectOn_ = unreal.Reference(controller);
+    }
+    Call call(project_);
     call.Set("WorldLocation", Vector3{x, y, z});
     call.Set("bPlayerViewportRelative", false);
     if (!call.Valid() || !unreal.Invoke(controller, call) || !call.Get<bool>("ReturnValue")) return false;
