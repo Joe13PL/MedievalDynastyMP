@@ -18,7 +18,7 @@ Wbudowany co-op gry **nie jest używany**.
 | Wejście na serwer (protokół 5) | decyduje gamemode: weto, zasady klienta, pliki, okna, wejście do świata; bez gamemode'u nikt nie wchodzi; czatu w rdzeniu nie ma. Całą drogę przechodzi bot w testach; w grze sprawdzone wejście, teleport i przełączanie HUD ([M4](docs/roadmap.md#m4-przebieg-wejścia-protokół-4-2026-11-26)) |
 | Szyfrowanie połączeń, rozpoznawanie serwera po kluczu, limity | działa w testach, także przy 20% strat i z wrogimi datagramami; sprawdzone też w prawdziwej grze na jednym komputerze; **przez internet niesprawdzone** |
 | Lua na serwerze | piaskownica z limitami, zasoby z zależnościami, gamemode, eksporty, ustawienia, własne zdarzenia i weta, `async`, JSON, pliki; sprawdzone w testach ([opis](docs/lua.md)). Funkcji dotyczących świata gry jeszcze nie ma |
-| Konta, bany, uprawnienia, baza SQLite dla skryptów | działają w testach, także po zabiciu procesu w trakcie zapisu; przykład: zasób `login`. Okno logowania działa w podglądzie okien; w grze tej drogi jeszcze nie sprawdzono. MySQL: etap M14 |
+| Konta, bany, uprawnienia, baza SQLite dla skryptów | działają w testach, także po zabiciu procesu w trakcie zapisu; logowanie w grze działa w gamemode'ie `rp`. MySQL: etap M14 |
 | Pobieranie plików UI przez ENet, cache z sumami SHA-256 | działa w testach |
 | Sterowanie UI z serwera i zdarzenia od gracza | protokół działa w testach |
 | Launcher (konsolowy) | start przez Steam i ładowanie DLL sprawdzone z prawdziwą grą |
@@ -39,6 +39,7 @@ Wbudowany co-op gry **nie jest używany**.
 | Świat gry w multiplayerze | bez zapisu, zadań, samouczków i cheatów; reszta (ekwipunek, mapa, dziennik, interakcja, pauza, NPC, zwierzęta) wyłączona, dopóki serwer jej nie włączy; część blokad sprawdzona tylko przez wywołanie z kodu lub po skutku ([tabela](docs/roadmap.md#s2-blokady-świata-gry-2026-11-26)) |
 | Okna serwera **w grze** | rysują się przy 60 klatkach, mysz i klawiatura (także polskie znaki i wklejanie), F10 chowa okna; sprawdzone na jednym komputerze, z generowaniem klatek XeFG włączonym i wyłączonym, po zmianie rozdzielczości i przez 30 minut ([opis](docs/ui.md#w-grze)) |
 | Klawisze ze skryptów, blokada sterowania przy oknie | `bindKey` w Lua, Enter w formularzach, ruch i kamera trzymane przy oknie modalnym; sprawdzone w grze na jednym komputerze, **pad niesprawdzony** ([tabela M6](docs/roadmap.md#m6-okna-w-grze-klawisze-i-błędy-2026-11-26)) |
+| Gamemode Roleplay (`rp`) | logowanie i rejestracja, postacie, powrót w zapisane miejsce także po restarcie serwera, HUD, czat z komendami RP; w testach i w grze na jednym komputerze ([opis](docs/gamemode.md), [tabela M7](docs/roadmap.md#m7-roleplay-część-1-2026-11-27)). Bez potrzeb, ekwipunku i pracy (kolejne etapy) |
 | Synchronizacja animacji, walki, ekwipunku, świata | brak |
 
 Nie sprawdzono: serwera pod Linuksem, połączeń przez internet i większej liczby graczy (obciążenia).
@@ -67,9 +68,10 @@ mdmp_server.exe
 ```
 
 Konsola: `help`, `players`, `resources`, `start`, `stop`, `restart <zasób>`, `refresh`, `gamemode <nazwa>`,
-`set <zasób.nazwa> <wartość>`, `say`, `kick`, `bans`, `ban`, `unban`, `group`, `grant`, `revoke`, `quit`.
+`set <zasób.nazwa> <wartość>`, `kick`, `bans`, `ban`, `unban`, `group`, `grant`, `revoke`, `quit`.
 
-Przykładowy gamemode `welcome` startuje sam. Konta obok niego: `start login` (z `set welcome.requireLogin true` świat dopiero po zalogowaniu). Pierwszy administrator (po zarejestrowaniu konta):
+Domyślny gamemode to [`rp` (Roleplay)](docs/gamemode.md): logowanie, postacie, HUD i czat. Mały przykład `welcome`:
+`gamemode welcome` w `server.cfg` albo w konsoli. Pierwszy administrator (po zarejestrowaniu konta):
 `grant admin admin.*`, potem `group <konto> add admin`. Dane serwera są w `data\` (kopiuj je przed aktualizacją).
 
 Klient (w folderze `dist\client`):
@@ -146,6 +148,7 @@ DLL można wyładować bez zamykania gry zdarzeniem `Local\MDMP_Unload_<pid>`, t
 
 - [Plan prac](docs/roadmap.md)
 - [Lua i interfejs](docs/lua.md)
+- [Gamemode Roleplay](docs/gamemode.md)
 - [Okna serwera (RmlUi) i podgląd](docs/ui.md)
 - [Protokół](docs/protocol.md)
 - [Bezpieczeństwo](docs/security.md)

@@ -127,11 +127,12 @@ LuaHost::Impl::EventState LuaHost::Impl::Fire(lua_State* L, const std::string& n
 }
 
 bool LuaHost::Impl::RunCommand(lua_State* L, PlayerId player, const std::string& line) {
+    constexpr size_t kMaxWords = 256;  // the rest of a longer line is dropped
     std::istringstream in(!line.empty() && line.front() == '/' ? line.substr(1) : line);
     std::string name, word;
     std::vector<std::string> words;
     if (!(in >> name)) return false;
-    while (in >> word && words.size() < 32) words.push_back(word);
+    while (in >> word && words.size() < kMaxWords) words.push_back(word);
     const auto found = commands.find(name);
     if (found == commands.end() || found->second.empty()) return false;
     const std::vector<Handler> handlers = found->second;
@@ -350,7 +351,27 @@ bool LuaHost::ChangeGamemode(const std::string& name) {
         s.Out("[lua] '" + name + "' cannot be the gamemode: " + (error.empty() ? "it is not one" : error));
         return false;
     }
-    if (const Impl::Resource* running = s.RunningGamemode()) s.Stop(running->name);
+    if (const Impl::Resource* running = s.RunningGamemode()) {
+        // what the old gamemode included and the new one does not need goes with it: those with autostart="false" run
+        // only because it did (its windows, keys and handlers must not stay beside the new one)
+        std::function<void(const Impl::Resource&, std::set<std::string>&)> needs = [&](const Impl::Resource& r,
+                                                                                      std::set<std::string>& out) {
+            for (const std::string& other : r.includes)
+                if (const Impl::Resource* found = s.Find(other); found && out.insert(other).second) needs(*found, out);
+        };
+        std::set<std::string> old, kept;
+        needs(*running, old);
+        needs(*next, kept);
+        s.Stop(running->name);
+        for (size_t i = s.order.size(); i-- > 0;) {
+            if (i >= s.order.size()) continue;
+            const Impl::Resource* r = s.order[i];
+            const bool used = std::any_of(s.order.begin(), s.order.end(), [r](const Impl::Resource* by) {
+                return std::find(by->includes.begin(), by->includes.end(), r->name) != by->includes.end();
+            });
+            if (old.count(r->name) && !kept.count(r->name) && !r->autostart && !used) s.Stop(r->name);
+        }
+    }
     std::set<std::string> chain;
     return s.Start(name, chain);
 }

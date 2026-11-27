@@ -672,7 +672,8 @@ bool GameUi::OnWindowMessage(HWND window, unsigned message, unsigned long long w
         *result = DefWindowProcW(window, message, static_cast<WPARAM>(wParam), static_cast<LPARAM>(lParam));
         return true;
     case WM_KEYDOWN:
-        if (wParam == VK_RETURN && (lParam & (1LL << 30))) return true;  // a held Enter sends a form once
+        // a held Enter sends a form once, and a held Escape cancels once
+        if ((wParam == VK_RETURN || wParam == VK_ESCAPE) && (lParam & (1LL << 30))) return true;
         event.type = Input::Type::KeyDown;
         event.key = RmlWin32::ConvertKey(static_cast<int>(wParam));
         ui.Note(event);

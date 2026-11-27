@@ -1,0 +1,13 @@
+<!-- Roleplay: the chat. T opens the line to type in; what starts with "/" is a command (any resource's:
+     addCommandHandler). The ranges are in the game's units, centimetres. -->
+<meta autostart="false">
+    <include resource="rp_characters" />
+    <setting name="sayRange" value="2000" />
+    <setting name="shoutRange" value="6000" />
+    <setting name="whisperRange" value="300" />
+    <setting name="actionRange" value="2000" />   <!-- /me and /do -->
+    <setting name="floodMessages" value="5" />    <!-- messages in 5 seconds; 0 = no limit -->
+    <script src="main.lua" />
+    <file src="ui/chat.rml" />
+    <file src="ui/input.rml" />
+</meta>

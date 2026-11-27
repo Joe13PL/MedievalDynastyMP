@@ -25,6 +25,8 @@ struct FeatureBlock {
 // place. "pause" has none: the pause is taken back instead.
 inline constexpr FeatureBlock kFeatureBlocks[] = {
     {"hud", "UI_HUD_C", "ShowHUD"},  // the pause menu shows the HUD again when it closes
+    {"hud", "UI_HUD_C", "CreateNotification"},  // notes on the screen (a discovered place ...), also with the HUD hidden
+    {"hud", "UI_HUD_C", "CreateMiddleNotification"},
     {"sprint", "BP_PlayerCharacter_C", "PressedInput_Sprint"},
     {"inventory", "PC_Player_C", "EventToggleInventory"},  // the whole book: inventory, map, skills, journal
     {"inventory", "BP_MasterItem_C", "PickUpItem"},        // nothing can be picked up without somewhere to put it

@@ -25,6 +25,8 @@ resources/nazwa/            a-z 0-9 _ -
 - `<meta type="gamemode">` oznacza gamemode. Działa **jeden naraz**. Który, mówi `gamemode <nazwa>` w `server.cfg`;
   bez tej linii serwer uruchomi jedyny gamemode z autostartem, a gdy jest ich kilka, żadnego.
 - Gamemode startuje po pozostałych zasobach. Nie można go dołączyć przez `<include>`.
+- Zmiana gamemode'u (`gamemode <nazwa>`) zatrzymuje też zasoby, które stary dołączał przez `<include>`, mają
+  `autostart="false"` i nikt inny ich nie potrzebuje. Przykład całego trybu: [`rp`](gamemode.md).
 - Ścieżki: względne, małymi literami, bez `..`.
 - Typy plików klienta: `rml rcss png jpg jpeg webp tga ttf otf`; do 16 MB na plik, 256 MB łącznie.
 - Pliki są wczytywane przy starcie zasobu. Po zmianie: `restart nazwa`; gracze online pobiorą tylko zmienione pliki.
@@ -120,13 +122,13 @@ end)
 | `getServerMap()` | mapa z `server.cfg` |
 | `setPlayerFeature(g, nazwa, true\|false)` | włącza [funkcję gry](#funkcje-gry) dla gracza albo cofa to. Domyślnie **wszystko wyłączone**. Funkcja działa, dopóki trzyma ją którykolwiek zasób |
 | `getPlayerFeatures(g)` | włączone nazwy |
-| `executeCommand(g, tekst)` | uruchamia komendę tak, jakby gracz ją wpisał (`"/kick 2 bo tak"`, ukośnik niekonieczny); `false`, gdy nie ma takiej komendy |
+| `executeCommand(g, tekst)` | uruchamia komendę tak, jakby gracz ją wpisał (`"/kick 2 bo tak"`, ukośnik niekonieczny, najwyżej 256 słów); `false`, gdy nie ma takiej komendy |
 
 ### Funkcje gry
 
 | Nazwa | Włącza | Uwagi |
 |---|---|---|
-| `hud` | HUD gry | |
+| `hud` | HUD gry i jego powiadomienia (np. o odkryciu miejsca) | |
 | `sprint` | bieg | |
 | `inventory` | ekwipunek i całą księgę (mapa, umiejętności, dziennik) oraz podnoszenie | wyłączony: ekwipunek gry jest opróżniany; otwartą księgę można jeszcze zamknąć |
 | `interaction` | klawisz interakcji `E`: drzwi, pojemniki, warsztaty, zbieranie | przedmiotów z ziemi nie da się wziąć bez `inventory` |
@@ -303,6 +305,7 @@ Każdy uruchomiony zasób może banować i zmieniać grupy. Instaluj tylko zasob
 | `isElement(x)` | czy to gracz, który nadal jest na serwerze |
 | `getPlayerName(g)`, `getPlayerID(g)` | `false`, gdy gracz wyszedł |
 | `getPlayerPosition(g)` | `x, y, z` albo `false`, gdy klient nie przysłał pozycji |
+| `getPlayerRotation(g)` | kierunek postaci w stopniach (jak `yaw` w `spawnPlayer`) albo `false` |
 | `isPlayerReady(g)` | czy ma aktualne pliki |
 | `kickPlayer(g [, powód])` | |
 | `showUI(g, plik [, {modal=, data=}])` | `modal` domyślnie `true` |
@@ -321,7 +324,7 @@ Zasób pokazuje tylko własne pliki. Dokument ma identyfikator `nazwa_zasobu:śc
 `data` i `setUIData` są wysyłane jako JSON (limit 256 KB). `setUIData` zastępuje tylko podane nazwy.
 
 JSON zasila model danych okna (`data-model="server"`, `{{ pole }}`, `data-for`), a kliknięcie elementu
-z `data-action="x"` (albo Enter w polu pod `data-submit="x"`) wywołuje `onPlayerUIEvent(plik, "x", wartości_pól)`.
+z `data-action="x"` (albo Enter w polu pod `data-submit="x"`, albo Esc pod `data-cancel="x"`) wywołuje `onPlayerUIEvent(plik, "x", wartości_pól)`.
 Jak pisać okna i oglądać je bez gry:
 [okna serwera](ui.md).
 

@@ -548,6 +548,42 @@ Po próbach z listy usunięte zostały wiersze RmlUi z miejscem błędu (`^`); s
 sprawdza tylko odpowiedź gry); pisanie polskich znaków klawiaturą w grze po tej zmianie (w S3b działało); czy gra sama używa
 `F2` (przy naciśnięciach nic się w niej nie otworzyło, ale gry pod tym kątem nie przeszukano).
 
+### M7: Roleplay, część 1 (2026-11-27)
+
+- **Gamemode [`rp`](gamemode.md)**, domyślny w `server.cfg`, z zasobami `rp_policy`, `rp_auth`, `rp_characters`,
+  `rp_ui` i `rp_chat`. Wszystkie zasady są w Lua. Planowanego `rp_core` na razie nie ma: nic jeszcze nie jest wspólne
+  poza tym, co udostępnia `rp_characters`. `welcome` został małym przykładem i nie startuje sam.
+- **Dla niego w platformie:** `getPlayerRotation`, `data-cancel` (Esc) w oknach, do 256 słów w komendzie, a zmiana
+  gamemode'u zatrzymuje zasoby dołączane tylko przez stary.
+- **W grze:** wyłączony `hud` ukrywa też powiadomienia gry (np. „Odkryto miejsce występowania”), które w M6 były
+  widać mimo ukrytego HUD-u.
+
+**Sprawdzone bez gry** (nowy zestaw [`test_rp`](../tests/test_rp.cpp), dostarczane zasoby, prawdziwy serwer):
+rejestracja i błędne logowanie, nazwiska (także polskie, odmowy i powtórki), wejście do świata, drugi gracz, czat
+i zasięgi wszystkich komend, tekst jako tekst, długość i limit wiadomości, zapis co kilka sekund, wyjście przez menu
+gry, **restart serwera na tych samych plikach** i powrót w zapisane miejsce, najwyżej 3 postacie, restart `rp_chat`
+i `rp_characters` w trakcie gry, to samo konto drugi raz, zmiana gamemode'u, brak haseł w dzienniku. Celowo zepsute
+dwie reguły (zapis przy wyjściu, zasięg szeptu) dały 5 błędów. Okna `rp` w [`test_ui`](../tests/test_ui.cpp).
+
+**W grze** (dostarczany `rp`, osobna baza na próbę; przed każdym uruchomieniem kopia zapisów, po zamknięciu wszystkie
+11 plików bez zmian; dane konta testowego z testów projektu):
+
+| Próba | Wynik |
+|---|---|
+| okno logowania w menu głównym | jest przed wejściem do świata, pole nazwy od razu ma kursor; rejestracja działa |
+| nowa postać, „małgorzata” i „ŻAK” zatwierdzone Enterem | „Małgorzata Żak”; po jej wybraniu wejście do świata, HUD i powitanie w czacie |
+| `T`, wiadomość z polskimi znakami, `/me`, `/pomoc`, `Esc` | czat działa; przy otwartej linii ruch i kamera trzymane; `Esc` zamknął bez wysłania |
+| sprint ok. 76 m i „Menu główne” | w bazie to samo miejsce i kierunek co w dzienniku klienta |
+| serwer zabity i uruchomiony od nowa, logowanie (Enterem, nazwa małymi literami) | postać na liście; po wyborze stanęła dokładnie w zapisanym miejscu i przez minutę się nie ruszyła; ten sam widok |
+| druga postać i marsz od startu nowej gry | gra pięć razy próbowała pokazać powiadomienie, każde zatrzymane |
+| dzienniki serwera i klienta | bez haseł |
+
+Klient przenosi postać na zapisane miejsce ok. 1 s po jej pojawieniu się w świecie; do tej chwili stoi ona na starcie
+nowej gry (czy zawsze zakrywa to jeszcze ekran ładowania, nie sprawdzono). HUD i czat zostają na wierzchu menu pauzy gry. **Niesprawdzone:** dwóch graczy naraz w prawdziwej grze
+(czat między graczami tylko w testach), miejsca daleko od startu (inne obszary mapy; sprawdzone ok. 76 m), zapis, gdy
+postać jedzie wierzchem, Backwood i Oxbow w `rp`, zerwanie połączenia w trakcie wchodzenia. Pozycję mówi klient: do
+M8 można ją sfałszować.
+
 ## Etap 1. Tryb multiplayer w grze (po 0.1 i 0.2)
 
 Wyłączamy:

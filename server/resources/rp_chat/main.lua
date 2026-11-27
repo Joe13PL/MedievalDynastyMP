@@ -1,0 +1,150 @@
+-- The chat is two windows: the log, which takes no input, and the line to type in, which T opens. Only players with a
+-- character in the world take part. What players write is shown as text, never as markup (docs/ui.md).
+local LOG, INPUT = "ui/chat.rml", "ui/input.rml"
+local KEPT = 12            -- lines of the log
+local LONGEST = 200        -- characters of a message
+local FLOOD_SECONDS = 5    -- the setting floodMessages counts the messages of so many seconds
+
+local names = {}    -- player -> the character's name, for those who take part
+local logs = {}     -- player -> the lines of their log
+local sent = {}     -- player -> when the last messages were sent
+
+local function push(player, kind, text)
+    local log = logs[player]
+    if not log then return end
+    log[#log + 1] = { kind = kind, text = text }
+    while #log > KEPT do table.remove(log, 1) end
+    setUIData(player, LOG, { lines = log })
+end
+
+local function everybody(kind, text, but)
+    for player in pairs(logs) do
+        if player ~= but then push(player, kind, text) end
+    end
+end
+
+-- to the speaker, and to those within `range` of them
+local function around(speaker, range, kind, text)
+    local x, y, z = getPlayerPosition(speaker)
+    for player in pairs(logs) do
+        local px, py, pz = getPlayerPosition(player)
+        if player == speaker or (x and px and (x - px) ^ 2 + (y - py) ^ 2 + (z - pz) ^ 2 <= range * range) then
+            push(player, kind, text)
+        end
+    end
+end
+
+-- What can be shown: valid UTF-8, no control characters, no spaces around, at most LONGEST characters. nil when nothing.
+local function clean(text)
+    if type(text) ~= "string" or #text > 4096 or not utf8.len(text) then return nil end
+    text = text:gsub("%c", " "):match("^%s*(.-)%s*$")
+    if utf8.len(text) > LONGEST then text = text:sub(1, utf8.offset(text, LONGEST + 1) - 1) end
+    return text ~= "" and text or nil
+end
+
+local function tooFast(player)
+    local limit = tonumber(get("floodMessages")) or 0
+    if limit <= 0 then return false end
+    local now, times, recent = os.time(), sent[player] or {}, {}
+    for _, when in ipairs(times) do
+        if now - when < FLOOD_SECONDS then recent[#recent + 1] = when end
+    end
+    sent[player] = recent
+    if #recent >= limit then return true end
+    recent[#recent + 1] = now
+    return false
+end
+
+local function handle(player, text)
+    text = clean(text)
+    if not text or not names[player] then return end
+    if tooFast(player) then return push(player, "system", "Zwolnij trochę.") end
+    if text:sub(1, 1) == "/" then
+        if not executeCommand(player, text) then push(player, "system", "Nie ma takiej komendy. /pomoc") end
+    else
+        around(player, get("sayRange"), "say", names[player] .. " mówi: " .. text)
+    end
+end
+
+local function open(player)
+    if names[player] then showUI(player, INPUT) end   -- modal: what is typed goes into it
+end
+
+local function take(player, name, announce)
+    if names[player] then return end
+    names[player], logs[player] = name, {}
+    showUI(player, LOG, { modal = false, data = { lines = {} } })
+    bindKey(player, "t", "down", open)
+    push(player, "system", "Witaj, " .. name .. ". T otwiera czat, /pomoc pokazuje komendy.")
+    if announce then everybody("system", name .. " wchodzi do świata.", player) end
+end
+
+addEventHandler("rp:characterEntered", function(name) take(source, name, true) end)
+
+-- after a restart of this resource: those already in the world
+addEventHandler("onPlayerReady", function()
+    local name = exports.rp_characters:getCharacterName(source)
+    if name then take(source, name, false) end
+end)
+
+addEventHandler("onPlayerUIEvent", function(file, action, values)
+    if file ~= INPUT then return end
+    hideUI(source, INPUT)
+    if action == "send" then handle(source, values.text) end
+end)
+
+addEventHandler("onPlayerQuit", function()
+    local name = names[source]
+    names[source], logs[source], sent[source] = nil, nil, nil
+    if name then everybody("system", name .. " opuszcza świat.") end
+end)
+
+-- ---- commands ----
+local HELP = {
+    "/me czynność — np. /me poprawia kaptur",
+    "/do opis — jak wygląda otoczenie",
+    "/k tekst — krzyk, /sz tekst — szept",
+    "/b tekst — poza postacią, w pobliżu; /o tekst — poza postacią, do wszystkich",
+    "/gracze — kto jest w świecie",
+}
+
+-- a command with words after it: runs `with` on them when the player takes part
+local function command(name, usage, with)
+    addCommandHandler(name, function(player, _, ...)
+        if not names[player] then return end
+        local text = table.concat({ ... }, " ")
+        if text == "" then return push(player, "system", "Użycie: /" .. name .. " " .. usage) end
+        with(player, names[player], text)
+    end)
+end
+
+command("me", "czynność", function(player, name, text)
+    around(player, get("actionRange"), "me", "* " .. name .. " " .. text)
+end)
+command("do", "opis", function(player, name, text)
+    around(player, get("actionRange"), "do", "* " .. text .. " (( " .. name .. " ))")
+end)
+command("k", "tekst", function(player, name, text)
+    around(player, get("shoutRange"), "shout", name .. " krzyczy: " .. text)
+end)
+command("sz", "tekst", function(player, name, text)
+    around(player, get("whisperRange"), "whisper", name .. " szepcze: " .. text)
+end)
+command("b", "tekst", function(player, name, text)
+    around(player, get("sayRange"), "ooc", "(( " .. name .. ": " .. text .. " ))")
+end)
+command("o", "tekst", function(_, name, text)
+    everybody("ooc", "(( OOC " .. name .. ": " .. text .. " ))")
+end)
+
+addCommandHandler("pomoc", function(player)
+    for _, line in ipairs(HELP) do push(player, "system", line) end
+end)
+
+addCommandHandler("gracze", function(player)
+    if not names[player] then return end
+    local list = {}
+    for other, name in pairs(names) do list[#list + 1] = name .. " (" .. getPlayerID(other) .. ")" end
+    table.sort(list)
+    push(player, "system", "W świecie: " .. table.concat(list, ", "))
+end)

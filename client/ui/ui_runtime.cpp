@@ -218,16 +218,21 @@ std::string ValueOf(Rml::Element* element) {
 
 struct Window;
 
-// A click on data-action, or Enter in a one-line field under data-submit.
+// A click on data-action, Enter in a one-line field under data-submit, or Escape anywhere under data-cancel.
 struct Listener final : Rml::EventListener {
     std::deque<Action>* actions = nullptr;
     std::string doc;
 
     void ProcessEvent(Rml::Event& event) override {
-        // RmlUi tells of Enter in a one-line field as a change that is a line break (a text area takes the line break itself)
-        const bool entered = event.GetId() == Rml::EventId::Change;
-        if (entered && !event.GetParameter<bool>("linebreak", false)) return;
-        const char* const attribute = entered ? "data-submit" : "data-action";
+        const char* attribute = "data-action";
+        if (event.GetId() == Rml::EventId::Change) {
+            // RmlUi tells of Enter in a one-line field as a change that is a line break (a text area takes the line break)
+            if (!event.GetParameter<bool>("linebreak", false)) return;
+            attribute = "data-submit";
+        } else if (event.GetId() == Rml::EventId::Keydown) {
+            if (event.GetParameter<int>("key_identifier", 0) != Rml::Input::KI_ESCAPE) return;
+            attribute = "data-cancel";
+        }
         for (Rml::Element* element = event.GetTargetElement(); element; element = element->GetParentNode()) {
             if (element->HasAttribute("disabled")) return;
             if (!element->HasAttribute(attribute)) continue;
@@ -364,6 +369,8 @@ struct Runtime::Impl {
         window.listener.doc = window.doc;
         window.document->AddEventListener(Rml::EventId::Click, &window.listener);
         window.document->AddEventListener(Rml::EventId::Change, &window.listener);
+        // on the way down: a text field keeps the keys it gets from going further up
+        window.document->AddEventListener(Rml::EventId::Keydown, &window.listener, true);
         window.document->Show();
         window.rml->Update();
         return true;

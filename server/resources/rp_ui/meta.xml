@@ -1,0 +1,8 @@
+<!-- Roleplay: the HUD: who you play and how many are on the server. Health and needs come with the server's own
+     (stage M9). -->
+<meta autostart="false">
+    <include resource="rp_characters" />
+    <setting name="title" value="Roleplay" />
+    <script src="main.lua" />
+    <file src="ui/hud.rml" />
+</meta>

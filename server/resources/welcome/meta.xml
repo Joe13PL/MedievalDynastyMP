@@ -1,4 +1,5 @@
-<meta type="gamemode">
+<!-- The small example: a window and nothing else. Not started by itself: "gamemode welcome" in server.cfg. -->
+<meta type="gamemode" autostart="false">
     <!-- with true, players come in once they have logged in (start the resource "login") -->
     <setting name="requireLogin" value="false" />
     <!-- with true, players see what goes wrong with this server's windows (for whoever writes them) -->

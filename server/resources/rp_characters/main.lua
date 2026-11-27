@@ -1,0 +1,212 @@
+-- The characters of the accounts. After logging in a player chooses one of theirs or makes one; it comes into the world
+-- where it was last, or where the game starts a new one. While it plays, its place is looked at twice a second and saved
+-- every few seconds, when the player leaves and when this resource stops.
+local WINDOW = "ui/characters.rml"
+
+local playing = {}   -- player -> { id, name, map, entered, place = { x, y, z, yaw }, stored }
+local lists = {}     -- player -> the account's characters, in the order the window shows them
+local busy = {}      -- player -> a new character is being written
+
+addEvent("rp:characterEntered")
+
+dbMigrate({
+    [[
+    CREATE TABLE rp_characters(
+        id INTEGER PRIMARY KEY,
+        account TEXT NOT NULL,
+        name TEXT NOT NULL,
+        name_key TEXT NOT NULL UNIQUE,
+        map TEXT, x REAL, y REAL, z REAL, yaw REAL,
+        created INTEGER NOT NULL,
+        used INTEGER NOT NULL DEFAULT 0);
+    CREATE INDEX rp_characters_account ON rp_characters(account);
+    ]],
+})
+
+-- ---- names ----
+-- Each part of a name: 2 to 16 letters, also Polish ones, written with a capital first. Two characters cannot have names
+-- that differ only in capitals.
+local LOWER = { ["Ą"] = "ą", ["Ć"] = "ć", ["Ę"] = "ę", ["Ł"] = "ł", ["Ń"] = "ń", ["Ó"] = "ó", ["Ś"] = "ś", ["Ź"] = "ź", ["Ż"] = "ż" }
+local UPPER = {}
+for upper, lower in pairs(LOWER) do UPPER[lower] = upper end
+
+local function lowerLetter(letter) return LOWER[letter] or letter:lower() end
+local function upperLetter(letter) return UPPER[letter] or letter:upper() end
+local function isLetter(letter) return letter:match("^[A-Za-z]$") ~= nil or LOWER[letter] ~= nil or UPPER[letter] ~= nil end
+
+local function namePart(text)
+    if type(text) ~= "string" or #text > 64 or not utf8.len(text) then return nil end
+    text = text:match("^%s*(.-)%s*$")
+    local letters = {}
+    for _, code in utf8.codes(text) do
+        local letter = utf8.char(code)
+        if not isLetter(letter) or #letters == 16 then return nil end
+        letters[#letters + 1] = #letters == 0 and upperLetter(letter) or lowerLetter(letter)
+    end
+    if #letters < 2 then return nil end
+    return table.concat(letters)
+end
+
+local function keyOf(name)
+    local out = {}
+    for _, code in utf8.codes(name) do out[#out + 1] = lowerLetter(utf8.char(code)) end
+    return table.concat(out)
+end
+
+-- ---- choosing ----
+local function limit()
+    return math.max(1, math.min(3, math.tointeger(tonumber(get("maxCharacters"))) or 3))
+end
+
+local function showList(player, message)
+    local account = getPlayerAccount(player)
+    if not account then return end
+    dbQuery("SELECT id, name, map, x, y, z, yaw FROM rp_characters WHERE account = ? ORDER BY used DESC, id LIMIT 3",
+        { account:lower() }, function(ok, rows)
+            if not ok then return print("cannot read the characters: " .. rows) end
+            -- the answer comes later: the player may be gone, on another account, or playing already
+            if not isElement(player) or getPlayerAccount(player) ~= account or playing[player] then return end
+            lists[player] = rows
+            showUI(player, WINDOW, { data = {
+                name1 = rows[1] and rows[1].name or "",
+                name2 = rows[2] and rows[2].name or "",
+                name3 = rows[3] and rows[3].name or "",
+                canCreate = #rows < limit(),
+                message = message or "",
+            } })
+        end)
+end
+
+local function say(player, message)
+    setUIData(player, WINDOW, { message = message })   -- what was typed stays
+end
+
+local function create(player, values)
+    if busy[player] or #lists[player] >= limit() then return end
+    local first, last = namePart(values.firstname), namePart(values.lastname)
+    if not first or not last then return say(player, "Imię i nazwisko: po 2–16 liter.") end
+    local name = first .. " " .. last
+    local account = getPlayerAccount(player):lower()
+    busy[player] = true
+    -- the count is checked in the same statement: two quick requests cannot pass the limit
+    dbQuery("INSERT INTO rp_characters(account, name, name_key, created) SELECT ?, ?, ?, ? " ..
+        "WHERE (SELECT COUNT(*) FROM rp_characters WHERE account = ?) < ?",
+        { account, name, keyOf(name), os.time(), account, limit() }, function(ok, result, info)
+            busy[player] = nil
+            if not isElement(player) or not lists[player] then return end
+            if not ok then
+                local taken = tostring(result):find("UNIQUE", 1, true)
+                if not taken then print("cannot make a character: " .. tostring(result)) end
+                return say(player, taken and "Taka postać już istnieje." or "Nie udało się stworzyć postaci.")
+            end
+            showList(player, info.changes == 1 and ("Nowa postać: " .. name .. ".") or "Więcej postaci się nie zmieści.")
+        end)
+end
+
+local function play(player, row)
+    local map = getServerMap()
+    playing[player] = { id = row.id, name = row.name, map = map }
+    lists[player] = nil
+    hideUI(player, WINDOW)
+    dbQuery("UPDATE rp_characters SET used = ? WHERE id = ?", { os.time(), row.id })
+    if row.map == map and row.x then
+        spawnPlayer(player, { x = row.x, y = row.y, z = row.z, yaw = row.yaw })
+    else
+        spawnPlayer(player)   -- new, or last seen on another map: where the game starts a character
+    end
+end
+
+addEventHandler("onPlayerUIEvent", function(file, action, values)
+    if file ~= WINDOW or not lists[source] or playing[source] then return end
+    local place = action:match("^pick([1-3])$")
+    if place then
+        local row = lists[source][tonumber(place)]
+        if row then play(source, row) end
+    elseif action == "create" then
+        create(source, values)
+    end
+end)
+
+local function entered(player)
+    local character = playing[player]
+    character.entered = true
+    triggerEvent("rp:characterEntered", player, character.name)
+end
+
+addEventHandler("onPlayerSpawn", function(map)
+    local character = playing[source]
+    if not character then return end
+    character.map = map
+    if not character.entered then entered(source) end
+end)
+
+addEventHandler("onPlayerLogin", function() showList(source) end)
+
+-- A character belongs to its account, and nothing takes a character out of the world yet: logging out ends the session.
+-- onPlayerQuit then saves it.
+addEventHandler("onPlayerLogout", function() kickPlayer(source, "Wylogowano z konta.") end)
+
+-- also after this resource was restarted: who is in the world goes on with the character they played last
+addEventHandler("onPlayerReady", function()
+    local player = source
+    local account = getPlayerAccount(player)
+    if not account then return end
+    if not isPlayerSpawned(player) then return showList(player) end
+    dbQuery("SELECT id, name FROM rp_characters WHERE account = ? ORDER BY used DESC, id LIMIT 1", { account:lower() },
+        function(ok, rows)
+            if not ok or not isElement(player) or playing[player] then return end
+            if not rows[1] then return showList(player) end
+            playing[player] = { id = rows[1].id, name = rows[1].name, map = getServerMap() }
+            entered(player)
+        end)
+end)
+
+-- ---- where they are ----
+local function look(player, character)
+    if not character.entered or not isPlayerSpawned(player) then return end
+    local x, y, z = getPlayerPosition(player)
+    if x then character.place = { x, y, z, getPlayerRotation(player) or 0 } end
+end
+
+local function save(character)
+    local place = character.place
+    if not place or place == character.stored then return end
+    local before = character.stored
+    if before and before[1] == place[1] and before[2] == place[2] and before[3] == place[3] and before[4] == place[4] then
+        return
+    end
+    character.stored = place
+    dbQuery("UPDATE rp_characters SET map = ?, x = ?, y = ?, z = ?, yaw = ? WHERE id = ?",
+        { character.map, place[1], place[2], place[3], place[4], character.id })
+end
+
+setTimer(function()
+    for player, character in pairs(playing) do look(player, character) end
+end, 500, 0)
+
+setTimer(function()
+    for _, character in pairs(playing) do save(character) end
+end, math.max(5, math.min(600, math.tointeger(tonumber(get("saveSeconds"))) or 15)) * 1000, 0)
+
+-- A player who goes back to the game's menu is no longer in the world when this runs: the last place seen is saved.
+addEventHandler("onPlayerQuit", function()
+    local character = playing[source]
+    if character then
+        look(source, character)
+        save(character)
+    end
+    playing[source], lists[source], busy[source] = nil, nil, nil
+end)
+
+addEventHandler("onResourceStop", function()
+    for player, character in pairs(playing) do
+        look(player, character)
+        save(character)
+    end
+end)
+
+-- the name of the character somebody plays, once it is in the world; false otherwise
+function getCharacterName(player)
+    local character = playing[player]
+    return character and character.entered and character.name or false
+end

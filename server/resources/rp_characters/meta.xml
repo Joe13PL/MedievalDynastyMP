@@ -1,0 +1,10 @@
+<!-- Roleplay: the characters of an account, the way into the world, and where each character is (saved in the
+     database, so that it outlives the server). Others ask it who plays: exports.rp_characters:getCharacterName(player);
+     "rp:characterEntered" (source: the player; the name) says that somebody's character is in the world. -->
+<meta autostart="false">
+    <setting name="maxCharacters" value="3" />   <!-- 1 to 3: the window has three places -->
+    <setting name="saveSeconds" value="15" />    <!-- how often positions are saved, besides when somebody leaves -->
+    <export function="getCharacterName" />
+    <script src="main.lua" />
+    <file src="ui/characters.rml" />
+</meta>

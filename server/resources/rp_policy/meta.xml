@@ -1,0 +1,7 @@
+<!-- Roleplay: which of the game's features players have. Everything not listed stays off (docs/lua.md, "Funkcje gry"). -->
+<meta autostart="false">
+    <!-- names with spaces between: hud sprint inventory interaction building combat pause npcs animals uierrors.
+         The game's own things (inventory, building, NPCs ...) are not the server's yet (stages M9 - M11), so they are off. -->
+    <setting name="features" value="sprint" />
+    <script src="main.lua" />
+</meta>

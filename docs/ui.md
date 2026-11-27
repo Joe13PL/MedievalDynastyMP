@@ -86,6 +86,10 @@ Kliknięcie elementu z `data-action="x"` (albo czegokolwiek w jego środku) wywo
 z elementu, w którym leży (np. `<div data-submit="login">`). W `textarea` Enter to nowa linia. Bez `data-submit`
 Enter nic nie wysyła, a przytrzymany wysyła raz.
 
+**Esc** w oknie modalnym wysyła akcję z `data-cancel` (z elementu z fokusem albo z któregoś nad nim). Żeby działał
+także po kliknięciu poza polem, daj go na `<body>`. Menu gry wtedy się nie otwiera: okno ma klawiaturę.
+**`autofocus`** na polu daje mu fokus od razu po pokazaniu okna.
+
 ```html
 <div data-submit="zaloguj">
   <input type="text" name="name" /> <input type="password" name="password" />

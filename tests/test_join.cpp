@@ -102,7 +102,7 @@ struct World {
     mdmp::Server server{[](const std::string& s) { g_log.push_back(s); }};
     std::unique_ptr<mdmp::LuaHost> lua;
     std::vector<Player*> players;
-    World(const fs::path& resources, const std::string& map = "valley") {
+    World(const fs::path& resources, const std::string& map = "valley", const std::string& gamemode = "") {
         mdmp::ServerConfig config;
         config.port = 0;
         config.bind = "127.0.0.1";
@@ -112,6 +112,7 @@ struct World {
         CHECK(server.Start(config, &error));
         mdmp::LuaOptions options;
         options.dataDirectory = (g_root / "data").string();
+        options.gamemode = gamemode;
         lua = std::make_unique<mdmp::LuaHost>(server, [](const std::string& s) { g_log.push_back(s); }, options);
         lua->StartAll(resources.string());
     }
@@ -147,7 +148,7 @@ struct World {
 // ---- the bot, as a program, with the shipped resources ----
 void TestBotWholeWay() {
     const fs::path resources = fs::path(MDMP_SOURCE_DIR) / "server" / "resources";
-    World w(resources, "oxbow");
+    World w(resources, "oxbow", "welcome");
     CHECK(w.lua->Gamemode() == "welcome");
 
     SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};

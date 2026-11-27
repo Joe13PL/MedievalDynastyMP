@@ -226,6 +226,13 @@ int getPlayerPosition(lua_State* L) {
     lua_pushnumber(L, p->state.z);
     return 3;
 }
+// The way the character faces, in the game's degrees: spawnPlayer's yaw.
+int getPlayerRotation(lua_State* L) {
+    const Player* p = CheckPlayer(L, 1);
+    if (!p || !p->hasPos) return Bool(L, false);
+    lua_pushnumber(L, p->state.yaw);
+    return 1;
+}
 int isPlayerReady(lua_State* L) {
     const Player* p = CheckPlayer(L, 1);
     return Bool(L, p && p->ready);
@@ -612,7 +619,7 @@ const luaL_Reg* LuaHost::Impl::Api() {
         MDMP_API(getPlayerFeatures), MDMP_API(executeCommand),
         // players and the interface
         MDMP_API(getPlayers), MDMP_API(isElement), MDMP_API(getPlayerName), MDMP_API(getPlayerID),
-        MDMP_API(getPlayerPosition), MDMP_API(isPlayerReady), MDMP_API(kickPlayer), MDMP_API(showUI), MDMP_API(hideUI),
+        MDMP_API(getPlayerPosition), MDMP_API(getPlayerRotation), MDMP_API(isPlayerReady), MDMP_API(kickPlayer), MDMP_API(showUI), MDMP_API(hideUI),
         MDMP_API(setUIData), MDMP_API(bindKey), MDMP_API(unbindKey),
         // resources
         MDMP_API(getResourceName), MDMP_API(call), MDMP_API(get), MDMP_API(set),

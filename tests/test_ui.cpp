@@ -345,6 +345,97 @@ void TestOnTop() {
     if (!h.log.empty()) std::printf("%s", h.Logged().c_str());
 }
 
+// ---------------------------------------------------------------- the Roleplay gamemode's windows
+
+void TestRoleplay() {
+    Harness h;
+    for (const char* resource : {"rp_auth", "rp_characters", "rp_ui", "rp_chat"}) h.AddResource(resource);
+    auto press = [&](Rml::Input::KeyIdentifier key) {
+        if (Rml::Context* context = h.ui.InputContext()) {
+            context->ProcessKeyDown(key, 0);
+            context->ProcessKeyUp(key, 0);
+        }
+        h.ui.Update();
+    };
+    // the login window: the name's field has the focus at once; Enter logs in
+    const std::string login = "rp_auth:ui/login.rml";
+    CHECK(h.Show(login, "rp_auth/ui/login.rml", R"({"message":""})"));
+    h.Type("Jagna");
+    CHECK(h.Click("input.password"));
+    h.Type("tajne hasło 1");
+    press(Rml::Input::KI_RETURN);
+    auto actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "login" && Value(actions[0], "name") == "Jagna" &&
+          Value(actions[0], "password") == "tajne hasło 1");
+    CHECK(h.Click("button[data-action=register]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "register");
+    std::string error;
+    CHECK(h.ui.SetData(login, R"({"message":"Zła nazwa konta albo hasło."})", &error));
+    CHECK(h.Text(login, "p.message") == "Zła nazwa konta albo hasło.");
+    CHECK(h.ui.Hide(login));
+
+    // the characters: only the places there are; the third button picks the third
+    const std::string chars = "rp_characters:ui/characters.rml";
+    CHECK(h.Show(chars, "rp_characters/ui/characters.rml",
+                 R"({"name1":"","name2":"","name3":"","canCreate":true,"message":""})"));
+    auto places = [&] {
+        Rml::ElementList found;
+        h.ui.Document(chars)->QuerySelectorAll(found, "button.place");
+        int shown = 0;
+        for (Rml::Element* button : found) shown += button->IsVisible() ? 1 : 0;
+        return shown;
+    };
+    CHECK(places() == 0);
+    CHECK(h.Click("input.text"));
+    h.Type("Jan");
+    press(Rml::Input::KI_RETURN);
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "create" && Value(actions[0], "firstname") == "Jan");
+    CHECK(h.ui.SetData(chars, R"({"name1":"Jan Kowalski","name2":"Żanna Łęcka","name3":"Ala Nowak","canCreate":false})",
+                       &error));
+    CHECK(places() == 3);
+    CHECK(h.Click("button[data-action=pick3]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "pick3");
+    CHECK(!h.Find(chars, "input")->IsVisible(true));  // no room for a fourth
+    CHECK(h.ui.Hide(chars));
+
+    // the HUD and the chat take no input; the log starts empty and shows what it is given as text
+    CHECK(h.Show("rp_ui:ui/hud.rml", "rp_ui/ui/hud.rml", R"({"title":"Roleplay","name":"Jan Kowalski","online":2})", false));
+    const std::string chat = "rp_chat:ui/chat.rml";
+    CHECK(h.Show(chat, "rp_chat/ui/chat.rml", R"({"lines":{}})", false));
+    CHECK(h.ui.InputContext() == nullptr && !h.Find(chat, ".log")->IsVisible());
+    const char* lines = R"({"lines":[{"kind":"say","text":"Jan mówi: <button data-action='x'>x</button>"},
+        {"kind":"me","text":"* Jan macha"},{"kind":"system","text":"Witaj"}]})";
+    CHECK(h.ui.SetData(chat, lines, &error));
+    CHECK(h.Find(chat, ".log")->IsVisible() && h.Count(chat, "button") == 0);
+    CHECK(h.Count(chat, ".line.me") == 1 && h.Count(chat, ".line.system") == 1);
+
+    // the line to type in: typing goes there at once; Enter sends, Escape closes, also after a click elsewhere
+    const std::string input = "rp_chat:ui/input.rml";
+    CHECK(h.Show(input, "rp_chat/ui/input.rml"));
+    h.Type("Cześć wszystkim");
+    press(Rml::Input::KI_RETURN);
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "send" && Value(actions[0], "text") == "Cześć wszystkim");
+    press(Rml::Input::KI_ESCAPE);
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "close");
+    if (Rml::Context* context = h.ui.InputContext()) {
+        context->ProcessMouseMove(10, 10, 0);
+        context->ProcessMouseButtonDown(0, 0);
+        context->ProcessMouseButtonUp(0, 0);
+    }
+    press(Rml::Input::KI_ESCAPE);
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "close");
+    h.ui.Update();
+    h.ui.Render();
+    CHECK(h.log.empty());
+    if (!h.log.empty()) std::printf("%s", h.Logged().c_str());
+}
+
 // ---------------------------------------------------------------- data
 
 void TestData() {
@@ -606,7 +697,7 @@ int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     const std::pair<const char*, void (*)()> tests[] = {
         {"json", TestJson},       {"welcome", TestWelcome}, {"login", TestLogin},     {"data", TestData},
-        {"new names", TestNewNames}, {"forms", TestForms},  {"submit", TestSubmit},   {"on top", TestOnTop},
+        {"new names", TestNewNames}, {"forms", TestForms},  {"submit", TestSubmit},   {"on top", TestOnTop},   {"roleplay", TestRoleplay},
         {"windows", TestWindows}, {"files", TestFiles},
         {"fonts", TestFonts},     {"again", TestAgain},
 #ifdef MDMP_TEST_DX12

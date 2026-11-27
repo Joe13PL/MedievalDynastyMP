@@ -1,0 +1,22 @@
+<rml>
+<head>
+    <title>Czat</title>
+    <style>
+        body { width: 100%; height: 100%; font-size: 17dp; color: #f0e8d8; }
+        .log { position: absolute; left: 16dp; bottom: 112dp; width: 640dp; padding: 6dp 10dp; background-color: #00000080; }
+        .line { margin-bottom: 2dp; word-break: break-word; }
+        .me, .do { color: #d8b0ee; }
+        .shout { color: #ffb070; }
+        .whisper { color: #bcb4a4; }
+        .ooc { color: #98c0d0; }
+        .system { color: #ecd070; }
+    </style>
+</head>
+<body data-model="server">
+    <div class="log" data-if="lines.size > 0">
+        <div class="line" data-for="line : lines" data-class-me="line.kind == 'me'" data-class-do="line.kind == 'do'"
+             data-class-shout="line.kind == 'shout'" data-class-whisper="line.kind == 'whisper'"
+             data-class-ooc="line.kind == 'ooc'" data-class-system="line.kind == 'system'">{{ line.text }}</div>
+    </div>
+</body>
+</rml>

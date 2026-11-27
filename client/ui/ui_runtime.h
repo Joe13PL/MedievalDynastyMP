@@ -2,8 +2,9 @@
 // tool and the tests, and by the client in the game (client/game/game_ui.h).
 //
 // Every window the server shows is an RmlUi context of its own, with the data model "server" filled by the server's JSON.
-// A click on an element with data-action="x", or Enter in a one-line field inside an element with data-submit="x",
-// becomes an action that carries the values of the window's form fields.
+// A click on an element with data-action="x", Enter in a one-line field inside an element with data-submit="x", or
+// Escape with the focus inside an element with data-cancel="x" becomes an action that carries the values of the window's
+// form fields.
 // A window reads only the files the server listed. Not thread-safe: one thread calls everything, the one that draws.
 #pragma once
 #include <functional>

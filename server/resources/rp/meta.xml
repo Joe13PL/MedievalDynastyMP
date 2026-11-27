@@ -1,0 +1,10 @@
+<!-- The Roleplay gamemode, the platform's example of a whole one (docs/gamemode.md). Its parts are resources of their
+     own, started with it; each says in its meta.xml what can be set. -->
+<meta type="gamemode">
+    <include resource="rp_policy" />      <!-- which of the game's features players have -->
+    <include resource="rp_auth" />        <!-- logging in and registering -->
+    <include resource="rp_characters" />  <!-- characters, the way into the world, saving where they are -->
+    <include resource="rp_ui" />          <!-- the HUD -->
+    <include resource="rp_chat" />        <!-- the chat and its commands -->
+    <script src="main.lua" />
+</meta>
