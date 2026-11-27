@@ -97,6 +97,15 @@ także po kliknięciu poza polem, daj go na `<body>`. Menu gry wtedy się nie ot
 </div>
 ```
 
+**Przycisk w wierszu listy** niesie numer w nazwie akcji: `data-attr-data-action="'wybierz_' + rzecz.id"` (numery
+wysyłaj z Lua jako tekst), a skrypt czyta go przez `action:match("^wybierz_(%d+)$")`. Przykład:
+[ekwipunek `rp`](../server/resources/rp_inventory/ui/inventory.rml).
+
+`data-attr-...` i `data-class-...` zależne od wiersza dawaj na element **w środku** tego z `data-for`: inaczej przy
+skracaniu listy RmlUi potrafi zapytać o usuniętą pozycję i zapisać ostrzeżenie w błędach okien.
+
+Od jednego gracza serwer przyjmuje najwyżej **20 zdarzeń z okien na sekundę** (40 naraz); nadmiar pomija.
+
 Serwer przyjmuje zdarzenia tylko z okien, które sam pokazał. **Wartości są niezaufane**: zmodyfikowany klient może
 przysłać dowolne, także z przycisku, którego w oknie nie ma. Sprawdzaj w Lua, czy graczowi wolno.
 

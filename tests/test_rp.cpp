@@ -53,6 +53,7 @@ const std::string kChat = "rp_chat:ui/chat.rml";
 const std::string kInput = "rp_chat:ui/input.rml";
 const std::string kNeeds = "rp_needs:ui/needs.rml";
 const std::string kDeath = "rp_needs:ui/death.rml";
+const std::string kBag = "rp_inventory:ui/inventory.rml";
 
 struct Player {
     mdmp::Client client;
@@ -488,7 +489,7 @@ void TestAfterRestart() {
     CHECK(w.lua->Gamemode() == "welcome");
     CHECK(w.Until([&] { return !borys.Open(kHud) && borys.Last(Type::UiHide, kHud) && borys.Last(Type::UiHide, kChat); }));
     const std::string running = w.lua->Describe();
-    for (const char* part : {"rp", "rp_policy", "rp_auth", "rp_characters", "rp_ui", "rp_chat"})
+    for (const char* part : {"rp", "rp_policy", "rp_auth", "rp_characters", "rp_ui", "rp_chat", "rp_needs", "rp_inventory"})
         CHECK(running.find(std::string(part) + (std::string(part) == "rp" ? " [gamemode] (stopped)" : " (stopped)")) !=
               std::string::npos);
     CHECK(w.Until([&] { return borys.Wants("f2") && !borys.Wants("t"); }));
@@ -626,6 +627,288 @@ void TestNeeds() {
     CHECK(w.lua->Errors() == 0);
 }
 
+// ---- what characters carry ----
+// A name of the window's own data in one message: not a name inside one of its lists. The text of its value, or "".
+std::string TopValue(const std::string& data, const std::string& name) {
+    const std::string key = "\"" + name + "\":";
+    int depth = 0;
+    bool text = false;
+    size_t from = std::string::npos;
+    for (size_t i = 0; i < data.size(); i++) {
+        const char c = data[i];
+        if (text) {
+            if (c == '\\') i++;
+            else if (c == '"') text = false;
+            continue;
+        }
+        if (from == std::string::npos && depth == 1 && data.compare(i, key.size(), key) == 0) {
+            from = i + key.size();
+            i = from - 1;
+            continue;
+        }
+        if (from != std::string::npos && depth == 1 && (c == ',' || c == '}')) return data.substr(from, i - from);
+        if (c == '"') text = true;
+        else if (c == '{' || c == '[') depth++;
+        else if (c == '}' || c == ']') depth--;
+    }
+    return "";
+}
+// A name of the inventory window's data as it is now: the latest that was said since the window was shown.
+std::string Said(const Player& p, const std::string& name) {
+    if (!p.Open(kBag)) return "(closed)";
+    for (size_t i = p.events.size(); i-- > 0;) {
+        const ClientEvent& e = p.events[i];
+        if (e.doc != kBag || (e.type != Type::UiShow && e.type != Type::UiData)) continue;
+        const std::string value = TopValue(e.data, name);
+        if (!value.empty()) return value;
+        if (e.type == Type::UiShow) break;
+    }
+    return "(not said)";
+}
+// The value of `name` in one object of a list: {"amount":3,"id":"1",...}.
+std::string Part(const std::string& object, const std::string& name) {
+    const size_t at = object.find("\"" + name + "\":");
+    if (at == std::string::npos) return "";
+    size_t from = at + name.size() + 3;
+    if (object[from] == '"') return object.substr(from + 1, object.find('"', from + 1) - from - 1);
+    return object.substr(from, object.find_first_of(",}", from) - from);
+}
+// The id of the first row of a list whose `name` is this, as the window shows it now; "" when there is none.
+std::string RowId(const Player& p, const std::string& list, const std::string& name) {
+    const std::string all = Said(p, list);
+    for (size_t open = all.find('{'); open != std::string::npos; open = all.find('{', open + 1)) {
+        const std::string object = all.substr(open, all.find('}', open) - open + 1);
+        if (Part(object, "name") == name) return Part(object, "id");
+    }
+    return "";
+}
+
+// What the database says a character carries, read beside the running server: item -> how many.
+std::map<std::string, int64_t> Carried(const std::string& character) {
+    mdmp::db::Database database;
+    std::string error;
+    std::map<std::string, int64_t> out;
+    if (!database.Open((g_root / "data" / "game.db").string(), {}, &error)) return out;
+    const auto result = database.Run(
+        {"SELECT i.item, SUM(i.amount) FROM mdmp_items i JOIN mdmp_containers c ON c.id = i.container "
+         "JOIN rp_characters r ON c.key = 'rp:character:' || r.id WHERE r.name = ? GROUP BY i.item",
+         {mdmp::db::Value::Of(character)}});
+    for (const auto& row : result.rows) out[row[0].text] = row[1].integer;
+    return out;
+}
+using Things = std::map<std::string, int64_t>;
+
+// {saved hunger, what meals gave and the saved number does not hold yet}
+std::pair<double, double> SavedHunger(const std::string& character) {
+    mdmp::db::Database database;
+    std::string error;
+    if (!database.Open((g_root / "data" / "game.db").string(), {}, &error)) return {-1, -1};
+    const auto result = database.Run(
+        {"SELECT n.hunger, n.ate_hunger FROM rp_needs n JOIN rp_characters r ON r.id = n.character WHERE r.name = ?",
+         {mdmp::db::Value::Of(character)}});
+    if (!result.ok || result.rows.empty()) return {-1, -1};
+    const auto number = [](const mdmp::db::Value& v) {
+        return v.type == mdmp::db::Value::Type::Integer ? static_cast<double>(v.integer) : v.real;
+    };
+    return {number(result.rows[0][0]), number(result.rows[0][1])};
+}
+
+void Press(Player& p, const char* key) {
+    p.client.Key(key, true);
+    p.client.Key(key, false);
+}
+void Click(Player& p, const std::string& action, const std::string& amount = "1") {
+    p.client.UiEvent(kBag, action, {{"amount", amount}});
+}
+double Stat(World& w, const std::string& nick, const std::string& name) {
+    const mdmp::Player* p = w.Named(nick);
+    return p && p->stats.count(name) ? p->stats.at(name).value : -1;
+}
+
+std::map<std::string, std::string> Still() {
+    return {{"rp_needs.hungerMinutes", "0"}, {"rp_needs.thirstMinutes", "0"}, {"rp_needs.respawnSeconds", "1"}};
+}
+
+const std::string kAla = "Alina Głodny", kOlek = "Olek Głodny";
+const Things kKit = {{"apple", 2}, {"bread", 3}, {"coin", 20}, {"water", 3}};
+
+Things Together(const Things& a, const Things& b) {
+    Things sum = a;
+    for (const auto& [item, n] : b) sum[item] += n;
+    return sum;
+}
+
+void TestInventory() {
+    Player ala("ala"), olek("olek");
+    std::string why;
+    {
+        World w("off", Still());
+        ala.Move(1000, 0, 0, 0);
+        olek.Move(1100, 0, 0, 0);
+        CHECK(Enter(w, ala, "Ala", "Alinka", "Alina"));
+        CHECK(w.Until([&] { return ala.Wants("i") && Carried(kAla) == kKit; }));
+        CHECK(ala.Heard("I otwiera ekwipunek."));
+        // ---- the window ----
+        Press(ala, "i");
+        CHECK(w.Until([&] { return ala.Open(kBag); }));
+        CHECK(ala.Last(Type::UiShow, kBag) && ala.Last(Type::UiShow, kBag)->modal);
+        CHECK(Said(ala, "weight") == "\"3,1\"" && Said(ala, "capacity") == "\"30,0\"" && Said(ala, "used") == "4" &&
+              Said(ala, "slots") == "20" && Said(ala, "selected") == "\"\"");
+        const std::string bread = RowId(ala, "items", "Chleb"), apple = RowId(ala, "items", "Jabłko"),
+                          coin = RowId(ala, "items", "Moneta");
+        CHECK(!bread.empty() && !apple.empty() && !coin.empty() && !RowId(ala, "items", "Porcja wody").empty());
+        CHECK(Said(ala, "people") == "{}" || Said(ala, "people") == "[]");
+        Click(ala, "select_" + bread);
+        CHECK(w.Until([&] { return Said(ala, "selected") == "\"" + bread + "\""; }));
+        CHECK(Said(ala, "selectedName") == "\"Chleb\"" && Said(ala, "usable") == "true" && Said(ala, "selectedAmount") == "3");
+        Click(ala, "select_" + coin);
+        CHECK(w.Until([&] { return Said(ala, "usable") == "false"; }));
+
+        // ---- eating: the bread goes, hunger comes back, and what is saved holds it ----
+        const mdmp::Player* a = w.Named("Ala");
+        CHECK(a && w.server.SetStat(a->serial, "hunger", 40));
+        Click(ala, "use_" + bread);
+        CHECK(w.Until([&] { return Said(ala, "message") == "\"Użyto: Chleb.\""; }));
+        CHECK(Stat(w, "Ala", "hunger") == 65);
+        CHECK(w.Until([&] { return Carried(kAla)["bread"] == 2 && SavedHunger(kAla) == std::make_pair(65.0, 0.0); }));
+        // what cannot be used, and what is not hers, changes nothing
+        const int errors = w.lua->Errors();
+        Click(ala, "use_" + coin);
+        Click(ala, "use_999999");
+        Click(ala, "select_999999");
+        Click(ala, "use_");
+        Click(ala, "give_" + bread + "_1");  // nobody was offered
+        w.For(500);
+        Things afterMeal = kKit;
+        afterMeal["bread"] = 2;
+        CHECK(Carried(kAla) == afterMeal && w.lua->Errors() == errors);
+
+        // ---- somebody near ----
+        CHECK(Enter(w, olek, "Olek", "Olgierd", "Olek"));
+        CHECK(w.Until([&] { return !RowId(ala, "people", kOlek).empty(); }));
+        const std::string him = RowId(ala, "people", kOlek);
+        for (const char* amount : {"0", "-1", "1.5", "abc", "", "999", "1e300"}) {
+            Click(ala, "give_" + apple + "_" + him, amount);
+            CHECK(w.Until([&] { return Said(ala, "message") == "\"Podaj liczbę od 1 do 2.\""; }));
+        }
+        CHECK(Carried(kAla) == afterMeal && Carried(kOlek) == kKit);
+        Click(ala, "give_" + apple + "_" + him, "2");
+        CHECK(w.Until([&] { return olek.Heard("Dostajesz: 2 × Jabłko (" + kAla + ")."); }));
+        CHECK(w.Until([&] { return ala.Heard("Przekazano: 2 × Jabłko (" + kOlek + ")."); }));
+        CHECK(!Carried(kAla).count("apple") && Carried(kOlek)["apple"] == 4);
+        CHECK(w.Until([&] { return RowId(ala, "items", "Jabłko").empty(); }));
+        Click(ala, "give_" + apple + "_" + him);  // a button of a stack that is gone
+        w.For(300);
+        CHECK(Carried(kOlek)["apple"] == 4);
+        // he walks away: first the list empties; a press from before it did is answered the same way
+        olek.Move(5000, 0, 0, 0);
+        w.For(300);
+        Click(ala, "give_" + coin + "_" + him);
+        CHECK(w.Until([&] { return Said(ala, "message") == "\"Tej osoby nie ma już w pobliżu.\""; }));
+        CHECK(w.Until([&] { return RowId(ala, "people", kOlek).empty(); }));
+        CHECK(Carried(kAla)["coin"] == 20);
+        olek.Move(1100, 0, 0, 0);
+        CHECK(w.Until([&] { return !RowId(ala, "people", kOlek).empty(); }));
+
+        // ---- too much to carry ----
+        CHECK(w.lua->SetSetting("rp_inventory.capacity", "1", &why));
+        w.For(500);
+        Click(ala, "give_" + coin + "_" + RowId(ala, "people", kOlek), "5");
+        CHECK(w.Until([&] { return Said(ala, "message") == "\"Ta osoba więcej nie udźwignie.\""; }));
+        CHECK(Carried(kAla)["coin"] == 20 && Carried(kOlek)["coin"] == 20);
+        CHECK(w.lua->SetSetting("rp_inventory.capacity", "30", &why));
+        w.For(500);
+
+        // ---- both give at once, many times, without waiting for any answer: nothing is lost or doubled ----
+        Press(olek, "i");
+        CHECK(w.Until([&] { return olek.Open(kBag) && !RowId(olek, "people", kAla).empty(); }));
+        const Things total = Together(Carried(kAla), Carried(kOlek));
+        const size_t from[] = {ala.events.size(), olek.events.size()};
+        const char* const kNames[] = {"Chleb", "Jabłko", "Porcja wody", "Moneta"};
+        for (int round = 0; round < 30; round++) {
+            for (Player* p : {&ala, &olek}) {
+                const std::string other = RowId(*p, "people", p == &ala ? kOlek : kAla);
+                const std::string item = RowId(*p, "items", kNames[(round + (p == &ala ? 0 : 1)) % 4]);
+                if (other.empty() || item.empty()) continue;
+                // twice the same: the second is not heard while the first is on its way
+                Click(*p, "give_" + item + "_" + other, "1");
+                Click(*p, "give_" + item + "_" + other, "1");
+            }
+            w.For(110);  // within the server's limit on what comes from windows (20 a second)
+        }
+        w.For(1500);
+        CHECK(Together(Carried(kAla), Carried(kOlek)) == total);
+        // and things did change hands, both ways
+        for (int side = 0; side < 2; side++) {
+            const Player& p = side ? olek : ala;
+            int given = 0;
+            for (size_t i = from[side]; i < p.events.size(); i++)
+                // once for each: the answer says only the message, the list comes after it
+                given += p.events[i].doc == kBag && TopValue(p.events[i].data, "items").empty() &&
+                         TopValue(p.events[i].data, "message").rfind("\"Przekazano: ", 0) == 0;
+            std::printf("  given at once, side %d: %d\n", side, given);
+            CHECK(given >= 5);
+        }
+        CHECK(w.lua->Errors() == errors);
+        CHECK(w.Until([&] { return Said(ala, "items") != "(not said)" && ala.Open(kBag); }));
+
+        // ---- the dead keep what they have and do nothing with it ----
+        a = w.Named("Ala");
+        CHECK(a && w.server.Kill(a->serial, "upadek"));
+        CHECK(w.Until([&] { return !ala.Open(kBag) && ala.Open(kDeath); }));
+        CHECK(w.Until([&] { return RowId(olek, "people", kAla).empty(); }));
+        const Things hers = Carried(kAla), his = Carried(kOlek);
+        Press(ala, "i");
+        ala.client.UiEvent(kBag, "use_" + bread);
+        w.For(500);
+        CHECK(!ala.Open(kBag) && Carried(kAla) == hers);
+        CHECK(!olek.Heard("Dostajesz: 999"));
+        w.Advance(3000);
+        CHECK(w.Until([&] { return ala.Shows(kDeath, "\"ready\":true"); }));
+        ala.client.UiEvent(kDeath, "respawn");
+        CHECK(w.Until([&] { return !ala.Open(kDeath); }));
+        CHECK(Carried(kAla) == hers && Carried(kOlek) == his);
+
+        // ---- a restart of the part: the same things, and the first kit is not given twice ----
+        CHECK(w.lua->RestartResource("rp_inventory"));
+        CHECK(w.Until([&] { return !olek.Open(kBag); }));
+        w.For(800);
+        CHECK(Carried(kAla) == hers && Carried(kOlek) == his);
+        ala.events.erase(std::remove_if(ala.events.begin(), ala.events.end(), [](const ClientEvent& e) { return e.doc == kBag; }),
+                         ala.events.end());
+        Press(ala, "i");
+        CHECK(w.Until([&] { return ala.Open(kBag) && Said(ala, "items") != "(not said)"; }));
+        Click(ala, "close");
+        CHECK(w.Until([&] { return !ala.Open(kBag); }));
+        CHECK(w.lua->Errors() == errors);
+        const mdmp::Player* o = w.Named("Olek");
+        CHECK(o && w.server.SetStat(o->serial, "hunger", 50));
+        w.For(300);
+        w.Leave(ala);
+        w.Leave(olek);
+    }
+    // ---- as if the server had been killed after a meal's transaction and before the numbers were saved ----
+    {
+        mdmp::db::Database database;
+        std::string error;
+        CHECK(database.Open((g_root / "data" / "game.db").string(), {}, &error));
+        CHECK(SavedHunger(kOlek) == std::make_pair(50.0, 0.0));
+        CHECK(database.Run({"UPDATE rp_needs SET ate_hunger = 25 WHERE character = (SELECT id FROM rp_characters "
+                            "WHERE name = ?)", {mdmp::db::Value::Of(kOlek)}}).changes == 1);
+    }
+    const Things before = Together(Carried(kAla), Carried(kOlek));
+    World w("off", Still());
+    CHECK(w.Join(olek, "Olek"));
+    CHECK(Account(w, olek, "login", "Olgierd"));
+    olek.client.UiEvent(kCharacters, "pick1");
+    CHECK(w.Until([&] { return olek.Wants("i") && olek.Open(kNeeds); }));
+    CHECK(w.Until([&] { return Stat(w, "Olek", "hunger") == 75; }));
+    CHECK(SavedHunger(kOlek) == std::make_pair(75.0, 0.0));
+    w.For(500);
+    CHECK(Together(Carried(kAla), Carried(kOlek)) == before);  // and the server's restart changed nothing
+    CHECK(w.lua->Errors() == 0);
+}
+
 // ---- the gamemode's movement rules ----
 void TestMovementRules() {
     World w("enforce");
@@ -685,7 +968,8 @@ int main() {
                                                         {"the way into the world and the chat", TestTheWay},
                                                         {"after a restart of the server", TestAfterRestart},
                                                         {"movement rules", TestMovementRules},
-                                                        {"needs and death", TestNeeds}};
+                                                        {"needs and death", TestNeeds},
+                                                        {"what characters carry", TestInventory}};
     for (const auto& [name, test] : tests) {
         std::printf("== %s\n", name);
         const size_t from = g_log.size();

@@ -349,7 +349,8 @@ void TestOnTop() {
 
 void TestRoleplay() {
     Harness h;
-    for (const char* resource : {"rp_auth", "rp_characters", "rp_ui", "rp_chat", "rp_needs"}) h.AddResource(resource);
+    for (const char* resource : {"rp_auth", "rp_characters", "rp_ui", "rp_chat", "rp_needs", "rp_inventory"})
+        h.AddResource(resource);
     auto press = [&](Rml::Input::KeyIdentifier key) {
         if (Rml::Context* context = h.ui.InputContext()) {
             context->ProcessKeyDown(key, 0);
@@ -455,6 +456,58 @@ void TestRoleplay() {
     CHECK(h.Click("button[data-action=respawn]"));
     actions = h.Actions();
     CHECK(actions.size() == 1 && actions[0].action == "respawn");
+    CHECK(h.ui.Hide(death));
+
+    // the inventory: a row chooses a stack; what can be done with it carries its id, and the amount typed
+    const std::string bag = "rp_inventory:ui/inventory.rml";
+    CHECK(h.Show(bag, "rp_inventory/ui/inventory.rml",
+                 R"({"items":[{"id":"7","name":"Chleb","amount":3,"weight":"1,2"},{"id":"12","name":"Moneta","amount":20,"weight":"0,1"}],
+        "weight":"1,3","capacity":"30,0","used":2,"slots":20,"selected":"","selectedName":"","selectedAmount":0,"usable":false,
+        "people":{},"message":""})"));
+    auto seen = [&](const char* selector) {
+        Rml::ElementList found;
+        h.ui.Document(bag)->QuerySelectorAll(found, selector);
+        int visible = 0;
+        for (Rml::Element* element : found) visible += element->IsVisible(true) ? 1 : 0;
+        return visible;
+    };
+    CHECK(seen(".row") == 2 && seen(".empty") == 0 && seen(".details") == 0 && h.Text(bag, ".message").empty());
+    // where the list begins does not change when something is said
+    const float listTop = h.Find(bag, ".list")->GetAbsoluteOffset(Rml::BoxArea::Border).y;
+    CHECK(h.Text(bag, ".totals") == "Ciężar: 1,3 z 30,0 kg. Miejsca: 2 z 20.");
+    CHECK(h.Click(".row[data-action=select_12]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "select_12");
+    // money cannot be used; nobody is near
+    CHECK(h.ui.SetData(bag, R"({"selected":"12","selectedName":"Moneta","selectedAmount":20,"usable":false})", &error));
+    h.ui.Update();
+    CHECK(seen(".details") == 1 && seen(".row.selected") == 1 && seen(".use") == 0 && seen(".nobody") == 1 &&
+          seen(".person button") == 0);
+    CHECK(h.ui.SetData(bag, R"({"selected":"7","selectedName":"Chleb","selectedAmount":3,"usable":true,
+        "people":[{"id":"2","name":"Olek Kowal"},{"id":"5","name":"Żaneta Nowak"}]})", &error));
+    h.ui.Update();
+    CHECK(seen(".use") == 1 && seen(".nobody") == 0 && seen(".person button") == 2);
+    CHECK(h.Click("button[data-action=use_7]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "use_7" && Value(actions[0], "amount") == "1");
+    CHECK(h.Click("input.text"));
+    press(Rml::Input::KI_END);
+    press(Rml::Input::KI_BACK);
+    h.Type("3");
+    CHECK(h.Click("button[data-action=give_7_5]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "give_7_5" && Value(actions[0], "amount") == "3");
+    press(Rml::Input::KI_ESCAPE);
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "close");
+    CHECK(h.Click("button.close"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "close");
+    CHECK(h.ui.SetData(bag, R"({"items":{},"selected":"","people":{},"message":"Przekazano: 3 × Chleb."})", &error));
+    h.ui.Update();
+    CHECK(seen(".row") == 0 && seen(".empty") == 1 && seen(".details") == 0 &&
+          h.Text(bag, ".message") == "Przekazano: 3 × Chleb.");
+    CHECK(h.Find(bag, ".list")->GetAbsoluteOffset(Rml::BoxArea::Border).y == listTop);
     h.ui.Update();
     h.ui.Render();
     CHECK(h.log.empty());

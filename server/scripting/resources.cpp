@@ -283,6 +283,7 @@ bool LuaHost::Impl::Stop(const std::string& name) {
     r->running = false;
     r->complete = false;
     DropBindings(r);
+    DropItemTypes(r);
     r->greeted.clear();
     luaL_unref(main, LUA_REGISTRYINDEX, r->envRef);
     r->envRef = LUA_NOREF;

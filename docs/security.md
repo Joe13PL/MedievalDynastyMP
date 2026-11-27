@@ -29,6 +29,7 @@
 | połączenia w trakcie zestawiania | 128 |
 | czas na zestawienie | 12 s; ponowienia po 0,3 s, potem coraz rzadziej |
 | wiadomości od gracza | 200 na sekundę; kto stale przekracza, **jest rozłączany** |
+| z tego zdarzenia z okien / naciśnięcia klawiszy | 20 / 30 na sekundę (40 / 60 naraz); nadmiar jest pomijany |
 
 ## Dwie luki znalezione przez testy
 
@@ -53,7 +54,8 @@ biblioteką ([`secure_transport.cpp`](../shared/secure_transport.cpp)); testy w
 - Widać, kto z kim się łączy, ile i kiedy wysyła.
 - Szyfrowanie **nie powstrzymuje oszustw gracza**: zmodyfikowany klient mówi po tym samym łączu. Od tego jest
   autorytatywność serwera. Ruch ma [limity](protocol.md#sprawdzanie-ruchu) (bez znajomości ścian i terenu),
-  a [statystyki i śmierć](lua.md#statystyki-i-śmierć) są po stronie serwera; przedmioty i świat to kolejne etapy.
+  a [statystyki, śmierć](lua.md#statystyki-i-śmierć) i [przedmioty](lua.md#przedmioty-i-pojemniki) są po stronie
+  serwera; świat to kolejne etapy.
 - Silny atak zalewający z wielu prawdziwych adresów może zapełnić limity i utrudnić wejście innym.
 - Nie było niezależnego przeglądu tego kodu. Testy sprawdzają to, co opisują, na jednym komputerze.
 

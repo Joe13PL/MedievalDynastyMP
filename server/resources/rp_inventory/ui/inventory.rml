@@ -1,0 +1,66 @@
+<rml>
+<head>
+    <title>Ekwipunek</title>
+    <style>
+        body { width: 100%; height: 100%; font-size: 16dp; color: #e8dcc0; }
+        .window { position: absolute; left: 50%; top: 140dp; width: 760dp; margin-left: -402dp; padding: 20dp;
+                  background-color: #1e1812f2; border: 2dp #8a6d3b; }
+        h1 { font-size: 24dp; margin-bottom: 4dp; }
+        h2 { font-size: 19dp; margin-bottom: 10dp; }
+        .totals { color: #c8b890; margin-bottom: 10dp; }
+        /* always as high as one line: a button must not move away from the pointer when something is said */
+        .message { height: 22dp; color: #f0b060; margin-bottom: 8dp; }
+        .columns { display: flex; margin-bottom: 14dp; }
+        .list { width: 430dp; height: 330dp; overflow: auto; background-color: #0f0c09a0; }
+        .row { display: flex; padding: 7dp 10dp; border-bottom: 1dp #4a3a22; }
+        .row:hover { background-color: #3a2c16; }
+        .row.selected { background-color: #6b4f24; }
+        .row .name { flex: 1; }
+        .row .amount { width: 90dp; text-align: right; }
+        .row .weight { width: 80dp; text-align: right; color: #c8b890; }
+        .empty { padding: 10dp; color: #c8b890; }
+        .details { width: 310dp; margin-left: 20dp; }
+        .use { margin-bottom: 16dp; }
+        input.text { width: 100dp; padding: 5dp 8dp; margin-bottom: 8dp; background-color: #0f0c09; }
+        .person button { display: block; width: 100%; box-sizing: border-box; margin-bottom: 6dp; }
+        .nobody { color: #c8b890; }
+        button { padding: 8dp 16dp; background-color: #6b4f24; }
+        button:hover { background-color: #8a6d3b; }
+    </style>
+</head>
+<!-- on the body, so that Escape closes it wherever the focus is -->
+<body data-model="server" data-cancel="close">
+    <div class="window">
+        <h1>Ekwipunek</h1>
+        <div class="totals">Ciężar: {{ weight }} z {{ capacity }} kg. Miejsca: {{ used }} z {{ slots }}.</div>
+        <div class="message">{{ message }}</div>
+        <div class="columns">
+            <div class="list">
+                <!-- what the row says about its item is on an element inside the repeated one: when the list gets
+                     shorter, RmlUi has then removed it before it would ask about an item that is gone -->
+                <div data-for="it : items">
+                    <div class="row" data-attr-data-action="'select_' + it.id" data-class-selected="it.id == selected">
+                        <span class="name">{{ it.name }}</span>
+                        <span class="amount">× {{ it.amount }}</span>
+                        <span class="weight">{{ it.weight }} kg</span>
+                    </div>
+                </div>
+                <div class="empty" data-if="items.size == 0">Nic tu nie ma.</div>
+            </div>
+            <div class="details" data-if="selected != ''">
+                <h2>{{ selectedName }} × {{ selectedAmount }}</h2>
+                <button class="use" data-if="usable" data-attr-data-action="'use_' + selected">Użyj</button>
+                <div class="give">
+                    Ile przekazać:
+                    <input type="text" name="amount" value="1" maxlength="7" />
+                    <div class="person" data-for="p : people">
+                        <button data-attr-data-action="'give_' + selected + '_' + p.id">Daj: {{ p.name }}</button>
+                    </div>
+                    <div class="nobody" data-if="people.size == 0">Nikogo nie ma w pobliżu.</div>
+                </div>
+            </div>
+        </div>
+        <button class="close" data-action="close">Zamknij (Esc)</button>
+    </div>
+</body>
+</rml>

@@ -69,7 +69,8 @@ endif()
 # ---- server ----
 add_library(mdmp_server_core STATIC server/server.cpp server/scripting/lua_host.cpp server/scripting/sandbox.cpp
             server/scripting/resources.cpp server/scripting/values.cpp server/scripting/api.cpp server/scripting/data_api.cpp
-            server/db/database.cpp server/core/accounts.cpp server/core/passwords.cpp)
+            server/scripting/items_api.cpp server/db/database.cpp server/core/accounts.cpp server/core/passwords.cpp
+            server/core/items.cpp)
 target_link_libraries(mdmp_server_core PUBLIC mdmp_secure mdmp_lua PRIVATE mdmp_sqlite mdmp_argon2)
 add_executable(mdmp_server server/main.cpp)
 target_link_libraries(mdmp_server PRIVATE mdmp_server_core)
@@ -149,6 +150,11 @@ add_test(NAME accounts COMMAND test_accounts)
 add_executable(test_movement tests/test_movement.cpp)
 target_link_libraries(test_movement PRIVATE mdmp_server_core mdmp_client_core)
 add_test(NAME movement COMMAND test_movement)
+if(WIN32)  # kills a server of its own in the middle of its work
+  add_executable(test_items tests/test_items.cpp)
+  target_link_libraries(test_items PRIVATE mdmp_server_core mdmp_client_core)
+  add_test(NAME items COMMAND test_items)
+endif()
 add_executable(test_rp tests/test_rp.cpp)
 target_compile_definitions(test_rp PRIVATE MDMP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(test_rp PRIVATE mdmp_server_core mdmp_client_core)

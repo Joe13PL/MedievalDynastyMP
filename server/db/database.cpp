@@ -18,7 +18,9 @@ bool OurName(const char* name) {
     return true;
 }
 
-// What a script's statement may do.
+// What a script's statement may do. One thing is not seen here: the new name of ALTER TABLE ... RENAME TO. A script can
+// give a table of its own a name starting with "mdmp_", which only takes the table from the script; the platform's
+// tables are made before any script's SQL, so their names are taken.
 int Authorize(void* user, int action, const char* first, const char* second, const char*, const char*) {
     if (!static_cast<const Database*>(user)->Sandboxed()) return SQLITE_OK;
     switch (action) {
@@ -201,6 +203,39 @@ Result Database::Run(const Statement& statement) {
     return Execute(statement.sql, statement.parameters, nullptr);
 }
 
+Result Database::Platform(const Statement& statement) {
+    Arm();
+    const bool before = own_;
+    own_ = true;
+    const Result result = Execute(statement.sql, statement.parameters, nullptr);
+    own_ = before;
+    return result;
+}
+
+void Database::Rollback() {
+    deadline_ = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    std::string ignored;  // there may be nothing left to undo: some failures end the transaction themselves
+    Own("ROLLBACK", &ignored);
+}
+
+Result Database::Transaction(const std::function<bool()>& work) {
+    Result result;
+    Arm();
+    if (!Own("BEGIN IMMEDIATE", &result.error)) return result;
+    try {
+        result.ok = work();
+    } catch (...) {
+        Rollback();
+        throw;
+    }
+    if (result.ok) {
+        deadline_ = std::chrono::steady_clock::now() + std::chrono::seconds(30);  // the commit must not be cut short
+        if (!Own("COMMIT", &result.error)) result.ok = false;
+    }
+    if (!result.ok) Rollback();
+    return result;
+}
+
 Result Database::Batch(const std::vector<Statement>& statements) {
     Result result;
     Arm();
@@ -220,16 +255,14 @@ Result Database::Batch(const std::vector<Statement>& statements) {
         if (!Own("COMMIT", &result.error)) result.ok = false;
     }
     if (!result.ok) {
-        deadline_ = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-        std::string ignored;
-        Own("ROLLBACK", &ignored);
+        Rollback();
         return result;
     }
     result.changes = changes;
     return result;
 }
 
-Result Database::Migrate(const std::string& owner, const std::vector<std::string>& steps) {
+Result Database::Migrate(const std::string& owner, const std::vector<std::string>& steps, bool platform) {
     Result result;
     Arm();
     own_ = true;
@@ -251,7 +284,9 @@ Result Database::Migrate(const std::string& owner, const std::vector<std::string
         while (done.ok && !OnlySpace(at)) {
             const std::string one(at);
             const char* rest = nullptr;
+            own_ = platform;
             done = Execute(one, {}, &rest);
+            own_ = false;
             if (done.ok) at += rest - one.c_str();
         }
         if (done.ok) {
@@ -263,9 +298,7 @@ Result Database::Migrate(const std::string& owner, const std::vector<std::string
         }
         if (done.ok && !Own("COMMIT", &done.error)) done.ok = false;
         if (!done.ok) {
-            deadline_ = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-            std::string ignored;
-            Own("ROLLBACK", &ignored);
+            Rollback();
             result.error = "step " + std::to_string(i + 1) + ": " + done.error;
             return result;
         }

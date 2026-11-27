@@ -27,6 +27,19 @@ const Player* CheckPlayer(lua_State* L, int index) {
 
 }  // namespace scripting
 
+void LuaHost::Impl::OpenDatabase(lua_State* L) {
+    if (databaseWorker) return;
+    const std::string path = !options.database.empty() ? options.database : options.dataDirectory + "/game.db";
+    db::Options sandbox;
+    sandbox.sandbox = true;
+    std::string error;
+    if (!database.Open(path, sandbox, &error) || !core::SetupItems(database, &error)) {
+        database.Close();
+        luaL_error(L, "cannot open the database %s: %s", path.c_str(), error.c_str());
+    }
+    databaseWorker = std::make_unique<db::Worker>();
+}
+
 lua_Integer LuaHost::Impl::Remember(lua_State* L, Resource* resource, int index) {
     const bool callback = !lua_isnoneornil(L, index);
     if (callback) luaL_checktype(L, index, LUA_TFUNCTION);
@@ -289,17 +302,6 @@ int PushResult(lua_State* L, const db::Result& result) {
     return 2;
 }
 
-void OpenDatabase(lua_State* L) {
-    Impl* self = Self(L);
-    if (self->databaseWorker) return;
-    const std::string path = !self->options.database.empty() ? self->options.database : self->options.dataDirectory + "/game.db";
-    db::Options options;
-    options.sandbox = true;
-    std::string error;
-    if (!self->database.Open(path, options, &error)) luaL_error(L, "cannot open the database %s: %s", path.c_str(), error.c_str());
-    self->databaseWorker = std::make_unique<db::Worker>();
-}
-
 // Queries run one after another in the order they were asked.
 void Ask(Impl* self, lua_Integer id, const char* what, std::function<db::Result(db::Database&)> work) {
     self->databaseWorker->Post([self, id, what, work = std::move(work)]() -> db::Worker::Done {
@@ -313,7 +315,7 @@ void Ask(Impl* self, lua_Integer id, const char* what, std::function<db::Result(
 // dbQuery(sql [, parameters] [, callback(ok, rows | error, info)])
 int dbQuery(lua_State* L) {
     Resource* r = CurrentResource(L);
-    OpenDatabase(L);
+    Self(L)->OpenDatabase(L);
     db::Statement statement;
     statement.sql = CheckText(L, 1);
     const bool noParameters = lua_isfunction(L, 2);
@@ -326,23 +328,8 @@ int dbQuery(lua_State* L) {
 // dbBatch({ { sql, parameters }, ... } [, callback]): all of them, or none
 int dbBatch(lua_State* L) {
     Resource* r = CurrentResource(L);
-    OpenDatabase(L);
-    luaL_checktype(L, 1, LUA_TTABLE);
-    const auto count = static_cast<lua_Integer>(lua_rawlen(L, 1));
-    luaL_argcheck(L, count >= 1 && count <= 1000, 1, "1 to 1000 statements");
-    std::vector<db::Statement> statements;
-    for (lua_Integer i = 1; i <= count; i++) {
-        lua_rawgeti(L, 1, i);
-        if (!lua_istable(L, -1)) return luaL_error(L, "dbBatch: statement %d is not { sql, parameters }", static_cast<int>(i));
-        const int item = lua_gettop(L);
-        lua_rawgeti(L, item, 1);
-        db::Statement statement;
-        statement.sql = CheckText(L, -1);
-        lua_rawgeti(L, item, 2);
-        statement.parameters = CheckParameters(L, lua_gettop(L));
-        statements.push_back(std::move(statement));
-        lua_settop(L, item - 1);
-    }
+    Self(L)->OpenDatabase(L);
+    std::vector<db::Statement> statements = scripting::CheckStatements(L, 1, 1, 1000, "dbBatch");
     const lua_Integer id = Self(L)->Remember(L, r, 2);
     Ask(Self(L), id, "dbBatch", [statements](db::Database& database) { return database.Batch(statements); });
     return Bool(L, true);
@@ -351,7 +338,7 @@ int dbBatch(lua_State* L) {
 // dbMigrate({ sql of version 1, sql of version 2, ... } [, callback]): the resource's own tables, each step once
 int dbMigrate(lua_State* L) {
     Resource* r = CurrentResource(L);
-    OpenDatabase(L);
+    Self(L)->OpenDatabase(L);
     luaL_checktype(L, 1, LUA_TTABLE);
     const auto count = static_cast<lua_Integer>(lua_rawlen(L, 1));
     luaL_argcheck(L, count >= 1 && count <= 1000, 1, "1 to 1000 steps");
@@ -378,5 +365,31 @@ const luaL_Reg* LuaHost::Impl::DataApi() {
 #undef MDMP_API
     return functions;
 }
+
+namespace scripting {
+
+std::vector<db::Statement> CheckStatements(lua_State* L, int index, size_t least, size_t most, const char* what) {
+    luaL_checktype(L, index, LUA_TTABLE);
+    index = lua_absindex(L, index);
+    const auto count = static_cast<size_t>(lua_rawlen(L, index));
+    if (count < least || count > most)
+        luaL_error(L, "%s: %d to %d statements", what, static_cast<int>(least), static_cast<int>(most));
+    std::vector<db::Statement> statements;
+    for (size_t i = 1; i <= count; i++) {
+        lua_rawgeti(L, index, static_cast<lua_Integer>(i));
+        if (!lua_istable(L, -1)) luaL_error(L, "%s: statement %d is not { sql, parameters }", what, static_cast<int>(i));
+        const int item = lua_gettop(L);
+        lua_rawgeti(L, item, 1);
+        db::Statement statement;
+        statement.sql = CheckText(L, -1);
+        lua_rawgeti(L, item, 2);
+        statement.parameters = CheckParameters(L, lua_gettop(L));
+        statements.push_back(std::move(statement));
+        lua_settop(L, item - 1);
+    }
+    return statements;
+}
+
+}  // namespace scripting
 
 }  // namespace mdmp

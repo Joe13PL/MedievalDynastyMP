@@ -649,6 +649,47 @@ widzący śmierć w prawdziwej grze, śmierć z pragnienia i powrót martwej pos
 śmierć na wierzchowcu, w wodzie i w trakcie wczytywania, mapy Oxbow i Backwood. Nie ma obrażeń od upadku ani
 jedzenia i wody (ekwipunek: M10).
 
+### M10: przedmioty, transakcje, ekwipunek (2026-11-27)
+
+- **Rdzeń** ([`items.cpp`](../server/core/items.cpp)): stosy z numerami w pojemnikach, tabele `mdmp_*` w bazie
+  skryptów, transakcje razem z instrukcjami SQL skryptu. [Lua](lua.md#przedmioty-i-pojemniki): `defineItem`,
+  `createContainer`, `getContainerItems`, `inventoryTransaction`. Protokół bez zmian: okno używa zdarzeń z okien.
+- **`rp_inventory`** ([opis](gamemode.md#ekwipunek)): okno RmlUi, jedzenie i woda, przekazywanie osobie obok, zestaw
+  startowy raz na postać. Posiłek zapisuje się w tej samej transakcji, która zabiera jedzenie.
+
+**Sprawdzone bez gry** ([`test_items`](../tests/test_items.cpp), [`test_rp`](../tests/test_rp.cpp),
+[`test_ui`](../tests/test_ui.cpp)):
+
+- operacje, limity, błędy; 3000 losowych próśb (wiele błędnych): zawartość zawsze zgadza się z tym, co dodano
+  i zużyto, a odrzucona prośba niczego nie rusza;
+- 40 próśb o jeden stos naraz: dostaje go jedna; 5 chlebów dla 40 chętnych: 5; podarunek „raz” dla 10: 1;
+- **serwer zabijany w trakcie pracy** (6 razy z rzędu na tej samej bazie, 8 transakcji w drodze): suma przedmiotów
+  w pojemnikach zgadza się z księgą zapisywaną w tych samych transakcjach, nic potwierdzonego nie ginie. Gdy
+  celowo zapisałem księgę osobno, po transakcji, test wykrył to w 4 z 5 uruchomień;
+- w `rp`: okno, jedzenie, przekazywanie, podrobione i spóźnione prośby, złe liczby, za dużo do niesienia, oboje
+  dają sobie rzeczy naraz, śmierć, restart zasobu i serwera, posiłek przerwany przed zapisem potrzeb.
+
+**W grze** (jeden komputer, drugim graczem był bot; przed każdym uruchomieniem kopia zapisów, po zamknięciu
+wszystkie 11 plików bez zmian):
+
+| Próba | Wynik |
+|---|---|
+| `I` po wejściu do świata | okno z zestawem startowym (3,1 z 30,0 kg, 4 z 20 miejsc) |
+| zaznaczenie chleba, „Użyj” | chleb 3 → 2, sytość 88 → 100, komunikat; **znalezione:** komunikat przesuwał przyciski o 20 px (poprawione, przy drugim uruchomieniu przycisk stał w miejscu) |
+| bot wchodzi do świata, gdy okno jest otwarte | przycisk „Daj: ...” pojawił się w ciągu sekundy; po odejściu kilku metrów znów „Nikogo nie ma w pobliżu” |
+| 5 monet dla bota | 20 → 15 u postaci, 20 → 25 u bota, wiadomości na czatach obu; w bazie razem nadal 60 |
+| `Esc` | okno się zamknęło, menu gry się nie otworzyło |
+| wypicie wody i od razu zabicie serwera, restart serwera i gry | ekwipunek taki sam (woda 2, monety 15), potrzeby zapisane, zestaw startowy nie przyszedł drugi raz |
+
+**Po próbach w grze** (sprawdzone testami i w podglądzie okien, już nie w grze): numery stosów liczy tabela platformy
+zamiast `AUTOINCREMENT` SQLite, bo ochrona jego tabeli psuła skryptom usuwanie własnych; wiersze listy w oknie
+dostały element w środku, bo przy skracaniu listy RmlUi czasem zapisywał ostrzeżenie (test okien powtórzony 60 razy
+bez błędu). Starsza luka piaskownicy SQL: skrypt może nadać **własnej** tabeli nazwę zaczynającą się od `mdmp_`
+(SQLite nie mówi o nowej nazwie); tabel platformy to nie dotyczy.
+
+**Niesprawdzone:** dwie prawdziwe gry przekazujące sobie rzeczy, sieć z opóźnieniami (jest w testach ruchu, nie
+przedmiotów), mapy Oxbow i Backwood, duża liczba przedmiotów i graczy. Rzeczy nie leżą w świecie (M11).
+
 ## Etap 1. Tryb multiplayer w grze (po 0.1 i 0.2)
 
 Wyłączamy:

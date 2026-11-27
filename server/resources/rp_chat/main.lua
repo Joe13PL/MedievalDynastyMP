@@ -68,6 +68,12 @@ local function handle(player, text)
     end
 end
 
+-- a line from another part of the gamemode (rp_inventory), for those who take part
+function notice(player, text)
+    local shown = clean(text)
+    if shown and names[player] then push(player, "system", shown) end
+end
+
 local function open(player)
     if names[player] then showUI(player, INPUT) end   -- modal: what is typed goes into it
 end

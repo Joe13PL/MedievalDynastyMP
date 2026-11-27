@@ -2,8 +2,8 @@
 
 Przykład całego trybu gry, domyślny w `server.cfg` (`gamemode rp`). Wszystkie jego zasady są w Lua
 ([`server/resources/`](../server/resources)); serwer w C++ o nich nie wie. Teraz jest logowanie, postacie,
-powrót w to samo miejsce, HUD, czat, potrzeby i śmierć. Ekwipunek (także jedzenie i woda), praca, pieniądze
-i administracja to kolejne etapy ([plan](roadmap.md)).
+powrót w to samo miejsce, HUD, czat, potrzeby i śmierć, ekwipunek z jedzeniem i przekazywaniem rzeczy. Świat
+z przedmiotami, praca, bank, sklepy i administracja to kolejne etapy ([plan](roadmap.md)).
 
 **Wymaga kont** (`accounts` w `server.cfg` nie może być `off`). Postacie są w bazie skryptów (`data/game.db`),
 konta w osobnej bazie serwera (`data/core.db`). Obie warto kopiować.
@@ -40,8 +40,25 @@ miejsce startu mapy ze zdrowiem 100 i sytością oraz nawodnieniem co najmniej 5
 z serwera, po powrocie dalej nie żyje.
 
 Martwa postać nie mówi i nie wykonuje `/me`, `/do`, `/k`, `/sz`; poza postacią (`/b`, `/o`) można pisać.
-**Jedzenia i wody jeszcze nie ma** (przyjdą z ekwipunkiem), więc na razie potrzeby wracają tylko przy odrodzeniu.
-Czasy zmienia `setting rp_needs.hungerMinutes 240` itd.; 0 wyłącza.
+Sytość i nawodnienie wracają z jedzeniem i wodą z [ekwipunku](#ekwipunek). Na razie jedzenie i wodę dostaje się
+tylko w zestawie startowym (i od innych graczy); studnie, sklepy i prace to M11–M12. Czasy zmienia `setting rp_needs.hungerMinutes 240` itd.; 0 wyłącza.
+
+## Ekwipunek
+
+`I` otwiera okno z tym, co postać niesie, jego wagą i liczbą miejsc (domyślnie 20 miejsc i 30 kg); **Esc** zamyka.
+Po zaznaczeniu rzeczy:
+
+- **Użyj** (jedzenie i woda): znika jedna sztuka, a rosną sytość lub nawodnienie. Chleb +25 sytości, jabłko +8
+  i +7 nawodnienia, porcja wody +35 nawodnienia.
+- **Daj:** komuś, kto stoi w odległości do 3 m, wybraną liczbę sztuk. Oboje dostają wiadomość na czacie. Odbiorca
+  musi mieć miejsce i udźwignąć rzeczy.
+
+Każda nowa postać dostaje raz zestaw startowy: 3 chleby, 2 jabłka, 3 porcje wody i 20 monet. Rzeczy zostają przy
+postaci po śmierci i po restarcie serwera. Martwa postać nic z nimi nie robi i nic nie dostaje. Rzeczy nie można
+jeszcze wyrzucić na ziemię (przyjdzie z obiektami świata, M11).
+
+O wszystkim decyduje serwer ([przedmioty](lua.md#przedmioty-i-pojemniki)): okno tylko prosi. Posiłek zapisuje się
+w tej samej transakcji, która zabiera jedzenie, więc zabicie serwera w złej chwili nie zje chleba bez sytości.
 
 ## Czat
 
@@ -76,6 +93,7 @@ od `/`, do [`executeCommand`](lua.md#wejście-do-świata-i-zasady-klienta), wię
 | `rp_characters` | postacie, wejście do świata, zapis pozycji | `maxCharacters` (1–3), `saveSeconds` (5–600), `startValley`, `startOxbow`, `startBackwood` |
 | `rp_ui` | HUD | `title` |
 | `rp_needs` | zdrowie, sytość, nawodnienie, śmierć i odrodzenie | `hungerMinutes`, `thirstMinutes`, `starveMinutes`, `regenMinutes`, `respawnSeconds`, `saveSeconds` |
+| `rp_inventory` | ekwipunek: jedzenie, woda, przekazywanie | `slots`, `capacity` (kg), `giveRange` (cm), `starterKit` (`przedmiot:ile ...`) |
 | `rp_chat` | czat i komendy | `sayRange`, `shoutRange`, `whisperRange`, `actionRange`, `floodMessages` |
 
 Ustawienia zmienia się w `server.cfg` (`setting rp_policy.features sprint hud`) albo w konsoli (`set`). Zmiana
@@ -84,6 +102,10 @@ Ustawienia zmienia się w `server.cfg` (`setting rp_policy.features sprint hud`)
 **Dla innych zasobów:** `exports.rp_characters:getCharacterName(gracz)` zwraca nazwisko postaci w świecie albo `false`
 (`getCharacterId` jej numer w bazie, a `respawn(gracz)` przenosi ją na start mapy);
 zdarzenie `rp:characterEntered` (`source` to gracz, argument to nazwisko) mówi, że postać weszła do świata.
+`exports.rp_chat:notice(gracz, tekst)` dopisuje linię na jego czacie. Ekwipunek postaci to pojemnik
+`rp:character:<numer z getCharacterId>`: inne zasoby dają i zabierają rzeczy przez `inventoryTransaction`.
+`exports.rp_needs:mealStatement(gracz, { hunger, thirst })` daje instrukcję do tej transakcji, a po niej
+`exports.rp_needs:ate(gracz, numer, posiłek)` nakarmi postać.
 
 **Restart części w trakcie gry:** `restart rp_chat` (albo `rp_ui`, `rp_characters`) odtwarza okna i klawisze graczom,
 którzy są w świecie; postać zostaje ta sama (przy `rp_characters`: ostatnio grana). Czat zaczyna się od nowa.

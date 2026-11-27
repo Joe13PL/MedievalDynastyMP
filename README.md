@@ -10,7 +10,7 @@ Wbudowany co-op gry **nie jest używany**.
   co i kiedy pokazać, i jakie dane dostaje dokument.
 - Transport: ENet, zawsze szyfrowany (DTLS 1.2, [opis](docs/security.md)).
 
-## Stan (2026-11-26)
+## Stan (2026-11-27)
 
 | Element | Stan |
 |---|---|
@@ -39,10 +39,11 @@ Wbudowany co-op gry **nie jest używany**.
 | Świat gry w multiplayerze | bez zapisu, zadań, samouczków i cheatów; reszta (ekwipunek, mapa, dziennik, interakcja, pauza, NPC, zwierzęta) wyłączona, dopóki serwer jej nie włączy; część blokad sprawdzona tylko przez wywołanie z kodu lub po skutku ([tabela](docs/roadmap.md#s2-blokady-świata-gry-2026-11-26)) |
 | Okna serwera **w grze** | rysują się przy 60 klatkach, mysz i klawiatura (także polskie znaki i wklejanie), F10 chowa okna; sprawdzone na jednym komputerze, z generowaniem klatek XeFG włączonym i wyłączonym, po zmianie rozdzielczości i przez 30 minut ([opis](docs/ui.md#w-grze)) |
 | Klawisze ze skryptów, blokada sterowania przy oknie | `bindKey` w Lua, Enter w formularzach, ruch i kamera trzymane przy oknie modalnym; sprawdzone w grze na jednym komputerze, **pad niesprawdzony** ([tabela M6](docs/roadmap.md#m6-okna-w-grze-klawisze-i-błędy-2026-11-26)) |
-| Gamemode Roleplay (`rp`) | logowanie i rejestracja, postacie, powrót w zapisane miejsce także po restarcie serwera, HUD, czat z komendami RP; w testach i w grze na jednym komputerze ([opis](docs/gamemode.md), [tabela M7](docs/roadmap.md#m7-roleplay-część-1-2026-11-27)). Bez potrzeb, ekwipunku i pracy (kolejne etapy) |
+| Gamemode Roleplay (`rp`) | logowanie i rejestracja, postacie, powrót w zapisane miejsce także po restarcie serwera, HUD, czat z komendami RP; w testach i w grze na jednym komputerze ([opis](docs/gamemode.md), [tabela M7](docs/roadmap.md#m7-roleplay-część-1-2026-11-27)). Bez pracy, banku i sklepów (kolejne etapy) |
 | Ruch kontrolowany przez serwer | zbyt szybka postać jest cofana, limity i reakcja w Lua; w testach (także z opóźnieniami i stratami) i w grze: zwykły ruch bez korekt, speedhack i teleport cofane ([tabela M8](docs/roadmap.md#m8-ruch-kontrolowany-przez-serwer-2026-11-27)). Bez znajomości ścian; Cheat Engine i prawdziwy lag **niesprawdzone** |
-| Zdrowie, głód, pragnienie, śmierć | po stronie serwera, w `rp` z paskami, oknem śmierci i odrodzeniem; w testach i w grze, także przy zmianie pamięci gry ([tabela M9](docs/roadmap.md#m9-potrzeby-śmierć-odrodzenie-2026-11-27)). Jedzenia i wody jeszcze nie ma |
-| Synchronizacja animacji, walki, ekwipunku, świata | brak |
+| Zdrowie, głód, pragnienie, śmierć | po stronie serwera, w `rp` z paskami, oknem śmierci i odrodzeniem; w testach i w grze, także przy zmianie pamięci gry ([tabela M9](docs/roadmap.md#m9-potrzeby-śmierć-odrodzenie-2026-11-27)) |
+| Przedmioty i ekwipunek | stosy w pojemnikach po stronie serwera, transakcje (wszystko albo nic, razem z SQL skryptu); w `rp` okno `I`, jedzenie, woda, przekazywanie; w testach także przy zabijaniu serwera, w grze z botem jako drugim graczem ([tabela M10](docs/roadmap.md#m10-przedmioty-transakcje-ekwipunek-2026-11-27)) |
+| Synchronizacja animacji, walki, świata, rzeczy w rękach | brak |
 
 Nie sprawdzono: serwera pod Linuksem, połączeń przez internet i większej liczby graczy (obciążenia).
 

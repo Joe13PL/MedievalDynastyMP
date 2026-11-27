@@ -22,6 +22,7 @@
 #include "../../third_party/lua/lua.h"
 #include "../../third_party/lua/lualib.h"
 
+#include "../core/items.h"
 #include "../db/database.h"
 #include "../db/worker.h"
 #include "lua_host.h"
@@ -39,6 +40,7 @@ constexpr size_t kMaxHandlers = 10000;     // per resource
 constexpr size_t kMaxTimers = 10000;       // per resource
 constexpr size_t kMaxJson = 4 * 1024 * 1024;
 constexpr size_t kMaxCalls = 1000;  // questions of one resource still waiting for their answer
+constexpr size_t kMaxItemTypes = 4096;
 
 struct Resource {
     std::string name;
@@ -123,6 +125,9 @@ LuaHost::Impl* Self(lua_State* L);
 Resource* CurrentResource(lua_State* L);  // raises without one
 std::string CheckText(lua_State* L, int index);
 const Player* CheckPlayer(lua_State* L, int index);  // null = that player has left; raises for anything else
+// ---- data_api.cpp ----
+// { { sql, parameters }, ... } with `least` to `most` statements
+std::vector<db::Statement> CheckStatements(lua_State* L, int index, size_t least, size_t most, const char* what);
 }  // namespace scripting
 
 struct LuaHost::Impl {
@@ -215,8 +220,20 @@ struct LuaHost::Impl {
     // ---- api.cpp ----
     static const luaL_Reg* Api();
 
+    // ---- items_api.cpp: items (server/core/items.h) ----
+    struct OwnedType {
+        Resource* resource;
+        core::ItemType type;
+    };
+    std::map<std::string, OwnedType> itemTypes;           // what resources have defined
+    std::shared_ptr<const core::ItemTypes> itemSnapshot;  // what the database's thread works with; made anew after a change
+    std::shared_ptr<const core::ItemTypes> ItemTypesNow();
+    void DropItemTypes(Resource* r);
+    static const luaL_Reg* ItemsApi();
+
     // ---- data_api.cpp: accounts and the database ----
     static const luaL_Reg* DataApi();
+    void OpenDatabase(lua_State* L);  // the scripts' database and its thread, at the first use
     // Remembers who asked; `index` is the callback or nil. Raises when the resource has too many questions waiting.
     lua_Integer Remember(lua_State* L, Resource* resource, int index);
     // The answer: pushes ok and what `push` adds (it returns how many values) to the callback, if its resource still runs.

@@ -1,7 +1,8 @@
 -- The characters' needs. Hunger and thirst fall while a character is in the world; with one of them empty it loses
 -- health, with both over a half it gains it back. At no health it dies, lies where it was, and may come back after a
 -- while at the map's start, half fed. The numbers are the server's (setPlayerStat) and are saved with the character.
--- Food and drink come with the inventory (a later stage).
+-- Food and drink are rp_inventory's: what a meal gives is written in the same transaction that takes the food, so a
+-- meal is never half had, also when the server is killed.
 local NEEDS, DEATH = "ui/needs.rml", "ui/death.rml"
 local NAMES = { "health", "hunger", "thirst" }
 
@@ -12,6 +13,9 @@ dbMigrate({
         character INTEGER PRIMARY KEY,
         health REAL NOT NULL, hunger REAL NOT NULL, thirst REAL NOT NULL,
         dead INTEGER NOT NULL DEFAULT 0)]],
+    -- what meals give that the saved numbers do not hold yet
+    [[ALTER TABLE rp_needs ADD COLUMN ate_hunger REAL NOT NULL DEFAULT 0;
+    ALTER TABLE rp_needs ADD COLUMN ate_thirst REAL NOT NULL DEFAULT 0]],
 })
 
 local function value(player, name)
@@ -71,7 +75,12 @@ local function start(player, id)
     if not id or (playing[player] and playing[player].id == id) then return end
     local character = { id = id }
     playing[player] = character
-    dbQuery("SELECT health, hunger, thirst, dead FROM rp_needs WHERE character = ?", { id }, function(ok, rows)
+    -- first what was eaten and not saved (the server stopped in between), then what the character has
+    dbBatch({
+        { "UPDATE rp_needs SET hunger = MIN(100, hunger + ate_hunger), thirst = MIN(100, thirst + ate_thirst), " ..
+            "ate_hunger = 0, ate_thirst = 0 WHERE character = ?", { id } },
+        { "SELECT health, hunger, thirst, dead FROM rp_needs WHERE character = ?", { id } },
+    }, function(ok, rows)
         if not ok then return print("cannot read the needs: " .. rows) end
         if playing[player] ~= character or not isElement(player) then return end
         local row = rows[1] or { health = 100, hunger = 100, thirst = 100, dead = 0 }
@@ -85,6 +94,34 @@ local function start(player, id)
             killPlayer(player, "")               -- left the server while dead: still dead
         end
     end)
+end
+
+-- ---- meals (for rp_inventory) ----
+-- The statement that writes down what a meal gives, for the transaction that takes the food: { sql, parameters }, or
+-- false while this character's needs are not there. meal = { hunger = ..., thirst = ... }
+function mealStatement(player, meal)
+    local character = playing[player]
+    if not character or not character.loaded then return false end
+    return { "INSERT INTO rp_needs(character, health, hunger, thirst, dead, ate_hunger, ate_thirst) " ..
+        "VALUES(?, ?, ?, ?, 0, ?, ?) ON CONFLICT(character) DO UPDATE SET " ..
+        "ate_hunger = ate_hunger + excluded.ate_hunger, ate_thirst = ate_thirst + excluded.ate_thirst",
+        { character.id, value(player, "health"), value(player, "hunger"), value(player, "thirst"),
+            meal.hunger or 0, meal.thirst or 0 } }
+end
+
+-- The meal's transaction is done: the character has it now, and the saved numbers will hold it. When the character is
+-- gone, what was written down waits for its next visit.
+function ate(player, id, meal)
+    local character = playing[player]
+    if not character or character.id ~= id or not character.loaded or not isElement(player) then return false end
+    setPlayerStat(player, "hunger", value(player, "hunger") + (meal.hunger or 0))
+    setPlayerStat(player, "thirst", value(player, "thirst") + (meal.thirst or 0))
+    refresh(player, character)
+    dbQuery("UPDATE rp_needs SET health = ?, hunger = ?, thirst = ?, dead = ?, ate_hunger = ate_hunger - ?, " ..
+        "ate_thirst = ate_thirst - ? WHERE character = ?",
+        { value(player, "health"), value(player, "hunger"), value(player, "thirst"), isPlayerDead(player) and 1 or 0,
+            meal.hunger or 0, meal.thirst or 0, id })
+    return true
 end
 
 addEventHandler("rp:characterEntered", function() start(source, exports.rp_characters:getCharacterId(source)) end)

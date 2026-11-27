@@ -7,6 +7,7 @@
 #pragma once
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -81,14 +82,25 @@ public:
     Result Batch(const std::vector<Statement>& statements);
     // Brings `owner`'s tables up to date: steps[i] is version i+1 and runs once, ever. A step may hold several
     // statements. Each step and the note that it ran are one transaction.
-    Result Migrate(const std::string& owner, const std::vector<std::string>& steps);
+    Result Migrate(const std::string& owner, const std::vector<std::string>& steps) { return Migrate(owner, steps, false); }
+
+    // ---- the platform's own tables (names starting with "mdmp_"), which a sandbox keeps from scripts ----
+    Result Platform(const Statement& statement);  // exactly one statement of the platform's own
+    Result MigratePlatform(const std::string& owner, const std::vector<std::string>& steps) { return Migrate(owner, steps, true); }
+    // work() inside one transaction, which commits when it returns true and is undone otherwise (also when it throws).
+    // Inside, Platform runs the platform's statements and Run a script's, in the sandbox. A statement that fails may
+    // end the transaction (ON CONFLICT ROLLBACK): after one, work() must return false and run nothing more. The result
+    // says whether it was committed.
+    Result Transaction(const std::function<bool()>& work);
 
     // For the authorizer.
     bool Sandboxed() const { return options_.sandbox && !own_; }
 
 private:
+    Result Migrate(const std::string& owner, const std::vector<std::string>& steps, bool platform);
     Result Execute(const std::string& sql, const std::vector<Value>& parameters, const char** rest);
     bool Own(const char* sql, std::string* error);  // the platform's own statement, outside the sandbox
+    void Rollback();
     void Arm();
 
     sqlite3* db_ = nullptr;

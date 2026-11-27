@@ -393,6 +393,7 @@ void LuaHost::Impl::PushEnvironment(lua_State* L, Resource& r) {
     lua_pushvalue(L, env);
     luaL_setfuncs(L, Api(), 0);
     luaL_setfuncs(L, DataApi(), 0);
+    luaL_setfuncs(L, ItemsApi(), 0);
     lua_pop(L, 1);
     lua_pushvalue(L, env);
     lua_setfield(L, env, "_G");

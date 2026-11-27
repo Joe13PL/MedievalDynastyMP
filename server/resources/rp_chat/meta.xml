@@ -7,6 +7,7 @@
     <setting name="whisperRange" value="300" />
     <setting name="actionRange" value="2000" />   <!-- /me and /do -->
     <setting name="floodMessages" value="5" />    <!-- messages in 5 seconds; 0 = no limit -->
+    <export function="notice" />
     <script src="main.lua" />
     <file src="ui/chat.rml" />
     <file src="ui/input.rml" />

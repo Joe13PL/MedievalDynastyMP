@@ -8,6 +8,8 @@
     <setting name="regenMinutes" value="20" />     <!-- from nothing to full health while both needs are over a half -->
     <setting name="respawnSeconds" value="10" />   <!-- how long a dead character lies before it may come back -->
     <setting name="saveSeconds" value="30" />
+    <export function="mealStatement" />
+    <export function="ate" />
     <script src="main.lua" />
     <file src="ui/needs.rml" />
     <file src="ui/death.rml" />

@@ -4,8 +4,10 @@
 // --key presses that key once (down and up) when the server asks to hear about it (Lua's bindKey), e.g. --key f2.
 // --cheat speed (walks straight on at 2000 cm/s) or --cheat teleport (jumps 30 m every 3 s) tests the movement check;
 // the bot goes back where a correction puts it, unless --obey 0.
-// --auth login:ACCOUNT:PASSWORD (or register:...) answers the first window of the "login" resource. For test accounts only:
-// a password on a command line can be seen by others on this computer.
+// --auth login:ACCOUNT:PASSWORD (or register:...) answers the first window of the "login" resource or of the rp gamemode.
+// For test accounts only: a password on a command line can be seen by others on this computer.
+// --character "First Last" plays in the rp gamemode: it takes the account's first character, making this one if there is
+// none. --stand 1 stays where it entered the world instead of walking.
 // --watch 1 prints once a second where the server says the others are (needs a view_distance that reaches them from the origin).
 // --follow 1 walks a circle (--radius cm, default 250) around the first other player it sees, to be seen in the game
 // (the server needs movement_check off: it jumps there).
@@ -21,7 +23,8 @@
 
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
-    std::string server = "127.0.0.1:7777", name = "Bot", press, key, auth, cheat;
+    std::string server = "127.0.0.1:7777", name = "Bot", press, key, auth, cheat, character;
+    bool stand = false, made = false, picked = false;
     std::filesystem::path cache = mdmp::ClientDirectory() / "bot-cache";
     int seconds = 10;
     bool watch = false, follow = false, gaits = false, obey = true;
@@ -42,6 +45,8 @@ int main(int argc, char** argv) {
         else if (a == "--cheat") cheat = v;
         else if (a == "--obey") obey = v != "0";
         else if (a == "--auth") auth = v;
+        else if (a == "--character") character = v;
+        else if (a == "--stand") stand = v == "1";
         else if (a == "--seconds") seconds = std::atoi(v.c_str());
         else if (a == "--cache") cache = v;
         else if (a == "--watch") watch = v == "1";
@@ -111,7 +116,18 @@ int main(int argc, char** argv) {
             case Type::UiShow:
                 std::printf("UI show %s data=%s\n", e.doc.c_str(), e.data.c_str());
                 if (!press.empty()) client.UiEvent(e.doc, press, {{"message", "hej z bota"}});
-                if (!auth.empty() && e.doc.rfind("login:", 0) == 0) {
+                if (!character.empty() && !picked && e.doc == "rp_characters:ui/characters.rml") {
+                    const size_t space = character.find(' ');
+                    if (e.data.find("\"name1\":\"\"") == std::string::npos) {
+                        client.UiEvent(e.doc, "pick1");
+                        picked = true;
+                    } else if (!made && space != std::string::npos) {
+                        client.UiEvent(e.doc, "create",
+                                       {{"firstname", character.substr(0, space)}, {"lastname", character.substr(space + 1)}});
+                        made = true;  // the list comes again with it
+                    }
+                }
+                if (!auth.empty() && (e.doc.rfind("login:", 0) == 0 || e.doc.rfind("rp_auth:", 0) == 0)) {
                     const size_t first = auth.find(':'), second = auth.find(':', first + 1);
                     if (second != std::string::npos)
                         client.UiEvent(e.doc, auth.substr(0, first),
@@ -200,6 +216,11 @@ int main(int argc, char** argv) {
                 s.y = entry.y;
                 s.z = entry.z;
                 s.vx = cheat == "speed" ? 2000.0f : 0.0f;
+            } else if (stand) {
+                s.x = entry.x;
+                s.y = entry.y;
+                s.z = entry.z;
+                s.yaw = entry.yaw;
             } else if (!follow) {
                 s.x = entry.x + 500.0f * std::cos(t);
                 s.y = entry.y + 500.0f * std::sin(t);
