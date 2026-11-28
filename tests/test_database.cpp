@@ -101,7 +101,8 @@ void TestSandbox() {
           "DELETE FROM rp_ground WHERE id = ?", "REPLACE INTO rp_clock(id, minute) VALUES(1, ?)",
           "CREATE UNIQUE INDEX i ON t(a)", "CREATE OR REPLACE VIEW v AS SELECT 1", "CREATE TABLE t(a VARCHAR(10) PRIMARY KEY)",
           "ALTER TABLE rp_characters ADD COLUMN look TEXT", "DROP TABLE IF EXISTS old", "SELECT mysql, sys, sleep FROM t",
-          "SELECT 1 /*! , sleep(1) */"})
+          "SELECT 1 /*! , sleep(1) */", "SELECT 1, 1.5, .5, 1., 1e5, 1.5E-3, 2e+10, 0x1F, x'0A', a1e, t2.b3 FROM t2",
+          "SELECT 1-- 2", "SELECT 1/**/e", "SELECT .5, 1 + .5, a FROM t WHERE a > .5"})
         CHECK(dialect::Forbidden(fine).empty());
     for (const char* bad : {
              // the platform's tables, however the name is written
@@ -132,6 +133,12 @@ void TestSandbox() {
              "SELECT MASTER_POS_WAIT('a', 1)",
              // the server's variables
              "SELECT @@datadir", "SELECT @a := 1",
+             // a number that runs into letters: MariaDB would read a name there, and then "-- " as a comment
+             "SELECT 2 AS 1e-- '\n, (SELECT 1 FROM mdmp_items) -- '", "SELECT 2 AS 1e- - 'x'", "SELECT 1e", "SELECT 1e+",
+             "SELECT 1abc", "SELECT .5e- 1", "SELECT 0x", "SELECT 0xZ", "SELECT 1..2", "SELECT 1.2.3", "SELECT 5$",
+             "SELECT 1\xC5\xBC",
+             // a point right of a name belongs to the name, also before digits
+             "SELECT * FROM mysql.5e0", "SELECT * FROM `sys`.1", "SELECT * FROM mysql .5",
              // more than one statement
              "SELECT 1; DROP TABLE t", "SELECT 'x'; SET GLOBAL a = 1"}) {
         CHECK(!dialect::Forbidden(bad).empty());
@@ -311,6 +318,15 @@ void TestServer() {
     CHECK(Fails(database.Run({"SET SESSION sql_mode = ''", {}}), "not authorized"));
     CHECK(database.Run({"SELECT 1 /*! , SLEEP(5) */", {}}).rows.size() == 1);
     CHECK(database.Run({"SELECT 1 /*! , SLEEP(5) */", {}}).columns.size() == 1);
+    // To MariaDB "1e" is a name, not the start of a number, so what looked like "1e-" and "-" was "1e" and a comment:
+    // the rest of a string behind it then ran as SQL, past the sandbox (found by fuzz_sql).
+    {
+        const Result escaped = database.Run({"SELECT 2 AS 1e-- '\n, (SELECT COUNT(*) FROM mdmp_migrations) -- '", {}});
+        CHECK(!escaped.ok);
+        if (escaped.ok)
+            std::printf("  ESCAPED: %zu columns, the platform's table gave %lld\n", escaped.columns.size(),
+                        static_cast<long long>(escaped.rows.empty() || escaped.rows[0].size() < 2 ? -1 : escaped.rows[0][1].integer));
+    }
 
     // ---- limits ----
     {

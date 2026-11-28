@@ -25,11 +25,41 @@ std::string Small(std::string text) {
 }
 
 bool Digit(char c) { return c >= '0' && c <= '9'; }
+bool HexDigit(char c) { return Digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
 bool WordStart(char c) {
     const auto u = static_cast<unsigned char>(c);
     return (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') || u == '_' || u >= 0x80;
 }
 bool WordPart(char c) { return WordStart(c) || Digit(c) || c == '$'; }
+
+// Where the number that starts at `i` ends: digits with perhaps a point and an exponent that has digits, or 0x and hex
+// digits. To MariaDB a word may start with digits ("1e", "2abc"), so a number with a letter right behind it would be read
+// there as something else, and what follows it too ("1e-- " would be a name and a comment). npos for such a one.
+size_t NumberEnd(const std::string& sql, size_t i) {
+    const size_t n = sql.size();
+    size_t at = i;
+    auto digits = [&](bool (*one)(char)) {
+        const size_t from = at;
+        while (at < n && one(sql[at])) at++;
+        return at > from;
+    };
+    if (sql[at] == '0' && at + 1 < n && sql[at + 1] == 'x') {
+        at += 2;
+        if (!digits(HexDigit)) return std::string::npos;
+    } else {
+        digits(Digit);
+        if (at < n && sql[at] == '.') {
+            at++;
+            digits(Digit);
+        }
+        if (at < n && (sql[at] == 'e' || sql[at] == 'E')) {
+            at++;
+            if (at < n && (sql[at] == '+' || sql[at] == '-')) at++;
+            if (!digits(Digit)) return std::string::npos;
+        }
+    }
+    return at < n && (WordPart(sql[at]) || sql[at] == '.') ? std::string::npos : at;
+}
 
 // The tokens as SQLite reads them. What the two servers could read differently is refused, not guessed.
 bool Read(const std::string& sql, std::vector<Token>* tokens, std::string* error) {
@@ -75,11 +105,11 @@ bool Read(const std::string& sql, std::vector<Token>* tokens, std::string* error
             }
             add(c == '\'' ? Kind::String : Kind::Name, i, at + 1, c == '\'' ? std::string() : Small(inside));
             i = at + 1;
-        } else if (Digit(c) || (c == '.' && i + 1 < n && Digit(sql[i + 1]))) {
-            size_t at = i + 1;
-            while (at < n && (WordPart(sql[at]) || sql[at] == '.' ||
-                              ((sql[at] == '+' || sql[at] == '-') && (sql[at - 1] == 'e' || sql[at - 1] == 'E'))))
-                at++;
+        } else if (Digit(c) || (c == '.' && i + 1 < n && Digit(sql[i + 1]) &&
+                                // right of a name the point belongs to it: MariaDB reads "mysql.5e0" as a table of mysql
+                                (tokens->empty() || (tokens->back().kind != Kind::Word && tokens->back().kind != Kind::Name)))) {
+            const size_t at = NumberEnd(sql, i);
+            if (at == std::string::npos) return fail("a number runs into letters: put a space between them");
             add(Kind::Number, i, at);
             i = at;
         } else if (WordStart(c)) {

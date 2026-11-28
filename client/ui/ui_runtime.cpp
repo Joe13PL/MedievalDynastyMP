@@ -153,6 +153,7 @@ public:
     Rml::FileHandle Open(const Rml::String& path) override {
         auto file = std::make_unique<Opened>();
         if (!read || !assets::IsPath(path) || !assets::IsAllowedType(path) || !read(path, &file->bytes)) return 0;
+        if (path.ends_with(".rml") || path.ends_with(".rcss")) file->bytes = ValidUtf8(file->bytes);
         return reinterpret_cast<Rml::FileHandle>(file.release());
     }
     void Close(Rml::FileHandle handle) override { delete reinterpret_cast<Opened*>(handle); }

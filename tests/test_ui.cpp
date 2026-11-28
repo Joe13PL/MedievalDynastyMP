@@ -36,6 +36,24 @@ int g_checks = 0, g_failures = 0;
         }                                                                \
     } while (0)
 
+// bytes that are not UTF-8 never reach RmlUi (client/ui/json.h)
+void TestValidUtf8() {
+    using mdmp::ui::ValidUtf8;
+    const std::string bad = "\xEF\xBF\xBD";
+    const std::string good = "abc Za\xC5\xBC\xC3\xB3\xC5\x82\xC4\x87 \xE2\x82\xAC \xF0\x9F\x99\x82";
+    CHECK(ValidUtf8(good) == good);
+    CHECK(ValidUtf8("\x80\x80") == bad + bad);                    // only continuation bytes
+    CHECK(ValidUtf8("a\xC5") == "a" + bad);                        // cut short
+    CHECK(ValidUtf8("\xC0\xAF") == bad + bad);                    // written longer than needed
+    CHECK(ValidUtf8("\xED\xA0\x80") == bad + bad + bad);         // half of a surrogate pair
+    CHECK(ValidUtf8("\xF4\x90\x80\x80") == bad + bad + bad + bad);  // past U+10FFFF
+    CHECK(ValidUtf8("\xFF") == bad);
+    mdmp::ui::Json value;
+    std::string error;
+    CHECK(mdmp::ui::ParseJson("{\"k\x80\":\"v\x80\x80\"}", &value, &error) && value.keys[0] == "k" + bad &&
+          value.items[0].text == "v" + bad + bad);
+}
+
 class NoPicture final : public Rml::RenderInterface {
 public:
     Rml::CompiledGeometryHandle CompileGeometry(Rml::Span<const Rml::Vertex>, Rml::Span<const int>) override { return 1; }
@@ -999,6 +1017,7 @@ void TestPictures() {
 }  // namespace
 
 int main() {
+    TestValidUtf8();
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     const std::pair<const char*, void (*)()> tests[] = {
         {"json", TestJson},       {"welcome", TestWelcome}, {"login", TestLogin},     {"data", TestData},

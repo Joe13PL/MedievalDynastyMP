@@ -249,9 +249,15 @@ function DO.bring(actor, target)
     return true, "Przeniesiono do ciebie: " .. label(target) .. "."
 end
 
+-- a coordinate the server takes, or nil: also for numbers as large as "1e999"
+local function coordinate(typed)
+    local value = tonumber(typed)
+    if value and value >= -1e8 and value <= 1e8 then return value end
+end
+
 function DO.place(actor, x, y, z)
     if not may(actor, "admin.tp") then return false, NO end
-    x, y, z = tonumber(x), tonumber(y), tonumber(z)
+    x, y, z = coordinate(x), coordinate(y), coordinate(z)
     if not x or not y or not z then return false, "Użycie: /tp numer albo /tp x y z" end
     if not inWorld(actor) then return false, "Teleport tylko dla żywej postaci w świecie." end
     moveTo(actor, x, y, z, getPlayerRotation(actor), getPlayerDimension(actor))

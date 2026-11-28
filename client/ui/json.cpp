@@ -22,6 +22,31 @@ void Json::Set(const std::string& key, Json value) {
     items.push_back(std::move(value));
 }
 
+std::string ValidUtf8(std::string_view text) {
+    std::string out;
+    out.reserve(text.size());
+    for (size_t i = 0; i < text.size();) {
+        const auto first = static_cast<unsigned char>(text[i]);
+        size_t length = first < 0x80 ? 1 : first >= 0xC2 && first <= 0xDF ? 2 : (first & 0xF0) == 0xE0 ? 3
+                        : first >= 0xF0 && first <= 0xF4 ? 4 : 0;
+        bool good = length != 0 && length <= text.size() - i;
+        for (size_t k = 1; good && k < length; k++) good = (static_cast<unsigned char>(text[i + k]) & 0xC0) == 0x80;
+        if (good && length > 2) {  // not written longer than needed, no half of a surrogate pair, not past U+10FFFF
+            const auto second = static_cast<unsigned char>(text[i + 1]);
+            good = !(first == 0xE0 && second < 0xA0) && !(first == 0xED && second > 0x9F) && !(first == 0xF0 && second < 0x90) &&
+                   !(first == 0xF4 && second > 0x8F);
+        }
+        if (good) {
+            out.append(text.substr(i, length));
+            i += length;
+        } else {
+            out += "\xEF\xBF\xBD";
+            i++;
+        }
+    }
+    return out;
+}
+
 namespace {
 struct Parser {
     const char* at;
@@ -103,6 +128,7 @@ struct Parser {
         }
         if (at >= end) return Fail("a string without an end");
         at++;
+        out = ValidUtf8(out);
         return true;
     }
     bool Number(Json& out) {

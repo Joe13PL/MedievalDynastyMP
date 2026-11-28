@@ -29,4 +29,9 @@ constexpr size_t kMaxJsonValues = 100000;
 
 bool ParseJson(std::string_view text, Json* out, std::string* error);
 
+// The text with every byte that is not part of a well formed UTF-8 character replaced by U+FFFD. RmlUi trusts its text
+// to be UTF-8: on other bytes it reads before the start of a string (found by fuzz_ui). So everything a server says
+// goes through this on its way there; ParseJson does it for its strings and keys.
+std::string ValidUtf8(std::string_view text);
+
 }  // namespace mdmp::ui

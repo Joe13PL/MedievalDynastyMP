@@ -887,6 +887,10 @@ void TestAdmin() {
         CHECK(Command(w, mila, "/tphere " + IdOf(w, "Ala"), "Przeniesiono do ciebie: Alina Bank [Alinka]."));
         CHECK(Hears(w, ala, "Teleport przez administrację."));
         CHECK(Command(w, adam, "/tp 111 222 33", "Teleport."));
+        // numbers no place can have: told how to use it, not an error of the script (found by fuzz_server)
+        for (const char* beyond : {"/tp 1e999 0 0", "/tp 0 1e308 0", "/tp 0 0 -100000001"})
+            CHECK(Command(w, adam, beyond, "Użycie: /tp numer albo /tp x y z"));
+        CHECK(Count("[lua] ERROR rp_admin") == 0);
         CHECK(w.Until([&] { return At_(adam, 111, 222); }));
         CHECK(Command(w, ala, "/tp 1 1 1", "Brak uprawnień."));
         // the dead are not moved (a move would bring them back); /ozyw brings them back

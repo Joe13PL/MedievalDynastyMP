@@ -71,7 +71,9 @@ Skrypty i platforma piszą SQL tak, jak przyjmuje go SQLite, w części wspólne
 - `INSERT OR IGNORE` musi mieć listę kolumn: `INSERT OR IGNORE INTO bank(owner, balance) VALUES(?, 0)`;
 - klucz obcy zapisujemy osobno (`FOREIGN KEY(x) REFERENCES t(id)`): ten dopisany przy kolumnie MariaDB pomija;
 - bez rzeczy tylko z SQLite (`PRAGMA`, `rowid`, `DEFAULT VALUES`, `strftime` itp.);
-- kolejność wierszy bez `ORDER BY` może być inna.
+- kolejność wierszy bez `ORDER BY` może być inna;
+- po liczbie stawiaj spację: MariaDB czyta `1e` albo `2abc` jako nazwę, więc liczbę sklejoną z literami serwer
+  odrzuca. Punkt tuż po nazwie należy do niej (`t.5` to kolumna `5`, a nie liczba).
 
 **Co serwer tłumaczy:** `INTEGER` w tabelach na `BIGINT` (z `AUTO_INCREMENT` przy kluczu), `INSERT OR IGNORE`
 i `ON CONFLICT ... DO UPDATE SET x = excluded.x` / `DO NOTHING` na `ON DUPLICATE KEY UPDATE`, `INSERT OR REPLACE`
