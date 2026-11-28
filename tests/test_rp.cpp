@@ -932,6 +932,32 @@ void TestShippedConfig() {
     CHECK(cfg.find("\ngamemode rp") != std::string::npos);
 }
 
+// ---- which builds of the game may come in (rp_policy.gameBuilds) ----
+void TestGameBuilds() {
+    const std::string one(64, 'a'), two = std::string(63, 'b') + "1", other(64, 'c');
+    Player none("budowa0"), listed("budowa1"), second("budowa2"), wrong("budowa3");
+    // as an owner may write it: spaces and capital letters
+    World w("off", {{"rp_policy.gameBuilds", "  " + std::string(64, 'A') + "   " + two + " "}});
+    const auto refused = [&](Player& p, const char* nick) {
+        CHECK(!w.Join(p, nick));
+        const ClientEvent* why = p.Last(Type::Rejected);
+        CHECK(why && why->text.find("wersje gry") != std::string::npos);
+    };
+    refused(none, "Bez Gry");  // a client without a game says nothing about one
+    wrong.client.SetGameHash(other);
+    refused(wrong, "Inna Gra");
+    listed.client.SetGameHash(one);
+    CHECK(w.Join(listed, "Pierwsza"));
+    second.client.SetGameHash(two);
+    CHECK(w.Join(second, "Druga Gra"));
+    CHECK(Count("game " + one + ")") == 1);  // what an owner finds in the log to list
+    // emptied while the server runs: everybody again
+    std::string why;
+    CHECK(w.lua->SetSetting("rp_policy.gameBuilds", "", &why));
+    Player later("budowa4");
+    CHECK(w.Join(later, "Pozniej"));
+}
+
 // ---- how the others see a character: its look, the name over its head and what it holds ----
 // What the look window says now about a part, or "(none)" when it has no row for it.
 std::string LookValue(const Player& p, const std::string& part) {
@@ -1143,7 +1169,8 @@ int main() {
                                                         {"needs and death", TestNeeds},
                                                         {"what characters carry", TestInventory},
                                                         {"the world", TestWorld},
-                                                        {"how characters look", TestLooks}};
+                                                        {"how characters look", TestLooks},
+                                                        {"builds of the game", TestGameBuilds}};
     for (const auto& [name, test] : tests) {
         std::printf("== %s\n", name);
         const size_t from = g_log.size();

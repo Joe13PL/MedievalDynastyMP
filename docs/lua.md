@@ -1,6 +1,7 @@
 # Lua i interfejs
 
 Cały kod Lua działa na serwerze (Lua 5.5), w piaskownicy. Nazwy funkcji są w stylu MTA:SA.
+Od czego zacząć: [przewodnik twórcy](creators.md). Podpowiedzi w edytorze: [definicje LuaLS](../sdk/README.md).
 
 ## Zasób
 
@@ -37,7 +38,8 @@ resources/nazwa/            a-z 0-9 _ -
 ### Konsola serwera
 
 `resources`, `start`, `stop`, `restart <zasób>`, `refresh` (nowe, zmienione i usunięte foldery),
-`gamemode <nazwa>` (zmiana gamemode'u), `set <zasób.nazwa> <wartość>`.
+`gamemode <nazwa>` (zmiana gamemode'u), `set <zasób.nazwa> <wartość>`. `status` pokazuje, czy serwer nadąża
+([ile udźwignie](capacity.md)).
 
 ## Piaskownica
 
@@ -70,7 +72,7 @@ W zdarzeniach graczy zmienna `source` to gracz. `removeEventHandler(nazwa [, fun
 |---|---|---|
 | `onResourceStart` / `onResourceStop` | nazwa | tylko dla własnego zasobu |
 | `onSettingChange` | nazwa, stara, nowa | tylko dla własnego zasobu |
-| `onPlayerConnect` | nick, adres IP, wersja klienta, SHA-256 gry | zanim gracz wejdzie; `cancelEvent(powód)` go nie wpuszcza. `source` brak. Bot i program podglądu mają pusty skrót gry |
+| `onPlayerConnect` | nick, adres IP, wersja klienta, SHA-256 gry | zanim gracz wejdzie; `cancelEvent(powód)` go nie wpuszcza. `source` brak. Bot i program podglądu mają pusty skrót gry. [Wersje gry](game-versions.md) |
 | `onPlayerJoin` | | pliki UI jeszcze mogą się pobierać |
 | `onPlayerReady` | | w **każdym zasobie** raz dla każdego gracza, gdy ma on pliki tego zasobu; po restarcie zasobu także dla graczy, którzy już są |
 | `onPlayerSpawn` | mapa | gracz jest w świecie tam, gdzie kazał ostatni `spawnPlayer` |
@@ -498,7 +500,7 @@ Każdy uruchomiony zasób może banować i zmieniać grupy. Instaluj tylko zasob
 | `getResourceName()` | |
 
 **Jeszcze nie ma** (kolejne etapy planu): zapytań HTTP, danych przedmiotu (np. zużycie narzędzia), pogody i pory
-roku, wyglądu obiektów w świecie (są znaczniki), MySQL/MariaDB (M14).
+roku, wyglądu obiektów w świecie (są znaczniki).
 
 ## Interfejs
 

@@ -502,7 +502,9 @@ void Server::HandleHello(ENetPeer* peer, Reader& r) {
     Session& s = *sessions_.emplace(serial, std::move(session)).first->second;
     FlushPolicy(s);  // first the rules: with nothing turned on, everything of the game is off
     net::Send(peer, net::kChanEvents, ManifestPacket());
-    LogLine("[join] " + name + " (player " + std::to_string(wire) + ")");
+    // the build of the game as the client says it: what an owner puts into rp_policy.gameBuilds
+    LogLine("[join] " + name + " (player " + std::to_string(wire) + ", client " + clientVersion + ", game " +
+            (gameHash.empty() ? "none" : gameHash) + ")");
     if (hooks.join) hooks.join(serial);
 }
 

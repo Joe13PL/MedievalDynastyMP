@@ -2,7 +2,7 @@ libmariadb.dll and mariadb-plugins\ are MariaDB Connector/C (MariaDB Corporation
 General Public License, version 2.1 or later. They are taken unchanged from the MariaDB installation the server was
 built with, are not part of this project and can be replaced by another build of the connector.
 
-Source:  https://github.com/mariadb-corporation/mariadb-connector-c
-License: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
-
-Before giving this package to others, put a copy of the license's text next to this file.
+Source:  https://github.com/mariadb-corporation/mariadb-connector-c  (the packages here were made with version 3.4.10)
+License: mariadb-connector-LGPL-2.1.txt, beside this file; a copy of
+         https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt, downloaded 2026-11-28
+         (SHA-256 20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95)

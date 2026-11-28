@@ -142,6 +142,12 @@ public:
     uint16_t Port() const { return port_; }
     const std::string& Fingerprint() const { return fingerprint_; }  // of the server's certificate
     const secure::Statistics* Connections() const { return host_ ? secure::StatisticsOf(host_) : nullptr; }
+    // Bytes of ENet's datagrams taken in and sent out since the start (before encryption's few dozen a datagram); 32 bit
+    // counters that wrap, so ask often enough to add up the differences.
+    void Traffic(uint32_t* received, uint32_t* sent) const {
+        *received = host_ ? host_->totalReceivedData : 0;
+        *sent = host_ ? host_->totalSentData : 0;
+    }
     const ServerConfig& Config() const { return config_; }
     ServerHooks hooks;
 
@@ -226,6 +232,7 @@ public:
     bool SetUiData(PlayerId id, const std::string& doc, const std::string& dataJson);
 
 private:
+    friend struct FuzzAccess;  // tests/fuzz: hands the server messages without a network
     struct Session;
     struct Pending { uint32_t since; };
     void HandleEvent(ENetEvent& event);

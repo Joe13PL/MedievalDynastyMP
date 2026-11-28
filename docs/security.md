@@ -45,6 +45,26 @@ biblioteką ([`secure_transport.cpp`](../shared/secure_transport.cpp)); testy w
    i połączenia nie dało się dalej używać. Teraz przechodzą tylko datagramy złożone z całych rekordów, a nieszyfrowane
    dane i alarmy w działającym połączeniu są odrzucane.
 
+## Fuzzing
+
+Sześć [programów](../tests/fuzz) (MSVC, libFuzzer i AddressSanitizer, także z kodem bibliotek) podaje losowo
+zmieniane dane wszędzie tam, gdzie przychodzi coś od kogoś innego: datagramy przed i w trakcie DTLS, odczyt ENet po
+obu stronach, wiadomości gracza do serwera z całym gamemode'em `rp`, wiadomości serwera do klienta, okna serwera
+(RML, style, dane, kliknięcia) i SQL skryptów dla MariaDB. Uruchamia je [`tools\fuzz.bat`](../tools/fuzz.bat).
+Znalazły (wszystko poprawione):
+
+- **ucieczkę z piaskownicy SQL na MariaDB** (od M14): czytnik brał `1e-` za liczbę, a MariaDB widzi nazwę `1e`
+  i komentarz `-- `, więc reszta napisu wykonywała się jako SQL. Na serwerze testowym skrypt odczytał tak tabelę
+  platformy. Baza kont była poza zasięgiem dzięki uprawnieniom użytkownika bazy; SQLite tego nie dotyczy;
+- `mysql.5e0`, które czytnik brał za nazwę i liczbę, a MariaDB za tabelę schematu `mysql` (sprawdzone na serwerze;
+  odmówiły uprawnienia);
+- **czytanie przed początkiem tekstu w RmlUi** przy bajtach, które nie są UTF-8. Klient zamienia je teraz na znak
+  zastępczy, zanim cokolwiek trafi do okna;
+- błąd skryptu `/tp` przy liczbie spoza zakresu.
+
+Długie przebiegi i liczby: [plan prac, M15](roadmap.md#m15-odporność-obciążenie-paczki-2026-11-28). Fuzzing nie jest
+dowodem braku błędów. **Nie były fuzzowane** czytnik czcionek FreeType i dekodery obrazków Windows.
+
 ## Czego to nie daje
 
 - **Pierwsze połączenie jest przyjmowane na wiarę.** Kto przechwyci właśnie je, może podstawić swój serwer. Można to
@@ -86,8 +106,8 @@ Dotyczy gry i podglądu `mdmp_ui_preview`.
   [`data-rml`](ui.md#dane)).
 - Serwer może jednak przysłać **dowolny plik** o dozwolonym typie. Czcionki czyta FreeType, obrazki dekodery Windows,
   a okna RmlUi. Błąd w którejś z tych bibliotek wrogi serwer mógłby wykorzystać przeciwko graczowi, więc
-  **łącz się z serwerami, którym ufasz**, i trzymaj biblioteki w aktualnych wersjach. Te trzy nie były przez nas
-  sprawdzane pod tym kątem (np. fuzzingiem).
+  **łącz się z serwerami, którym ufasz**, i trzymaj biblioteki w aktualnych wersjach. [Fuzzowane](#fuzzing) były okna
+  w RmlUi (godzina po poprawce bez znalezisk), a FreeType i dekodery obrazków nie.
 - Wrogie okno może też zawiesić albo wyłączyć klienta samym rozmiarem lub zagnieżdżeniem; limity są tylko na pliki,
   dane i liczbę okien.
 

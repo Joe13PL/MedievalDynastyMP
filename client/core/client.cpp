@@ -94,7 +94,12 @@ bool Client::Connect(const std::string& host, uint16_t port, const std::string& 
     fs::create_directories(cache_, ec);
     if (ec) return fail("cannot create the cache folder");
     if (enet_initialize() != 0) return fail("ENet could not start");
-    host_ = enet_host_create(nullptr, 1, net::kChannelCount, 0, 0);
+    ENetAddress local{};
+    if (!local_.empty() && !net::SetIp(&local, local_.c_str())) {
+        enet_deinitialize();
+        return fail("bad local address");
+    }
+    host_ = enet_host_create(local_.empty() ? nullptr : &local, 1, net::kChannelCount, 0, 0);
     auto abandon = [&] {
         if (host_) enet_host_destroy(host_);
         host_ = nullptr;
@@ -146,6 +151,11 @@ void Client::Close() {
     peer_ = nullptr;
     joined_ = false;
     enet_deinitialize();
+}
+
+void Client::Traffic(uint32_t* received, uint32_t* sent) const {
+    *received = host_ ? host_->totalReceivedData : 0;
+    *sent = host_ ? host_->totalSentData : 0;
 }
 
 void Client::Disconnect() {

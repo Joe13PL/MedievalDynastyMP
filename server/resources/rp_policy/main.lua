@@ -1,5 +1,6 @@
 -- Gives every player the features of the setting "features", and the limits their movement is checked by; a change of a
--- setting reaches those who are here. Who is put back too often is removed.
+-- setting reaches those who are here. Who is put back too often is removed, and with "gameBuilds" only those builds of
+-- the game come in.
 local given = {}      -- player -> the features this resource turned on for them
 local put = {}        -- player -> when the corrections of the last minute were
 
@@ -43,6 +44,19 @@ addEventHandler("onPlayerMoveViolation", function(kind, moved, allowed, corrects
     if limit > 0 and #recent >= limit then
         put[source] = nil
         kickPlayer(source, "Za dużo niedozwolonych ruchów.")
+    end
+end)
+
+-- Only the builds of the game listed in "gameBuilds" (SHA-256, as the server's log says on a join), when it lists any.
+-- It is the client's own word: it keeps out games that were updated or are old, not somebody who changed their client.
+addEventHandler("onPlayerConnect", function(name, address, version, gameHash)
+    local listed, allowed = false, false
+    for build in tostring(get("gameBuilds") or ""):gmatch("%S+") do
+        listed = true
+        allowed = allowed or build:lower() == gameHash
+    end
+    if listed and not allowed then
+        cancelEvent("Ten serwer przyjmuje tylko wybrane wersje gry. Zaktualizuj grę albo MDMP.")
     end
 end)
 

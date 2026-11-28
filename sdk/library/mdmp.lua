@@ -1,0 +1,566 @@
+---@meta
+-- The functions and events an MDMP server gives its scripts, for the Lua Language Server (sdk/README.md). Nothing here
+-- runs. The whole story of each is in docs/lua.md; test_coverage keeps this file in step with the server.
+
+---A player on the server. Compare with `==`, use as a table key; after they leave, `isElement` says false.
+---@class mdmp.Player: userdata
+---In an event of a player: that player.
+---@type mdmp.Player
+source = nil
+
+---@alias mdmp.Event
+---| "onResourceStart"          # (name) only for the resource itself
+---| "onResourceStop"           # (name) only for the resource itself
+---| "onSettingChange"          # (name, old, new) only for the resource itself
+---| "onPlayerConnect"          # (nick, address, clientVersion, gameHash) before they come in; cancelEvent(why) keeps them out
+---| "onPlayerJoin"             # () their files may still be downloading
+---| "onPlayerReady"            # () in every resource, once they have its files
+---| "onPlayerSpawn"            # (map) in the world where the latest spawnPlayer said
+---| "onPlayerQuit"             # (reason) the player still exists
+---| "onPlayerUIEvent"          # (file, action, values) only the resource that showed the window
+---| "onPlayerWasted"           # (reason) the character died
+---| "onPlayerMoveViolation"    # (kind, moved, allowed, corrects) cancelEvent() lets the movement stand
+---| "onPlayerInteract"         # (object) used an object of this resource, and was allowed to
+---| "onPlayerEnterZone"        # (zone) came into a zone of this resource
+---| "onPlayerLeaveZone"        # (zone) went out of a zone of this resource
+---| "onPlayerAuthRequest"      # ("login"|"register", account) cancelEvent(why) refuses
+---| "onPlayerRegister"         # (account)
+---| "onPlayerLogin"            # (account)
+---| "onPlayerAuthFailed"       # (action, code, account, reason)
+---| "onPlayerLogout"           # (account)
+
+-- ---- events and commands ----
+
+---Adds a listener. Your own events have to be declared with addEvent first; several listeners run in the order added.
+---@param name mdmp.Event|string
+---@param handler fun(...: any)
+---@return boolean
+function addEventHandler(name, handler) end
+
+---Removes this resource's listeners of that name, or only those of `handler`.
+---@param name mdmp.Event|string
+---@param handler? fun(...: any)
+---@return boolean removed
+function removeEventHandler(name, handler) end
+
+---Declares an event of your own, which any resource may then listen to and trigger.
+---@param name string letters, digits and _ : . -
+---@return boolean
+function addEvent(name) end
+
+---@param name string declared with addEvent
+---@param player mdmp.Player|nil becomes `source` in the listeners
+---@param ... any copied to every listener
+---@return boolean notCancelled
+---@return string? reason when a listener cancelled it
+function triggerEvent(name, player, ...) end
+
+---Cancels the event being handled, where that means something (a join, a login, your own events, a move violation).
+---@param reason? string
+---@return boolean cancelled false when this event cannot be cancelled
+function cancelEvent(reason) end
+
+---@return boolean
+function wasEventCancelled() end
+
+---@return string
+function getCancelReason() end
+
+---A command is run by executeCommand (the gamemode's chat calls it for lines starting with "/").
+---@param name string
+---@param handler fun(player: mdmp.Player, command: string, ...: string)
+---@return boolean
+function addCommandHandler(name, handler) end
+
+---@param name string
+---@param handler? function
+---@return boolean removed
+function removeCommandHandler(name, handler) end
+
+---Runs a command as if the player had typed it.
+---@param player mdmp.Player
+---@param line string "/kick 2 because" (the slash is not needed), at most 256 words
+---@return boolean ran false when there is no such command
+function executeCommand(player, line) end
+
+-- ---- timers and output ----
+
+---@param handler fun(...: any)
+---@param milliseconds integer 10 ms to 24 h
+---@param times? integer 1 by default; 0 for ever
+---@param ... any given to the handler
+---@return integer id
+function setTimer(handler, milliseconds, times, ...) end
+
+---@param id integer
+---@return boolean
+function killTimer(id) end
+
+---@param text any
+function outputServerLog(text) end
+
+---Into the server's log, with tabs between the values.
+---@param ... any
+function print(...) end
+
+-- ---- the way into the world and the game's features ----
+
+---Puts the player's character in the world there; onPlayerSpawn comes once their game says it is there.
+---@param player mdmp.Player
+---@param place? { x?: number, y?: number, z?: number, yaw?: number, map?: "valley"|"oxbow"|"backwood" } x, y, z together or not at all; without them: where a new game starts
+---@return boolean
+function spawnPlayer(player, place) end
+
+---@param player mdmp.Player
+---@return boolean
+function isPlayerSpawned(player) end
+
+---@return "valley"|"oxbow"|"backwood" map of server.cfg
+function getServerMap() end
+
+---@alias mdmp.Feature "hud"|"sprint"|"inventory"|"interaction"|"building"|"combat"|"pause"|"npcs"|"animals"|"uierrors"
+
+---Turns a feature of the game on for a player, or takes that back. All are off until turned on; a feature is on while
+---any resource keeps it on. These happen in the player's game, so they do not stop a cheat.
+---@param player mdmp.Player
+---@param name mdmp.Feature
+---@param on boolean
+---@return boolean
+function setPlayerFeature(player, name, on) end
+
+---@param player mdmp.Player
+---@return mdmp.Feature[]|false
+function getPlayerFeatures(player) end
+
+-- ---- players ----
+
+---@return mdmp.Player[]
+function getPlayers() end
+
+---@param value any
+---@return boolean isThere a player who is still on the server
+function isElement(value) end
+
+---@param player mdmp.Player
+---@return string|false
+function getPlayerName(player) end
+
+---@param player mdmp.Player
+---@return integer|false id the short number others see
+function getPlayerID(player) end
+
+---The latest place the server accepted.
+---@param player mdmp.Player
+---@return number|false x
+---@return number y
+---@return number z
+function getPlayerPosition(player) end
+
+---@param player mdmp.Player
+---@return number|false yaw in degrees, as spawnPlayer takes it
+function getPlayerRotation(player) end
+
+---@param player mdmp.Player
+---@return boolean hasFiles
+function isPlayerReady(player) end
+
+---@param player mdmp.Player
+---@param reason? string shown to them
+---@return boolean
+function kickPlayer(player, reason) end
+
+-- ---- the interface (RmlUi windows, docs/ui.md) ----
+
+---Shows one of this resource's <file> documents. With auth = true its "login" and "register" go to the accounts, and
+---no field whose name starts with "password" ever reaches a script.
+---@param player mdmp.Player
+---@param file string e.g. "ui/bank.rml"
+---@param options? { modal?: boolean, data?: table, auth?: boolean } modal is true by default
+---@return boolean
+function showUI(player, file, options) end
+
+---@param player mdmp.Player
+---@param file string
+---@return boolean
+function hideUI(player, file) end
+
+---Replaces the given names of the window's data; the others stay. At most 256 KB as JSON.
+---@param player mdmp.Player
+---@param file string a window this resource has shown them
+---@param data table
+---@return boolean
+function setUIData(player, file, data) end
+
+---The client tells about a key only while a resource has it bound. While a window takes typing, only F keys are heard.
+---@param player mdmp.Player
+---@param key string "a".."z", "0".."9", "f1".."f12" (not f10), "enter", "tab", "space", ... (docs/lua.md)
+---@param state "down"|"up"|"both"
+---@param handler fun(player: mdmp.Player, key: string, state: "down"|"up", ...: any)
+---@param ... any given to the handler
+---@return boolean
+function bindKey(player, key, state, handler, ...) end
+
+---@param player mdmp.Player
+---@param key string
+---@param state? "down"|"up"|"both"
+---@param handler? function
+---@return boolean hadSuchABind
+function unbindKey(player, key, state, handler) end
+
+-- ---- movement ----
+
+---Speeds in cm a second, 0 to 1000000; what is not named stays. "enforce" is never stricter than server.cfg allows.
+---@param player mdmp.Player
+---@param limits { speed?: number, rise?: number, fall?: number, check?: "enforce"|"log"|"off" }
+---@return boolean
+function setPlayerMovementLimits(player, limits) end
+
+---@param player mdmp.Player
+---@return { speed: number, rise: number, fall: number, check: "enforce"|"log"|"off" }|false
+function getPlayerMovementLimits(player) end
+
+-- ---- stats and life: the server keeps them until the player leaves ----
+
+---@param player mdmp.Player
+---@param name string 1 to 32 of a-z 0-9 _
+---@param value number kept from 0 to max
+---@param max? number the one before, or 100
+---@return boolean
+function setPlayerStat(player, name, value, max) end
+
+---@param player mdmp.Player
+---@param name string
+---@return number|false value
+---@return number max
+function getPlayerStat(player, name) end
+
+---The character dies (onPlayerWasted); spawnPlayer brings it back.
+---@param player mdmp.Player
+---@param reason? string
+---@return boolean
+function killPlayer(player, reason) end
+
+---@param player mdmp.Player
+---@return boolean
+function isPlayerDead(player) end
+
+-- ---- how the others see a player ----
+
+---@class mdmp.Appearance
+---@field body? "male"|"female"
+---@field head? integer|false a module of the game's villagers, 0 to 63
+---@field torso? integer|false
+---@field legs? integer|false
+---@field feet? integer|false
+---@field hat? integer|false
+---@field neck? integer|false
+---@field hair? integer|false
+
+---@param player mdmp.Player
+---@param look mdmp.Appearance|false false: their game shows its usual look
+---@return boolean
+function setPlayerAppearance(player, look) end
+
+---@param player mdmp.Player
+---@return mdmp.Appearance|false
+function getPlayerAppearance(player) end
+
+---@param player mdmp.Player
+---@param text string|false at most 64 bytes
+---@param options? { color?: string, range?: number } color "#rrggbb"; range 0 to 10000 cm, 1500 by default
+---@return boolean
+function setPlayerNametag(player, text, options) end
+
+---@param player mdmp.Player
+---@return string|false text
+---@return string color
+---@return number range
+function getPlayerNametag(player) end
+
+---Only a picture in the others' eyes: it is in no container and does nothing.
+---@param player mdmp.Player
+---@param gameItem string|false a row of the game's DT_ListOfItems, e.g. "StoneAxe"
+---@return boolean
+function setPlayerHeldItem(player, gameItem) end
+
+---@param player mdmp.Player
+---@return string|false
+function getPlayerHeldItem(player) end
+
+-- ---- the world: places, zones, dimensions and time; what a resource put there goes with it ----
+
+---@param x number
+---@param y number
+---@param z number
+---@param options? { label?: string, prompt?: string, useRange?: number, showRange?: number, dimension?: integer }
+---@return integer|false id
+function createWorldObject(x, y, z, options) end
+
+---@param id integer
+---@return boolean
+function destroyWorldObject(id) end
+
+---@param x number
+---@param y number
+---@param z number
+---@param radius number
+---@param options? { dimension?: integer } without one: in every dimension
+---@return integer|false id
+function createZone(x, y, z, radius, options) end
+
+---@param id integer
+---@return boolean
+function destroyZone(id) end
+
+---@param player mdmp.Player
+---@param zone integer
+---@return boolean
+function isPlayerInZone(player, zone) end
+
+---@param player mdmp.Player
+---@param dimension integer 0 to 65535
+---@return boolean
+function setPlayerDimension(player, dimension) end
+
+---@param player mdmp.Player
+---@return integer|false
+function getPlayerDimension(player) end
+
+---@param hour integer 0 to 23
+---@param minute integer 0 to 59
+---@param minutesPerDay? number real minutes a whole day takes; 0: time stands; left out: as before
+---@return boolean
+function setWorldTime(hour, minute, minutesPerDay) end
+
+---@return integer|false hour false while no script has set the time
+---@return integer minute
+---@return number minutesPerDay
+function getWorldTime() end
+
+-- ---- resources and settings ----
+
+---@return string
+function getResourceName() end
+
+---Calls a function another resource exports; arguments and results are copied.
+---@param resource string
+---@param name string
+---@param ... any
+---@return any ...
+function call(resource, name, ...) end
+
+---exports.name:function(...) is the same as call("name", "function", ...).
+---@type table<string, table<string, fun(...: any): ...>>
+exports = nil
+
+---@param name string a setting of this resource, or "resource.setting"
+---@return number|boolean|string|nil
+function get(name) end
+
+---Changes a setting of this resource until the server stops.
+---@param name string
+---@param value string|number|boolean
+---@return boolean ok
+---@return string? why
+function set(name, value) end
+
+-- ---- waiting ----
+
+---@class mdmp.Promise
+
+---Runs `body` so that it may wait (sleep, await, dbAwait) without stopping the server.
+---@param body fun(...: any)
+---@param ... any
+function async(body, ...) end
+
+---@return mdmp.Promise promise
+---@return fun(...: any): boolean resolve
+---@return fun(why: any): boolean reject
+function createPromise() end
+
+---Only inside async().
+---@param promise mdmp.Promise
+---@return any ...
+function await(promise) end
+
+---Only inside async().
+---@param milliseconds integer
+function sleep(milliseconds) end
+
+-- ---- JSON and files (data/<resource>/) ----
+
+---@param value any
+---@return string
+function toJSON(value) end
+
+---@param text string
+---@return any value nil when the text is not JSON
+---@return string? why
+function fromJSON(text) end
+
+---@param path string lower case, relative, without ".."
+---@return boolean
+function fileExists(path) end
+
+---@param path string
+---@return string|false content
+---@return string? why
+function fileRead(path) end
+
+---Replaces the file in one step.
+---@param path string
+---@param content string at most 4 MB; 64 MB for a resource
+---@return boolean ok
+---@return string? why
+function fileWrite(path, content) end
+
+---@param path string
+---@return boolean
+function fileDelete(path) end
+
+-- ---- the database of the scripts: SQLite, or MariaDB (docs/database.md); values only through ? ----
+
+---@alias mdmp.Row table<string, string|integer|number>
+---@class mdmp.QueryInfo
+---@field changes integer
+---@field lastId integer
+
+---@param sql string one statement
+---@param parameters? any[] with n = count when the last ones are nil
+---@param callback? fun(ok: boolean, rows: mdmp.Row[]|string, info?: mdmp.QueryInfo)
+---@return boolean
+function dbQuery(sql, parameters, callback) end
+
+---All of the statements, or none.
+---@param statements { [1]: string, [2]?: any[] }[]
+---@param callback? fun(ok: boolean, result: mdmp.Row[]|string, info?: mdmp.QueryInfo)
+---@return boolean
+function dbBatch(statements, callback) end
+
+---The resource's own tables: step n runs once in the database's life. Add new steps at the end.
+---@param steps string[]
+---@param callback? fun(ok: boolean, result: mdmp.Row[]|string, info?: mdmp.QueryInfo)
+---@return boolean
+function dbMigrate(steps, callback) end
+
+---Inside async(): waits for the answer; a failure becomes an error.
+---@param sql string
+---@param parameters? any[]
+---@return mdmp.Row[] rows
+---@return mdmp.QueryInfo info
+function dbAwait(sql, parameters) end
+
+---@param statements { [1]: string, [2]?: any[] }[]
+---@return mdmp.Row[] rows
+---@return mdmp.QueryInfo info
+function dbBatchAwait(statements) end
+
+---@param steps string[]
+---@return mdmp.Row[] rows
+---@return mdmp.QueryInfo info
+function dbMigrateAwait(steps) end
+
+-- ---- items and containers: kept by the server, changed only by transactions ----
+
+---@param name string 1 to 48 of a-z 0-9 _ . -
+---@param options? { stack?: integer, weight?: integer } the most in one stack (1), grams of one (0)
+---@return boolean
+function defineItem(name, options) end
+
+---A new container, or new limits for one that exists.
+---@param key string 1 to 96 characters without spaces
+---@param limits { slots: integer, capacity?: integer } 1 to 1000 stacks; capacity in grams, 0 = no limit
+---@param callback? fun(ok: boolean, why?: string)
+---@return boolean
+function createContainer(key, limits, callback) end
+
+---@class mdmp.Stack
+---@field id integer never given a second time
+---@field item string
+---@field amount integer
+
+---@param key string
+---@param callback fun(ok: boolean, stacks: mdmp.Stack[]|string, info?: { slots: integer, capacity: integer, weight: integer })
+---@return boolean
+function getContainerItems(key, callback) end
+
+---How many there are in all containers together.
+---@param item string
+---@param callback fun(ok: boolean, amount: integer|string)
+---@return boolean
+function countItems(item, callback) end
+
+---All of the operations and statements, or none. Operations:
+---{"add", container, item, amount}, {"remove", container, item, amount}, {"take", container, id, amount},
+---{"move", from, id, to, amount?}, {"destroy", container}
+---@param operations any[][] 1 to 64
+---@param statements? { [1]: string, [2]?: any[] }[] up to 32, in the same transaction
+---@param callback? fun(ok: boolean, done: { item?: string, amount?: integer }[]|string)
+---@return boolean
+function inventoryTransaction(operations, statements, callback) end
+
+-- ---- accounts, permissions and bans: scripts never see a password ----
+
+---@param player mdmp.Player
+---@return string|false
+function getPlayerAccount(player) end
+
+---@param account string
+---@return mdmp.Player|false
+function getAccountPlayer(account) end
+
+---@param player mdmp.Player
+---@return boolean
+function logoutPlayer(player) end
+
+---By the groups of their account and "everyone"; a guest never.
+---@param player mdmp.Player
+---@param permission string e.g. "admin.kick"
+---@return boolean
+function hasPermission(player, permission) end
+
+---@param player mdmp.Player
+---@return string[]
+function getPlayerGroups(player) end
+
+---@param account string
+---@param group string
+---@param callback? fun(ok: boolean, groups: string[]|string)
+---@return boolean
+function addAccountGroup(account, group, callback) end
+
+---@param account string
+---@param group string
+---@param callback? fun(ok: boolean, groups: string[]|string)
+---@return boolean
+function removeAccountGroup(account, group, callback) end
+
+---@param group string
+---@param permission string "admin.kick", "admin.*" or "*"
+---@param allowed boolean
+---@return boolean
+function setGroupPermission(group, permission, allowed) end
+
+---@param group string
+---@return string[]
+function getGroupPermissions(group) end
+
+---@param player mdmp.Player
+---@param minutes integer 0: for ever
+---@param reason string
+---@param options? { address?: boolean } also their IP address
+---@return boolean
+function banPlayer(player, minutes, reason, options) end
+
+---@param account string
+---@param minutes integer
+---@param reason string
+---@return boolean
+function banAccount(account, minutes, reason) end
+
+---@param accountOrAddress string
+---@return boolean removed
+function unban(accountOrAddress) end
+
+---@return { account?: string, address?: string, reason?: string, author?: string, until_: integer }[]
+function getBans() end

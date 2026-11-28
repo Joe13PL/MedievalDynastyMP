@@ -12,5 +12,8 @@
     <setting name="fallSpeed" value="6000" />
     <!-- so many corrections in a minute and the player is removed; 0 = never -->
     <setting name="kickAfter" value="30" />
+    <!-- the builds of the game that may come in: SHA-256 of their exe, spaces between; empty = any. The server's log
+         shows a player's on joining. The bot and other clients without a game send none and are then refused. -->
+    <setting name="gameBuilds" value="" />
     <script src="main.lua" />
 </meta>

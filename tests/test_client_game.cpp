@@ -3,6 +3,8 @@
 // keys the server hears about (client/game/keys.h) and the marks over places of the world (client/game/marks.h).
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <set>
 #include <string>
 #include <thread>
@@ -13,6 +15,7 @@
 #include "../client/game/features.h"
 #include "../client/game/keys.h"
 #include "../client/game/marks.h"
+#include "../shared/game_builds.h"
 
 using mdmp::SpawnPlace;
 using mdmp::game::Entry;
@@ -422,7 +425,28 @@ void TestNameTags() {
 
 }  // namespace
 
+void TestGameBuilds() {
+    const std::filesystem::path file = std::filesystem::temp_directory_path() / "mdmp_test_game_build.bin";
+    std::ofstream(file, std::ios::binary | std::ios::trunc) << "abc";
+    CHECK(mdmp::FileSha256(file) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    // longer than what is read at a time
+    std::ofstream(file, std::ios::binary | std::ios::trunc) << std::string((1 << 20) + 5, 'a');
+    CHECK(mdmp::FileSha256(file).size() == 64);
+    std::ofstream(file, std::ios::binary | std::ios::trunc) << "";
+    CHECK(mdmp::FileSha256(file) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    std::error_code ec;
+    std::filesystem::remove(file, ec);
+    CHECK(mdmp::FileSha256(file).empty());
+    CHECK(mdmp::FindTestedGame(mdmp::kTestedGames[0].sha256) == &mdmp::kTestedGames[0]);
+    CHECK(!mdmp::FindTestedGame("") && !mdmp::FindTestedGame(std::string(64, '0')));
+    for (const mdmp::GameBuild& build : mdmp::kTestedGames) {
+        const std::string hash = build.sha256;
+        CHECK(hash.size() == 64 && hash.find_first_not_of("0123456789abcdef") == std::string::npos);
+    }
+}
+
 int main() {
+    TestGameBuilds();
     TestIntoTheWorld();
     TestJustLoaded();
     TestRulesFirst();

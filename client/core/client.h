@@ -79,6 +79,12 @@ public:
     // SHA-256 (64 hex digits) of the game's exe, told to the server on joining; empty for a client without a game.
     void SetGameHash(std::string hash) { gameHash_ = std::move(hash); }
     const std::filesystem::path& TrustFile() const { return trustFile_; }
+    // The local address to connect from; empty (the usual): the system chooses. For the load tool, which gives each of
+    // its players an address of its own. Set before Connect.
+    void BindTo(std::string address) { local_ = std::move(address); }
+    // Bytes of ENet's datagrams this connection has taken in and sent out (before encryption's few dozen a datagram);
+    // 32 bit counters that wrap, so ask often enough to add up the differences.
+    void Traffic(uint32_t* received, uint32_t* sent) const;
     // Connections are encrypted. A server is trusted the first time; later it must show the same key.
     bool Connect(const std::string& host, uint16_t port, const std::string& name, std::string* error);
     void Disconnect();
@@ -107,6 +113,7 @@ public:
     uint64_t DownloadedBytes() const { return downloaded_; }
 
 private:
+    friend struct FuzzAccess;  // tests/fuzz: hands the client a server's messages without a network
     void Handle(const uint8_t* data, size_t size);
     void HandleManifest(Reader& r);
     void HandleFileData(Reader& r);
@@ -130,7 +137,7 @@ private:
     uint32_t connectStarted_ = 0;
     uint32_t moveSeq_ = 0;
     uint32_t epoch_ = 0;  // of the entry the client said it is in
-    std::string gameHash_;
+    std::string gameHash_, local_;
     std::deque<ClientEvent> events_;
     std::deque<ClientEvent> held_;  // UI commands and ways into the world that wait for the files
 

@@ -866,6 +866,49 @@ przy `INSERT OR IGNORE` i testy korzystające z samego SQLite.
 **Niesprawdzone:** MySQL od Oracle, serwer bazy na innym komputerze, certyfikat od własnego urzędu (`ca`), obciążenie.
 Nie ma przenoszenia danych z SQLite. Do paczki dla innych brakuje tekstu licencji LGPL biblioteki.
 
+### M15: odporność, obciążenie, paczki (2026-11-28)
+
+- **Fuzzing** z kontrolą pamięci: sześć [programów](../tests/fuzz) i [`tools\fuzz.bat`](../tools/fuzz.bat)
+  ([co znalazły](security.md#fuzzing)). Fuzzer serwera sprawdzony na błędach wstawionych celowo: znalazł błąd
+  w sklepie po ok. 40 s, a w dokończeniu handlu po 129 przypadkach.
+- **Obciążenie:** [`mdmp_load`](../tools/load.cpp) i [`load_run.py`](../tools/load_run.py), komenda `status`
+  w konsoli serwera; [liczby i granice](capacity.md).
+- **Wersja gry:** [launcher i `rp_policy.gameBuilds`](game-versions.md); w logu serwera suma gry przy wejściu.
+- **Dla twórców:** [przewodnik](creators.md), [definicje LuaLS](../sdk/README.md) (te same 91 funkcji i 19 zdarzeń,
+  co serwer; pilnuje tego `test_coverage`), opcje podglądu okien w [`ui.md`](ui.md#podgląd-bez-gry),
+  [instrukcja dla gracza](players.md).
+- **Paczki:** [`tools\package.bat`](../tools/package.bat) (testy, świeża instalacja, kontrola zawartości
+  i odnośników, ZIP-y z SHA-256). Do paczki klienta i serwera trafiają licencje, w tym Lua i tekst LGPL 2.1 dla
+  biblioteki MariaDB (pobrany z gnu.org za zgodą; SHA-256 w jej [informacji](../third_party/mariadb-connector-NOTICE.txt)).
+
+**Sprawdzone:**
+
+- testy: wszystkie 16 zestawów na SQLite; [`test_mariadb.bat`](../tools/test_mariadb.bat) na MariaDB 13.0.2 19 779
+  sprawdzeń bez błędów;
+- fuzzing, godzina na raz, po 1 procesie na cel:
+
+  | Cel | Przypadki | Wynik |
+  |---|---|---|
+  | datagramy i DTLS | 82 tys. | bez znalezisk |
+  | ENet | 6,2 mln | bez znalezisk |
+  | klient | 2,8 mln | bez znalezisk |
+  | serwer z `rp` | 40 tys., po poprawce druga godzina 36 tys. | `/tp`, potem nic |
+  | okna | 18 tys., po poprawce druga godzina 467 tys. | UTF-8, potem nic |
+  | SQL | 1,47 mln, po poprawkach 2,77 mln | `mysql.5e0`; potem fałszywy alarm sprawdzianu (poprawiony), dalej nic |
+
+- obciążenie botami na jednym komputerze: do 400 graczy ([tabele](capacity.md));
+- **czysta paczka:** rozpakowana do pustego folderu, z plikami gamemode'u przepisanymi z przewodnika słowo w słowo i
+  jego poleceniami: 15 sprawdzeń bez błędów (start, pierwszy admin, `status`, okno widziane botem). Podgląd z
+  paczki pokazał okno z przewodnika, a kliknięcie wysłało akcję;
+- launcher z paczki odmówił załadowania klienta do programu o nieznanej sumie;
+- **w grze** (paczka serwera i klienta, jeden komputer): launcher rozpoznał 2.7.0.5, `gameBuilds` z tą sumą
+  wpuściło, log serwera ją pokazał; konto, postać z polskimi znakami, wygląd, świat, czat i ekwipunek działały;
+  zapisy gry po teście identyczne z kopią (11 plików).
+
+**Niesprawdzone:** dwa komputery (2PC), internet, Linux, definicje w samym LuaLS, MariaDB pod obciążeniem, godziny
+ciągłej pracy, `--any-game` w innej wersji gry. Przed publicznym rozdaniem paczki z MariaDB udostępnij obok niej
+także źródła biblioteki (LGPL).
+
 ## Etap 1. Tryb multiplayer w grze (po 0.1 i 0.2)
 
 Wyłączamy:

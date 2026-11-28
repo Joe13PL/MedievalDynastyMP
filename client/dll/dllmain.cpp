@@ -21,7 +21,7 @@
 #include <set>
 #include <string>
 
-#include "../../shared/sha256.h"
+#include "../../shared/game_builds.h"
 #include "../core/client.h"
 #include "../core/clock.h"
 #include "../core/paths.h"
@@ -272,16 +272,7 @@ private:
 std::string GameHash() {
     wchar_t path[32768];
     const DWORD length = GetModuleFileNameW(nullptr, path, 32768);
-    if (!length || length >= 32768) return {};
-    std::ifstream file(std::filesystem::path(path), std::ios::binary);
-    if (!file) return {};
-    mdmp::crypto::Sha256Ctx hash;
-    std::vector<char> block(1 << 20);
-    while (file.read(block.data(), static_cast<std::streamsize>(block.size())) || file.gcount() > 0)
-        hash.Update(block.data(), static_cast<size_t>(file.gcount()));
-    uint8_t out[32];
-    hash.Final(out);
-    return mdmp::crypto::ToHex(std::string(reinterpret_cast<const char*>(out), sizeof(out)));
+    return length && length < 32768 ? mdmp::FileSha256(std::filesystem::path(path)) : std::string();
 }
 
 void Session() {
@@ -306,7 +297,10 @@ void Session() {
         return;
     }
     mdmp::Client client(directory / "cache");
-    client.SetGameHash(GameHash());
+    const std::string gameHash = GameHash();
+    const mdmp::GameBuild* build = mdmp::FindTestedGame(gameHash);
+    log.Line("game build: " + (build ? std::string(build->version) : "not one this client was tested with, " + gameHash));
+    client.SetGameHash(gameHash);
     std::string error;
     if (!client.Connect(host, port, config["name"], &error)) {
         log.Line("cannot connect: " + error);

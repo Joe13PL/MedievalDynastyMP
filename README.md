@@ -44,9 +44,13 @@ Wbudowany co-op gry **nie jest używany**.
 | Przedmioty i ekwipunek | stosy w pojemnikach po stronie serwera, transakcje (wszystko albo nic, razem z SQL skryptu); w `rp` okno `I`, jedzenie, woda, przekazywanie; w testach także przy zabijaniu serwera, w grze z botem jako drugim graczem ([tabela M10](docs/roadmap.md#m10-przedmioty-transakcje-ekwipunek-2026-11-27)) |
 | Frakcje, pieniądze, prace, administracja | w `rp`: bank, kupiec, handel z podwójnym potwierdzeniem, frakcje z rangami i skarbcem, prace, panel administracji; gotówka i bank zawsze zgodne z księgą (testy z botami, także losowe prośby); patrz [M12](docs/roadmap.md#m12-frakcje-prace-bank-sklepy-handel-administracja-2026-11-28) |
 | Świat serwera | obiekty z użyciem pod `E`, strefy, wymiary, wspólny czas doby; o użyciu decyduje serwer (fałszywe i dalekie prośby odrzucane w testach); w `rp` studnia, rzeczy na ziemi, nazwane miejsca; w grze sprawdzone na jednym komputerze ([tabela M11](docs/roadmap.md#m11-świat-interakcje-strefy-wymiary-czas-2026-11-27)) |
+| Odporność na złe dane | sześć [programów fuzzujących](tests/fuzz) z kontrolą pamięci; znalazły m.in. ucieczkę z piaskownicy SQL na MariaDB (poprawioną); patrz [M15](docs/roadmap.md#m15-odporność-obciążenie-paczki-2026-11-28) |
+| Obciążenie | zmierzone botami na jednym komputerze do 400 graczy ([liczby i granice](docs/capacity.md)); **przez internet niezmierzone** |
+| Paczki dla serwera, gracza i twórcy, [przewodnik](docs/creators.md), [definicje LuaLS](sdk/README.md), [kontrola wersji gry](docs/game-versions.md) | `tools\package.bat`; czysta paczka przechodzi kroki przewodnika z botem |
 | Synchronizacja czynności (praca, walka, siadanie) i świata gry (drzewa, budynki) | brak |
 
-Nie sprawdzono: serwera pod Linuksem, połączeń przez internet i większej liczby graczy (obciążenia).
+Nie sprawdzono: serwera pod Linuksem, połączeń przez internet, gry na dwóch komputerach i dużej liczby prawdziwych
+gier naraz.
 
 ## Budowanie
 
@@ -62,7 +66,16 @@ MariaDB), serwer umie też [MariaDB](docs/database.md):
 - `dist\server\`: `mdmp_server.exe`, `server.cfg`, `resources\`; przy pierwszym starcie powstaje `identity\` (klucz serwera:
   zachowaj przy aktualizacji i nikomu nie udostępniaj `server.key`)
 - `dist\client\`: `mdmp_launcher.exe`, `mdmp_client.dll`
-- `dist\tools\`: `mdmp_ui_preview.exe`, podgląd okien serwera bez gry ([jak](docs/ui.md#podgląd-bez-gry))
+- `dist\tools\`: `mdmp_ui_preview.exe`, podgląd okien serwera bez gry ([jak](docs/ui.md#podgląd-bez-gry)), i
+  `mdmp_bot.exe`, gracz bez gry
+
+**Paczki do rozdania** robi [`tools\package.bat`](tools/package.bat): buduje, testuje, instaluje do pustego folderu
+i pakuje do `release\*.zip` z sumami SHA-256. Z `dist\` niczego nie bierze, bo uruchamiane tam serwery i klienty
+zostawiają klucze, dane i ustawienia.
+
+**Fuzzing i obciążenie** (osobno od testów): `tools\fuzz.bat 3600` uruchamia wszystkie programy z
+[`tests\fuzz`](tests/fuzz) naraz na godzinę (wyniki w `build-fuzz\`), a `python tools\load_run.py` mierzy serwer
+z wieloma botami.
 
 ## Uruchamianie
 
@@ -72,7 +85,7 @@ Serwer (w folderze `dist\server`):
 mdmp_server.exe
 ```
 
-Konsola: `help`, `players`, `resources`, `start`, `stop`, `restart <zasób>`, `refresh`, `gamemode <nazwa>`,
+Konsola: `help`, `status`, `players`, `resources`, `start`, `stop`, `restart <zasób>`, `refresh`, `gamemode <nazwa>`,
 `set <zasób.nazwa> <wartość>`, `kick`, `bans`, `ban`, `unban`, `group`, `grant`, `revoke`, `quit`.
 
 Domyślny gamemode to [`rp` (Roleplay)](docs/gamemode.md): logowanie, postacie, HUD i czat. Mały przykład `welcome`:
@@ -153,6 +166,10 @@ DLL można wyładować bez zamykania gry zdarzeniem `Local\MDMP_Unload_<pid>`, t
 
 ## Dokumentacja
 
+- [Przewodnik twórcy serwera](docs/creators.md) i [definicje LuaLS](sdk/README.md)
+- [Instrukcja dla gracza](docs/players.md)
+- [Ile serwer udźwignie](docs/capacity.md)
+- [Wersje gry](docs/game-versions.md)
 - [Plan prac](docs/roadmap.md)
 - [Lua i interfejs](docs/lua.md)
 - [Gamemode Roleplay](docs/gamemode.md)

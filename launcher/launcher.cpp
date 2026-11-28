@@ -11,6 +11,7 @@
 
 #include "../client/core/client.h"
 #include "../client/core/paths.h"
+#include "../shared/game_builds.h"
 #include "logo_skip.h"
 
 namespace {
@@ -54,6 +55,33 @@ bool HasModule(DWORD pid, const std::wstring& name) {
         found = _wcsicmp(entry.szModule, name.c_str()) == 0;
     CloseHandle(snapshot);
     return found;
+}
+
+// The file the process was started from; empty when Windows does not say.
+std::wstring ProcessFile(DWORD pid) {
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!process) return {};
+    wchar_t path[32768];
+    DWORD length = 32768;
+    const bool ok = QueryFullProcessImageNameW(process, 0, path, &length) != 0;
+    CloseHandle(process);
+    return ok ? std::wstring(path, length) : std::wstring();
+}
+
+// Whether the running game is one the client was tested with (shared/game_builds.h). Says what it found.
+bool TestedGame(DWORD pid) {
+    const std::wstring file = ProcessFile(pid);
+    const std::string hash = file.empty() ? std::string() : mdmp::FileSha256(file);
+    if (const mdmp::GameBuild* build = mdmp::FindTestedGame(hash)) {
+        std::printf("Game build: %s\n", build->version);
+        return true;
+    }
+    if (hash.empty()) std::puts("The game's file cannot be read, so its build cannot be checked.");
+    else std::printf("This build of the game was not tested with this client.\n  its SHA-256: %s\n", hash.c_str());
+    std::string tested;
+    for (const mdmp::GameBuild& build : mdmp::kTestedGames) tested += std::string(tested.empty() ? "" : ", ") + build.version;
+    std::printf("  tested: %s\n", tested.c_str());
+    return false;
 }
 
 struct WindowSearch {
@@ -119,6 +147,7 @@ int Usage() {
               "  --query          only show what the server says\n"
               "  --no-start       do not start the game, only use a running one\n"
               "  --no-autojoin    stay in the game's main menu instead of going straight into the world\n"
+              "  --any-game       load into a build of the game the client was not tested with (or anygame=1)\n"
               "  --process EXE    target process name (default: the game)\n"
               "  --dll PATH       default: mdmp_client.dll next to the launcher\n"
               "  --wait SECONDS   how long to wait for the game (default 180)\n"
@@ -138,7 +167,7 @@ int wmain(int argc, wchar_t** argv) {
 
     std::string server = config["server"], name = config["name"];
     std::wstring processName = kGameExe, dll = (home / "mdmp_client.dll").wstring();
-    bool queryOnly = false, start = true, autoJoin = config["autojoin"] != "0";
+    bool queryOnly = false, start = true, autoJoin = config["autojoin"] != "0", anyGame = config["anygame"] == "1";
     int waitSeconds = 180;
     for (int i = 1; i < argc; i++) {
         const std::wstring a = argv[i];
@@ -151,6 +180,7 @@ int wmain(int argc, wchar_t** argv) {
         else if (a == L"--query") queryOnly = true;
         else if (a == L"--no-start") start = false;
         else if (a == L"--no-autojoin") autoJoin = false;
+        else if (a == L"--any-game") anyGame = true;
         else return Usage();
     }
     std::string host;
@@ -217,6 +247,15 @@ int wmain(int argc, wchar_t** argv) {
     if (HasModule(pid, dllName)) {
         std::puts("The client is already loaded in this game. Restart the game to connect again.");
         return 1;
+    }
+    // an update of the game can move what the client reaches into: it is not loaded into a build nobody tried it in
+    if (!TestedGame(pid)) {
+        if (!anyGame) {
+            std::puts("The client was not loaded. Update MDMP, or close the game and start the launcher with --any-game\n"
+                      "to try anyway (the game may then crash; your saves stay blocked for as long as the client is in).");
+            return 1;
+        }
+        std::puts("Loading anyway, as asked (--any-game).");
     }
     std::string error;
     if (!Inject(pid, dll, &error)) {

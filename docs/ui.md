@@ -133,12 +133,15 @@ ekranie: `setPlayerFeature(gracz, "uierrors", true)` (w przykładzie `welcome` u
 
 ## Podgląd bez gry
 
-`mdmp_ui_preview` (w `dist\tools\`) pokazuje okna w DirectX 12. Zmiana rozmiaru, mysz i klawiatura działają.
+`mdmp_ui_preview` (w paczce `tools`; po zbudowaniu ze źródeł w `dist\tools\`) pokazuje okna w DirectX 12. Zmiana
+rozmiaru, mysz i klawiatura działają.
 
 Sam zasób, z Twoimi danymi (nic nie idzie na serwer; akcje są wypisywane w konsoli):
 
+W folderze z paczką `tools` obok paczki serwera (ze źródeł: `dist\tools\` i `dist\server\`):
+
 ```powershell
-dist\tools\mdmp_ui_preview.exe --resource dist\server\resources\welcome --data-file dane.json
+.\mdmp_ui_preview.exe --resource ..\MDMP-server\resources\welcome --data-file dane.json
 ```
 
 Gdy zasób ma kilka okien, wskaż jedno: `--window ui/sklep.rml`. `dane.json` to to, co dałbyś w `data`, np.
@@ -147,11 +150,19 @@ Gdy zasób ma kilka okien, wskaż jedno: `--window ui/sklep.rml`. `dane.json` to
 Z działającym serwerem, jako gracz, który ma tylko interfejs (dane i akcje są prawdziwe, skrypty reagują):
 
 ```powershell
-dist\tools\mdmp_ui_preview.exe --server 127.0.0.1:7777 --name Podglad
+.\mdmp_ui_preview.exe --server 127.0.0.1:7777 --name Podglad
 ```
 
-Podgląd pamięta klucze serwerów osobno (`%TEMP%\mdmp_ui_preview\known_servers.txt`). `--size`, `--scale` i `--script`
-(klikanie, pisanie, zmiana rozmiaru, zrzuty PNG) opisuje początek [`ui_preview.cpp`](../tools/ui_preview.cpp).
+Podgląd pamięta klucze serwerów osobno (`%TEMP%\mdmp_ui_preview\known_servers.txt`).
+
+| Opcja | Znaczenie |
+|---|---|
+| `--size 1280x720` | rozmiar wnętrza okna w pikselach |
+| `--scale 1.5` | ile pikseli ma `1dp` (domyślnie to, co Windows mówi o ekranie) |
+| `--script "..."` | wykonuje po kolei polecenia i kończy, do sprawdzania bez rąk. Rozdzielone `;`: `wait:MS`, `size:SZERxWYS`, `minimize`, `maximize`, `restore`, `click:SELEKTOR`, `type:TEKST`, `key:enter\|tab\|backspace\|delete\|end`, `text:SELEKTOR`, `window:ZASÓB:PLIK` (czeka, aż okno się pokaże), `shot:PLIK.png`, `quit` |
+
+Wartość pola o nazwie zaczynającej się od `password` jest wypisywana jako `***`. Kod wyjścia: 0, 1 (złe argumenty
+albo brak startu), 2 (serwer zakończył połączenie), 3 (polecenie skryptu się nie udało).
 
 Czego podgląd nie pokaże: gry pod spodem ani tego, jak mysz i klawiatura będą dzielone z grą.
 

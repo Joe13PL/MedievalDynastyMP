@@ -13,7 +13,8 @@ Serwer łączy się przez [MariaDB Connector/C](https://mariadb.com/kb/en/mariad
 nie ma w repozytorium: CMake szuka jej w `C:\Program Files\MariaDB 13.0` (inne miejsce: `-DMDMP_MARIADB_DIR=...`).
 Bez niej serwer buduje się tylko z SQLite i odmawia startu z `database_server`. Paczka `dist\server` dostaje wtedy
 `libmariadb.dll`, wtyczki logowania (`mariadb-plugins\`) i [informację o bibliotece](../third_party/mariadb-connector-NOTICE.txt).
-**Przed rozdaniem paczki innym dołóż tekst licencji LGPL 2.1** (instalacja MariaDB go nie zawiera).
+Paczka dostaje też [tekst licencji LGPL 2.1](../third_party/mariadb-connector-LGPL-2.1.txt) (instalacja MariaDB go nie
+zawiera, więc leży w repozytorium); bez niego [`tools\package.bat`](../tools/package.bat) odmawia złożenia paczki.
 
 ## Włączanie
 

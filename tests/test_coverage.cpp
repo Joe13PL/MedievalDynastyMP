@@ -1,13 +1,15 @@
 // The Roleplay gamemode is the example of everything the platform offers: every function and every event of it is used
 // by a resource of the gamemode (rp, rp_*), or is on the short list below with the reason why not. The functions are
 // asked of the sandbox itself, so that a new one cannot be forgotten; what is on the list and used after all is
-// reported too, so that the list stays short and true.
+// reported too, so that the list stays short and true. The definitions for creators' editors (sdk/library/mdmp.lua)
+// have to name the same functions and events.
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <set>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -52,7 +54,6 @@ const std::map<std::string, std::string> kNotByRp = {
     {"set", "rp's settings are the operator's: no script changes them"},
     {"sleep", "rp waits with timers"},
     {"unbindKey", "a key goes with the player or the resource; what it opens is checked when it is pressed"},
-    {"onPlayerConnect", "the core refuses the banned; rp lets everybody else in"},
     {"onPlayerAuthRequest", "in the example anybody may make an account and log in"},
     {"onPlayerRegister", "after registering comes onPlayerLogin, and rp acts on that"},
 };
@@ -163,6 +164,37 @@ bool Uses(const std::string& code, const std::string& name) {
     return false;
 }
 
+// what the definitions for editors declare: "function name(" lines and the events of the alias mdmp.Event
+void CheckDefinitions(const std::vector<std::string>& functions, const std::vector<std::string>& events) {
+    const std::string text = ReadAll(fs::path(MDMP_SOURCE_DIR) / "sdk" / "library" / "mdmp.lua");
+    Check(!text.empty(), "sdk/library/mdmp.lua is read");
+    std::set<std::string> declared, said;
+    bool inEvents = false;
+    std::istringstream lines(text);
+    std::string line;
+    while (std::getline(lines, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.rfind("function ", 0) == 0) declared.insert(line.substr(9, line.find('(') - 9));
+        if (line.rfind("---@alias mdmp.Event", 0) == 0) {
+            inEvents = true;
+        } else if (inEvents && line.rfind("---| \"", 0) == 0) {
+            said.insert(line.substr(6, line.find('"', 6) - 6));
+        } else {
+            inEvents = false;
+        }
+    }
+    for (const auto& name : functions) Check(declared.count(name) != 0, name + " is missing in sdk/library/mdmp.lua");
+    for (const auto& name : declared)
+        Check(std::find(functions.begin(), functions.end(), name) != functions.end(),
+              name + " is in sdk/library/mdmp.lua, but the server has no such function");
+    for (const auto& name : events) Check(said.count(name) != 0, name + " is missing in the events of sdk/library/mdmp.lua");
+    for (const auto& name : said)
+        Check(std::find(events.begin(), events.end(), name) != events.end(),
+              name + " is among the events of sdk/library/mdmp.lua, but the server has no such event");
+    Check(text.find("\nexports = nil") != std::string::npos, "sdk/library/mdmp.lua declares exports");
+    std::printf("sdk/library/mdmp.lua: %zu functions and %zu events\n", declared.size(), said.size());
+}
+
 }  // namespace
 
 int main() {
@@ -175,6 +207,7 @@ int main() {
     // what the platform has is large: an empty or half list means the probe or the reading went wrong
     Check(functions.size() > 80, "the sandbox's functions are found: " + std::to_string(functions.size()));
     Check(events.size() >= 19, "the platform's events are found: " + std::to_string(events.size()));
+    CheckDefinitions(functions, events);
 
     // ---- the gamemode ----
     std::string code;

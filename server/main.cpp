@@ -1,4 +1,5 @@
 // mdmp_server: the dedicated server. It needs no game and no graphics.
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <csignal>
@@ -21,6 +22,62 @@
 #include "server.h"
 
 namespace {
+
+// Seconds of processor time this process has used, all its threads together.
+double ProcessorSeconds() {
+#ifdef _WIN32
+    FILETIME created, exited, kernel, user;
+    if (!GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) return 0;
+    const auto seconds = [](const FILETIME& t) {
+        return ((static_cast<uint64_t>(t.dwHighDateTime) << 32) | t.dwLowDateTime) / 1.0e7;
+    };
+    return seconds(kernel) + seconds(user);
+#else
+    return static_cast<double>(std::clock()) / CLOCKS_PER_SEC;
+#endif
+}
+
+// How the server keeps up, for its owner ("status"): how long the passes of its loop take and how much it sends, over
+// the last whole ten seconds.
+struct Load {
+    struct Window {
+        double seconds = 0, longestMs = 0, processor = 0;
+        uint64_t passes = 0, received = 0, sent = 0;
+    };
+    Window now, last;
+    std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
+    uint32_t received = 0, sent = 0;
+    double processorAtStart = ProcessorSeconds();
+    // after each pass of the loop; `took`: how long it was, without the millisecond it may wait for something to come
+    void Pass(const mdmp::Server& server, double tookMs) {
+        uint32_t in = 0, out = 0;
+        server.Traffic(&in, &out);
+        now.received += static_cast<uint32_t>(in - received);
+        now.sent += static_cast<uint32_t>(out - sent);
+        received = in;
+        sent = out;
+        now.passes++;
+        now.longestMs = std::max(now.longestMs, tookMs);
+        const auto at = std::chrono::steady_clock::now();
+        now.seconds = std::chrono::duration<double>(at - started).count();
+        if (now.seconds < 10) return;
+        const double processor = ProcessorSeconds();
+        now.processor = processor - processorAtStart;
+        processorAtStart = processor;
+        last = now;
+        now = {};
+        started = at;
+    }
+    std::string Words() const {
+        if (!last.passes) return "not measured yet: ask again in ten seconds";
+        char text[200];
+        std::snprintf(text, sizeof(text),
+                      "last 10 s: processor %.0f%% of one core, longest pass %.1f ms, out %.0f KB/s, in %.0f KB/s",
+                      last.processor / last.seconds * 100, last.longestMs, last.sent / last.seconds / 1024,
+                      last.received / last.seconds / 1024);
+        return text;
+    }
+};
 
 std::atomic<bool> g_quit{false};
 void OnSignal(int) { g_quit = true; }
@@ -167,9 +224,14 @@ int Serve(int argc, char** argv) {
         }).detach();
     }
 
+    Load load;
     while (!g_quit) {
-        server.Poll(1);  // ENet sets the 1 ms timer: the snapshot rhythm stays even
+        // ENet sets the 1 ms timer: the snapshot rhythm stays even
+        const auto before = std::chrono::steady_clock::now();
+        server.Poll(1);
         lua.Tick(enet_time_get());
+        const double took = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before).count();
+        load.Pass(server, std::max(0.0, took - 1.0));  // up to a millisecond of it is the waiting
         std::string line;
         {
             std::lock_guard<std::mutex> lock(g_inputMutex);
@@ -186,10 +248,15 @@ int Serve(int argc, char** argv) {
         std::getline(in >> std::ws, argument);
         if (command == "quit") g_quit = true;
         else if (command == "help")
-            log("help, quit, players, resources, start <name>, stop <name>, restart <name>, refresh, gamemode <name>, "
+            log("help, quit, status, players, resources, start <name>, stop <name>, restart <name>, refresh, gamemode <name>, "
                 "set <resource.name> <value>, kick <id> [reason], bans, ban <account|address> <minutes, 0 = ever> "
                 "<reason>, unban <account|address>, group <account> add|remove <group>, grant|revoke <group> <permission>");
-        else if (command == "players") {
+        else if (command == "status") {
+            const auto* connections = server.Connections();
+            log(std::to_string(server.Players().size()) + " player(s), " +
+                std::to_string(connections ? connections->established : 0) + " encrypted connection(s), Lua " +
+                std::to_string(lua.MemoryUsed() / 1024) + " KB; " + load.Words());
+        } else if (command == "players") {
             for (auto id : server.Players()) {
                 const mdmp::Player* p = server.Get(id);
                 log("  " + std::to_string(p->wireId) + "  " + p->name + "  " + p->address +
