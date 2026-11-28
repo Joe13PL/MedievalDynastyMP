@@ -413,9 +413,14 @@ int wmain(int argc, wchar_t** argv) {
             const fs::path file = app.client->AssetFile(path);
             return !file.empty() && ReadAll(file, bytes);
         }
-        // only this resource's files, as a player would get them
-        if (!path.starts_with(resourceName + "/")) return false;
-        return ReadAll(resource / fs::path(path.substr(resourceName.size() + 1)), bytes);
+        // this resource's files, and those of the resources beside it (a theme it includes), as a player would get them
+        const size_t slash = path.find('/');
+        if (slash == std::string::npos) return false;
+        const std::string owner = path.substr(0, slash);
+        const fs::path home = owner == resourceName ? resource : resource.parent_path() / owner;
+        std::error_code ec;
+        if (owner != resourceName && !fs::exists(home / "meta.xml", ec)) return false;
+        return ReadAll(home / fs::path(path.substr(slash + 1)), bytes);
     };
     std::string error;
     if (!app.runtime.Start(app.renderer.get(), std::move(ui), &error)) {
@@ -441,10 +446,16 @@ int wmain(int argc, wchar_t** argv) {
             app.running = false;
         }
     } else {
+        // fonts of this resource and of those beside it, as a player of the whole server would have them
         std::vector<std::string> fonts;
-        for (const auto& entry : fs::recursive_directory_iterator(resource))
-            if (entry.is_regular_file())
-                fonts.push_back(resourceName + "/" + Utf8(entry.path().lexically_relative(resource).generic_wstring().c_str()));
+        std::error_code ec;
+        for (const auto& beside : fs::directory_iterator(resource.parent_path(), ec)) {
+            if (!beside.is_directory() || !fs::exists(beside.path() / "meta.xml", ec)) continue;
+            const std::string owner = Utf8(beside.path().filename().c_str());
+            for (const auto& entry : fs::recursive_directory_iterator(beside.path(), ec))
+                if (entry.is_regular_file())
+                    fonts.push_back(owner + "/" + Utf8(entry.path().lexically_relative(beside.path()).generic_wstring().c_str()));
+        }
         app.runtime.LoadFonts(fonts);
         if (!app.runtime.Show(resourceName + ":" + document, resourceName + "/" + document, true, data, &error)) {
             std::printf("cannot show: %s\n", error.c_str());

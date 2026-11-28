@@ -184,5 +184,9 @@ W `third_party/`: ENet (zpl-c/enet 2.7.0, MIT, z jedną zmianą dla szyfrowania)
 (Apache-2.0), SQLite 3.54.1 (domena publiczna), Argon2 20190702 (CC0 / Apache-2.0), RmlUi 6.3 (MIT) i FreeType 2.14.3
 ([licencja FreeType, FTL](third_party/freetype/docs/FTL.TXT)).
 
+Wygląd okien `rp` to zasób [`rp_theme`](server/resources/rp_theme/meta.xml): zestaw „Kuźnia UI” oraz fonty
+[Cinzel](server/resources/rp_theme/fonts/cinzel-OFL.txt) i [Alegreya](server/resources/rp_theme/fonts/alegreya-OFL.txt)
+(SIL OFL 1.1, z github.com/google/fonts).
+
 This software is based in part on the work of the FreeType Team (https://freetype.org).
 Portions of this software are copyright © 2026 The FreeType Project (https://freetype.org). All rights reserved.

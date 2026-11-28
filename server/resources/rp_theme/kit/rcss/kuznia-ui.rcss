@@ -1,0 +1,322 @@
+/* Kuźnia UI — RmlUi stylesheet (generated). Atlases are 2x; RmlUi scales them by "resolution: 2x".
+   In MDMP: the resource rp_theme (@ is not a character a client file may have in its name). Paths are relative to this file. */
+
+@spritesheet ui-atlas
+{
+	src: ../atlas/ui-atlas-2x.png;
+	resolution: 2x;
+	compass-ring: 4px 4px 512px 512px;
+	panel: 524px 4px 384px 384px;
+	panel-inner: 612px 92px 208px 208px;
+	parchment: 916px 4px 512px 384px;
+	parchment-inner: 996px 84px 352px 224px;
+	banner-blue: 1436px 4px 192px 336px;
+	banner-red: 1636px 4px 192px 336px;
+	banner-green: 1836px 4px 192px 336px;
+	banner-purple: 4px 524px 192px 336px;
+	banner-black: 204px 524px 192px 336px;
+	portrait-ring: 404px 524px 256px 256px;
+	scrollbar-track: 668px 524px 28px 256px;
+	scrollbar-track-inner: 680px 544px 4px 216px;
+	panel-sm: 704px 524px 192px 192px;
+	panel-sm-inner: 752px 572px 96px 96px;
+	tooltip: 904px 524px 192px 192px;
+	tooltip-inner: 948px 568px 104px 104px;
+	inset: 1104px 524px 128px 128px;
+	inset-inner: 1132px 552px 72px 72px;
+	slot-normal: 1240px 524px 128px 128px;
+	slot-normal-inner: 1272px 556px 64px 64px;
+	slot-hover: 1376px 524px 128px 128px;
+	slot-hover-inner: 1408px 556px 64px 64px;
+	slot-selected: 1512px 524px 128px 128px;
+	slot-selected-inner: 1544px 556px 64px 64px;
+	slot-disabled: 1648px 524px 128px 128px;
+	slot-disabled-inner: 1680px 556px 64px 64px;
+	rarity-common: 1784px 524px 128px 128px;
+	rarity-common-inner: 1816px 556px 64px 64px;
+	rarity-uncommon: 4px 868px 128px 128px;
+	rarity-uncommon-inner: 36px 900px 64px 64px;
+	rarity-rare: 140px 868px 128px 128px;
+	rarity-rare-inner: 172px 900px 64px 64px;
+	rarity-epic: 276px 868px 128px 128px;
+	rarity-epic-inner: 308px 900px 64px 64px;
+	rarity-legendary: 412px 868px 128px 128px;
+	rarity-legendary-inner: 444px 900px 64px 64px;
+	icon-button-normal: 548px 868px 112px 112px;
+	icon-button-normal-inner: 580px 900px 48px 48px;
+	icon-button-hover: 668px 868px 112px 112px;
+	icon-button-hover-inner: 700px 900px 48px 48px;
+	icon-button-pressed: 788px 868px 112px 112px;
+	icon-button-pressed-inner: 820px 900px 48px 48px;
+	icon-button-disabled: 908px 868px 112px 112px;
+	icon-button-disabled-inner: 940px 900px 48px 48px;
+	round-button-normal: 1028px 868px 112px 112px;
+	round-button-hover: 1148px 868px 112px 112px;
+	round-button-pressed: 1268px 868px 112px 112px;
+	bar-socket: 1388px 868px 104px 104px;
+	scrollbar-thumb: 1500px 868px 28px 96px;
+	scrollbar-thumb-inner: 1512px 896px 4px 40px;
+	compass-strip: 4px 1004px 1024px 96px;
+	compass-strip-inner: 92px 1032px 848px 40px;
+	window-header: 1036px 1004px 512px 88px;
+	window-header-inner: 1096px 1012px 392px 72px;
+	button-normal: 1556px 1004px 256px 88px;
+	button-normal-inner: 1592px 1040px 184px 16px;
+	button-hover: 4px 1108px 256px 88px;
+	button-hover-inner: 40px 1144px 184px 16px;
+	button-pressed: 268px 1108px 256px 88px;
+	button-pressed-inner: 304px 1144px 184px 16px;
+	button-disabled: 532px 1108px 256px 88px;
+	button-disabled-inner: 568px 1144px 184px 16px;
+	nameplate: 796px 1108px 512px 80px;
+	nameplate-inner: 856px 1132px 392px 32px;
+	keycap-normal: 1316px 1108px 80px 80px;
+	keycap-normal-inner: 1340px 1132px 32px 32px;
+	keycap-pressed: 1404px 1108px 80px 80px;
+	keycap-pressed-inner: 1428px 1132px 32px 32px;
+	input-normal: 1492px 1108px 256px 80px;
+	input-normal-inner: 1516px 1132px 208px 32px;
+	input-focus: 1756px 1108px 256px 80px;
+	input-focus-inner: 1780px 1132px 208px 32px;
+	tab-active: 4px 1204px 224px 80px;
+	tab-active-inner: 40px 1240px 152px 36px;
+	tab-inactive: 236px 1204px 224px 80px;
+	tab-inactive-inner: 272px 1240px 152px 36px;
+	compass-marker: 468px 1204px 56px 80px;
+	close-normal: 532px 1204px 72px 72px;
+	close-hover: 612px 1204px 72px 72px;
+	checkbox-off: 692px 1204px 64px 64px;
+	checkbox-on: 764px 1204px 64px 64px;
+	radio-off: 836px 1204px 64px 64px;
+	radio-on: 908px 1204px 64px 64px;
+	slider-handle: 980px 1204px 48px 64px;
+	bar-frame: 1036px 1204px 512px 56px;
+	bar-frame-inner: 1056px 1220px 444px 24px;
+	bar-fill-health: 1556px 1204px 484px 36px;
+	bar-fill-mana: 4px 1292px 484px 36px;
+	bar-fill-food: 496px 1292px 484px 36px;
+	bar-fill-thirst: 988px 1292px 484px 36px;
+	bar-fill-stamina: 1480px 1292px 484px 36px;
+	bar-fill-xp: 4px 1336px 484px 36px;
+	bar-fill-shield: 496px 1336px 484px 36px;
+	bar-fill-danger: 988px 1336px 484px 36px;
+	divider: 1480px 1336px 512px 32px;
+	divider-inner: 1520px 1336px 432px 32px;
+	slider-track: 4px 1380px 256px 28px;
+	slider-track-inner: 24px 1392px 216px 4px;
+	slider-fill: 268px 1380px 256px 28px;
+	slider-fill-inner: 288px 1392px 216px 4px;
+}
+
+@spritesheet icons-atlas
+{
+	src: ../atlas/icons-atlas-2x.png;
+	resolution: 2x;
+	icon-heart: 4px 4px 128px 128px;
+	icon-energy: 140px 4px 128px 128px;
+	icon-food: 276px 4px 128px 128px;
+	icon-water: 412px 4px 128px 128px;
+	icon-stamina: 548px 4px 128px 128px;
+	icon-home: 684px 4px 128px 128px;
+	icon-quest-new: 820px 4px 128px 128px;
+	icon-quest-turnin: 4px 140px 128px 128px;
+	icon-coin-bag: 140px 140px 128px 128px;
+	icon-combat: 276px 140px 128px 128px;
+	icon-gather: 412px 140px 128px 128px;
+	icon-crown: 548px 140px 128px 128px;
+	icon-trophy: 684px 140px 128px 128px;
+	icon-settings: 820px 140px 128px 128px;
+	icon-map-pin: 4px 276px 128px 128px;
+	icon-scroll: 140px 276px 128px 128px;
+	icon-backpack: 276px 276px 128px 128px;
+	icon-hammer: 412px 276px 128px 128px;
+	icon-shirt: 548px 276px 128px 128px;
+	icon-cauldron: 684px 276px 128px 128px;
+	icon-cookie: 820px 276px 128px 128px;
+	icon-book: 4px 412px 128px 128px;
+	icon-mail: 140px 412px 128px 128px;
+	icon-party: 276px 412px 128px 128px;
+	icon-handshake: 412px 412px 128px 128px;
+	icon-helmet: 548px 412px 128px 128px;
+	icon-boot: 684px 412px 128px 128px;
+	icon-fire: 820px 412px 128px 128px;
+	icon-skull: 4px 548px 128px 128px;
+	icon-close: 140px 548px 128px 128px;
+	icon-check: 276px 548px 128px 128px;
+	icon-play: 412px 548px 128px 128px;
+	icon-pause: 548px 548px 128px 128px;
+	icon-stop: 684px 548px 128px 128px;
+	icon-star: 820px 548px 128px 128px;
+	icon-shield: 4px 684px 128px 128px;
+	icon-key: 140px 684px 128px 128px;
+	icon-potion: 276px 684px 128px 128px;
+	icon-anvil: 412px 684px 128px 128px;
+	icon-map: 548px 684px 128px 128px;
+	icon-chat: 684px 684px 128px 128px;
+	icon-lock: 820px 684px 128px 128px;
+	icon-coin: 4px 820px 128px 128px;
+	icon-weight: 140px 820px 128px 128px;
+	icon-plus: 276px 820px 128px 128px;
+	icon-minus: 412px 820px 128px 128px;
+	icon-arrow-right: 548px 820px 128px 128px;
+	icon-level-up: 684px 820px 128px 128px;
+	icon-axe: 820px 820px 128px 128px;
+	icon-pickaxe: 4px 956px 128px 128px;
+	icon-sword: 140px 956px 128px 128px;
+	icon-hourglass: 276px 956px 128px 128px;
+	icon-eye: 412px 956px 128px 128px;
+	icon-trash: 548px 956px 128px 128px;
+	icon-bell: 684px 956px 128px 128px;
+	icon-flag: 820px 956px 128px 128px;
+	icon-castle: 4px 1092px 128px 128px;
+	icon-fleur: 140px 1092px 128px 128px;
+}
+
+/* ---------- Windows & frames ---------- */
+.panel        { decorator: ninepatch(panel, panel-inner, 1.0); padding: 36dp; }
+.panel-sm     { decorator: ninepatch(panel-sm, panel-sm-inner, 1.0); padding: 18dp; }
+.window-header{ decorator: ninepatch(window-header, window-header-inner, 1.0); height: 44dp; padding: 0 32dp; line-height: 44dp; font-family: Cinzel; color: #f0dcc0; text-align: center; }
+.inset        { decorator: ninepatch(inset, inset-inner, 1.0); padding: 8dp; }
+.tooltip      { decorator: ninepatch(tooltip, tooltip-inner, 1.0); padding: 14dp 16dp; color: #ead9bc; }
+.parchment    { decorator: ninepatch(parchment, parchment-inner, 1.0); padding: 32dp 36dp; color: #3a2614; }
+.nameplate    { decorator: ninepatch(nameplate, nameplate-inner, 1.0); height: 40dp; padding: 0 34dp; line-height: 40dp; color: #ead9bc; }
+.divider      { decorator: ninepatch(divider, divider-inner, 1.0); height: 16dp; }
+.portrait-ring{ decorator: image(portrait-ring); width: 128dp; height: 128dp; }
+
+/* ---------- Buttons ---------- */
+button, .btn  { decorator: ninepatch(button-normal, button-normal-inner, 1.0); min-width: 96dp; height: 44dp; padding: 0 22dp; line-height: 44dp;
+                 font-family: Cinzel; font-weight: bold; color: #f0dcc0; text-align: center; }
+button:hover, .btn:hover   { decorator: ninepatch(button-hover, button-hover-inner, 1.0); color: #ffe7a3; }
+button:active, .btn:active { decorator: ninepatch(button-pressed, button-pressed-inner, 1.0); padding-top: 2dp; }
+button:disabled, .btn:disabled { decorator: ninepatch(button-disabled, button-disabled-inner, 1.0); color: #8a837a; }
+.icon-btn        { decorator: ninepatch(icon-button-normal, icon-button-normal-inner, 1.0); width: 56dp; height: 56dp; padding: 10dp; }
+.icon-btn:hover  { decorator: ninepatch(icon-button-hover, icon-button-hover-inner, 1.0); }
+.icon-btn:active { decorator: ninepatch(icon-button-pressed, icon-button-pressed-inner, 1.0); padding-top: 12dp; }
+.icon-btn:disabled { decorator: ninepatch(icon-button-disabled, icon-button-disabled-inner, 1.0); opacity: 0.6; }
+.round-btn       { decorator: image(round-button-normal); width: 56dp; height: 56dp; padding: 12dp; }
+.round-btn:hover { decorator: image(round-button-hover); }
+.round-btn:active{ decorator: image(round-button-pressed); }
+.close-btn       { decorator: image(close-normal); width: 36dp; height: 36dp; }
+.close-btn:hover { decorator: image(close-hover); }
+.keycap          { decorator: ninepatch(keycap-normal, keycap-normal-inner, 1.0); min-width: 40dp; height: 40dp; line-height: 38dp; padding: 0 10dp;
+                    font-family: Cinzel; font-weight: bold; color: #f0dcc0; text-align: center; }
+.keycap.down     { decorator: ninepatch(keycap-pressed, keycap-pressed-inner, 1.0); color: #ffe7a3; }
+
+/* ---------- Inventory slots ---------- */
+.slot          { decorator: ninepatch(slot-normal, slot-normal-inner, 1.0); width: 64dp; height: 64dp; padding: 8dp; }
+.slot:hover    { decorator: ninepatch(slot-hover, slot-hover-inner, 1.0); }
+.slot.selected { decorator: ninepatch(slot-selected, slot-selected-inner, 1.0); }
+.slot.disabled { decorator: ninepatch(slot-disabled, slot-disabled-inner, 1.0); }
+.slot.common       { decorator: ninepatch(slot-normal, slot-normal-inner, 1.0), ninepatch(rarity-common, rarity-common-inner, 1.0); }
+.slot.uncommon       { decorator: ninepatch(slot-normal, slot-normal-inner, 1.0), ninepatch(rarity-uncommon, rarity-uncommon-inner, 1.0); }
+.slot.rare       { decorator: ninepatch(slot-normal, slot-normal-inner, 1.0), ninepatch(rarity-rare, rarity-rare-inner, 1.0); }
+.slot.epic       { decorator: ninepatch(slot-normal, slot-normal-inner, 1.0), ninepatch(rarity-epic, rarity-epic-inner, 1.0); }
+.slot.legendary       { decorator: ninepatch(slot-normal, slot-normal-inner, 1.0), ninepatch(rarity-legendary, rarity-legendary-inner, 1.0); }
+
+/* ---------- Form controls ---------- */
+input.text, input.password { decorator: ninepatch(input-normal, input-normal-inner, 1.0); height: 40dp; padding: 0 12dp; line-height: 40dp; color: #ead9bc; }
+input.text:focus, input.password:focus { decorator: ninepatch(input-focus, input-focus-inner, 1.0); }
+input.checkbox          { decorator: image(checkbox-off); width: 32dp; height: 32dp; }
+input.checkbox:checked  { decorator: image(checkbox-on); }
+input.radio             { decorator: image(radio-off); width: 32dp; height: 32dp; }
+input.radio:checked     { decorator: image(radio-on); }
+input.range             { height: 32dp; }
+input.range slidertrack { decorator: ninepatch(slider-track, slider-track-inner, 1.0); height: 14dp; margin-top: 9dp; }
+input.range sliderbar   { decorator: image(slider-handle); width: 24dp; height: 32dp; margin-top: -9dp; }
+input.range sliderarrowdec, input.range sliderarrowinc { width: 0; }
+scrollbarvertical       { width: 14dp; }
+scrollbarvertical slidertrack { decorator: ninepatch(scrollbar-track, scrollbar-track-inner, 1.0); }
+scrollbarvertical sliderbar   { decorator: ninepatch(scrollbar-thumb, scrollbar-thumb-inner, 1.0); min-height: 32dp; }
+scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { height: 0; }
+
+/* ---------- Tabs (RmlUi <tabset>) ---------- */
+tabset tabs  { display: flex; }
+tabset tab   { decorator: ninepatch(tab-inactive, tab-inactive-inner, 1.0); height: 40dp; padding: 0 18dp; line-height: 42dp; font-family: Cinzel; color: #b9a78c; }
+tabset tab:hover    { color: #ead9bc; }
+tabset tab:selected { decorator: ninepatch(tab-active, tab-active-inner, 1.0); color: #ffe7a3; }
+
+/* ---------- Status bars (<progress>) ---------- */
+.bar           { display: flex; align-items: center; height: 52dp; }
+.bar-socket    { decorator: image(bar-socket); width: 52dp; height: 52dp; padding: 12dp; }
+progress.bar-track { decorator: ninepatch(bar-frame, bar-frame-inner, 1.0); flex: 1; height: 28dp; margin-left: -6dp; padding: 5dp 9dp 5dp 5dp; }
+progress.health { fill-image: bar-fill-health; }
+progress.mana { fill-image: bar-fill-mana; }
+progress.food { fill-image: bar-fill-food; }
+progress.thirst { fill-image: bar-fill-thirst; }
+progress.stamina { fill-image: bar-fill-stamina; }
+progress.xp { fill-image: bar-fill-xp; }
+progress.shield { fill-image: bar-fill-shield; }
+progress.danger { fill-image: bar-fill-danger; }
+
+/* ---------- Compass & minimap ---------- */
+.compass        { decorator: ninepatch(compass-strip, compass-strip-inner, 1.0); height: 48dp; padding: 0 44dp; }
+.compass-marker { decorator: image(compass-marker); width: 28dp; height: 40dp; }
+.minimap-ring   { decorator: image(compass-ring); width: 256dp; height: 256dp; }
+
+/* ---------- Banners ---------- */
+.banner.blue { decorator: image(banner-blue); width: 96dp; height: 168dp; }
+.banner.red { decorator: image(banner-red); width: 96dp; height: 168dp; }
+.banner.green { decorator: image(banner-green); width: 96dp; height: 168dp; }
+.banner.purple { decorator: image(banner-purple); width: 96dp; height: 168dp; }
+.banner.black { decorator: image(banner-black); width: 96dp; height: 168dp; }
+
+/* ---------- Icons: <div class="icon heart"/> (or <img src="../svg/icons/heart.svg"/> with the SVG plugin) ---------- */
+.icon { width: 32dp; height: 32dp; }
+.icon.heart { decorator: image(icon-heart); }
+.icon.energy { decorator: image(icon-energy); }
+.icon.food { decorator: image(icon-food); }
+.icon.water { decorator: image(icon-water); }
+.icon.stamina { decorator: image(icon-stamina); }
+.icon.home { decorator: image(icon-home); }
+.icon.quest-new { decorator: image(icon-quest-new); }
+.icon.quest-turnin { decorator: image(icon-quest-turnin); }
+.icon.coin-bag { decorator: image(icon-coin-bag); }
+.icon.combat { decorator: image(icon-combat); }
+.icon.gather { decorator: image(icon-gather); }
+.icon.crown { decorator: image(icon-crown); }
+.icon.trophy { decorator: image(icon-trophy); }
+.icon.settings { decorator: image(icon-settings); }
+.icon.map-pin { decorator: image(icon-map-pin); }
+.icon.scroll { decorator: image(icon-scroll); }
+.icon.backpack { decorator: image(icon-backpack); }
+.icon.hammer { decorator: image(icon-hammer); }
+.icon.shirt { decorator: image(icon-shirt); }
+.icon.cauldron { decorator: image(icon-cauldron); }
+.icon.cookie { decorator: image(icon-cookie); }
+.icon.book { decorator: image(icon-book); }
+.icon.mail { decorator: image(icon-mail); }
+.icon.party { decorator: image(icon-party); }
+.icon.handshake { decorator: image(icon-handshake); }
+.icon.helmet { decorator: image(icon-helmet); }
+.icon.boot { decorator: image(icon-boot); }
+.icon.fire { decorator: image(icon-fire); }
+.icon.skull { decorator: image(icon-skull); }
+.icon.close { decorator: image(icon-close); }
+.icon.check { decorator: image(icon-check); }
+.icon.play { decorator: image(icon-play); }
+.icon.pause { decorator: image(icon-pause); }
+.icon.stop { decorator: image(icon-stop); }
+.icon.star { decorator: image(icon-star); }
+.icon.shield { decorator: image(icon-shield); }
+.icon.key { decorator: image(icon-key); }
+.icon.potion { decorator: image(icon-potion); }
+.icon.anvil { decorator: image(icon-anvil); }
+.icon.map { decorator: image(icon-map); }
+.icon.chat { decorator: image(icon-chat); }
+.icon.lock { decorator: image(icon-lock); }
+.icon.coin { decorator: image(icon-coin); }
+.icon.weight { decorator: image(icon-weight); }
+.icon.plus { decorator: image(icon-plus); }
+.icon.minus { decorator: image(icon-minus); }
+.icon.arrow-right { decorator: image(icon-arrow-right); }
+.icon.level-up { decorator: image(icon-level-up); }
+.icon.axe { decorator: image(icon-axe); }
+.icon.pickaxe { decorator: image(icon-pickaxe); }
+.icon.sword { decorator: image(icon-sword); }
+.icon.hourglass { decorator: image(icon-hourglass); }
+.icon.eye { decorator: image(icon-eye); }
+.icon.trash { decorator: image(icon-trash); }
+.icon.bell { decorator: image(icon-bell); }
+.icon.flag { decorator: image(icon-flag); }
+.icon.castle { decorator: image(icon-castle); }
+.icon.fleur { decorator: image(icon-fleur); }

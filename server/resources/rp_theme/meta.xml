@@ -1,0 +1,12 @@
+<!-- Roleplay's look: the kit "Kuźnia UI" (its atlases and style sheet), the fonts Cinzel and Alegreya (SIL OFL 1.1,
+     their licences beside them in fonts/) and theme.rcss with what every window of the gamemode shares. The other
+     parts include this resource and link its sheets: ../../rp_theme/theme.rcss. -->
+<meta autostart="false">
+    <script src="theme.lua" />
+    <file src="theme.rcss" />
+    <file src="kit/rcss/kuznia-ui.rcss" />
+    <file src="kit/atlas/ui-atlas-2x.png" />
+    <file src="kit/atlas/icons-atlas-2x.png" />
+    <file src="fonts/cinzel.ttf" />
+    <file src="fonts/alegreya.ttf" />
+</meta>

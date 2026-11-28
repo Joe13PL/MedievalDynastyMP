@@ -96,6 +96,8 @@ struct Harness {
     }
 
     void AddResource(const std::string& name) {
+        // Roleplay's windows use the theme beside them, as a player of the whole gamemode has it
+        if (name.rfind("rp_", 0) == 0 && name != "rp_theme" && !files.count("rp_theme/theme.rcss")) AddResource("rp_theme");
         const fs::path folder = fs::path(MDMP_SOURCE_DIR) / "server" / "resources" / name;
         for (const auto& entry : fs::recursive_directory_iterator(folder)) {
             if (!entry.is_regular_file()) continue;
@@ -103,6 +105,9 @@ struct Harness {
             files[name + "/" + entry.path().lexically_relative(folder).generic_string()] =
                 std::string(std::istreambuf_iterator<char>(in), {});
         }
+        std::vector<std::string> paths;
+        for (const auto& file : files) paths.push_back(file.first);
+        ui.LoadFonts(paths);
     }
 
     bool Show(const std::string& doc, const std::string& path, const std::string& data = "{}", bool modal = true) {

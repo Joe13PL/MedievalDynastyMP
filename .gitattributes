@@ -3,3 +3,4 @@ third_party/rmlui/** -text
 third_party/freetype/** -text
 # the LGPL text as downloaded, byte for byte: its SHA-256 is written in the notice beside it
 third_party/mariadb-connector-LGPL-2.1.txt -text
+server/resources/rp_theme/fonts/** -text

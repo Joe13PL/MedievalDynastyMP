@@ -21,7 +21,9 @@ NEVER_ENDINGS = (".db", ".db-wal", ".db-shm", ".log", ".pem", ".key", ".crt", ".
 NEEDED = {
     "server": ["mdmp_server.exe", "server.cfg", "resources/rp/meta.xml", "resources/welcome/main.lua",
                "docs/creators.md", "docs/lua.md", "docs/capacity.md", "sdk/library/mdmp.lua", "sdk/README.md",
-               "argon2-LICENSE.txt", "enet-LICENSE.txt", "mbedtls-LICENSE.txt", "lua-LICENSE.txt"],
+               "argon2-LICENSE.txt", "enet-LICENSE.txt", "mbedtls-LICENSE.txt", "lua-LICENSE.txt",
+               "resources/rp_theme/meta.xml", "resources/rp_theme/fonts/cinzel-OFL.txt",
+               "resources/rp_theme/fonts/alegreya-OFL.txt"],
     "client": ["mdmp_launcher.exe", "mdmp_client.dll", "CZYTAJ.md", "enet-LICENSE.txt", "mbedtls-LICENSE.txt",
                "rmlui-LICENSE.txt", "rmlui-containers-LICENSE.txt", "rmlui-directx-LICENSE.txt", "freetype-LICENSE.txt",
                "freetype-FTL.txt", "freetype-NOTICE.txt"],

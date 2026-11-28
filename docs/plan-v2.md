@@ -37,6 +37,9 @@ konta w poczekalni; dalsze przejście (postać → świat) tylko w testach.
   sumy git zgodne).
 - Zestaw jest Twój: trafi do repozytorium i do paczek, jeśli masz do niego takie prawa.
 
+**Zrobione dotąd:** zasób `rp_theme` (kit i fonty), podgląd okien czyta też sąsiednie zasoby, okno logowania
+w nowym stylu (zrzut z podglądu; `test_ui` i `test_rp` bez błędów). **Zostało:** pozostałe okna `rp` i próba w grze.
+
 ## N3. Kreator postaci jak w singlu
 
 Gra ma własny kreator (`UI_CharacterCreator_C`) z podglądem postaci (osobny „renderer”), otwierany przez

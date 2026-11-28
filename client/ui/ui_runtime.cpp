@@ -122,6 +122,9 @@ public:
     double GetElapsedTime() override { return platform ? platform->GetElapsedTime() : Rml::SystemInterface::GetElapsedTime(); }
     bool LogMessage(Rml::Log::Type type, const Rml::String& message) override {
         if (!log) return true;
+        // the DirectX 12 renderer's note that a picture needs an upload buffer of its own (an atlas of a theme): it
+        // draws it all the same, and nothing is wrong with the window
+        if (message.starts_with("! [DirectX 12]: you are trying to upload huge texture")) return true;
         if (type == Rml::Log::LT_ERROR || type == Rml::Log::LT_ASSERT) log("RmlUi error: " + message);
         else if (type == Rml::Log::LT_WARNING) log("RmlUi warning: " + message);
         return true;

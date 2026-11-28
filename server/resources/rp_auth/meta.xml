@@ -1,6 +1,7 @@
 <!-- Roleplay: the window to log in and register. Passwords never reach this script: the server's core takes them
      from a window shown with auth = true. -->
 <meta autostart="false">
+    <include resource="rp_theme" />
     <script src="main.lua" />
     <file src="ui/login.rml" />
 </meta>
