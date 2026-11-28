@@ -65,8 +65,9 @@ body { width: 100%; height: 100%; font-size: 14dp; color: #ffd0d0; }
 </rml>
 )RML";
 
-// The marks over places of the world the server told of (client/game/marks.h), under every other window; they take no
-// input. The data are {"marks": [{"x", "y" (pixels), "label", "near"}], "prompt": what the interaction key does now}.
+// The marks over places of the world the server told of and the names over the other players' heads
+// (client/game/marks.h), under every other window; they take no input. The data are {"marks": [{"x", "y" (pixels),
+// "label", "near"}], "prompt": what the interaction key does now, "tags": [{"x", "y", "text", "color"}]}.
 inline constexpr const char* kMarksDoc = "mdmp:marks";
 inline constexpr const char* kMarksPath = "mdmp/marks.rml";
 inline constexpr const char* kMarksRml = R"RML(<rml>
@@ -83,6 +84,8 @@ body { width: 100%; height: 100%; font-size: 15dp; color: #f4ecd8; font-effect: 
 .prompt { position: absolute; left: 50%; bottom: 120dp; width: 480dp; margin-left: -240dp; text-align: center;
           font-size: 19dp; }
 .key { color: #ffd070; font-weight: bold; }
+/* a name stands over its point, centred */
+.tag { position: absolute; left: -150dp; bottom: 0px; width: 300dp; text-align: center; font-size: 16dp; font-weight: bold; }
 </style>
 </head>
 <body data-model="server">
@@ -90,6 +93,11 @@ body { width: 100%; height: 100%; font-size: 15dp; color: #f4ecd8; font-effect: 
   <div class="at" data-class-near="mark.near" data-style-left="mark.x + 'px'" data-style-top="mark.y + 'px'">
     <div class="pin"></div>
     <div class="label">{{ mark.label }}</div>
+  </div>
+</div>
+<div data-for="person : tags">
+  <div class="at" data-style-left="person.x + 'px'" data-style-top="person.y + 'px'">
+    <div class="tag" data-style-color="person.color">{{ person.text }}</div>
   </div>
 </div>
 <div class="prompt" data-if="prompt != ''"><span class="key">[E]</span> {{ prompt }}</div>

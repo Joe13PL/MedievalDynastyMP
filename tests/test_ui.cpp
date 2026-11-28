@@ -403,6 +403,27 @@ void TestRoleplay() {
     CHECK(!h.Find(chars, "input")->IsVisible(true));  // no room for a fourth
     CHECK(h.ui.Hide(chars));
 
+    // the look of a character: a row for each part there is a choice of; the buttons name the part
+    const std::string look = "rp_characters:ui/look.rml";
+    CHECK(h.Show(look, "rp_characters/ui/look.rml",
+                 R"({"name":"Jan <b>Kowalski</b>","body":"male","parts":[{"id":"head","label":"Twarz","value":"pierwsza"},
+        {"id":"torso","label":"Góra","value":"koszula"}]})"));
+    CHECK(h.Text(look, "h1").find("Jan") != std::string::npos && h.Count(look, "b") == 0);
+    CHECK(h.Count(look, ".row .value") >= 2 && h.Count(look, "button.chosen") == 1);
+    for (const char* action : {"body_female", "prev_head", "next_torso", "random", "done"}) {
+        CHECK(h.Click("button[data-action=" + std::string(action) + "]"));
+        actions = h.Actions();
+        CHECK(actions.size() == 1 && actions[0].action == action);
+    }
+    press(Rml::Input::KI_ESCAPE);  // keeps what was chosen, as "Gotowe" does
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "done");
+    CHECK(h.ui.SetData(look, R"({"body":"female","parts":[{"id":"hair","label":"Włosy","value":"drugie"}]})", &error));
+    h.ui.Update();
+    CHECK(h.Find(look, "button.chosen")->GetAttribute<Rml::String>("data-action", "") == "body_female");
+    CHECK(!h.Find(look, "button[data-action=next_torso]"));
+    CHECK(h.ui.Hide(look));
+
     // the HUD and the chat take no input; the log starts empty and shows what it is given as text
     const std::string hud = "rp_ui:ui/hud.rml";
     CHECK(h.Show(hud, "rp_ui/ui/hud.rml",
@@ -473,7 +494,7 @@ void TestRoleplay() {
     CHECK(h.Show(bag, "rp_inventory/ui/inventory.rml",
                  R"({"items":[{"id":"7","name":"Chleb","amount":3,"weight":"1,2"},{"id":"12","name":"Moneta","amount":20,"weight":"0,1"}],
         "weight":"1,3","capacity":"30,0","used":2,"slots":20,"selected":"","selectedName":"","selectedAmount":0,"usable":false,
-        "people":{},"message":""})"));
+        "holdable":false,"held":false,"inHand":"","people":{},"message":""})"));
     auto seen = [&](const char* selector) {
         Rml::ElementList found;
         h.ui.Document(bag)->QuerySelectorAll(found, selector);
@@ -497,6 +518,19 @@ void TestRoleplay() {
         "people":[{"id":"2","name":"Olek Kowal"},{"id":"5","name":"Żaneta Nowak"}]})", &error));
     h.ui.Update();
     CHECK(seen(".use") == 1 && seen(".nobody") == 0 && seen(".person button") == 2);
+    // what can be held goes into the hand, and back
+    CHECK(seen(".hands button") == 1 && seen(".inhand") == 0);
+    CHECK(h.ui.SetData(bag, R"({"holdable":true})", &error));
+    h.ui.Update();
+    CHECK(h.Click("button[data-action=hold_7]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "hold_7");
+    CHECK(h.ui.SetData(bag, R"({"holdable":false,"held":true,"inHand":"Chleb"})", &error));
+    h.ui.Update();
+    CHECK(seen(".inhand") == 1 && h.Text(bag, ".inhand") == "W ręce: Chleb.");
+    CHECK(h.Click("button[data-action=unhold]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "unhold");
     CHECK(h.Click("button[data-action=drop_7]"));
     actions = h.Actions();
     CHECK(actions.size() == 1 && actions[0].action == "drop_7" && Value(actions[0], "amount") == "1");
@@ -686,6 +720,20 @@ void TestMarks() {
     CHECK(view.target == 0 && h.ui.SetData(marks, view.data, &error));
     h.ui.Update();
     CHECK(!at("Studnia") && !h.Find(marks, ".prompt")->IsVisible(true));
+    // the names over the other players' heads: as text, in the server's colour, centred above their point
+    const std::vector<mdmp::game::NameTag> tags = {{100, 0, 0, "Jan <b>Kowal</b>", 0x40A0FF, 2000, true}};
+    view = mdmp::game::ViewMarks({}, 0, 0, 0, true, screen, tags);
+    CHECK(h.ui.SetData(marks, view.data, &error));
+    h.ui.Update();
+    Rml::Element* tag = h.Find(marks, ".tag");
+    CHECK(tag && tag->IsVisible(true) && h.Count(marks, "b") == 0);
+    if (tag) {
+        const Rml::Colourb color = tag->GetComputedValues().color();
+        CHECK(color.red == 0x40 && color.green == 0xA0 && color.blue == 0xFF);
+        const auto corner = tag->GetAbsoluteOffset(Rml::BoxArea::Border);
+        const auto size = tag->GetBox().GetSize(Rml::BoxArea::Border);
+        CHECK(std::fabs(corner.x + size.x / 2 - 350) < 1 && std::fabs(corner.y + size.y - 400) < 1 && size.y > 8);
+    }
     CHECK(h.ui.SetData(marks, mdmp::game::NoMarks().data, &error));
     h.ui.Update();
     h.ui.Render();

@@ -442,7 +442,7 @@ znaczniki z M11; rozkazy `do player.mark` i `sway` w kompilacji badawczej):
 
 **Wygląd.** Gra opisuje postać liczbami: u gracza `CustomCharacterParams` (ok. 30 numerów: twarz, oczy, fryzura,
 broda, kolory) i kolory skóry oraz włosów, a mieszkańców składa z modułów tabeli `DT_NPCMeshesGen` (głowa, tułów,
-dłonie, nogi, buty, fryzura i inne). Próba (kompilacja badawcza, `do player.npclook`): awatar innego gracza złożony
+dłonie, nogi, buty, fryzura i inne). Próba (ówczesna kompilacja badawcza, `do player.npclook`): awatar innego gracza złożony
 z męskich modułów o podanych numerach, doczytanych funkcją gry `LoadAsset_Blocking`, rusza się i wygląda inaczej niż
 lokalna postać; dwa zestawy numerów dały dwie wyraźnie różne postaci (dłonie są w siatce tułowia, osobny moduł dłoni
 nr 0 się nie wczytał). **Zapas do M13 działa już teraz:** awatary kopiują wygląd lokalnego gracza. **Niesprawdzone:**
@@ -781,6 +781,61 @@ krok po kroku; przed każdym z dwóch uruchomień kopia zapisów, po zamknięciu
 **Niesprawdzone:** dwie prawdziwe gry (2PC); w grze posłaniec, warta, frakcje, przelew, skarbiec, teleport i
 leczenie z panelu, ban i punkt startu (są w testach z botami); mapy Oxbow i Backwood (bez miejsc). Gdy miejsce
 jest w czymś także 3 m wyżej (np. w drzewie albo w budynku), gra nadal odmówi, a serwer się o tym nie dowie.
+
+### M13: wygląd innych graczy, nicki, przedmiot w ręce (2026-11-28)
+
+- **Platforma (protokół 9):** [`setPlayerAppearance`, `setPlayerNametag`, `setPlayerHeldItem`](lua.md#wygląd-nick-i-przedmiot-w-ręce).
+  Serwer wysyła wygląd ([`PlayerLook`](protocol.md#wygląd-innych-graczy)) tylko temu, kto gracza widzi. Nie podaje
+  nazw plików ani funkcji gry: części ciała to numery z tabeli mieszkańców gry (`DT_NPCMeshesGen`), a przedmiot to
+  nazwa wiersza z tabeli przedmiotów (`DT_ListOfItems`).
+- **Klient** ([`game_data.cpp`](../client/game/game_data.cpp), [`avatars.cpp`](../client/game/avatars.cpp)): składa
+  mężczyznę albo kobietę z modułów, z animacjami dla danego ciała; przedmiot wkłada w rękę tak, jak gra trzyma
+  to narzędzie (punkt zaczepienia i ustawienie z jego klasy); przedmiot bez takich danych trafia w prawą rękę bez
+  poprawek. Nicki rysuje okno znaczników, w zasięgu z serwera, gdy kamera widzi to miejsce (promień gry).
+- **[`rp`](gamemode.md#wygląd-i-nick):** okno wyglądu po stworzeniu postaci i pod `/wyglad`, nick nad głową w kolorze
+  frakcji, „Weź do ręki” w [ekwipunku](gamemode.md#ekwipunek), siekiera przy drwalni i pochodnia na warcie, kupiec
+  sprzedaje pochodnie i siekiery.
+
+**Sprawdzone bez gry:** wszystkie 15 zestawów, razem 142 295 sprawdzeń; `test_rp`, `test_lua` i `test_economy`
+także po trzy razy z rzędu bez błędów.
+
+- [`test_lua`](../tests/test_lua.cpp): błędne argumenty funkcji, nieczytelny `PlayerLook` (numer części, nazwa,
+  tekst, kolor, zasięg spoza limitów) odrzucony; wygląd dostaje tylko ten, kto widzi gracza, raz, a zmianę poza
+  zasięgiem dopiero po powrocie;
+- [`test_rp`](../tests/test_rp.cpp): okno wyglądu z fałszywymi wyborami, rzeczy w ręce (znikają, gdy się je wyrzuci
+  lub zje, i po śmierci), restarty zasobów i serwera, popsuty wygląd w bazie;
+- `test_economy` (kolor frakcji, narzędzie w pracy), `test_client_game` i `test_ui` (nicki i nowe okna);
+- po celowym zepsuciu po kolei pięciu zabezpieczeń testy za każdym razem nie przechodziły;
+- [`test_coverage`](../tests/test_coverage.cpp): z 91 funkcji i 19 zdarzeń `rp` używa 84, 26 jest na liście
+  z powodem.
+
+**W grze** (jeden komputer, drugi gracz to `mdmp_bot`, któremu dodano w `--commands` polecenia `at` i `key`;
+przed każdym uruchomieniem kopia zapisów, po zamknięciu wszystkie 11 plików bez zmian; po ostatnim uruchomieniu
+porównane przy jeszcze działającej grze, też bez zmian):
+
+| Próba | Wynik |
+|---|---|
+| bot z nową postacią | mężczyzna z 5 modułów wskazanych przez serwer, nick nad głową; bot dostał mój wygląd i nick |
+| `/wyglad` bota: kobieta | kobieta z kobiecych modułów; stanie, chód i bieg jej animacjami |
+| kapelusz | płaski słomkowy kapelusz razem z włosami |
+| siekiera („Weź do ręki”) | w prawej ręce, za trzonek |
+| pochodnia | w lewej ręce |
+| `/ustawfrakcje` botowi: Straż | nick niebieski |
+
+Po własnej próbie w tej grze przyszło potwierdzenie z ekranu: „Wszystko działa”.
+
+**Znalezione w grze i poprawione:**
+
+- **kobieta po powrocie stała w pozie T:** jej animacji nic poza awatarami nie używa, więc gra usuwała je z pamięci,
+  gdy awatar znikał. Klient wczytuje usuniętą animację od nowa; powtórzone po ponad minucie przerwy, stała normalnie;
+- nick wisiał za wysoko nad głową (obniżony o 10 cm).
+
+**Niesprawdzone:** dwie prawdziwe gry (2PC). Chowania nicku za przeszkodą nie sprawdziłem czystą próbą (kamera
+poruszyła się w trakcie porównania), a jego zasięgu 15 m w grze wcale (zasięg jest w `test_client_game`). Nie
+oglądałem w grze chodu kobiety tyłem, narzędzi przy drwalni i na warcie ani chleba, jabłka, wody i drewna w ręce:
+te cztery nie mają w grze ustawień chwytu, więc mogą leżeć w dłoni krzywo. Nie oglądałem wszystkich połączeń części
+ubrań (mogą się przenikać). Nick przy szybkim ruchu kamery zostaje trochę w tyle. Własna postać gracza się nie
+zmienia, a kolorów skóry, włosów i tkanin nie ma w wyborze.
 
 ## Etap 1. Tryb multiplayer w grze (po 0.1 i 0.2)
 

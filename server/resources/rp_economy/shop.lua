@@ -1,8 +1,8 @@
 -- The merchant. What he sells and buys, and for how much, is said here; the window only names a thing. Coins paid
 -- are destroyed and coins for what he buys are made, both written into the books in the same transaction. He buys
 -- for less than he sells, so nothing can be sold back for a profit.
-local FOR_SALE = { { "bread", 6 }, { "apple", 3 }, { "water", 2 }, { "wood", 8 } }
-local BUYS = { bread = 2, apple = 1, wood = 4 }
+local FOR_SALE = { { "bread", 6 }, { "apple", 3 }, { "water", 2 }, { "wood", 8 }, { "torch", 4 }, { "axe", 15 } }
+local BUYS = { bread = 2, apple = 1, wood = 4, torch = 1, axe = 6 }
 local MOST = 100   -- in one deal
 
 local price = {}

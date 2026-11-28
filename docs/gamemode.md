@@ -15,7 +15,7 @@ konta w osobnej bazie serwera (`data/core.db`). Obie warto kopiować.
    (nazwa 3–24 znaki bez polskich liter, hasło co najmniej `password_min_length`).
 2. Po zalogowaniu wybiera jedną ze swoich postaci (najwyżej 3, ostatnio grana na górze) albo tworzy nową: imię
    i nazwisko po 2–16 liter, także polskich. Wielkość liter jest poprawiana, a nazwiska różniące się tylko nią to to samo
-   nazwisko.
+   nazwisko. Po stworzeniu otwiera się okno [wyglądu](#wygląd-i-nick).
 3. Postać wchodzi do świata tam, gdzie była ostatnio, a nowa (albo ostatnio widziana na innej mapie niż mapa serwera)
    w miejscu startu mapy (`startValley`, `startOxbow`, `startBackwood`; dla Valley to start nowej gry, dla pozostałych
    puste, więc decyduje gra).
@@ -25,6 +25,17 @@ konta w osobnej bazie serwera (`data/core.db`). Obie warto kopiować.
 Pozycja jest zapisywana co `saveSeconds` sekund, gdy gracz wychodzi (także przez „Menu główne” w grze) i gdy serwer
 się zatrzymuje. Po awarii serwera ginie najwyżej ostatnie kilkanaście sekund drogi. Zapisywane jest tylko to, co
 serwer przyjął.
+
+## Wygląd i nick
+
+W oknie wyglądu wybiera się ciało (mężczyzna albo kobieta), twarz, włosy, górę, nogawice, obuwie, nakrycie głowy
+i kaptur (kobiecych części jest mniej); „Losuj” wybiera wszystko naraz, „Gotowe” albo `Esc` zapisuje. W świecie to
+samo okno otwiera `/wyglad`, a inni widzą każdą zmianę od razu. Opcje są w
+[`looks.lua`](../server/resources/rp_characters/looks.lua) i tylko je da się wybrać. **Tak postać widzą inni**;
+własna postać w grze się nie zmienia.
+
+Nad głową stoi imię i nazwisko postaci, widoczne z `nametagRange` (15 m; 0 wyłącza). Członek [frakcji](#frakcje)
+ma je w jej kolorze: Straż niebieski, Gildia Kupiecka złoty, Bractwo Drwali zielony.
 
 ## Ruch
 
@@ -57,6 +68,8 @@ Po zaznaczeniu rzeczy:
   musi mieć miejsce i udźwignąć rzeczy.
 - **Wyrzuć na ziemię:** wybrana liczba sztuk leży tam, gdzie stoi postać, ze znacznikiem. Każdy, kto podejdzie,
   podnosi je klawiszem `E` (całą stertę naraz). Gdy po jedno sięgnie dwóch jednocześnie, dostaje je jeden.
+- **Weź do ręki / Schowaj:** inni widzą tę rzecz w twojej ręce (wszystko poza monetami). Gdy postać przestanie ją
+  mieć (zje, wyrzuci, odda, sprzeda, wymieni) albo umrze, ręka jest pusta. Po ponownym wejściu na serwer też.
 
 Każda nowa postać dostaje raz zestaw startowy: 3 chleby, 2 jabłka, 3 porcje wody i 20 monet. Rzeczy zostają przy
 postaci po śmierci i po restarcie serwera, a rzeczy na ziemi leżą dalej po restarcie. Martwa postać nic z nimi nie
@@ -83,8 +96,9 @@ Miejsca w Valley (kilka–kilkanaście metrów od startu, `E`):
 
 - **Bank:** wpłata i wypłata, przelew na imię i nazwisko (także do kogoś, kogo nie ma na serwerze), ostatnie
   operacje, a dla członka frakcji **skarbiec**: wpłaca każdy, wypłaca tylko przywódca.
-- **Kupiec** sprzedaje chleb (6), jabłka (3), porcje wody (2) i drewno (8), a skupuje drewno (4), chleb (2)
-  i jabłka (1). Skupuje taniej, niż sprzedaje, więc obrotem z nim nie da się zarobić.
+- **Kupiec** sprzedaje chleb (6), jabłka (3), porcje wody (2), drewno (8), pochodnie (4) i siekiery (15),
+  a skupuje drewno (4), chleb (2), jabłka (1), pochodnie (1) i siekiery (6). Skupuje taniej, niż sprzedaje, więc
+  obrotem z nim nie da się zarobić.
 
 Okno zamyka się, gdy postać odejdzie (ponad 4,5 m) albo umrze. Serwer sprawdza to przy każdej prośbie.
 
@@ -127,7 +141,7 @@ ranga przewodzi. Pierwszego przywódcę ustawia administracja (`/ustawfrakcje nu
 | `/awansuj numer`, `/zdegraduj numer` | przywódca | tylko niższych od siebie, najwyżej do rangi pod swoją |
 | `/wydal numer` | przywódca | usunięcie z frakcji |
 
-Członkostwo zostaje po restarcie. Zarządza się tylko postaciami, które są w świecie.
+Nick członka nad głową ma [kolor frakcji](#wygląd-i-nick). Członkostwo zostaje po restarcie. Zarządza się tylko postaciami, które są w świecie.
 
 ## Prace
 
@@ -138,8 +152,8 @@ poczekać `cooldownSeconds` (30 s), także po ponownym wejściu na serwer.
 |---|---|---|---|
 | kurier | „Tablica kurierska” | zanieść paczkę do wskazanego miejsca w 3 minuty (`E` na miejscu) | 8 monet + 1 za każde 2 m od tablicy |
 | posłaniec | „Herold” | obejść wszystkie miejsca w podanej kolejności w 5 minut | 20 monet + 1 za każde 3 m trasy |
-| drwal | „Drwalnia” | zostać przy drwalni 15 s | 3 drewna (kupiec je skupuje) |
-| warta (tylko Straż) | „Posterunek” | zostać przy posterunku 60 s | 12 monet |
+| drwal | „Drwalnia” | zostać przy drwalni 15 s (w ręce siekiera) | 3 drewna (kupiec je skupuje) |
+| warta (tylko Straż) | „Posterunek” | zostać przy posterunku 60 s (w ręce pochodnia) | 12 monet |
 
 Odejście od pracy na czas ją przerywa, a śmierć przerywa każde zadanie. Czy gracz jest dość blisko miejsca,
 sprawdza serwer. Gdy zapłata za paczkę się nie mieści, zadanie czeka na ponowne oddanie.
@@ -187,6 +201,7 @@ myszy.
 | `/b tekst` | `sayRange` | `(( Jan Kowalski: … ))` (poza postacią) |
 | `/o tekst` | wszyscy | `(( OOC Jan Kowalski: … ))` |
 | `/gracze` | tylko pytający | postacie w świecie i ich numery |
+| `/wyglad` | tylko pytający | okno [wyglądu](#wygląd-i-nick) |
 | `/pomoc` | tylko pytający | lista komend |
 
 Komendy frakcji, handlu, prac i administracji opisują ich rozdziały; `/pomoc` pokazuje też je. Czat jest tylko
@@ -203,10 +218,10 @@ od `/`, do [`executeCommand`](lua.md#wejście-do-świata-i-zasady-klienta), wię
 | `rp` | gamemode: włącza pozostałe przez `<include>` | |
 | `rp_policy` | [funkcje gry](lua.md#funkcje-gry) graczy i [ruch](#ruch) | `features` (domyślnie `sprint`), `movement`, `walkSpeed`, `sprintSpeed`, `riseSpeed`, `fallSpeed`, `kickAfter` |
 | `rp_auth` | okno logowania i rejestracji; haseł skrypt nie widzi | |
-| `rp_characters` | postacie, wejście do świata, zapis pozycji | `maxCharacters` (1–3), `saveSeconds` (5–600), `startValley`, `startOxbow`, `startBackwood` |
+| `rp_characters` | postacie, ich wygląd i nick, wejście do świata, zapis pozycji | `maxCharacters` (1–3), `saveSeconds` (5–600), `nametagRange` (cm), `startValley`, `startOxbow`, `startBackwood`; wygląd w `looks.lua` |
 | `rp_ui` | HUD | `title` |
 | `rp_needs` | zdrowie, sytość, nawodnienie, śmierć i odrodzenie | `hungerMinutes`, `thirstMinutes`, `starveMinutes`, `regenMinutes`, `respawnSeconds`, `saveSeconds` |
-| `rp_inventory` | ekwipunek: jedzenie, woda, przekazywanie, rzeczy na ziemi | `slots`, `capacity` (kg), `giveRange` (cm), `maxPiles`, `starterKit` (`przedmiot:ile ...`) |
+| `rp_inventory` | ekwipunek: jedzenie, woda, przekazywanie, rzeczy na ziemi i w ręce | `slots`, `capacity` (kg), `giveRange` (cm), `maxPiles`, `starterKit` (`przedmiot:ile ...`) |
 | `rp_world` | czas, nazwane miejsca, studnia | `dayMinutes`, `startHour`, `wellSeconds`, `wellValley` (`x y z`), `placeValley` (`x y z promień nazwa`) i tak samo dla `Oxbow`, `Backwood` |
 | `rp_factions` | frakcje i rangi | `inviteSeconds`; frakcje w `factions.lua` |
 | `rp_economy` | bank, kupiec, handel, księga | `bankValley`, `shopValley` (`x y z`, tak samo dla `Oxbow`, `Backwood`), `tradeRange` (cm), `tradeSeconds`, `auditMinutes`; ceny w `shop.lua` |
@@ -222,7 +237,7 @@ Domyślne miejsca banku, kupca i prac w Valley to punkty kilka–kilkanaście me
 **Dla innych zasobów:** `exports.rp_characters:getCharacterName(gracz)` zwraca nazwisko postaci w świecie albo `false`
 (`getCharacterId` jej numer w bazie, `findPlayer(numer)` gracza po numerze z `/gracze`, `keyOfName(nazwisko)`
 nazwisko tak, jak porównuje je baza, `respawn(gracz)` przenosi postać na start mapy, `setStart(mapa, miejsce)`
-zmienia start);
+zmienia start, `setNametagColor(gracz, "#rrggbb" | nil)` kolor nicku);
 zdarzenie `rp:characterEntered` (`source` to gracz, argument to nazwisko) mówi, że postać weszła do świata.
 `exports.rp_chat:notice(gracz, tekst [, "faction"|"admin"])` dopisuje linię na jego czacie, a
 `exports.rp_chat:mayTalk(gracz, rodzaj, tekst)` pyta przed własnym czatem, czy wolno. Zdarzenie
@@ -231,7 +246,8 @@ a w `rp:help` zasób dopisuje swoje komendy do `/pomoc`. `exports.rp_ui:setPlace
 „Okolica: …” na HUD, `setTask(gracz, tekst)` zadanie pod nią. `exports.rp_factions:getFaction(gracz)` daje
 `{ key, name, rank, rankName, leader }` albo `false`. `exports.rp_economy:audit(gracz)` sprawdza pieniądze,
 `exports.rp_economy:grant(gracz, ile, kto, opis)` dodaje monety (z wpisem do księgi). `exports.rp_inventory`:
-`describeItems()`, `ledgerStatement(...)`, `changed(gracz)` (odśwież otwarte okno po zmianie rzeczy).
+`describeItems()`, `ledgerStatement(...)`, `changed(gracz)` (odśwież po zmianie rzeczy: okno i rękę),
+`showInHand(gracz, przedmiot_gry | false)` (na chwilę coś w ręce, np. narzędzie pracy).
 `exports.rp_needs:heal(gracz)`, `revive(gracz)`; `exports.rp_world:setTime(godzina, minuta)`. Ekwipunek postaci to pojemnik
 `rp:character:<numer z getCharacterId>`: inne zasoby dają i zabierają rzeczy przez `inventoryTransaction`.
 `exports.rp_needs:mealStatement(gracz, { hunger, thirst })` daje instrukcję do tej transakcji, a po niej

@@ -27,6 +27,8 @@ constexpr uintptr_t kFieldClass = 0x08;                // FField::ClassPrivate (
 constexpr uintptr_t kPropertySize = 0x3C;              // FProperty::ElementSize
 constexpr uintptr_t kPropertyFlags = 0x40;             // FProperty::PropertyFlags
 constexpr uintptr_t kBoolLayout = 0x78;                // FBoolProperty: FieldSize, ByteOffset, ByteMask, FieldMask
+// what follows the common part of a property: FStructProperty::Struct, FArrayProperty::Inner, FMapProperty::KeyProp
+constexpr uintptr_t kPropertyExtra = 0x78;
 constexpr int kMaxFunctionFields = 4096;               // parameters and local variables
 constexpr uintptr_t kFunctionParamsSize = 0xB6;        // UFunction::ParmsSize
 constexpr int kProcessEventSlot = 68;                  // UObject::ProcessEvent in the vtable of UE 4.27
@@ -410,6 +412,50 @@ uintptr_t Unreal::FindProperty(uintptr_t object, const char* property) {
             if (Name(Value<int32_t>(field + kFieldName)) == property) return field;
     }
     return 0;
+}
+
+uintptr_t Unreal::FieldOf(uintptr_t structure, const char* prefix) {
+    const size_t length = std::strlen(prefix);
+    for (int depth = 0; structure && depth < 32; depth++, structure = Pointer(structure + kStructSuper)) {
+        uintptr_t field = Pointer(structure + kStructProperties);
+        for (int n = 0; field && n < 4096; n++, field = Pointer(field + kFieldNext))
+            if (Name(Value<int32_t>(field + kFieldName)).compare(0, length, prefix) == 0) return field;
+    }
+    return 0;
+}
+
+int32_t Unreal::FieldOffset(uintptr_t field) {
+    const int32_t offset = field ? Value<int32_t>(field + kPropertyOffset) : -1;
+    return offset >= 0 && offset <= 0x100000 ? offset : -1;
+}
+
+int32_t Unreal::FieldSize(uintptr_t field) { return field ? Value<int32_t>(field + kPropertySize) : 0; }
+
+std::string Unreal::FieldType(uintptr_t field) {
+    const uintptr_t type = field ? Pointer(field + kFieldClass) : 0;
+    return type ? Name(Value<int32_t>(type)) : std::string();
+}
+
+uintptr_t Unreal::FieldStruct(uintptr_t field) {
+    if (FieldType(field) != "StructProperty") return 0;
+    const uintptr_t structure = Pointer(field + kPropertyExtra);
+    const std::string kind = structure ? ClassName(structure) : std::string();
+    return kind == "ScriptStruct" || kind == "UserDefinedStruct" ? structure : 0;
+}
+
+// The pointers after the common part are checked to be properties: their class's name ends with "Property".
+uintptr_t Unreal::FieldItem(uintptr_t field) {
+    if (FieldType(field) != "ArrayProperty") return 0;
+    const uintptr_t item = Pointer(field + kPropertyExtra);
+    const std::string type = FieldType(item);
+    return type.size() > 8 && type.compare(type.size() - 8, 8, "Property") == 0 ? item : 0;
+}
+
+uintptr_t Unreal::FieldValue(uintptr_t field) {
+    if (FieldType(field) != "MapProperty") return 0;
+    const uintptr_t value = Pointer(field + kPropertyExtra + 8);
+    const std::string type = FieldType(value);
+    return type.size() > 8 && type.compare(type.size() - 8, 8, "Property") == 0 ? value : 0;
 }
 
 std::string Unreal::PropertyType(uintptr_t object, const char* property) {

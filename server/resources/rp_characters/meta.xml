@@ -1,9 +1,12 @@
 <!-- Roleplay: the characters of an account, the way into the world, and where each character is (saved in the
-     database, so that it outlives the server). Others ask it who plays: exports.rp_characters:getCharacterName(player);
-     "rp:characterEntered" (source: the player; the name) says that somebody's character is in the world. -->
+     database, so that it outlives the server). How a character looks (looks.lua) is chosen after it is made, and with
+     /wyglad in the world; its name stands over its head. Others ask it who plays:
+     exports.rp_characters:getCharacterName(player); "rp:characterEntered" (source: the player; the name) says that
+     somebody's character is in the world. -->
 <meta autostart="false">
     <setting name="maxCharacters" value="3" />   <!-- 1 to 3: the window has three places -->
     <setting name="saveSeconds" value="15" />    <!-- how often positions are saved, besides when somebody leaves -->
+    <setting name="nametagRange" value="1500" /> <!-- how far off names are seen, cm; 0: no names over heads -->
     <!-- where new characters start, per map: "x y z yaw"; empty: where the game starts a new game (then their first
          position cannot be checked). Valley's is the game's own start. -->
     <setting name="startValley" value="39419 12047 6796 -60" />
@@ -15,6 +18,9 @@
     <export function="findPlayer" />
     <export function="keyOfName" />
     <export function="setStart" />
+    <export function="setNametagColor" />
+    <script src="looks.lua" />
     <script src="main.lua" />
     <file src="ui/characters.rml" />
+    <file src="ui/look.rml" />
 </meta>

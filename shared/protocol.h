@@ -1,6 +1,7 @@
 // MDMP wire protocol. One ENet packet = one message: u8 type + body. Little-endian, every read is bounds-checked.
 // See docs/protocol.md.
 #pragma once
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -11,14 +12,15 @@
 namespace mdmp {
 
 constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
+// 9: how the others look: their appearance, name tag and what they hold (PlayerLook).
 // 8: the world: places a player sees marked and uses (ObjectAdd, ObjectRemove, Interact), and its clock (Clock).
 // 7: the server says whether the character lives (Life).
 // 6: the server checks the movement and puts a character back (Correct).
 // 5: the keys a server's scripts want to hear about (Keys, Key).
 // 4: the way in is the gamemode's (Policy, EnterWorld, Spawned), moves carry the entry they belong to, no chat.
 // 3: Welcome names the map. 2: every movement state carries the time its sender measured it.
-constexpr uint16_t kProtocolVersion = 8;
-constexpr const char* kClientVersion = "0.8.0";  // of this client (the DLL and the bot)
+constexpr uint16_t kProtocolVersion = 9;
+constexpr const char* kClientVersion = "0.9.0";  // of this client (the DLL and the bot)
 constexpr size_t kMaxVersion = 32;
 constexpr size_t kMaxMapName = 32;
 // The maps a server can choose, and their number in the game's own list (E_Map).
@@ -88,6 +90,40 @@ constexpr size_t kMaxMarkLabel = 64, kMaxMarkPrompt = 64;
 constexpr float kMaxUseRange = 1000;
 constexpr const char* kInteractKey = "e";  // the player's key for using the place the prompt is about
 
+// How a player looks to the others, as the server's scripts say (PlayerLook). A server names no file and no function of
+// the game: the parts of a body are numbers in the game's own table of villager modules, and what is held is the name of a
+// row of the game's own table of items. A client shows what its game has under them.
+constexpr const char* kLookParts[] = {"head", "torso", "legs", "feet", "hat", "neck", "hair"};
+constexpr size_t kLookPartCount = sizeof(kLookParts) / sizeof(kLookParts[0]);
+constexpr uint8_t kNoPart = 255;
+constexpr uint8_t kMaxPart = 63;
+constexpr size_t kMaxGameName = 64;
+constexpr size_t kMaxNameTag = 64;
+constexpr float kDefaultTagRange = 1500, kMaxTagRange = 10000;  // units of the game (cm)
+constexpr uint32_t kDefaultTagColor = 0xF4ECD8;                 // 0xRRGGBB
+inline bool IsGameName(std::string_view name) {
+    if (name.empty() || name.size() > kMaxGameName) return false;
+    for (const char c : name)
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_')) return false;
+    return true;
+}
+
+struct PlayerLook {
+    bool dressed = false;  // false: an appearance was not said; the client shows its usual one
+    bool female = false;
+    std::array<uint8_t, kLookPartCount> parts = {kNoPart, kNoPart, kNoPart, kNoPart, kNoPart, kNoPart, kNoPart};
+    std::string held;  // what is in the hand: a row of the game's table of items; empty = nothing
+    std::string tag;   // the words over the head; empty = none
+    uint32_t tagColor = kDefaultTagColor;
+    float tagRange = kDefaultTagRange;  // seen from no further than this
+
+    bool SameBody(const PlayerLook& o) const { return dressed == o.dressed && female == o.female && parts == o.parts; }
+    bool operator==(const PlayerLook& o) const {
+        return SameBody(o) && held == o.held && tag == o.tag && tagColor == o.tagColor && tagRange == o.tagRange;
+    }
+    bool operator!=(const PlayerLook& o) const { return !(*this == o); }
+};
+
 constexpr size_t kMaxName = 24;
 constexpr size_t kMaxText = 480;         // a reason for a refusal or a kick
 constexpr size_t kMaxDocId = 220;        // "<resource>:<path>"
@@ -139,6 +175,8 @@ enum class Msg : uint8_t {
     ObjectRemove,  // u32 id
     Clock,         // u8 on, f32 secondsOfDay, f32 rate (game seconds in a real one): the world's time now; off: the
                    // player's game keeps its own
+    PlayerLook,    // u16 id, look (Writer::Look): how that player looks now; sent when they are first seen, and again
+                   // when it changes while they are seen
 };
 
 enum class RejectReason : uint8_t { BadVersion = 1, ServerFull, BadName, NameTaken, Kicked, Protocol, Refused };
@@ -152,6 +190,18 @@ struct MoveState {
     float yaw = 0;                 // degrees
     uint8_t flags = 0;
 };
+
+// What a look may hold: parts up to kMaxPart or none, a name of the game or nothing in the hand, a short tag without
+// control characters, a colour of 24 bits and a range that is one.
+inline bool IsLook(const PlayerLook& look) {
+    for (const uint8_t part : look.parts)
+        if (part > kMaxPart && part != kNoPart) return false;
+    if (!look.held.empty() && !IsGameName(look.held)) return false;
+    if (look.tag.size() > kMaxNameTag) return false;
+    for (const unsigned char c : look.tag)
+        if (c < 0x20 || c == 0x7F) return false;
+    return look.tagColor <= 0xFFFFFF && std::isfinite(look.tagRange) && look.tagRange >= 0 && look.tagRange <= kMaxTagRange;
+}
 
 inline bool IsFiniteState(const MoveState& s) {
     for (float v : {s.x, s.y, s.z, s.vx, s.vy, s.vz, s.yaw})
@@ -181,6 +231,15 @@ public:
     void Bytes(const void* p, size_t n) { const auto* b = static_cast<const uint8_t*>(p); buf_.insert(buf_.end(), b, b + n); }
     void Str(std::string_view s) { U32(static_cast<uint32_t>(s.size())); Bytes(s.data(), s.size()); }
     void State(const MoveState& s) { F32(s.x); F32(s.y); F32(s.z); F32(s.vx); F32(s.vy); F32(s.vz); F32(s.yaw); U8(s.flags); }
+    // u8 flags (1 dressed, 2 female), kLookPartCount * u8 part, str held, str tag, u32 tagColor, f32 tagRange
+    void Look(const PlayerLook& look) {
+        U8(static_cast<uint8_t>((look.dressed ? 1 : 0) | (look.female ? 2 : 0)));
+        for (const uint8_t part : look.parts) U8(part);
+        Str(look.held);
+        Str(look.tag);
+        U32(look.tagColor);
+        F32(look.tagRange);
+    }
     const std::vector<uint8_t>& Data() const { return buf_; }
 
 private:
@@ -214,6 +273,20 @@ public:
         MoveState s;
         s.x = F32(); s.y = F32(); s.z = F32(); s.vx = F32(); s.vy = F32(); s.vz = F32(); s.yaw = F32(); s.flags = U8();
         return s;
+    }
+    // A look that is none (IsLook) spoils the read.
+    PlayerLook Look() {
+        PlayerLook look;
+        const uint8_t flags = U8();
+        look.dressed = (flags & 1) != 0;
+        look.female = (flags & 2) != 0;
+        for (uint8_t& part : look.parts) part = U8();
+        look.held = Str(kMaxGameName);
+        look.tag = Str(kMaxNameTag);
+        look.tagColor = U32();
+        look.tagRange = F32();
+        if (flags > 3 || !IsLook(look)) ok_ = false;
+        return look;
     }
 
 private:

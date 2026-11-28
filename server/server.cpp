@@ -84,6 +84,7 @@ struct Server::Session {
     Bucket uses{5, 10};
     std::set<uint32_t> shownObjects;  // the places the client has been told of
     std::set<uint32_t> inZones;
+    std::map<uint16_t, std::pair<PlayerId, uint32_t>> looksHeard;  // wire id -> whose look, which revision
     std::map<uint32_t, uint32_t> usedAt;  // object id -> when it was last used
     uint32_t clockRevision = 0, clockSent = 0;
     uint32_t refusedUses = 0, refusedLoggedAt = 0;
@@ -748,6 +749,18 @@ void Server::SendSnapshots(uint32_t now) {
         }
         const size_t count = std::min(nearby.size(), static_cast<size_t>(config_.viewPlayers));
         std::partial_sort(nearby.begin(), nearby.begin() + count, nearby.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        // how those it now sees look, when it has not heard that yet. A player's look is told only to who sees them.
+        for (size_t i = 0; i < count; i++) {
+            const Player& p = *nearby[i].second;
+            if (!p.lookRevision) continue;
+            auto& heard = viewer.second->looksHeard[p.wireId];
+            if (heard.first == p.serial && heard.second == p.lookRevision) continue;
+            heard = {p.serial, p.lookRevision};
+            Writer w(Msg::PlayerLook);
+            w.U16(p.wireId);
+            w.Look(p.look);
+            net::Send(viewer.second->peer, net::kChanEvents, w.Data());
+        }
         for (size_t first = 0; first < count; first += kSnapshotPerPacket) {
             const size_t n = std::min(kSnapshotPerPacket, count - first);
             Writer w(Msg::Snapshot);
@@ -761,6 +774,15 @@ void Server::SendSnapshots(uint32_t now) {
             net::Send(viewer.second->peer, net::kChanMovement, w.Data());
         }
     }
+}
+
+bool Server::SetLook(PlayerId id, const PlayerLook& look) {
+    Session* s = Find(id);
+    if (!s || !IsLook(look)) return false;
+    if (s->player.look == look) return true;
+    s->player.look = look;
+    s->player.lookRevision++;  // those who see them hear it with the next snapshots
+    return true;
 }
 
 bool Server::SetDimension(PlayerId id, uint16_t dimension) {

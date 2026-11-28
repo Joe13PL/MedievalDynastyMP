@@ -132,6 +132,17 @@ public:
     // The property's type ("BoolProperty", "FloatProperty", "ByteProperty", ...), empty when there is none.
     std::string PropertyType(uintptr_t object, const char* property);
     bool Read(uintptr_t address, void* out, size_t size) const;
+    uintptr_t Pointer(uintptr_t address) const { return Value<uintptr_t>(address); }  // 0 = it cannot be read
+    // ---- the engine's reflection of a struct, such as the rows of a data table ----
+    // The property of the struct (or one it inherits from) whose name starts with `prefix`: the game's own structs have
+    // a number and an id after each name. 0 = none.
+    uintptr_t FieldOf(uintptr_t structure, const char* prefix);
+    int32_t FieldOffset(uintptr_t field);  // -1 = not there
+    int32_t FieldSize(uintptr_t field);    // of one element
+    std::string FieldType(uintptr_t field);
+    uintptr_t FieldStruct(uintptr_t field);  // the struct of a StructProperty; 0 = not one
+    uintptr_t FieldItem(uintptr_t field);    // the property of one element of an ArrayProperty; 0 = not one
+    uintptr_t FieldValue(uintptr_t field);   // the property of a MapProperty's values; 0 = not one
     // For the few values we set ourselves (client/game/game_rules.cpp). False when the memory cannot be written.
     bool Write(uintptr_t address, const void* data, size_t size) const;
     std::string NameAt(uintptr_t address);  // the FName stored there
@@ -146,7 +157,6 @@ private:
         if (!Read(address, &v, sizeof(T))) v = T{};
         return v;
     }
-    uintptr_t Pointer(uintptr_t address) const { return Value<uintptr_t>(address); }
     std::string Name(int32_t index);
     uintptr_t ItemAddress(int32_t index) const;
     template <class Visit>

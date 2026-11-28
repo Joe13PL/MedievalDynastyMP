@@ -7,12 +7,14 @@
 // --auth login:ACCOUNT:PASSWORD (or register:...) answers the first window of the "login" resource or of the rp gamemode.
 // For test accounts only: a password on a command line can be seen by others on this computer.
 // --character "First Last" plays in the rp gamemode: it takes the account's first character, making this one if there is
-// none. --stand 1 stays where it entered the world instead of walking.
+// none (and keeps the look a new one gets). --stand 1 stays where it entered the world instead of walking.
 // --watch 1 prints once a second where the server says the others are (needs a view_distance that reaches them from the origin).
 // --commands FILE does what is written into FILE while the bot runs, line by line as it is added:
 //   chat TEXT                 presses T and sends TEXT (the rp chat; "/..." is a command)
 //   ui DOC ACTION [name=value ...]   a click in a window the server shows (values without spaces; "_" stands for one)
 //   use LABEL                 uses the place of the world with this label
+//   key NAME                  presses that key once (down and up)
+//   at X Y Z YAW              stands there from now on (with --stand 1; the server needs movement_check off or log)
 // --follow 1 walks a circle (--radius cm, default 250) around the first other player it sees, to be seen in the game
 // (the server needs movement_check off: it jumps there).
 // --gaits 1 (with --follow) takes turns every 8 s: stand (facing the player), walk, run, sprint, walk backwards.
@@ -32,7 +34,7 @@
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::string server = "127.0.0.1:7777", name = "Bot", press, key, auth, cheat, character, commands;
-    bool stand = false, made = false, picked = false;
+    bool stand = false, made = false, picked = false, dressed = false;
     std::filesystem::path cache = mdmp::ClientDirectory() / "bot-cache";
     int seconds = 10;
     bool watch = false, follow = false, gaits = false, obey = true;
@@ -93,6 +95,14 @@ int main(int argc, char** argv) {
             chat.push_back(rest);
             client.Key("t", true);
             client.Key("t", false);
+        } else if (float x = 0, y = 0, z = 0, yaw = 0; what == "at" && (in >> x >> y >> z >> yaw)) {
+            entry.x = x;
+            entry.y = y;
+            entry.z = z;
+            entry.yaw = yaw;
+        } else if (std::string one; what == "key" && (in >> one)) {
+            client.Key(one, true);
+            client.Key(one, false);
         } else if (what == "use" && places.count(rest)) {
             client.Interact(places[rest]);
         } else if (what == "ui") {
@@ -156,6 +166,17 @@ int main(int argc, char** argv) {
             case Type::AssetsReady:
                 std::printf("files ready: %zu, downloaded %llu bytes\n", client.Files().size(), static_cast<unsigned long long>(client.DownloadedBytes()));
                 break;
+            case Type::Look: {
+                const mdmp::PlayerLook& look = e.look;
+                std::string parts;
+                for (size_t i = 0; i < mdmp::kLookPartCount; i++)
+                    if (look.parts[i] != mdmp::kNoPart)
+                        parts += std::string(" ") + mdmp::kLookParts[i] + " " + std::to_string(look.parts[i]);
+                std::printf("look of player %u: %s%s, holds '%s', name '%s' colour %06x\n", e.id,
+                            !look.dressed ? "not said" : look.female ? "woman" : "man", parts.c_str(), look.held.c_str(),
+                            look.tag.c_str(), look.tagColor);
+                break;
+            }
             case Type::ObjectAdd:
                 places[e.object.label] = e.object.id;
                 std::printf("place %u: %s\n", e.object.id, e.object.label.c_str());
@@ -177,6 +198,10 @@ int main(int argc, char** argv) {
                                        {{"firstname", character.substr(0, space)}, {"lastname", character.substr(space + 1)}});
                         made = true;  // the list comes again with it
                     }
+                }
+                if (!character.empty() && made && !dressed && e.doc == "rp_characters:ui/look.rml") {
+                    client.UiEvent(e.doc, "done");  // the list comes again, with the new one first
+                    dressed = true;
                 }
                 if (!auth.empty() && (e.doc.rfind("login:", 0) == 0 || e.doc.rfind("rp_auth:", 0) == 0)) {
                     const size_t first = auth.find(':'), second = auth.find(':', first + 1);

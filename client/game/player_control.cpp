@@ -340,6 +340,29 @@ bool PlayerControl::Project(Unreal& unreal, const PlayerObjects& objects, float 
     return std::isfinite(at.x) && std::isfinite(at.y);
 }
 
+bool PlayerControl::Sees(Unreal& unreal, const PlayerObjects& objects, float x, float y, float z) {
+    const uintptr_t controller = objects.pawn ? unreal.Member(objects.pawn, "Controller") : 0;
+    const uintptr_t cameraManager = controller ? unreal.Member(controller, "PlayerCameraManager") : 0;
+    if (!cameraManager) return true;
+    if (!traceSought_) {
+        traceSought_ = true;
+        const auto found = unreal.FindObjects({{"Default__KismetSystemLibrary", "/Script/Engine"},
+                                               {"LineTraceSingle", "KismetSystemLibrary"},
+                                               {"GetCameraLocation", "PlayerCameraManager"}});
+        systemLibrary_ = found[0];
+        trace_ = unreal.Describe(found[1]);
+        camera_ = unreal.Describe(found[2]);
+    }
+    if (!systemLibrary_ || !trace_.object || !camera_.object) return true;
+    Call from(camera_);
+    if (!unreal.Invoke(cameraManager, from)) return true;
+    // the visibility channel, simple shapes, nothing drawn; the player's own character does not stand in the way
+    Call trace(trace_);
+    trace.Set("WorldContextObject", objects.pawn).Set("Start", from.Get<Vector3>("ReturnValue")).Set("End", Vector3{x, y, z})
+        .Set("TraceChannel", uint8_t{0}).Set("bTraceComplex", false).Set("DrawDebugType", uint8_t{0}).Set("bIgnoreSelf", true);
+    return !trace.Valid() || !unreal.Invoke(systemLibrary_, trace) || !trace.Get<bool>("ReturnValue");
+}
+
 bool PlayerControl::Look(Unreal& unreal, const PlayerObjects& objects, float pitch, float yaw, const Log& log) {
     const uintptr_t controller = objects.pawn ? unreal.Member(objects.pawn, "Controller") : 0;
     return controller && std::isfinite(pitch) && std::isfinite(yaw) &&

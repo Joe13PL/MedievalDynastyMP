@@ -175,6 +175,7 @@ std::string Last_(const std::string& full) { return full.substr(full.find(' ') +
 bool NewCharacter(World& w, Player& p, const std::string& nick, const std::string& account, const std::string& name) {
     if (!w.Join(p, nick) || !Account(w, p, "register", account)) return false;
     p.client.UiEvent(kCharacters, "create", {{"firstname", First(name)}, {"lastname", Last_(name)}});
+    if (!Dressed(w, p)) return false;
     if (!w.Until([&] { return p.Shows(kCharacters, name); })) return false;
     p.client.UiEvent(kCharacters, "pick1");
     return w.Until([&] { return p.Open(kNeeds) && p.Wants("i") && Cash(name) == 20; });
@@ -555,12 +556,16 @@ void TestFactions() {
         CHECK(Command(w, adam, "/ustawfrakcje " + IdOf(w, "Ala") + " piraci", "Nie ma takiej frakcji."));
         CHECK(Command(w, adam, "/ustawfrakcje " + IdOf(w, "Ala") + " straz", "Alina Bank [Alinka]: straz, Kapitan."));
         CHECK(Hears(w, ala, "Alina Bank: Kapitan."));
+        // the name over the head takes the faction's colour
+        CHECK(w.Until([&] { return w.Named("Ala")->look.tagColor == 0x7AB4FF; }));
+        CHECK(w.Named("Ala")->look.tag == "Alina Bank" && w.Named("Olek")->look.tagColor == mdmp::kDefaultTagColor);
         CHECK(Command(w, ewa, "/zapros " + IdOf(w, "Olek"), "Zaprasza tylko przywódca frakcji."));
         CHECK(Command(w, ala, "/zapros 999", "Podaj numer gracza w świecie"));
         CHECK(Command(w, olek, "/dolacz", "Nie masz zaproszenia."));
         CHECK(Command(w, ala, "/zapros " + IdOf(w, "Olek"), "Zaproszenie wysłane: Olek Bank."));
         CHECK(Hears(w, olek, "zaprasza cię do: Straż. /dolacz przyjmuje."));
         CHECK(Command(w, olek, "/dolacz", "Olek Bank dołącza do frakcji."));
+        CHECK(w.Until([&] { return w.Named("Olek")->look.tagColor == 0x7AB4FF; }));
         CHECK(Command(w, ala, "/zapros " + IdOf(w, "Olek"), "Olek Bank należy już do frakcji."));
         CHECK(Command(w, olek, "/awansuj " + IdOf(w, "Ala"), "To może tylko przywódca frakcji."));
         CHECK(Command(w, ala, "/awansuj " + IdOf(w, "Ewa"), "Ewa Bank nie należy do twojej frakcji."));
@@ -598,6 +603,8 @@ void TestFactions() {
         CHECK(Waits(w, ewa, kBank, "Nie należysz do żadnej frakcji."));
         // put out of the faction while the window is open: the treasury is asked about who they are now
         CHECK(Command(w, ala, "/wydal " + IdOf(w, "Olek"), "Olek Bank — koniec we frakcji."));
+        CHECK(w.Until([&] { return w.Named("Olek")->look.tagColor == mdmp::kDefaultTagColor; }));
+        CHECK(w.Named("Olek")->look.tag == "Olek Bank");
         Deal(olek, kBank, "treasury_deposit", "1");
         CHECK(Waits(w, olek, kBank, "Nie należysz do żadnej frakcji."));
         CHECK(Account_("f:straz") == 5 && Balanced());
@@ -610,6 +617,7 @@ void TestFactions() {
         World w("off", Town());
         CHECK(Back(w, ala, "Ala", "Alinka"));
         CHECK(Hears(w, ala, "Twoja frakcja: Straż (Kapitan). /f pisze do niej."));
+        CHECK(w.Until([&] { return w.Named("Ala")->look.tagColor == 0x7AB4FF; }));
         CHECK(Back(w, ewa, "Ewa", "Ewka"));
         CHECK(Hears(w, ewa, "Twoja frakcja: Straż (Rekrut)."));
         CHECK(Command(w, ewa, "/opusc", "Ewa Bank opuszcza frakcję."));
@@ -733,14 +741,18 @@ void TestJobs() {
     Use(w, ala, "Ala", kWoodAt, "Drwalnia");
     CHECK(Hears(w, ala, "Praca trwa 5 s. Nie odchodź."));
     TaskWith(w, ala, "Rąbiesz drewno");
+    // others see the axe in the hand while the work goes on
+    CHECK(w.Until([&] { return w.Named("Ala")->look.held == "StoneAxe"; }));
     w.For(1000);
     CHECK(Has(kAla, "wood") == 0);  // not before the time is over
     w.Advance(8000);
     CHECK(w.Until([&] { return Has(kAla, "wood") == 3; }));
+    CHECK(w.Until([&] { return w.Named("Ala")->look.held.empty(); }));
     Use(w, ala, "Ala", kWoodAt + 1, "Drwalnia");
     TaskWith(w, ala, "Rąbiesz drewno");
     Go(w, ala, "Ala", kWoodAt + 3000);
     CHECK(Hears(w, ala, "Odchodzisz: praca przerwana."));
+    CHECK(w.Until([&] { return w.Named("Ala")->look.held.empty(); }));
     w.Advance(8000);
     w.For(500);
     CHECK(Has(kAla, "wood") == 3);
@@ -903,6 +915,7 @@ void TestAdmin() {
         CHECK(Command(w, adam, "/punktstartu", "Tu zaczynają teraz postacie na mapie valley."));
         CHECK(w.Join(ewa, "Ewa") && Account(w, ewa, "register", "Ewka"));
         ewa.client.UiEvent(kCharacters, "create", {{"firstname", "Ewa"}, {"lastname", "Bank"}});
+        CHECK(Dressed(w, ewa));
         CHECK(w.Until([&] { return ewa.Shows(kCharacters, kEwa); }));
         ewa.client.UiEvent(kCharacters, "pick1");
         CHECK(w.Until([&] { return At_(ewa, 2222, 333); }));
@@ -986,6 +999,7 @@ void TestAdmin() {
         Player nowy("nowy");
         CHECK(w.Join(nowy, "Nowy") && Account(w, nowy, "register", "Nowik"));
         nowy.client.UiEvent(kCharacters, "create", {{"firstname", "Nowy"}, {"lastname", "Bank"}});
+        CHECK(Dressed(w, nowy));
         CHECK(w.Until([&] { return nowy.Shows(kCharacters, "Nowy Bank"); }));
         nowy.client.UiEvent(kCharacters, "pick1");
         CHECK(w.Until([&] { return At_(nowy, 2222, 333); }));

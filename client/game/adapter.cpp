@@ -13,6 +13,8 @@ namespace mdmp::game {
 namespace {
 constexpr double kRemoteTimeoutMs = 3000;    // no news for this long: out of sight
 constexpr ULONGLONG kWorldSettleMs = 3000;  // a new world gets this long before we create anything in it
+constexpr ULONGLONG kSightEveryMs = 150;    // how often it is asked whether a name's place can be seen
+constexpr float kTagAboveCentre = 100;      // units over the middle of the character: just over its head
 }  // namespace
 
 Adapter::Adapter(Unreal& unreal, Avatars& avatars, GameRules& rules, PlayerControl& control, FeatureSwitches& features,
@@ -83,7 +85,7 @@ void Adapter::Tick() {
     if (where != lastWhere_) log_("player: " + (lastWhere_ = where));
 
     TakeCommands();
-    std::map<uint16_t, MoveState> wanted;
+    std::map<uint16_t, Remote> wanted;
     {
         std::lock_guard<std::mutex> lock(link_.mutex);
         link_.local = player;
@@ -95,7 +97,10 @@ void Adapter::Tick() {
         }
         for (auto& [id, track] : link_.remotes) {
             MoveState state;
-            if (!removing && frameTime - track.LastArrival() < kRemoteTimeoutMs && track.Sample(frameTime, &state)) wanted[id] = state;
+            if (removing || frameTime - track.LastArrival() >= kRemoteTimeoutMs || !track.Sample(frameTime, &state)) continue;
+            Remote& remote = wanted[id];
+            remote.state = state;
+            if (const auto look = link_.looks.find(id); look != link_.looks.end()) remote.look = look->second;
         }
     }
     if (welcomed_ && player.inWorld) Latch("the player is in a world while this client is on a server");
@@ -132,7 +137,7 @@ void Adapter::Tick() {
     Correct(player, objects);
     Travel(player, objects, now);
     if (canSpawn_ && player.inWorld && !entry_.Left() && !entry_.Switching()) avatars_.Update(unreal_, objects, wanted, log_);
-    if (latched && player.inWorld && !entry_.Left() && !entry_.Switching()) ShowWorld(player, objects);
+    if (latched && player.inWorld && !entry_.Left() && !entry_.Switching()) ShowWorld(player, objects, wanted);
     else HideMarks();
 }
 
@@ -143,7 +148,26 @@ void Adapter::HideMarks() {
     windows_.SetData(kMarksDoc, marksData_);
 }
 
-void Adapter::ShowWorld(const LocalPlayer& player, const PlayerObjects& objects) {
+std::vector<NameTag> Adapter::Names(const LocalPlayer& player, const PlayerObjects& objects,
+                                    const std::map<uint16_t, Remote>& others) {
+    std::vector<NameTag> tags;
+    const ULONGLONG now = GetTickCount64();
+    for (const auto& [id, remote] : others) {
+        if (remote.look.tag.empty() || !avatars_.Shows(id)) continue;
+        NameTag tag{remote.state.x, remote.state.y, remote.state.z + kTagAboveCentre, remote.look.tag, remote.look.tagColor,
+                    remote.look.tagRange, false};
+        if (!TagInRange(tag, player.x, player.y, player.z)) continue;
+        Sight& sight = sight_[id];
+        if (!sight.asked || now - sight.asked >= kSightEveryMs) {
+            sight = {now, control_.Sees(unreal_, objects, tag.x, tag.y, tag.z)};
+        }
+        tag.seen = sight.seen;
+        tags.push_back(std::move(tag));
+    }
+    return tags;
+}
+
+void Adapter::ShowWorld(const LocalPlayer& player, const PlayerObjects& objects, const std::map<uint16_t, Remote>& others) {
     std::map<uint32_t, Mark> marks;
     Link::WorldTime time;
     {
@@ -154,20 +178,22 @@ void Adapter::ShowWorld(const LocalPlayer& player, const PlayerObjects& objects)
     double seconds = 0;
     if (time.on) seconds = std::fmod(time.seconds + (NowMs() - time.toldMs) / 1000.0 * time.rate, 86400.0);
     control_.KeepTime(unreal_, time.on, seconds, log_);
-    if (marks.empty()) return HideMarks();
+    // a window of the server over them: nothing to mark, nothing to use, no names
+    const bool covered = windows_.InputTaken();
+    const std::vector<NameTag> names = covered ? std::vector<NameTag>() : Names(player, objects, others);
+    if (marks.empty() && names.empty()) return HideMarks();
     if (!marksShown_) {
         marksShown_ = true;
         marksData_ = NoMarks().data;
         windows_.ShowOwn(kMarksDoc, kMarksPath, kMarksRml, false, marksData_, true);
     }
-    // a window of the server over them: nothing to mark, nothing to use
-    const bool covered = windows_.InputTaken();
     MarksView view = NoMarks();
     if (!covered)
         view = ViewMarks(marks, player.x, player.y, player.z, alive_,
                          [&](float x, float y, float z, float* screenX, float* screenY) {
                              return control_.Project(unreal_, objects, x, y, z, screenX, screenY);
-                         });
+                         },
+                         names);
     link_.useTarget = view.target;
     if (view.data == marksData_) return;
     marksData_ = view.data;
@@ -190,7 +216,6 @@ void Adapter::ControlPlayer(const LocalPlayer& player, const PlayerObjects& obje
         else if (order.name == "freeze" && a.size() == 1) control_.Freeze(a[0] != 0);
 #ifdef MDMP_RESEARCH
         else if (order.name == "mark" && a.size() == 3) ShowMarker(a);
-        else if (order.name == "npclook" && a.size() == 6) avatars_.TryVillagerLook(unreal_, a, log_);
         else if (order.name == "sway" && a.size() == 3) {  // degrees a second at most, pitch, yaw in the middle; 0 stops
             swaySpeed_ = static_cast<float>(a[0]);
             swayPitch_ = static_cast<float>(a[1]);

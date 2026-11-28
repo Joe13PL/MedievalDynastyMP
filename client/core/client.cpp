@@ -352,6 +352,13 @@ void Client::Handle(const uint8_t* data, size_t size) {
         if (r.Done()) Push(std::move(e));
         break;
     }
+    case Msg::PlayerLook: {
+        ClientEvent e{ClientEvent::Type::Look};
+        e.id = r.U16();
+        e.look = r.Look();
+        if (r.Done()) Push(std::move(e));
+        break;
+    }
     case Msg::Manifest: HandleManifest(r); break;
     case Msg::FileData: HandleFileData(r); break;
     case Msg::FileMissing: {

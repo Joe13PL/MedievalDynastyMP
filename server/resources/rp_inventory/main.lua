@@ -4,7 +4,10 @@
 -- there, inside the transaction.
 local WINDOW = "ui/inventory.rml"
 
-local playing = {}   -- player -> { id, key, open, selected, items = id -> stack, offered = id -> player, busy, message }
+-- player -> { id, key, open, selected, items = id -> stack, offered = id -> player, busy, message, holding, shownInHand }
+-- holding: the kind of item the player took into the hand; shownInHand: a model another part of the gamemode puts there
+-- for a while (a job's tool), over it
+local playing = {}
 local piles = {}     -- the world's object -> { number, item, amount }: things lying on the ground
 local lying = 0      -- how many
 local nextPile       -- the number of the next one; nil until the database has said which are taken
@@ -69,6 +72,41 @@ local function near(a, b)
         (x - bx) ^ 2 + (y - by) ^ 2 + (z - bz) ^ 2 <= range * range or false
 end
 
+-- ---- in the hand ----
+-- what others see there now
+local function showHand(player, bag)
+    if not isElement(player) then return end
+    local held = bag.holding and ITEMS[bag.holding]
+    setPlayerHeldItem(player, bag.shownInHand or (held and held.model) or false)
+end
+
+-- what is held goes back when the character no longer has one: given, eaten, sold, traded or thrown away
+local function checkHand(player, bag)
+    local item = bag.holding
+    if not item then return end
+    getContainerItems(bag.key, function(ok, stacks)
+        if not ok or playing[player] ~= bag or bag.holding ~= item then return end
+        for _, stack in ipairs(stacks) do
+            if stack.item == item then return end
+        end
+        bag.holding = nil
+        showHand(player, bag)
+        if bag.shown then setUIData(player, WINDOW, { inHand = "" }) end
+    end)
+end
+
+-- for the rest of the gamemode: this model of the game's in the hand for now (false: back to the player's own choice)
+function showInHand(player, model)
+    local bag = playing[player]
+    if not bag then return false end
+    model = type(model) == "string" and model or nil
+    if bag.shownInHand ~= model then
+        bag.shownInHand = model
+        showHand(player, bag)
+    end
+    return true
+end
+
 -- ---- the window ----
 -- who is close enough to be given something
 local function people(player, bag)
@@ -97,16 +135,21 @@ end
 local function selection(bag)
     local stack = bag.selected and bag.items[bag.selected]
     if not stack then bag.selected = nil end
+    local known = stack and ITEMS[stack.item]
     return {
         selected = bag.selected or "",
         selectedName = stack and nameOf(stack.item) or "",
         selectedAmount = stack and stack.amount or 0,
         usable = stack ~= nil and usable(stack.item),
+        holdable = known ~= nil and known.model ~= nil and bag.holding ~= stack.item,
+        held = stack ~= nil and bag.holding == stack.item,
+        inHand = bag.holding and nameOf(bag.holding) or "",
     }
 end
 
 -- what is in the container now, into the window (which is shown with it the first time)
 local function refresh(player, bag)
+    checkHand(player, bag)
     if not bag.open then return end
     getContainerItems(bag.key, function(ok, stacks, info)
         if playing[player] ~= bag or not bag.open or not isElement(player) then return end
@@ -322,7 +365,7 @@ end
 -- another part of the gamemode changed what the character carries: an open window shows it
 function changed(player)
     local bag = playing[player]
-    if bag and bag.open then refresh(player, bag) end
+    if bag then refresh(player, bag) end
 end
 
 addEventHandler("onPlayerInteract", function(object)
@@ -346,6 +389,20 @@ addEventHandler("onPlayerUIEvent", function(file, action, values)
     end
     id = action:match("^use_(%d+)$")
     if id then return use(source, bag, id) end
+    id = action:match("^hold_(%d+)$")
+    if id then
+        local stack = bag.items[id]
+        local known = stack and ITEMS[stack.item]
+        if not known or not known.model or not able(source) then return end
+        bag.holding, bag.message = stack.item, ""
+        showHand(source, bag)
+        return refresh(source, bag)
+    end
+    if action == "unhold" then
+        bag.holding, bag.message = nil, ""
+        showHand(source, bag)
+        return refresh(source, bag)
+    end
     id = action:match("^drop_(%d+)$")
     if id then return drop(source, bag, id, values.amount) end
     local what, whom = action:match("^give_(%d+)_(%d+)$")
@@ -414,10 +471,20 @@ end)
 -- after a restart of this resource: those already in the world
 addEventHandler("onPlayerReady", function() start(source, exports.rp_characters:getCharacterId(source)) end)
 
--- the dead have their things, but do nothing with them
+-- the dead have their things, but do nothing with them, and hold nothing
 addEventHandler("onPlayerWasted", function()
     local bag = playing[source]
-    if bag and bag.open then close(source, bag) end
+    if not bag then return end
+    bag.holding = nil
+    showHand(source, bag)
+    if bag.open then close(source, bag) end
+end)
+
+-- what this resource put into hands goes with it
+addEventHandler("onResourceStop", function()
+    for player in pairs(playing) do
+        if isElement(player) then setPlayerHeldItem(player, false) end
+    end
 end)
 
 addEventHandler("onSettingChange", function()

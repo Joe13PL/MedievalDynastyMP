@@ -364,7 +364,7 @@ void TestMarks() {
     auto view = mdmp::game::ViewMarks(marks, 0, 0, 0, true, screen);
     CHECK(view.target == 4);
     CHECK(view.data == "{\"marks\":[{\"x\":200,\"y\":100,\"label\":\"near\",\"near\":false},"
-                       "{\"x\":100,\"y\":100,\"label\":\"sign\",\"near\":false}],\"prompt\":\"Push\"}");
+                       "{\"x\":100,\"y\":100,\"label\":\"sign\",\"near\":false}],\"prompt\":\"Push\",\"tags\":[]}");
     marks.erase(4);
     view = mdmp::game::ViewMarks(marks, 0, 0, 0, true, screen);
     CHECK(view.target == 1 && view.data.find("\"label\":\"near\",\"near\":true") != std::string::npos);
@@ -383,7 +383,41 @@ void TestMarks() {
     // the server's words are data, whatever they hold
     const std::string typed = R"(a"b\c)", escaped = R"("a\"b\\c")", control = R"("\u0001")";  // not inside CHECK
     CHECK(mdmp::game::JsonText(typed) == escaped && mdmp::game::JsonText(std::string(1, 1)) == control);
-    CHECK(mdmp::game::NoMarks().target == 0 && mdmp::game::NoMarks().data == "{\"marks\":[],\"prompt\":\"\"}");
+    CHECK(mdmp::game::NoMarks().target == 0 &&
+          mdmp::game::NoMarks().data == "{\"marks\":[],\"prompt\":\"\",\"tags\":[]}");
+}
+
+void TestNameTags() {
+    using mdmp::game::NameTag;
+    const auto screen = [](float x, float, float, float* sx, float* sy) {
+        *sx = x;
+        *sy = 10;
+        return x >= 0;  // behind the camera
+    };
+    // x, y, z, words, colour, range, whether the camera sees the place
+    const std::vector<NameTag> tags = {
+        {300, 0, 0, "Far Away", 0x112233, 250, true},    // further than it is to be seen from
+        {200, 0, 0, "Ola <b>\"Nowak\"", 0xA0c0FF, 250, true},
+        {100, 0, 0, "Jan Kowal", 0, 250, true},
+        {50, 0, 0, "Hidden", 0xFFFFFF, 250, false},      // something stands between
+        {-60, 0, 0, "Behind", 0xFFFFFF, 250, true},
+        {70, 0, 0, "", 0xFFFFFF, 250, true},             // no words
+    };
+    const std::string drawn = mdmp::game::ViewTags(tags, 0, 0, 0, screen);
+    // the nearest last, so that it is drawn over the others; the words are data, whatever they hold
+    CHECK(drawn == "[{\"x\":200,\"y\":10,\"text\":\"Ola <b>\\\"Nowak\\\"\",\"color\":\"#a0c0ff\"},"
+                   "{\"x\":100,\"y\":10,\"text\":\"Jan Kowal\",\"color\":\"#000000\"}]");
+    CHECK(mdmp::game::TagInRange(tags[2], 0, 0, 0) && !mdmp::game::TagInRange(tags[0], 0, 0, 0));
+    CHECK(mdmp::game::TagInRange(tags[0], 100, 0, 0));
+    std::vector<NameTag> many;
+    for (int i = 1; i <= 50; i++) many.push_back({static_cast<float>(i), 0, 0, std::to_string(i), 0, 1000, true});
+    const std::string most = mdmp::game::ViewTags(many, 0, 0, 0, screen);
+    size_t count = 0;
+    for (size_t at = most.find("\"text\""); at != std::string::npos; at = most.find("\"text\"", at + 1)) count++;
+    CHECK(count == mdmp::game::kTagsDrawn && most.find("\"text\":\"33\"") == std::string::npos);
+    // with the places of the world, in one window
+    const auto view = mdmp::game::ViewMarks({}, 0, 0, 0, true, screen, tags);
+    CHECK(view.target == 0 && view.data.find("\"tags\":[{\"x\":200") != std::string::npos);
 }
 
 }  // namespace
@@ -401,6 +435,7 @@ int main() {
     TestQueue();
     TestKeys();
     TestMarks();
+    TestNameTags();
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

@@ -10,12 +10,12 @@ Wbudowany co-op gry **nie jest używany**.
   co i kiedy pokazać, i jakie dane dostaje dokument.
 - Transport: ENet, zawsze szyfrowany (DTLS 1.2, [opis](docs/security.md)).
 
-## Stan (2026-11-27)
+## Stan (2026-11-28)
 
 | Element | Stan |
 |---|---|
 | Serwer dedykowany (gracze, przekazywanie pozycji) | działa w testach |
-| Wejście na serwer (protokół 8) | decyduje gamemode: weto, zasady klienta, pliki, okna, wejście do świata; bez gamemode'u nikt nie wchodzi; czatu w rdzeniu nie ma. Całą drogę przechodzi bot w testach; w grze sprawdzone wejście, teleport i przełączanie HUD ([M4](docs/roadmap.md#m4-przebieg-wejścia-protokół-4-2026-11-26)) |
+| Wejście na serwer (protokół 9) | decyduje gamemode: weto, zasady klienta, pliki, okna, wejście do świata; bez gamemode'u nikt nie wchodzi; czatu w rdzeniu nie ma. Całą drogę przechodzi bot w testach; w grze sprawdzone wejście, teleport i przełączanie HUD ([M4](docs/roadmap.md#m4-przebieg-wejścia-protokół-4-2026-11-26)) |
 | Szyfrowanie połączeń, rozpoznawanie serwera po kluczu, limity | działa w testach, także przy 20% strat i z wrogimi datagramami; sprawdzone też w prawdziwej grze na jednym komputerze; **przez internet niesprawdzone** |
 | Lua na serwerze | piaskownica z limitami, zasoby z zależnościami, gamemode, eksporty, ustawienia, własne zdarzenia i weta, `async`, JSON, pliki; sprawdzone w testach ([opis](docs/lua.md)). Funkcji dotyczących świata gry jeszcze nie ma |
 | Konta, bany, uprawnienia, baza SQLite dla skryptów | działają w testach, także po zabiciu procesu w trakcie zapisu; logowanie w grze działa w gamemode'ie `rp`. MySQL: etap M14 |
@@ -24,7 +24,7 @@ Wbudowany co-op gry **nie jest używany**.
 | Launcher (konsolowy) | start przez Steam i ładowanie DLL sprawdzone z prawdziwą grą |
 | DLL w grze | łączy się, pobiera pliki, czyta struktury gry (UE 4.27), blokuje funkcje potrzebne w multiplayerze i rysuje okna serwera |
 | Pozycja, kierunek i prędkość gracza z gry | sprawdzone w świecie gry (`Map_Persistent_Multi`, postać piesza); wierzchowiec **niesprawdzony** |
-| Widoczni inni gracze | wersja pierwsza, sprawdzona z botem: postać pojawia się, porusza i znika. Wygląd to kopia lokalnego gracza (ciało, tułów, włosy) |
+| Widoczni inni gracze | postać pojawia się, porusza i znika; wygląd, nick i przedmiot w ręce ustala serwer (sprawdzone z botem, [M13](docs/roadmap.md#m13-wygląd-innych-graczy-nicki-przedmiot-w-ręce-2026-11-28)). Bez skryptu, który je poda, wygląd to kopia lokalnego gracza |
 | Animacje innych graczy | stanie, chód, bieg, sprint, tył; bez płynnych przejść, bez chodu w bok, kucania, jazdy i walki |
 | Płynność ruchu (bot, ten sam komputer, 60 FPS) | nierówność kroku 3% (wcześniej 14–35% w dwóch pomiarach); **przez internet niesprawdzona** |
 | Dwie prawdziwe gry naraz | **niesprawdzone** |
@@ -35,7 +35,6 @@ Wbudowany co-op gry **nie jest używany**.
 | Funkcje gry włączane przez serwer | dziewięć (HUD, bieg, ekwipunek, interakcja, budowanie, walka, pauza, NPC, zwierzęta) i lista błędów okien dla autora (`uierrors`), domyślnie wyłączone; wybór i zmiana mapy ze skryptu; większość sprawdzona w grze ([tabela M5](docs/roadmap.md#m5-katalog-funkcji-kolejki-klienta-wejście-do-świata-2026-11-26)) |
 | Postać w świecie multiplayera | lokalne potrzeby, obrażenia i śmierć wyłączone (30 minut bez głodu); HUD gry i sprint włącza serwer, a teleport wykonuje przy wejściu do świata; zamrożenia ze skryptu jeszcze nie ma ([opis](docs/roadmap.md#s1-postać-bez-lokalnej-symulacji-2026-11-26)) |
 | Utrata serwera i „Menu główne” | ciemne okno klienta i powrót gry do menu; żeby grać dalej, trzeba uruchomić grę od nowa ([S5](docs/roadmap.md#s5-powrót-do-menu-rzut-świata-na-ekran-wygląd-2026-11-26)) |
-| Miejsce w świecie → punkt na ekranie, wygląd z danych | sprawdzone próbami (znacznik na przedmiocie; awatar z modułów mieszkańców); jeszcze nie są częścią platformy (M11, M13) |
 | Świat gry w multiplayerze | bez zapisu, zadań, samouczków i cheatów; reszta (ekwipunek, mapa, dziennik, interakcja, pauza, NPC, zwierzęta) wyłączona, dopóki serwer jej nie włączy; część blokad sprawdzona tylko przez wywołanie z kodu lub po skutku ([tabela](docs/roadmap.md#s2-blokady-świata-gry-2026-11-26)) |
 | Okna serwera **w grze** | rysują się przy 60 klatkach, mysz i klawiatura (także polskie znaki i wklejanie), F10 chowa okna; sprawdzone na jednym komputerze, z generowaniem klatek XeFG włączonym i wyłączonym, po zmianie rozdzielczości i przez 30 minut ([opis](docs/ui.md#w-grze)) |
 | Klawisze ze skryptów, blokada sterowania przy oknie | `bindKey` w Lua, Enter w formularzach, ruch i kamera trzymane przy oknie modalnym; sprawdzone w grze na jednym komputerze, **pad niesprawdzony** ([tabela M6](docs/roadmap.md#m6-okna-w-grze-klawisze-i-błędy-2026-11-26)) |
@@ -45,7 +44,7 @@ Wbudowany co-op gry **nie jest używany**.
 | Przedmioty i ekwipunek | stosy w pojemnikach po stronie serwera, transakcje (wszystko albo nic, razem z SQL skryptu); w `rp` okno `I`, jedzenie, woda, przekazywanie; w testach także przy zabijaniu serwera, w grze z botem jako drugim graczem ([tabela M10](docs/roadmap.md#m10-przedmioty-transakcje-ekwipunek-2026-11-27)) |
 | Frakcje, pieniądze, prace, administracja | w `rp`: bank, kupiec, handel z podwójnym potwierdzeniem, frakcje z rangami i skarbcem, prace, panel administracji; gotówka i bank zawsze zgodne z księgą (testy z botami, także losowe prośby); patrz [M12](docs/roadmap.md#m12-frakcje-prace-bank-sklepy-handel-administracja-2026-11-28) |
 | Świat serwera | obiekty z użyciem pod `E`, strefy, wymiary, wspólny czas doby; o użyciu decyduje serwer (fałszywe i dalekie prośby odrzucane w testach); w `rp` studnia, rzeczy na ziemi, nazwane miejsca; w grze sprawdzone na jednym komputerze ([tabela M11](docs/roadmap.md#m11-świat-interakcje-strefy-wymiary-czas-2026-11-27)) |
-| Synchronizacja animacji, walki, świata gry (drzewa, budynki), rzeczy w rękach | brak |
+| Synchronizacja czynności (praca, walka, siadanie) i świata gry (drzewa, budynki) | brak |
 
 Nie sprawdzono: serwera pod Linuksem, połączeń przez internet i większej liczby graczy (obciążenia).
 
@@ -108,8 +107,10 @@ Wszystko, co dotyka gry, działa na jej wątku: [`game_thread.cpp`](client/game/
 wywołuje funkcje gry przez `UObject::ProcessEvent` (pozycja 68 w tablicy wirtualnej, sprawdzana przed pierwszym
 wywołaniem). Rozmiary parametrów są porównywane z refleksją gry; po wyjątku w wywołaniu dalsze są wyłączone.
 
-Gracz to zwykłe `SkeletalMeshActor` (po jednym na część ciała), bez logiki, AI i kolizji. Animacje to pliki `ALS_N_*`
-z samej gry ([`gait.h`](client/core/gait.h) wybiera je po prędkości i kierunku).
+Gracz to zwykłe `SkeletalMeshActor` (po jednym na część ciała), bez logiki, AI i kolizji, a rzecz w ręce to
+`StaticMeshActor` przypięty do dłoni. Części ubrania i modele przedmiotów klient bierze z tabel samej gry
+([`game_data.cpp`](client/game/game_data.cpp)). Animacje to pliki `ALS_N_*` z gry, osobne dla mężczyzn i kobiet
+([`gait.h`](client/core/gait.h) wybiera je po prędkości i kierunku).
 
 Bot do oglądania w grze (serwer testowy musi mieć duże `view_distance`, bo bot zaczyna w punkcie 0,0,0):
 
@@ -145,7 +146,7 @@ zamknięcia gry. Jeśli blokady zapisu nie da się utrzymać, klient rozłącza 
 z ostrzeżeniem.
 
 Do badań służy osobna kompilacja `tools\build.bat research`: czyta plik `hooks.cfg` obok DLL (`watch`, `block`,
-`hide`, `invoke`, `call`, `set`, `do` (rozkazy dla postaci, znacznik na ekranie, próba wyglądu); opis w [`game_rules.h`](client/game/game_rules.h)). **Nie dawaj jej graczom.**
+`hide`, `invoke`, `call`, `set`, `do` (rozkazy dla postaci, znacznik na ekranie); opis w [`game_rules.h`](client/game/game_rules.h)). **Nie dawaj jej graczom.**
 
 DLL można wyładować bez zamykania gry zdarzeniem `Local\MDMP_Unload_<pid>`, tylko zanim gra wejdzie do świata.
 

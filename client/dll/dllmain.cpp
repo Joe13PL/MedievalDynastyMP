@@ -436,6 +436,16 @@ void Session() {
                 log.Line("player " + std::to_string(e.id) + " left");
                 std::lock_guard<std::mutex> lock(link.mutex);
                 link.remotes.erase(e.id);
+                link.looks.erase(e.id);
+                break;
+            }
+            case Type::Look: {
+                log.Line("player " + std::to_string(e.id) + " looks: " +
+                         (e.look.dressed ? std::string(e.look.female ? "a woman" : "a man") : std::string("as usual")) +
+                         (e.look.held.empty() ? std::string() : ", holds " + e.look.held) +
+                         (e.look.tag.empty() ? std::string() : ", with a name tag"));
+                std::lock_guard<std::mutex> lock(link.mutex);
+                link.looks[e.id] = e.look;
                 break;
             }
             case Type::Error:  // a broken list or window from the server among them
@@ -479,6 +489,7 @@ void Session() {
             {
                 std::lock_guard<std::mutex> lock(link.mutex);
                 link.remotes.clear();
+                link.looks.clear();
                 link.marks.clear();
                 link.time = {};
             }

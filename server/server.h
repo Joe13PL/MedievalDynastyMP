@@ -80,6 +80,9 @@ struct Player {
     MoveState state;
     uint32_t stateTime = 0;  // when the player measured it, by their own clock
     uint16_t dimension = 0;  // players see, use and are near only what is in theirs
+    // how the others see this player (shared/protocol.h, PlayerLook); kept until the player leaves
+    PlayerLook look;
+    uint32_t lookRevision = 0;  // 0 = never said: the others are told nothing
     // ---- the server's numbers about the character, and whether it lives ----
     std::map<std::string, Stat> stats;
     bool dead = false;  // from Kill until the next Spawn: its movement is not heard and others do not see it
@@ -171,6 +174,11 @@ public:
     const Stat* GetStat(PlayerId id, const std::string& name) const;  // null: no such player or stat
     // The character in the world (or on its way there) dies. False: no such player, not in the world, or dead already.
     bool Kill(PlayerId id, const std::string& reason);
+
+    // ---- how the others see a player ----
+    // The player's appearance, name tag and what they hold, from now on. Others hear it while they see the player. False:
+    // no such player, or not a look (IsLook).
+    bool SetLook(PlayerId id, const PlayerLook& look);
 
     // ---- the movement check (server/core/movement.h) ----
     // The owner's limits for a player, in place of the ones before; gone with the owner (RemoveOwner).

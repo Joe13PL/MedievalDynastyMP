@@ -30,6 +30,7 @@ struct Link {
     BoundedQueue<Report> reports;    // game -> network
     std::mutex mutex;
     std::map<uint16_t, Track> remotes;  // network -> game: where the other players are, the latest news only
+    std::map<uint16_t, PlayerLook> looks;  // network -> game: how they look, for those the server has said it of
     LocalPlayer local;                  // game -> network: where the local player is
     double localTime = 0;               // when the game thread read it
     bool localFresh = false;
@@ -71,8 +72,16 @@ private:
     // what the network sends next is measured after this, not the place from before a jump
     void DropMeasurement();
     void Join(const std::string& map, const PlayerObjects& objects);
-    // The marks over the places of the world, and the server's time in the game.
-    void ShowWorld(const LocalPlayer& player, const PlayerObjects& objects);
+    // The marks over places of the world, the names over the others' heads, and the server's time in the game.
+    void ShowWorld(const LocalPlayer& player, const PlayerObjects& objects, const std::map<uint16_t, Remote>& others);
+    // The names of the others who are shown, and whether the camera sees them (asked a few times a second).
+    std::vector<NameTag> Names(const LocalPlayer& player, const PlayerObjects& objects,
+                               const std::map<uint16_t, Remote>& others);
+    struct Sight {
+        ULONGLONG asked = 0;
+        bool seen = false;
+    };
+    std::map<uint16_t, Sight> sight_;
     void HideMarks();
     bool alive_ = true;
     bool marksShown_ = false;

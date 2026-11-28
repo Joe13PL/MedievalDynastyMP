@@ -19,8 +19,7 @@
 //     do player.order 1 2 ...    an order for the character, once (client/game/player_control.h): teleport x y z yaw,
 //                                look pitch yaw, freeze 0|1,
 //                                mark x y z (a ring on that place on the screen; 0 0 0 takes it away),
-//                                sway degreesPerSecond pitch yaw (turns the view 15 degrees each way; 0 stops),
-//                                npclook head torso hands legs feet hair (avatars as villagers built of these)
+//                                sway degreesPerSecond pitch yaw (turns the view 15 degrees each way; 0 stops)
 // Everything runs on the game thread.
 #pragma once
 #include <atomic>

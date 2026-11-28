@@ -198,6 +198,32 @@ dopóki gracz jest na serwerze, także przez restarty zasobów. Na stałe zapisu
 [`rp_needs`](gamemode.md#potrzeby-i-śmierć)). Martwa postać leży, nie rusza się i inni jej nie widzą; wraca
 `spawnPlayer`.
 
+## Wygląd, nick i przedmiot w ręce
+
+Jak gracza widzą **inni**:
+
+```lua
+setPlayerAppearance(gracz, { body = "female", head = 1, hair = 2, torso = 0, legs = 0, feet = 0 })
+setPlayerNametag(gracz, "Jan Kowalski", { color = "#7ab4ff", range = 1500 })
+setPlayerHeldItem(gracz, "StoneAxe")          -- false: nic w ręce
+```
+
+| Funkcja | Wynik |
+|---|---|
+| `setPlayerAppearance(g, wygląd \| false)` | `body` to `"male"` (domyślnie) albo `"female"`; `head`, `torso`, `legs`, `feet`, `hat`, `neck`, `hair` to numery modułów 0–63 albo `false` (nic). `false` zamiast tabeli: klient pokazuje swój zwykły wygląd (kopię lokalnej postaci) |
+| `getPlayerAppearance(g)` | taka tabela (bez pustych części) albo `false` |
+| `setPlayerNametag(g, tekst \| false [, { color, range }])` | napis nad głową, do 64 bajtów; `color` `"#rrggbb"`, `range` 0–10000 cm (domyślnie 1500) |
+| `getPlayerNametag(g)` | `tekst, "#rrggbb", zasięg` albo `false` |
+| `setPlayerHeldItem(g, nazwa \| false)` | nazwa wiersza z tabeli przedmiotów gry (`DT_ListOfItems`, np. `StoneAxe`, `SimpleTorch`, `RyeBread`): litery, cyfry i `_`, do 64 |
+| `getPlayerHeldItem(g)` | nazwa albo `false` |
+
+Numery modułów to pozycje w wierszach `Male` i `Female` tabeli mieszkańców gry (`DT_NPCMeshesGen`; eksport:
+[`tools/export_data.py`](../tools/export_data.py)). Numer spoza tabeli albo pusty wpis nic nie pokazuje. Serwer nie
+zna tych tabel: nazwy i numery sprawdza dopiero gra widza, a czego nie ma, tego nie pokazuje (wpis w jego
+`client.log`). Przedmiot w ręce to **tylko obraz**: nie ma go w żadnym pojemniku i nic nim nie można zrobić.
+Wygląd zostaje, dopóki gracz jest na serwerze, także przez restarty zasobów; na stałe zapisuje go skrypt.
+Przykład: [`rp_characters`](gamemode.md#wygląd-i-nick).
+
 ## Świat: obiekty, strefy, wymiary i czas
 
 ```lua

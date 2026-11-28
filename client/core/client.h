@@ -36,10 +36,10 @@ struct WorldPlace {
 struct ClientEvent {
     enum class Type {
         Welcome, Rejected, Disconnected, PlayerJoined, PlayerLeft, Snapshot, AssetsReady, UiShow, UiHide, UiData, Policy,
-        EnterWorld, Keys, Correct, Life, ObjectAdd, ObjectRemove, Clock, Error
+        EnterWorld, Keys, Correct, Life, ObjectAdd, ObjectRemove, Clock, Look, Error
     };
     Type type;
-    uint16_t id = 0;        // Welcome (own id), PlayerJoined / PlayerLeft
+    uint16_t id = 0;        // Welcome (own id), PlayerJoined / PlayerLeft, Look (whose)
     std::string text;       // server name, reason, player name, error
     uint32_t number = 0;    // Policy: its revision; EnterWorld, Correct: its epoch
     std::vector<std::string> features;  // Policy: the features of the game that are on
@@ -54,6 +54,7 @@ struct ClientEvent {
     bool clockOn = false;   // Clock
     float seconds = 0, rate = 0;  // Clock: the time of day now, game seconds in a real one
     std::vector<RemoteState> players;  // Snapshot
+    PlayerLook look;                    // Look
 };
 
 struct ServerInfo {

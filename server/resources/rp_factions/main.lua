@@ -33,8 +33,14 @@ local function announce(key, text)
     for _, player in ipairs(online(key)) do tell(player, text) end
 end
 
+-- the name over a member's head has the faction's colour
+local function colour(player, member)
+    exports.rp_characters:setNametagColor(player, member.faction and FACTIONS[member.faction].color or nil)
+end
+
 local function put(player, member, key, rank)
     member.faction, member.rank = key, key and rank or nil
+    colour(player, member)
     local ok = function(done, problem)
         if not done then print("cannot save the faction of " .. member.name .. ": " .. tostring(problem)) end
     end
@@ -96,6 +102,7 @@ local function start(player)
         if row and FACTIONS[row.faction] then
             member.faction = row.faction
             member.rank = math.max(1, math.min(#FACTIONS[row.faction].ranks, row.rank))
+            if isElement(player) then colour(player, member) end
             if isElement(player) then
                 tell(player, "Twoja frakcja: " .. FACTIONS[row.faction].name .. " (" .. rankName(row.faction, member.rank) ..
                     "). /f pisze do niej.")
@@ -104,6 +111,9 @@ local function start(player)
     end)
 end
 
+addEventHandler("onResourceStop", function()
+    for player in pairs(members) do exports.rp_characters:setNametagColor(player, nil) end
+end)
 addEventHandler("rp:characterEntered", function() start(source) end)
 addEventHandler("onPlayerReady", function() start(source) end)
 addEventHandler("onPlayerQuit", function() members[source], invites[source] = nil, nil end)

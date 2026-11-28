@@ -58,6 +58,11 @@ biblioteką ([`secure_transport.cpp`](../shared/secure_transport.cpp)); testy w
   [świat](lua.md#świat-obiekty-strefy-wymiary-i-czas) są po stronie serwera: o użyciu miejsca decyduje serwer, nie
   to, co widzi gra. Klient widzi jednak wszystko, o czym serwer mu powie (np. obiekty w zasięgu pokazywania).
   Świata samej gry (drzew, budynków) serwer nie zna.
+- **Wygląd i nicki:** serwer mówi o wyglądzie tylko temu, komu pokazuje gracza (`view_distance`, wymiar). Zasięg
+  nicku i chowanie go za przeszkodą robi już **gra widza**: zmodyfikowany klient pokaże nick z całej tej
+  odległości i przez ściany. Czego gracz nie powinien wiedzieć, tego serwer nie może mu wysłać (np.
+  `setPlayerNametag(gracz, false)`). W wiadomości są tylko numery części i nazwa przedmiotu; gra wczytuje
+  wyłącznie to, co wskazują jej własne tabele, i animacje z listy klienta.
 - Silny atak zalewający z wielu prawdziwych adresów może zapełnić limity i utrudnić wejście innym.
 - Nie było niezależnego przeglądu tego kodu. Testy sprawdzają to, co opisują, na jednym komputerze.
 

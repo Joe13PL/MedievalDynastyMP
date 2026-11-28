@@ -35,8 +35,12 @@ local function described(job)
     return "Warta (" .. job.left .. " s)"
 end
 
+-- what somebody at work holds, as the game's own items
+local TOOLS = { wood = "StoneAxe", watch = "SimpleTorch" }
+
 local function show(player, job)
     exports.rp_ui:setTask(player, job and described(job) or "")
+    exports.rp_inventory:showInHand(player, job and TOOLS[job.kind] or false)
 end
 
 local function cool(player, kind)

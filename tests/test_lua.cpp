@@ -618,6 +618,201 @@ assert(killTimer(987654) == false)
     p.client = nullptr;
 }
 
+// how the others see a player: the functions, and who is told what when
+void TestLooks() {
+    // a look that is none cannot be read
+    {
+        auto reads = [](const mdmp::PlayerLook& look, uint8_t flags = 0xFF) {
+            mdmp::Writer w(mdmp::Msg::PlayerLook);
+            w.Look(look);
+            std::vector<uint8_t> bytes = w.Data();
+            if (flags != 0xFF) bytes[1] = flags;
+            mdmp::Reader r(bytes.data() + 1, bytes.size() - 1);
+            const mdmp::PlayerLook read = r.Look();
+            return r.Done() && read == look;
+        };
+        mdmp::PlayerLook good;
+        good.dressed = good.female = true;
+        good.parts = {5, 63, 0, mdmp::kNoPart, 1, 2, 3};
+        good.held = "Fishing_Spear2";
+        good.tag = "Żanna Łęcka";
+        good.tagColor = 0xABCDEF;
+        good.tagRange = 10000;
+        CHECK(reads(good) && reads(mdmp::PlayerLook{}));
+        CHECK(!reads(good, 4));
+        auto spoiled = [&](const std::function<void(mdmp::PlayerLook&)>& spoil) {
+            mdmp::PlayerLook look = good;
+            spoil(look);
+            return !mdmp::IsLook(look) && !reads(look);
+        };
+        CHECK(spoiled([](mdmp::PlayerLook& l) { l.parts[2] = 64; }));
+        CHECK(spoiled([](mdmp::PlayerLook& l) { l.held = "../Secret"; }));
+        CHECK(spoiled([](mdmp::PlayerLook& l) { l.held = std::string(65, 'a'); }));
+        CHECK(spoiled([](mdmp::PlayerLook& l) { l.tag = std::string(65, 'a'); }));
+        CHECK(spoiled([](mdmp::PlayerLook& l) { l.tag = "two\nlines"; }));
+        CHECK(spoiled([](mdmp::PlayerLook& l) { l.tagColor = 0x1000000; }));
+        CHECK(spoiled([](mdmp::PlayerLook& l) { l.tagRange = -1; }));
+        CHECK(spoiled([](mdmp::PlayerLook& l) { l.tagRange = 10001; }));
+        CHECK(spoiled([](mdmp::PlayerLook& l) { l.tagRange = std::nanf(""); }));
+    }
+    fs::remove_all(g_root / "resources");
+    Make("dress", kExpect + R"LUA(
+addEventHandler("onPlayerReady", function()
+    setPlayerMovementLimits(source, { check = "off" })
+    spawnPlayer(source)
+end)
+local function dress(p)
+    refused("table expected", setPlayerAppearance, p)
+    refused("table expected", setPlayerAppearance, p, "female")
+    refused("'body'", setPlayerAppearance, p, { body = "dragon" })
+    refused("there is no setting 'hands'", setPlayerAppearance, p, { hands = 1 })
+    refused("'torso' is a number", setPlayerAppearance, p, { torso = 64 })
+    refused("'torso' is a number", setPlayerAppearance, p, { torso = 1.5 })
+    refused("'torso' is a number", setPlayerAppearance, p, { torso = "1" })
+    refused("'head' is a number", setPlayerAppearance, p, { head = -1 })
+    assert(getPlayerAppearance(p) == false)
+    assert(setPlayerAppearance(p, { body = "female", head = 3, torso = 2, hat = false }))
+    local look = getPlayerAppearance(p)
+    assert(look.body == "female" and look.head == 3 and look.torso == 2 and look.hat == nil and look.legs == nil)
+    refused("control characters", setPlayerNametag, p, "a\nb")
+    refused("control characters", setPlayerNametag, p, string.rep("x", 65))
+    refused("#rrggbb", setPlayerNametag, p, "Anna", { color = "red" })
+    refused("#rrggbb", setPlayerNametag, p, "Anna", { color = "#12345g" })
+    refused("'range'", setPlayerNametag, p, "Anna", { range = -1 })
+    refused("'range'", setPlayerNametag, p, "Anna", { range = 10001 })
+    refused("there is no setting 'size'", setPlayerNametag, p, "Anna", { size = 1 })
+    assert(getPlayerNametag(p) == false)
+    assert(setPlayerNametag(p, "Żanna", { color = "#AbCdEf", range = 900 }))
+    local text, color, range = getPlayerNametag(p)
+    assert(text == "Żanna" and color == "#abcdef" and range == 900)
+    refused("a name of an item", setPlayerHeldItem, p, "Stone Axe")
+    refused("a name of an item", setPlayerHeldItem, p, "../x")
+    refused("a name of an item", setPlayerHeldItem, p, string.rep("a", 65))
+    assert(getPlayerHeldItem(p) == false)
+    assert(setPlayerHeldItem(p, "StoneAxe") and getPlayerHeldItem(p) == "StoneAxe")
+    print("dressed " .. getPlayerName(p))
+end
+local function same(p)
+    assert(setPlayerHeldItem(p, getPlayerHeldItem(p)) and setPlayerAppearance(p, getPlayerAppearance(p)))
+    print("same " .. getPlayerName(p))
+end
+local function change(p)
+    assert(setPlayerHeldItem(p, "SimpleTorch"))
+    print("changed " .. getPlayerName(p))
+end
+local function undress(p)
+    assert(setPlayerAppearance(p, false) and setPlayerNametag(p, false) and setPlayerHeldItem(p, false))
+    assert(getPlayerAppearance(p) == false and getPlayerNametag(p) == false and getPlayerHeldItem(p) == false)
+    print("undressed " .. getPlayerName(p))
+end
+addEventHandler("onPlayerSpawn", function() showUI(source, "ui/say.rml", { modal = false }) end)
+addEventHandler("onPlayerUIEvent", function(file, action)
+    local what = ({ dress = dress, same = same, change = change, undress = undress })[action]
+    if what then what(source) end
+end)
+)LUA",
+         "<file src=\"ui/say.rml\" />", "type=\"gamemode\"");
+    WriteText(g_root / "resources" / "dress" / "ui" / "say.rml", "<rml/>");
+    Platform p;
+    struct Seeing {
+        mdmp::Client client;
+        mdmp::MoveState at;
+        std::vector<mdmp::ClientEvent> looks;
+        std::vector<uint16_t> seen;  // whom snapshots showed
+        bool shown = false;
+        explicit Seeing(const std::string& name) : client(g_root / ("cache_" + name)) {}
+    };
+    Seeing anna("anna"), borys("borys");
+    std::vector<Seeing*> both;
+    uint32_t moved = 0;
+    auto step = [&] {
+        p.Step();
+        const bool move = enet_time_get() - moved >= 40;
+        if (move) moved = enet_time_get();
+        for (Seeing* s : both) {
+            s->client.Poll(0);
+            mdmp::ClientEvent e;
+            while (s->client.NextEvent(&e)) {
+                if (e.type == Type::EnterWorld) s->client.Spawned(e.number);
+                if (e.type == Type::UiShow) s->shown = true;
+                if (e.type == Type::Look) s->looks.push_back(e);
+                if (e.type == Type::Snapshot)
+                    for (const auto& other : e.players) s->seen.push_back(other.id);
+            }
+            if (move && s->client.Joined()) s->client.Move(s->at, enet_time_get());
+        }
+    };
+    auto until = [&](const std::function<bool()>& done) {
+        const uint32_t start = enet_time_get();
+        while (enet_time_get() - start < 5000) {
+            step();
+            if (done()) return true;
+        }
+        return false;
+    };
+    auto wait = [&](uint32_t ms) {
+        const uint32_t start = enet_time_get();
+        while (enet_time_get() - start < ms) step();
+    };
+    auto join = [&](Seeing& s, const char* nick) {
+        std::string error;
+        s.shown = false;
+        s.looks.clear();
+        both.push_back(&s);
+        return s.client.Connect("127.0.0.1", p.server.Port(), nick, &error) && until([&] { return s.shown; });
+    };
+    borys.at.x = 50000;  // further than anybody is shown
+    CHECK(join(anna, "Anna"));
+    CHECK(join(borys, "Borys"));
+    wait(300);
+    anna.client.UiEvent("dress:ui/say.rml", "dress", {});
+    CHECK(until([&] { return Logged("dressed Anna"); }));
+    wait(300);
+    // far away: nothing is told of how Anna looks
+    CHECK(borys.looks.empty() && anna.looks.empty());
+    borys.at.x = 100;
+    CHECK(until([&] { return !borys.looks.empty(); }));
+    wait(300);
+    CHECK(borys.looks.size() == 1 && anna.looks.empty());  // once, and never one's own
+    const uint16_t who = p.server.Get(p.server.Players().front())->wireId;
+    if (!borys.looks.empty()) {
+        const mdmp::PlayerLook& look = borys.looks[0].look;
+        CHECK(borys.looks[0].id == who && look.dressed && look.female && look.parts[0] == 3 && look.parts[1] == 2 &&
+              look.parts[4] == mdmp::kNoPart && look.parts[2] == mdmp::kNoPart);
+        CHECK(look.tag == "Żanna" && look.tagColor == 0xABCDEF && look.tagRange == 900 && look.held == "StoneAxe");
+    }
+    // saying what is already so is no news
+    anna.client.UiEvent("dress:ui/say.rml", "same", {});
+    CHECK(until([&] { return Logged("same Anna"); }));
+    wait(300);
+    CHECK(borys.looks.size() == 1);
+    // a change is told while seen
+    anna.client.UiEvent("dress:ui/say.rml", "change", {});
+    CHECK(until([&] { return borys.looks.size() == 2; }));
+    CHECK(borys.looks.back().look.held == "SimpleTorch" && borys.looks.back().look.female);
+    // a change out of sight is told when seen again
+    borys.at.x = 50000;
+    wait(400);
+    anna.client.UiEvent("dress:ui/say.rml", "undress", {});
+    CHECK(until([&] { return Logged("undressed Anna"); }));
+    wait(300);
+    CHECK(borys.looks.size() == 2);
+    borys.at.x = 100;
+    CHECK(until([&] { return borys.looks.size() == 3; }));
+    CHECK(borys.looks.back().look == mdmp::PlayerLook{});
+    // who comes anew is told; another dimension sees nothing
+    anna.client.UiEvent("dress:ui/say.rml", "dress", {});
+    CHECK(until([&] { return borys.looks.size() == 4; }));
+    borys.client.Disconnect();
+    both.pop_back();
+    CHECK(until([&] { return p.server.Players().size() == 1; }));
+    CHECK(join(borys, "Borys"));
+    CHECK(until([&] { return !borys.looks.empty() && borys.looks.back().look.held == "StoneAxe"; }));
+    CHECK(p.lua->Errors() == 0);
+    anna.client.Disconnect();
+    borys.client.Disconnect();
+}
+
 }  // namespace
 
 int main() {
@@ -641,6 +836,8 @@ int main() {
     TestJsonAndFiles();
     std::printf("== %s\n", "TestPlayers");
     TestPlayers();
+    std::printf("== %s\n", "TestLooks");
+    TestLooks();
     std::error_code ec;
     fs::remove_all(g_root, ec);
     std::printf("%d checks, %d failed\n", g_checks, g_failures);

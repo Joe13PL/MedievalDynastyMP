@@ -1,5 +1,5 @@
-<!-- Roleplay: what characters carry. I opens the window: eating and drinking, giving things to someone nearby,
-     dropping them on the ground, where E picks them up. The items are the server's, and every change is a transaction
+<!-- Roleplay: what characters carry. I opens the window: eating and drinking, taking something into the hand
+     (others see it), giving things to someone nearby, dropping them on the ground, where E picks them up. The items are the server's, and every change is a transaction
      (docs/lua.md): nothing is lost or doubled. -->
 <meta autostart="false">
     <include resource="rp_characters" />
@@ -14,6 +14,7 @@
     <export function="describeItems" />
     <export function="ledgerStatement" />
     <export function="changed" />
+    <export function="showInHand" />
     <script src="items.lua" />
     <script src="main.lua" />
     <file src="ui/inventory.rml" />

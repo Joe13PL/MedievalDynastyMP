@@ -1,6 +1,7 @@
-// The places of the world the server has told of: what is drawn over them, and which one the interaction key is about.
-// Nothing of the game is touched here: where a place is on the screen is asked through a function, so the tests use this
-// too. The window itself is the client's own (client/game/own_windows.h, kMarksRml), under the server's windows.
+// The places of the world the server has told of and the names over the other players' heads: what is drawn, and which
+// place the interaction key is about. Nothing of the game is touched here: where a place is on the screen is asked
+// through a function, so the tests use this too. The window itself is the client's own (client/game/own_windows.h,
+// kMarksRml), under the server's windows.
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -26,9 +27,27 @@ using OnScreen = std::function<bool(float x, float y, float z, float* screenX, f
 
 constexpr size_t kMarksDrawn = 24;  // the nearest ones
 
+// The words over another player's head (shared/protocol.h, PlayerLook).
+struct NameTag {
+    float x = 0, y = 0, z = 0;  // where they belong: just over the head
+    std::string text;
+    uint32_t color = 0xFFFFFF;  // 0xRRGGBB
+    float range = 0;            // seen from no further than this
+    bool seen = true;           // nothing of the world stands between
+};
+constexpr size_t kTagsDrawn = 32;  // the nearest ones
+
+// Whether a tag may be drawn at all for a player standing there: close enough.
+inline bool TagInRange(const NameTag& tag, float px, float py, float pz) {
+    const float dx = tag.x - px, dy = tag.y - py, dz = tag.z - pz;
+    return dx * dx + dy * dy + dz * dz <= tag.range * tag.range;
+}
+
 struct MarksView {
     uint32_t target = 0;  // the place the key is about; 0 = none
-    std::string data;     // of the window: {"marks":[{"x":..,"y":..,"label":"..","near":..}],"prompt":".."}
+    // of the window: {"marks":[{"x":..,"y":..,"label":"..","near":..}],"prompt":"..",
+    //                 "tags":[{"x":..,"y":..,"text":"..","color":"#rrggbb"}]}
+    std::string data;
 };
 
 // JSON text with what needs it escaped (the server's words, already without control characters).
@@ -48,11 +67,45 @@ inline std::string JsonText(const std::string& text) {
 }
 
 // A view with nothing in it.
-inline MarksView NoMarks() { return {0, "{\"marks\":[],\"prompt\":\"\"}"}; }
+inline MarksView NoMarks() { return {0, "{\"marks\":[],\"prompt\":\"\",\"tags\":[]}"}; }
+
+// Where something is on the screen, in whole pixels; false when it cannot be drawn.
+inline bool Pixel(const OnScreen& screen, float x, float y, float z, int* screenX, int* screenY) {
+    float a = 0, b = 0;
+    if (!screen(x, y, z, &a, &b) || !std::isfinite(a) || !std::isfinite(b) || std::fabs(a) > 1.0e5f || std::fabs(b) > 1.0e5f)
+        return false;
+    *screenX = static_cast<int>(std::lround(a));
+    *screenY = static_cast<int>(std::lround(b));
+    return true;
+}
+
+// The names to draw, as a JSON list: those close enough and seen, the nearest last, so that it is drawn over the others.
+inline std::string ViewTags(const std::vector<NameTag>& tags, float px, float py, float pz, const OnScreen& screen) {
+    std::vector<std::pair<float, const NameTag*>> byDistance;
+    for (const NameTag& tag : tags) {
+        if (tag.text.empty() || !tag.seen || !TagInRange(tag, px, py, pz)) continue;
+        const float dx = tag.x - px, dy = tag.y - py, dz = tag.z - pz;
+        byDistance.emplace_back(dx * dx + dy * dy + dz * dz, &tag);
+    }
+    std::stable_sort(byDistance.begin(), byDistance.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::vector<std::string> drawn;
+    for (const auto& [distance, tag] : byDistance) {
+        if (drawn.size() >= kTagsDrawn) break;
+        int x = 0, y = 0;
+        if (!Pixel(screen, tag->x, tag->y, tag->z, &x, &y)) continue;
+        char color[8];
+        std::snprintf(color, sizeof(color), "#%06x", tag->color & 0xFFFFFF);
+        drawn.push_back("{\"x\":" + std::to_string(x) + ",\"y\":" + std::to_string(y) + ",\"text\":" + JsonText(tag->text) +
+                        ",\"color\":\"" + color + "\"}");
+    }
+    std::string list = "[";
+    for (size_t i = drawn.size(); i-- > 0;) list += drawn[i] + (i ? "," : "");
+    return list + "]";
+}
 
 // player: where the character is; usable: whether it may use anything now. screen: asked for each place that is drawn.
 inline MarksView ViewMarks(const std::map<uint32_t, Mark>& marks, float px, float py, float pz, bool usable,
-                           const OnScreen& screen) {
+                           const OnScreen& screen, const std::vector<NameTag>& tags = {}) {
     std::vector<std::pair<float, const Mark*>> byDistance;
     byDistance.reserve(marks.size());
     for (const auto& [id, mark] : marks) {
@@ -75,11 +128,8 @@ inline MarksView ViewMarks(const std::map<uint32_t, Mark>& marks, float px, floa
     std::vector<Drawn> drawn;
     for (const auto& [distance, mark] : byDistance) {
         if (drawn.size() >= kMarksDrawn) break;
-        float x = 0, y = 0;
-        if (!screen(mark->x, mark->y, mark->z, &x, &y) || !std::isfinite(x) || !std::isfinite(y) || std::fabs(x) > 1.0e5f ||
-            std::fabs(y) > 1.0e5f)
-            continue;
-        drawn.push_back({static_cast<int>(std::lround(x)), static_cast<int>(std::lround(y)), mark});
+        int x = 0, y = 0;
+        if (Pixel(screen, mark->x, mark->y, mark->z, &x, &y)) drawn.push_back({x, y, mark});
     }
     view.data = "{\"marks\":[";
     // the nearest last: it is drawn over the others
@@ -89,7 +139,8 @@ inline MarksView ViewMarks(const std::map<uint32_t, Mark>& marks, float px, floa
                      "}" + (i ? "," : "");
     }
     view.target = target ? target->id : 0;
-    view.data += "],\"prompt\":" + JsonText(target ? target->prompt : std::string()) + "}";
+    view.data += "],\"prompt\":" + JsonText(target ? target->prompt : std::string()) +
+                 ",\"tags\":" + ViewTags(tags, px, py, pz, screen) + "}";
     return view;
 }
 

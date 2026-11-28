@@ -7,7 +7,8 @@
                   background-color: #1e1812f2; border: 2dp #8a6d3b; }
         h1 { font-size: 24dp; margin-bottom: 4dp; }
         h2 { font-size: 19dp; margin-bottom: 10dp; }
-        .totals { color: #c8b890; margin-bottom: 10dp; }
+        .top { display: flex; margin-bottom: 10dp; }
+        .totals { flex: 1; color: #c8b890; }
         /* always as high as one line: a button must not move away from the pointer when something is said */
         .message { height: 22dp; color: #f0b060; margin-bottom: 8dp; }
         .columns { display: flex; margin-bottom: 14dp; }
@@ -20,7 +21,9 @@
         .row .weight { width: 80dp; text-align: right; color: #c8b890; }
         .empty { padding: 10dp; color: #c8b890; }
         .details { width: 310dp; margin-left: 20dp; }
-        .use { margin-bottom: 16dp; }
+        .use { margin-right: 8dp; }
+        .hands { margin-bottom: 16dp; }
+        .inhand { color: #f0d090; }
         .drop { display: block; margin-bottom: 14dp; }
         input.text { width: 100dp; padding: 5dp 8dp; margin-bottom: 8dp; background-color: #0f0c09; }
         .person button { display: block; width: 100%; box-sizing: border-box; margin-bottom: 6dp; }
@@ -33,7 +36,11 @@
 <body data-model="server" data-cancel="close">
     <div class="window">
         <h1>Ekwipunek</h1>
-        <div class="totals">Ciężar: {{ weight }} z {{ capacity }} kg. Miejsca: {{ used }} z {{ slots }}.</div>
+        <!-- one line: what is held must not push the list down when it appears -->
+        <div class="top">
+            <span class="totals">Ciężar: {{ weight }} z {{ capacity }} kg. Miejsca: {{ used }} z {{ slots }}.</span>
+            <span class="inhand" data-if="inHand != ''">W ręce: {{ inHand }}.</span>
+        </div>
         <div class="message">{{ message }}</div>
         <div class="columns">
             <div class="list">
@@ -50,7 +57,11 @@
             </div>
             <div class="details" data-if="selected != ''">
                 <h2>{{ selectedName }} × {{ selectedAmount }}</h2>
-                <button class="use" data-if="usable" data-attr-data-action="'use_' + selected">Użyj</button>
+                <div class="hands">
+                    <button class="use" data-if="usable" data-attr-data-action="'use_' + selected">Użyj</button>
+                    <button data-if="holdable" data-attr-data-action="'hold_' + selected">Weź do ręki</button>
+                    <button data-if="held" data-action="unhold">Schowaj</button>
+                </div>
                 <div class="give">
                     Ile:
                     <input type="text" name="amount" value="1" maxlength="7" />

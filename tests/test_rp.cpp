@@ -68,6 +68,7 @@ void TestTheWay() {
     }
     CHECK(Stored("Jan Kowalski").name.empty());
     make(anna, "  jan ", "KOWALSKI");
+    CHECK(Dressed(w, anna));
     CHECK(w.Until([&] { return anna.Shows(kCharacters, "\"name1\":\"Jan Kowalski\""); }));
     anna.client.UiEvent(kCharacters, "pick2");  // nothing in that place
     w.For(200);
@@ -87,6 +88,7 @@ void TestTheWay() {
     make(borys, "jan", "kowalski");  // taken, whatever the capitals
     CHECK(w.Until([&] { return borys.Shows(kCharacters, "Taka postać już istnieje."); }));
     make(borys, "żANNA", "łĘCKA");
+    CHECK(Dressed(w, borys));
     CHECK(w.Until([&] { return borys.Shows(kCharacters, "\"name1\":\"Żanna Łęcka\""); }));
     borys.client.UiEvent(kCharacters, "pick1");
     borys.Move(1500, 2000, 300, 0);
@@ -261,6 +263,7 @@ void TestAfterRestart() {
     const char* names[] = {"Ala", "Ola", "Ela", "Ula"};
     for (int i = 0; i < 3; i++) {
         many.client.UiEvent(kCharacters, "create", {{"firstname", names[i]}, {"lastname", "Nowak"}});
+        CHECK(Dressed(w, many));
         CHECK(w.Until([&] { return many.Shows(kCharacters, std::string(names[i]) + " Nowak"); }));
     }
     CHECK(many.Shows(kCharacters, "\"canCreate\":false"));
@@ -320,6 +323,7 @@ bool Enter(World& w, Player& p, const std::string& nick, const std::string& acco
     if (!w.Join(p, nick)) return false;
     if (!Account(w, p, "register", account)) return false;
     p.client.UiEvent(kCharacters, "create", {{"firstname", first}, {"lastname", "Głodny"}});
+    if (!Dressed(w, p)) return false;
     if (!w.Until([&] { return p.Shows(kCharacters, std::string(first) + " Głodny"); })) return false;
     p.client.UiEvent(kCharacters, "pick1");
     return w.Until([&] { return p.Open(kNeeds); });
@@ -888,6 +892,7 @@ void TestMovementRules() {
     CHECK(w.Join(runner, "Biegacz"));
     CHECK(Account(w, runner, "register", "Roman"));
     runner.client.UiEvent(kCharacters, "create", {{"firstname", "Roman"}, {"lastname", "Bieg"}});
+    CHECK(Dressed(w, runner));
     CHECK(w.Until([&] { return runner.Shows(kCharacters, "Roman Bieg"); }));
     runner.Move(39419, 12047, 6796, -60);  // where the gamemode starts a new character
     runner.client.UiEvent(kCharacters, "pick1");
@@ -927,6 +932,193 @@ void TestShippedConfig() {
     CHECK(cfg.find("\ngamemode rp") != std::string::npos);
 }
 
+// ---- how the others see a character: its look, the name over its head and what it holds ----
+// What the look window says now about a part, or "(none)" when it has no row for it.
+std::string LookValue(const Player& p, const std::string& part) {
+    for (size_t i = p.events.size(); i-- > 0;) {
+        const ClientEvent& e = p.events[i];
+        if (e.doc != kLook || (e.type != Type::UiShow && e.type != Type::UiData)) continue;
+        const std::string parts = TopValue(e.data, "parts");
+        for (size_t open = parts.find('{'); open != std::string::npos; open = parts.find('{', open + 1)) {
+            const std::string row = parts.substr(open, parts.find('}', open) - open + 1);
+            if (Part(row, "id") == part) return Part(row, "value");
+        }
+        if (!parts.empty()) return "(none)";
+    }
+    return "(none)";
+}
+// The latest said of how the player with this wire id looks, as this client was told.
+const mdmp::PlayerLook* Told(const Player& p, uint16_t wire) {
+    for (size_t i = p.events.size(); i-- > 0;)
+        if (p.events[i].type == Type::Look && p.events[i].id == wire) return &p.events[i].look;
+    return nullptr;
+}
+std::string StoredLook(const std::string& name) {
+    mdmp::db::Database database;
+    std::string error;
+    if (!database.Open((g_root / "data" / "game.db").string(), {}, &error)) return "(no database)";
+    const auto result = database.Run({"SELECT look FROM rp_characters WHERE name = ?", {mdmp::db::Value::Of(name)}});
+    return result.ok && !result.rows.empty() ? result.rows[0][0].text : "(no character)";
+}
+
+void TestLooks() {
+    Player jola("jola"), zeno("zeno");
+    std::string why;
+    const std::string kJola = "Jola Piękna";
+    uint16_t her = 0;
+    {
+        World w("off", Still());
+        CHECK(w.Join(jola, "Jola"));
+        CHECK(Account(w, jola, "register", "Jolanta"));
+        jola.client.UiEvent(kCharacters, "create", {{"firstname", "Jola"}, {"lastname", "Piękna"}});
+        // ---- the window that comes after a character is made ----
+        CHECK(w.Until([&] { return jola.Open(kLook) && !jola.Open(kCharacters); }));
+        CHECK(jola.Last(Type::UiShow, kLook) && jola.Last(Type::UiShow, kLook)->modal);
+        CHECK(jola.Shows(kLook, "\"body\":\"male\"") && LookValue(jola, "torso") == "koszula" &&
+              LookValue(jola, "hat") == "brak" && LookValue(jola, "neck") == "brak" && LookValue(jola, "feet") == "buty");
+        auto press = [&](const char* action) { jola.client.UiEvent(kLook, action); };
+        press("next_torso");
+        CHECK(w.Until([&] { return LookValue(jola, "torso") == "koszula, ciemna"; }));
+        press("prev_hat");  // round the end
+        CHECK(w.Until([&] { return LookValue(jola, "hat") == "płaski słomkowy kapelusz"; }));
+        // what the window does not offer does nothing
+        const size_t said = jola.events.size();
+        for (const char* forged : {"next_coin", "prev_", "next_", "body_dragon", "body_", "hax_torso", "next_body",
+                                   "nextt_torso", "next_torso_", "pick1"})
+            press(forged);
+        w.For(400);
+        for (size_t i = said; i < jola.events.size(); i++) CHECK(jola.events[i].doc != kLook);
+        CHECK(w.lua->Errors() == 0);
+        // a woman: her own choices, and only those there is a choice of
+        press("body_female");
+        CHECK(w.Until([&] { return jola.Shows(kLook, "\"body\":\"female\""); }));
+        CHECK(LookValue(jola, "feet") == "(none)" && LookValue(jola, "legs") == "(none)" &&
+              LookValue(jola, "neck") == "(none)" && LookValue(jola, "torso") == "suknia");
+        press("next_hair");
+        CHECK(w.Until([&] { return LookValue(jola, "hair") == "drugie"; }));
+        press("done");
+        CHECK(w.Until([&] { return !jola.Open(kLook) && jola.Shows(kCharacters, "Nowa postać: Jola Piękna."); }));
+        CHECK(w.Until([&] { return StoredLook(kJola).find("\"female\"") != std::string::npos; }));
+        // ---- into the world: dressed so, with her name over her head ----
+        jola.Move(1000, 0, 0, 0);
+        jola.client.UiEvent(kCharacters, "pick1");
+        CHECK(w.Until([&] { return jola.Open(kHud) && jola.Wants("i"); }));
+        const mdmp::Player* j = w.Named("Jola");
+        CHECK(j && j->look.dressed && j->look.female && j->look.parts[6] == 1 && j->look.parts[1] == 0 &&
+              j->look.parts[4] == mdmp::kNoPart);
+        CHECK(j && j->look.tag == kJola && j->look.tagRange == 1500 && j->look.tagColor == mdmp::kDefaultTagColor &&
+              j->look.held.empty());
+        if (!j) return;
+        her = j->wireId;
+        // another sees her so
+        zeno.Move(1200, 0, 0, 0);
+        CHECK(Enter(w, zeno, "Zeno", "Zenon", "Zeno"));
+        CHECK(w.Until([&] { return Told(zeno, her) != nullptr; }));
+        CHECK(Told(zeno, her) && Told(zeno, her)->female && Told(zeno, her)->tag == kJola);
+        // ---- changed in the world: seen at once ----
+        CHECK(Chat(w, jola, "/wyglad"));
+        CHECK(w.Until([&] { return jola.Open(kLook); }));
+        CHECK(jola.Shows(kLook, "\"body\":\"female\"") && LookValue(jola, "hair") == "drugie");
+        press("next_head");
+        CHECK(w.Until([&] { return Told(zeno, her) && Told(zeno, her)->parts[0] == 1; }));
+        press("done");
+        CHECK(w.Until([&] { return !jola.Open(kLook) && StoredLook(kJola).find("\"head\":1") != std::string::npos; }));
+        CHECK(!jola.Open(kCharacters));
+        // a press after the window is gone changes nothing
+        press("next_head");
+        w.For(300);
+        CHECK(w.Named("Jola")->look.parts[0] == 1);
+
+        // ---- in the hand ----
+        CHECK(w.Until([&] { return Carried(kJola) == kKit; }));
+        Press(jola, "i");
+        CHECK(w.Until([&] { return jola.Open(kBag) && !RowId(jola, "items", "Chleb").empty(); }));
+        const std::string bread = RowId(jola, "items", "Chleb"), coin = RowId(jola, "items", "Moneta"),
+                          apple = RowId(jola, "items", "Jabłko");
+        auto held = [&] { return w.Named("Jola")->look.held; };
+        Click(jola, "select_" + bread);
+        CHECK(w.Until([&] { return Said(jola, "holdable") == "true" && Said(jola, "held") == "false"; }));
+        Click(jola, "hold_" + bread);
+        CHECK(w.Until([&] { return held() == "RyeBread" && Said(jola, "inHand") == "\"Chleb\""; }));
+        CHECK(Said(jola, "held") == "true" && Said(jola, "holdable") == "false");
+        CHECK(w.Until([&] { return Told(zeno, her) && Told(zeno, her)->held == "RyeBread"; }));
+        // money has no model; a stack that is not there is none
+        for (const std::string forged : {"hold_" + coin, std::string("hold_999999"), std::string("hold_")})
+            Click(jola, forged);
+        w.For(400);
+        CHECK(held() == "RyeBread");
+        Click(jola, "unhold");
+        CHECK(w.Until([&] { return held().empty() && Said(jola, "inHand") == "\"\""; }));
+        // what one no longer has goes out of the hand: thrown away
+        Click(jola, "hold_" + bread);
+        CHECK(w.Until([&] { return held() == "RyeBread"; }));
+        Click(jola, "drop_" + bread, "2");
+        w.For(600);
+        CHECK(held() == "RyeBread");  // one is left
+        Click(jola, "drop_" + bread, "1");
+        CHECK(w.Until([&] { return held().empty(); }));
+        // eaten, with the window closed in between
+        Click(jola, "hold_" + apple);
+        CHECK(w.Until([&] { return held() == "APPLE"; }));
+        Click(jola, "use_" + apple);
+        w.For(600);
+        CHECK(held() == "APPLE");
+        Click(jola, "use_" + apple);
+        CHECK(w.Until([&] { return held().empty(); }));
+        // a dead character holds nothing
+        const std::string water = RowId(jola, "items", "Porcja wody");
+        Click(jola, "hold_" + water);
+        CHECK(w.Until([&] { return held() == "Waterskin"; }));
+        CHECK(w.server.Kill(w.Named("Jola")->serial, "upadek"));
+        CHECK(w.Until([&] { return held().empty(); }));
+        CHECK(w.Until([&] { return jola.Shows(kDeath, "\"ready\":true"); }, 15000));
+        jola.client.UiEvent(kDeath, "respawn");
+        CHECK(w.Until([&] { return !jola.Open(kDeath) && held().empty(); }));
+        // ---- parts restarted: what they put into hands goes, how a character looks stays ----
+        CHECK(w.Until([&] { return jola.Wants("i"); }));
+        Press(jola, "i");
+        CHECK(w.Until([&] { return jola.Open(kBag) && !RowId(jola, "items", "Porcja wody").empty(); }));
+        Click(jola, "hold_" + RowId(jola, "items", "Porcja wody"));
+        CHECK(w.Until([&] { return held() == "Waterskin"; }));
+        CHECK(w.lua->RestartResource("rp_inventory"));
+        CHECK(w.Until([&] { return held().empty(); }));
+        CHECK(w.lua->RestartResource("rp_characters"));
+        CHECK(w.Until([&] { return jola.Wants("i") && w.Named("Jola")->look.tag == kJola; }));
+        w.For(500);
+        CHECK(w.Named("Jola")->look.female && w.Named("Jola")->look.parts[0] == 1);
+        // no names over heads when the operator says so
+        CHECK(w.lua->SetSetting("rp_characters.nametagRange", "0", &why));
+        CHECK(w.lua->RestartResource("rp_characters"));
+        CHECK(w.Until([&] { return w.Named("Jola")->look.tag.empty() && w.Named("Jola")->look.female; }));
+        CHECK(w.lua->Errors() == 0);
+    }
+    // ---- after a restart of the server she looks as before; a look in the database that is none is put right ----
+    {
+        mdmp::db::Database database;
+        std::string error;
+        CHECK(database.Open((g_root / "data" / "game.db").string(), {}, &error));
+        CHECK(database.Run({"UPDATE rp_characters SET look = ? WHERE name = ?",
+                            {mdmp::db::Value::Of("{\"body\":\"male\",\"torso\":99,\"head\":\"x\",\"hat\":5}"),
+                             mdmp::db::Value::Of("Zeno Głodny")}})
+                  .ok);
+    }
+    World w("off", Still());
+    CHECK(w.Join(jola, "Jola"));
+    CHECK(Account(w, jola, "login", "Jolanta"));
+    jola.client.UiEvent(kCharacters, "pick1");
+    CHECK(w.Until([&] { return jola.Open(kHud); }));
+    const mdmp::Player* j = w.Named("Jola");
+    CHECK(j && j->look.female && j->look.parts[0] == 1 && j->look.parts[6] == 1 && j->look.tag == kJola);
+    CHECK(w.Join(zeno, "Zeno"));
+    CHECK(Account(w, zeno, "login", "Zenon"));
+    zeno.client.UiEvent(kCharacters, "pick1");
+    CHECK(w.Until([&] { return zeno.Open(kHud); }));
+    const mdmp::Player* z = w.Named("Zeno");
+    CHECK(z && z->look.dressed && !z->look.female && z->look.parts[1] == 1 && z->look.parts[0] == 0 &&
+          z->look.parts[4] == 5);  // what is not offered becomes the usual; what is offered stays
+    CHECK(w.lua->Errors() == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -942,7 +1134,8 @@ int main() {
                                                         {"movement rules", TestMovementRules},
                                                         {"needs and death", TestNeeds},
                                                         {"what characters carry", TestInventory},
-                                                        {"the world", TestWorld}};
+                                                        {"the world", TestWorld},
+                                                        {"how characters look", TestLooks}};
     for (const auto& [name, test] : tests) {
         std::printf("== %s\n", name);
         const size_t from = g_log.size();

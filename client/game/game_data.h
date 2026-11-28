@@ -1,0 +1,63 @@
+// What the game's own data say about how a character can look: its tables of villager modules and of items, and the
+// assets they name, loaded with the game's own loading functions. A server only ever gives numbers and the name of a row
+// (shared/protocol.h, PlayerLook); what is loaded is always something the game's own tables name, or one of this
+// client's own animations. The offsets inside the tables are asked of the engine's reflection. Game thread only.
+#pragma once
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "../../shared/protocol.h"
+#include "unreal.h"
+
+namespace mdmp::game {
+
+// How the game holds an item in a hand.
+struct Grip {
+    ObjectRef mesh;                     // the item's model (a StaticMesh)
+    std::string meshPath;               // to load it again when the game has let it go
+    uint64_t socket = 0;                // the FName of the hand's socket
+    bool placed = false;                // `male` and `female` say where in the hand it sits
+    std::array<float, 12> male{}, female{};  // FTransform: rotation (quaternion), translation, scale, 4 floats each
+};
+
+class GameData {
+public:
+    using Log = std::function<void(const std::string&)>;
+    // The engine's loading functions. False, with why, when this game does not have them.
+    bool Prepare(Unreal& unreal, std::string* why);
+    // The skeletal meshes of a villager's modules, the one that carries the others first. Parts that the table does not
+    // have (a number past its end, an empty entry) are left out. Empty: nothing of it could be had.
+    std::vector<std::pair<const char*, uintptr_t>> Modules(Unreal& unreal, const PlayerLook& look, const Log& log);
+    // How `item` (a row of the game's table of items) is held. False: the table has no such item, or it has no model.
+    bool Held(Unreal& unreal, const std::string& item, Grip* out, const Log& log);
+    // The model of a grip, loaded again when need be; 0 = it cannot be had.
+    uintptr_t Mesh(Unreal& unreal, Grip& grip);
+    // The asset at "/Game/.../Name" (an object with the package's own name in it); 0 = it cannot be had.
+    uintptr_t Load(Unreal& unreal, const std::string& package);
+    void Forget();  // another world: what was loaded may be gone
+
+private:
+    struct Table {
+        uintptr_t object = 0, rowStruct = 0, rows = 0;
+        int32_t count = 0;
+    };
+    bool OpenTable(Unreal& unreal, const char* name, ObjectRef& ref, Table* out);
+    // the address of the row called `name` (compared without regard to capitals, as the game does); 0 = none
+    uintptr_t Row(Unreal& unreal, const Table& table, const std::string& name);
+    // loads what the TSoftObjectPtr or TSoftClassPtr at `address` names
+    uintptr_t LoadSoft(Unreal& unreal, uintptr_t address, bool asClass);
+    uint64_t MakeName(Unreal& unreal, const std::string& text);  // the game's FName of the text; 0 = it cannot be made
+    bool ReadGrip(Unreal& unreal, uintptr_t holdable, Grip* out);
+
+    uintptr_t system_ = 0, strings_ = 0;  // Default__KismetSystemLibrary and Default__KismetStringLibrary
+    Function loadAsset_, loadClass_, toName_;
+    ObjectRef modules_, items_;  // the two tables
+    std::map<std::string, std::pair<bool, Grip>> grips_;  // item -> whether it can be held, and how
+};
+
+}  // namespace mdmp::game

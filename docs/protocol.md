@@ -1,4 +1,4 @@
-# Protokół (wersja 8)
+# Protokół (wersja 9)
 
 Jedna paczka ENet = jedna wiadomość: `u8` typ i treść, little-endian. Definicje: [`shared/protocol.h`](../shared/protocol.h).
 Pod ENet wszystko idzie w DTLS 1.2 ([bezpieczeństwo](security.md)); największy datagram ENet ma 1200 bajtów.
@@ -107,6 +107,20 @@ Klient rysuje znaczniki nad miejscami (własne okno pod oknami serwera, położe
 spóźnione przy szybkim obracaniu) i sam wybiera, którego miejsca dotyczy `E`: najbliższego w zasięgu. Klawisz `E`
 słyszy tylko, gdy coś jest do użycia i żadne okno serwera nie przyjmuje pisania. Czas klient ustawia funkcjami
 zegara gry (`StopTimer`, `SetTimeAndWeather`).
+
+## Wygląd innych graczy
+
+| Wiadomość | Treść | Uwagi |
+|---|---|---|
+| serwer: `PlayerLook` | numer gracza, flagi (ma wygląd, kobieta), 7 numerów części (255 = brak), przedmiot w ręce, napis nad głową, jego kolor i zasięg | patrz niżej |
+
+Serwer wysyła ją dopiero temu, komu pokazuje tego gracza w `Snapshot`: gdy zobaczy go pierwszy raz, a potem po każdej
+zmianie, dopóki go widzi. Zmiana poza zasięgiem dociera, gdy znów się zobaczą. Gracz, o którego wyglądzie żaden
+skrypt nic nie powiedział, nie ma tej wiadomości. Limity (część do 63, nazwa i napis do 64 bajtów, zasięg do
+10000) sprawdzają obie strony; zła wiadomość jest odrzucana w całości. Nazw plików ani funkcji gry w niej nie ma.
+
+Klient rysuje napis w oknie znaczników nad głową postaci, gdy stoi ona w jego zasięgu i kamera widzi to miejsce
+(promień gry, pytany co 150 ms). Gdy okno serwera zabiera sterowanie, napisów nie ma.
 
 ## Klawisze
 

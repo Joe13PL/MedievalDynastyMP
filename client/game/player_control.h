@@ -42,6 +42,9 @@ public:
     // camera of the frame before. False when it cannot be said, as for a place behind the camera. For markers and name
     // labels (stages M11 and M13).
     bool Project(Unreal& unreal, const PlayerObjects& objects, float x, float y, float z, float* screenX, float* screenY);
+    // Whether nothing of the world stands between the camera and the place (a line the game traces; avatars, which have
+    // no collision, never do). True when it cannot be asked.
+    bool Sees(Unreal& unreal, const PlayerObjects& objects, float x, float y, float z);
     // The world's time of day, as the server says it (on: whether it does; seconds from midnight). While it does, the
     // game's own time stands and is set to the server's; when it stops saying, the game's time goes on again.
     void KeepTime(Unreal& unreal, bool on, double seconds, const Log& log);
@@ -73,6 +76,9 @@ private:
 
     ObjectRef projectOn_;      // the controller whose projection is described below
     Function project_;
+    uintptr_t systemLibrary_ = 0;  // the engine's object that traces lines
+    Function trace_, camera_;
+    bool traceSought_ = false;
     ObjectRef timeManager_;    // the game's keeper of time
     uint64_t nextTimeCheck_ = 0, nextTimeSearch_ = 0;
     bool timeStopped_ = false;  // the game's own time is held while the server's is set

@@ -1,6 +1,7 @@
 // The functions scripts call. Every one uses the state `L` it was called on: that may be a coroutine.
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 
@@ -436,6 +437,128 @@ int OptionDimension(lua_State* L, int index, int otherwise) {
     if (lua_getfield(L, index, "dimension") != LUA_TNIL) otherwise = CheckDimension(L, lua_gettop(L));
     lua_pop(L, 1);
     return otherwise;
+}
+
+// ---- how the others see a player (shared/protocol.h, PlayerLook) ----
+
+// setPlayerAppearance(player, { body = "male" | "female", head =, torso =, legs =, feet =, hat =, neck =, hair = }) or
+// (player, false) -> true, or false when the player left. A part is a number of the game's villager modules (0 to 63);
+// without it, or false: nothing there. Others see the player so from now on.
+int setPlayerAppearance(lua_State* L) {
+    CheckPlayer(L, 1);
+    PlayerLook said;
+    if (!(lua_isboolean(L, 2) && !lua_toboolean(L, 2))) {
+        luaL_checktype(L, 2, LUA_TTABLE);
+        OnlyNames(L, 2, {"body", "head", "torso", "legs", "feet", "hat", "neck", "hair"});
+        said.dressed = true;
+        if (lua_getfield(L, 2, "body") != LUA_TNIL) {
+            const char* body = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "";
+            if (std::strcmp(body, "male") != 0 && std::strcmp(body, "female") != 0)
+                return luaL_error(L, "'body' is \"male\" or \"female\"");
+            said.female = std::strcmp(body, "female") == 0;
+        }
+        lua_pop(L, 1);
+        for (size_t i = 0; i < kLookPartCount; i++) {
+            const int type = lua_getfield(L, 2, kLookParts[i]);
+            if (type != LUA_TNIL && !(type == LUA_TBOOLEAN && !lua_toboolean(L, -1))) {
+                int whole = 0;
+                const lua_Integer number = type == LUA_TNUMBER ? lua_tointegerx(L, -1, &whole) : 0;
+                if (!whole || number < 0 || number > kMaxPart)
+                    return luaL_error(L, "'%s' is a number from 0 to %d, or false", kLookParts[i], static_cast<int>(kMaxPart));
+                said.parts[i] = static_cast<uint8_t>(number);
+            }
+            lua_pop(L, 1);
+        }
+    }
+    const Player* p = CheckPlayer(L, 1);  // reading the table may have run code
+    if (!p) return Bool(L, false);
+    PlayerLook look = p->look;
+    look.dressed = said.dressed;
+    look.female = said.female;
+    look.parts = said.parts;
+    return Bool(L, Self(L)->server.SetLook(p->serial, look));
+}
+
+// getPlayerAppearance(player) -> a table as setPlayerAppearance takes it (without the parts that are not there), or false
+int getPlayerAppearance(lua_State* L) {
+    const Player* p = CheckPlayer(L, 1);
+    if (!p || !p->look.dressed) return Bool(L, false);
+    const PlayerLook look = p->look;
+    lua_createtable(L, 0, static_cast<int>(kLookPartCount) + 1);
+    lua_pushstring(L, look.female ? "female" : "male");
+    lua_setfield(L, -2, "body");
+    for (size_t i = 0; i < kLookPartCount; i++) {
+        if (look.parts[i] == kNoPart) continue;
+        lua_pushinteger(L, look.parts[i]);
+        lua_setfield(L, -2, kLookParts[i]);
+    }
+    return 1;
+}
+
+// setPlayerNametag(player, text | false [, { color = "#rrggbb", range = }]) -> true, or false when the player left. The
+// words are shown over the player's head to those who see them from no further than the range (units of the game).
+int setPlayerNametag(lua_State* L) {
+    CheckPlayer(L, 1);
+    std::string text;
+    if (!(lua_isboolean(L, 2) && !lua_toboolean(L, 2))) {
+        text = Text(L, 2);
+        luaL_argcheck(L, text.empty() || core::IsMarkText(text, kMaxNameTag), 2,
+                      "a text without control characters, at most 64 bytes");
+    }
+    OnlyNames(L, 3, {"color", "range"});
+    const std::string color = OptionText(L, 3, "color", 7);
+    uint32_t rgb = kDefaultTagColor;
+    if (!color.empty()) {
+        if (color.size() != 7 || color[0] != '#' || color.find_first_not_of("0123456789abcdefABCDEF", 1) != std::string::npos)
+            return luaL_error(L, "'color' is written \"#rrggbb\"");
+        rgb = static_cast<uint32_t>(std::stoul(color.substr(1), nullptr, 16));
+    }
+    float range = kDefaultTagRange;
+    if (!lua_isnoneornil(L, 3) && OptionNumber(L, 3, "range", &range) && !(range >= 0 && range <= kMaxTagRange))
+        return luaL_error(L, "'range' is from 0 to %d", static_cast<int>(kMaxTagRange));
+    const Player* p = CheckPlayer(L, 1);
+    if (!p) return Bool(L, false);
+    PlayerLook look = p->look;
+    look.tag = text;
+    look.tagColor = text.empty() ? kDefaultTagColor : rgb;
+    look.tagRange = text.empty() ? kDefaultTagRange : range;
+    return Bool(L, Self(L)->server.SetLook(p->serial, look));
+}
+
+// getPlayerNametag(player) -> text, "#rrggbb", range; false when there is none
+int getPlayerNametag(lua_State* L) {
+    const Player* p = CheckPlayer(L, 1);
+    if (!p || p->look.tag.empty()) return Bool(L, false);
+    const PlayerLook look = p->look;
+    char color[8];
+    std::snprintf(color, sizeof(color), "#%06x", look.tagColor);
+    lua_pushlstring(L, look.tag.data(), look.tag.size());
+    lua_pushstring(L, color);
+    lua_pushnumber(L, look.tagRange);
+    return 3;
+}
+
+// setPlayerHeldItem(player, gameItem | false) -> true, or false when the player left. gameItem: the name of a row of the
+// game's table of items (as "StoneAxe"); others see its model in the player's hand. It is only a picture.
+int setPlayerHeldItem(lua_State* L) {
+    CheckPlayer(L, 1);
+    std::string item;
+    if (!(lua_isboolean(L, 2) && !lua_toboolean(L, 2))) {
+        item = Text(L, 2);
+        luaL_argcheck(L, item.empty() || IsGameName(item), 2, "a name of an item of the game: letters a-z, digits and _");
+    }
+    const Player* p = CheckPlayer(L, 1);
+    if (!p) return Bool(L, false);
+    PlayerLook look = p->look;
+    look.held = item;
+    return Bool(L, Self(L)->server.SetLook(p->serial, look));
+}
+
+int getPlayerHeldItem(lua_State* L) {
+    const Player* p = CheckPlayer(L, 1);
+    if (!p || p->look.held.empty()) return Bool(L, false);
+    lua_pushlstring(L, p->look.held.data(), p->look.held.size());
+    return 1;
 }
 
 // createWorldObject(x, y, z [, { label =, prompt =, useRange =, showRange =, dimension = }]) -> id, or false when there
@@ -881,6 +1004,9 @@ const luaL_Reg* LuaHost::Impl::Api() {
         MDMP_API(setUIData), MDMP_API(bindKey), MDMP_API(unbindKey), MDMP_API(setPlayerMovementLimits),
         MDMP_API(getPlayerMovementLimits), MDMP_API(setPlayerStat), MDMP_API(getPlayerStat), MDMP_API(killPlayer),
         MDMP_API(isPlayerDead),
+        // how the others see a player
+        MDMP_API(setPlayerAppearance), MDMP_API(getPlayerAppearance), MDMP_API(setPlayerNametag),
+        MDMP_API(getPlayerNametag), MDMP_API(setPlayerHeldItem), MDMP_API(getPlayerHeldItem),
         // the world
         MDMP_API(createWorldObject), MDMP_API(destroyWorldObject), MDMP_API(createZone), MDMP_API(destroyZone),
         MDMP_API(isPlayerInZone), MDMP_API(setPlayerDimension), MDMP_API(getPlayerDimension), MDMP_API(setWorldTime),

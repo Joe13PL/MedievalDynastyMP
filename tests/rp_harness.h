@@ -48,6 +48,7 @@ const char* const kPassword = "tajne hasło 1";
 
 const std::string kLogin = "rp_auth:ui/login.rml";
 const std::string kCharacters = "rp_characters:ui/characters.rml";
+const std::string kLook = "rp_characters:ui/look.rml";
 const std::string kHud = "rp_ui:ui/hud.rml";
 const std::string kChat = "rp_chat:ui/chat.rml";
 const std::string kInput = "rp_chat:ui/input.rml";
@@ -202,6 +203,13 @@ bool Account(World& w, Player& p, const std::string& action, const std::string& 
     if (!w.Until([&] { return p.Open(kLogin); })) return false;
     p.client.UiEvent(kLogin, action, {{"name", account}, {"password", kPassword}});
     return w.Until([&] { return p.Open(kCharacters) && !p.Open(kLogin); });
+}
+
+// After a character is made, the window with its look comes; "Gotowe" keeps it and brings the list back.
+bool Dressed(World& w, Player& p) {
+    if (!w.Until([&] { return p.Open(kLook); })) return false;
+    p.client.UiEvent(kLook, "done");
+    return w.Until([&] { return !p.Open(kLook) && p.Open(kCharacters); });
 }
 
 // The line to type in, opened with T and sent with Enter.
