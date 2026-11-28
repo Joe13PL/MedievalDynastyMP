@@ -49,6 +49,7 @@ inline bool PutNumber(const Param& p, int64_t value, uint8_t* params, size_t par
     else if (p.type == "UInt32Property") whole(4, 0, UINT32_MAX);
     else if (p.type == "Int64Property") whole(8, INT64_MIN, INT64_MAX);
     else if (p.type == "UInt64Property") whole(8, 0, INT64_MAX);
+    else if (p.type == "NameProperty") whole(8, 0, 0);  // only "no name" (None) can be said with a number
     else if (p.type == "FloatProperty") {
         const float number = static_cast<float>(value);
         std::memcpy(bytes, &number, size = 4);

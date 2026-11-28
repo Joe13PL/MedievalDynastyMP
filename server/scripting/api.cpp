@@ -441,15 +441,74 @@ int OptionDimension(lua_State* L, int index, int otherwise) {
 
 // ---- how the others see a player (shared/protocol.h, PlayerLook) ----
 
-// setPlayerAppearance(player, { body = "male" | "female", head =, torso =, legs =, feet =, hat =, neck =, hair = }) or
-// (player, false) -> true, or false when the player left. A part is a number of the game's villager modules (0 to 63);
-// without it, or false: nothing there. Others see the player so from now on.
+// A face and body of the game's character creator, from the table at `index`: body "male" | "female", and any of the
+// numbers of kCreatorFields (shared/protocol.h); a number left out is 0, the age 18.
+CreatorLook ReadCreator(lua_State* L, int index) {
+    luaL_checktype(L, index, LUA_TTABLE);
+    index = lua_absindex(L, index);
+    CreatorLook look;
+    for (lua_pushnil(L); lua_next(L, index); lua_pop(L, 1)) {
+        const char* name = lua_type(L, -2) == LUA_TSTRING ? lua_tostring(L, -2) : "";
+        if (std::strcmp(name, "body") == 0) {
+            const char* body = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "";
+            if (std::strcmp(body, "male") != 0 && std::strcmp(body, "female") != 0)
+                luaL_error(L, "'body' is \"male\" or \"female\"");
+            look.female = std::strcmp(body, "female") == 0;
+            continue;
+        }
+        size_t field = 0;
+        while (field < kCreatorFieldCount && std::strcmp(name, kCreatorFields[field].name) != 0) field++;
+        if (field == kCreatorFieldCount) luaL_error(L, "the creator has no '%s'", name);
+        int whole = 0;
+        const lua_Integer number = lua_type(L, -1) == LUA_TNUMBER ? lua_tointegerx(L, -1, &whole) : 0;
+        const int lowest = field == 0 ? kMinCreatorAge : 0, highest = kCreatorFields[field].most;
+        if (!whole || number < lowest || number > highest)
+            luaL_error(L, "'%s' is a whole number from %d to %d", kCreatorFields[field].name, lowest, highest);
+        look.values[field] = static_cast<uint8_t>(number);
+    }
+    return look;
+}
+
+void PushCreator(lua_State* L, const CreatorLook& look) {
+    lua_createtable(L, 0, static_cast<int>(kCreatorFieldCount) + 1);
+    lua_pushstring(L, look.female ? "female" : "male");
+    lua_setfield(L, -2, "body");
+    for (size_t i = 0; i < kCreatorFieldCount; i++) {
+        lua_pushinteger(L, look.values[i]);
+        lua_setfield(L, -2, kCreatorFields[i].name);
+    }
+}
+
+// setPlayerCreator(player, creator | false [, camera]) -> true, or false when the player left. The game's character
+// creator's preview on the player's screen with these choices (as setPlayerAppearance's creator, with "body"), looking
+// at "body" (the usual), "head", "hair", "eyes", "nose", "mouth" or "ears"; false takes it away. The preview is only a
+// picture: the player's windows offer the choices, and what the character looks like stays the server's.
+int setPlayerCreator(lua_State* L) {
+    CheckPlayer(L, 1);
+    const bool off = lua_isboolean(L, 2) && !lua_toboolean(L, 2);
+    CreatorLook look;
+    if (!off) look = ReadCreator(L, 2);
+    uint8_t camera = 0;
+    if (!lua_isnoneornil(L, 3)) {
+        const std::string name = Text(L, 3);
+        while (camera < kCreatorCameraCount && name != kCreatorCameras[camera]) camera++;
+        luaL_argcheck(L, camera < kCreatorCameraCount, 3, "a camera of the creator");
+    }
+    const std::string owner = Current(L)->name;
+    const Player* p = CheckPlayer(L, 1);  // reading the table may have run code
+    return Bool(L, p && Self(L)->server.SetCreator(p->serial, owner, off ? nullptr : &look, camera));
+}
+
+// setPlayerAppearance(player, { body = "male" | "female", head =, torso =, legs =, feet =, hat =, neck =, hair =,
+// creator = }) or (player, false) -> true, or false when the player left. A part is a number of the game's villager
+// modules (0 to 63); without it, or false: nothing there. creator: a face of the game's character creator (a table of
+// kCreatorFields), in place of the parts head and hair. Others see the player so from now on.
 int setPlayerAppearance(lua_State* L) {
     CheckPlayer(L, 1);
     PlayerLook said;
     if (!(lua_isboolean(L, 2) && !lua_toboolean(L, 2))) {
         luaL_checktype(L, 2, LUA_TTABLE);
-        OnlyNames(L, 2, {"body", "head", "torso", "legs", "feet", "hat", "neck", "hair"});
+        OnlyNames(L, 2, {"body", "head", "torso", "legs", "feet", "hat", "neck", "hair", "creator"});
         said.dressed = true;
         if (lua_getfield(L, 2, "body") != LUA_TNIL) {
             const char* body = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "";
@@ -469,6 +528,13 @@ int setPlayerAppearance(lua_State* L) {
             }
             lua_pop(L, 1);
         }
+        if (lua_getfield(L, 2, "creator") != LUA_TNIL) {
+            said.created = true;
+            said.creator = ReadCreator(L, -1);
+            if (said.creator.female && !said.female) return luaL_error(L, "the creator's body is another than the look's");
+            said.creator.female = said.female;
+        }
+        lua_pop(L, 1);
     }
     const Player* p = CheckPlayer(L, 1);  // reading the table may have run code
     if (!p) return Bool(L, false);
@@ -476,6 +542,8 @@ int setPlayerAppearance(lua_State* L) {
     look.dressed = said.dressed;
     look.female = said.female;
     look.parts = said.parts;
+    look.created = said.created;
+    look.creator = said.creator;
     return Bool(L, Self(L)->server.SetLook(p->serial, look));
 }
 
@@ -491,6 +559,10 @@ int getPlayerAppearance(lua_State* L) {
         if (look.parts[i] == kNoPart) continue;
         lua_pushinteger(L, look.parts[i]);
         lua_setfield(L, -2, kLookParts[i]);
+    }
+    if (look.created) {
+        PushCreator(L, look.creator);
+        lua_setfield(L, -2, "creator");
     }
     return 1;
 }
@@ -1005,7 +1077,7 @@ const luaL_Reg* LuaHost::Impl::Api() {
         MDMP_API(getPlayerMovementLimits), MDMP_API(setPlayerStat), MDMP_API(getPlayerStat), MDMP_API(killPlayer),
         MDMP_API(isPlayerDead),
         // how the others see a player
-        MDMP_API(setPlayerAppearance), MDMP_API(getPlayerAppearance), MDMP_API(setPlayerNametag),
+        MDMP_API(setPlayerAppearance), MDMP_API(getPlayerAppearance), MDMP_API(setPlayerCreator),MDMP_API(setPlayerNametag),
         MDMP_API(getPlayerNametag), MDMP_API(setPlayerHeldItem), MDMP_API(getPlayerHeldItem),
         // the world
         MDMP_API(createWorldObject), MDMP_API(destroyWorldObject), MDMP_API(createZone), MDMP_API(destroyZone),

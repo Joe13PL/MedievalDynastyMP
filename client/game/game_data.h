@@ -39,6 +39,9 @@ public:
     uintptr_t Mesh(Unreal& unreal, Grip& grip);
     // The asset at "/Game/.../Name" (an object with the package's own name in it); 0 = it cannot be had.
     uintptr_t Load(Unreal& unreal, const std::string& package);
+    // The class of the blueprint at "/Game/.../Name" ("Name_C" in it); 0 = it cannot be had.
+    uintptr_t LoadClass(Unreal& unreal, const std::string& package);
+    uint64_t MakeName(Unreal& unreal, const std::string& text);  // the game's FName of the text; 0 = it cannot be made
     void Forget();  // another world: what was loaded may be gone
 
 private:
@@ -51,7 +54,6 @@ private:
     uintptr_t Row(Unreal& unreal, const Table& table, const std::string& name);
     // loads what the TSoftObjectPtr or TSoftClassPtr at `address` names
     uintptr_t LoadSoft(Unreal& unreal, uintptr_t address, bool asClass);
-    uint64_t MakeName(Unreal& unreal, const std::string& text);  // the game's FName of the text; 0 = it cannot be made
     bool ReadGrip(Unreal& unreal, uintptr_t holdable, Grip* out);
 
     uintptr_t system_ = 0, strings_ = 0;  // Default__KismetSystemLibrary and Default__KismetStringLibrary

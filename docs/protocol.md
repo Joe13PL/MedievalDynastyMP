@@ -1,4 +1,4 @@
-# Protokół (wersja 9)
+# Protokół (wersja 10)
 
 Jedna paczka ENet = jedna wiadomość: `u8` typ i treść, little-endian. Definicje: [`shared/protocol.h`](../shared/protocol.h).
 Pod ENet wszystko idzie w DTLS 1.2 ([bezpieczeństwo](security.md)); największy datagram ENet ma 1200 bajtów.
@@ -112,7 +112,7 @@ zegara gry (`StopTimer`, `SetTimeAndWeather`).
 
 | Wiadomość | Treść | Uwagi |
 |---|---|---|
-| serwer: `PlayerLook` | numer gracza, flagi (ma wygląd, kobieta), 7 numerów części (255 = brak), przedmiot w ręce, napis nad głową, jego kolor i zasięg | patrz niżej |
+| serwer: `PlayerLook` | numer gracza, flagi (ma wygląd, kobieta, twarz z kreatora), 7 numerów części (255 = brak), przy twarzy z kreatora jej wybory, przedmiot w ręce, napis nad głową, jego kolor i zasięg | patrz niżej |
 
 Serwer wysyła ją dopiero temu, komu pokazuje tego gracza w `Snapshot`: gdy zobaczy go pierwszy raz, a potem po każdej
 zmianie, dopóki go widzi. Zmiana poza zasięgiem dociera, gdy znów się zobaczą. Gracz, o którego wyglądzie żaden
@@ -121,6 +121,16 @@ skrypt nic nie powiedział, nie ma tej wiadomości. Limity (część do 63, nazw
 
 Klient rysuje napis w oknie znaczników nad głową postaci, gdy stoi ona w jego zasięgu i kamera widzi to miejsce
 (promień gry, pytany co 150 ms). Gdy okno serwera zabiera sterowanie, napisów nie ma.
+
+## Kreator postaci
+
+| Wiadomość | Treść | Uwagi |
+|---|---|---|
+| serwer: `Creator` | czy podgląd ma być, a jeśli tak: kamera (numer z `kCreatorCameras`), ciało i 30 liczb wyborów (`kCreatorFields`) | `setPlayerCreator`; znika też, gdy zasób, który go pokazał, staje |
+
+Wybory to liczby ze stałymi granicami (wiek 18–100, siły w dziesiątych 0–10, odbicie 0–1, głos do 15, reszta do 63),
+sprawdzane przez obie strony. Klient pokazuje je kreatorem samej gry ([opis](lua.md#kreator-postaci)). **To tylko
+obraz** na ekranie tego gracza; klient niczego z niego nie odsyła.
 
 ## Klawisze
 

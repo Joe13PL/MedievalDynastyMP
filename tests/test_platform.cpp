@@ -170,7 +170,8 @@ void TestCallParams() {
     CHECK(whole == -7 && block[8] == 0xAA);
     CHECK(!put("IntProperty", 4, 1ll << 40));
     CHECK(!put("ObjectProperty", 8, 0) && why.find("not a plain number") != std::string::npos);
-    CHECK(!put("NameProperty", 8, 0) && !put("StrProperty", 16, 0) && !put("StructProperty", 4, 0));
+    CHECK(put("NameProperty", 8, 0) && block[4] == 0 && block[11] == 0 && !put("NameProperty", 8, 1));
+    CHECK(!put("StrProperty", 16, 0) && !put("StructProperty", 4, 0));
     CHECK(!put("IntProperty", 8, 1));      // the size does not fit the type
     CHECK(!put("IntProperty", 4, 1, 14));  // outside the block
     CHECK(!put("IntProperty", 4, 1, -4));

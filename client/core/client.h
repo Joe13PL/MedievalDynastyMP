@@ -36,7 +36,7 @@ struct WorldPlace {
 struct ClientEvent {
     enum class Type {
         Welcome, Rejected, Disconnected, PlayerJoined, PlayerLeft, Snapshot, AssetsReady, UiShow, UiHide, UiData, Policy,
-        EnterWorld, Keys, Correct, Life, ObjectAdd, ObjectRemove, Clock, Look, Error
+        EnterWorld, Keys, Correct, Life, ObjectAdd, ObjectRemove, Clock, Look, Creator, Error
     };
     Type type;
     uint16_t id = 0;        // Welcome (own id), PlayerJoined / PlayerLeft, Look (whose)
@@ -55,6 +55,9 @@ struct ClientEvent {
     float seconds = 0, rate = 0;  // Clock: the time of day now, game seconds in a real one
     std::vector<RemoteState> players;  // Snapshot
     PlayerLook look;                    // Look
+    bool creatorOn = false;             // Creator: the creator's preview is to be on the screen
+    uint8_t camera = 0;                 // Creator: where it looks, a number in kCreatorCameras
+    CreatorLook creator;                // Creator, when on
 };
 
 struct ServerInfo {

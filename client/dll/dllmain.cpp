@@ -402,6 +402,15 @@ void Session() {
                 tell(std::move(command));
                 break;
             }
+            case Type::Creator: {
+                if (!e.creatorOn) log.Line("the server: the character creator's preview is off");
+                mdmp::game::Command command{mdmp::game::Command::Kind::Creator};
+                command.creatorOn = e.creatorOn;
+                command.camera = e.camera;
+                command.creator = e.creator;
+                tell(std::move(command));
+                break;
+            }
             case Type::ObjectAdd: {
                 const mdmp::WorldPlace& place = e.object;
                 std::lock_guard<std::mutex> lock(link.mutex);

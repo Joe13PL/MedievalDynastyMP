@@ -1,41 +1,47 @@
 <rml>
 <head>
-    <title>Wygląd</title>
+    <title>Kreator postaci</title>
     <link type="text/rcss" href="../../rp_theme/kit/rcss/kuznia-ui.rcss" />
     <link type="text/rcss" href="../../rp_theme/theme.rcss" />
     <style>
-        /* to the side: in the world one sees the others, and the others see the change at once */
-        .window { left: 40dp; top: 70dp; width: 440dp; margin-left: 0dp; }
-        .hint { text-align: center; }
-        .bodies, .last { text-align: center; }
-        .bodies { margin-bottom: 10dp; }
-        .bodies button, .last button { margin: 0 4dp; }
-        .row { display: flex; align-items: center; margin-bottom: 4dp; }
-        .row .label { width: 140dp; }
+        /* on the right: the game's own picture of the character is on the left, behind the window; dragging the mouse
+           there turns it */
+        .window { left: auto; right: 70dp; top: 60dp; width: 640dp; margin-left: 0dp; }
+        .tabs { text-align: center; margin-bottom: 12dp; }
+        .tabs button { margin: 0 2dp; padding: 0 11dp; }
+        .row { display: flex; align-items: center; margin-bottom: 5dp; }
+        .row .label { width: 250dp; }
         .row .value { flex: 1; height: 36dp; line-height: 36dp; text-align: center; background-color: #0f0c09b0;
                       margin: 0 4dp; }
         .arrow { width: 40dp; }
-        .last { margin-top: 12dp; }
+        .rows { min-height: 410dp; }
+        .hint { text-align: center; }
+        .last { text-align: center; margin-top: 10dp; }
+        .last button { margin: 0 4dp; }
     </style>
 </head>
 <body data-model="server" data-cancel="done">
     <div class="window panel-sm frame">
-        <div class="window-header">Wygląd</div>
-        <h1>{{ name }}</h1>
-        <p class="hint">Tak zobaczą cię inni. Twoja własna postać w grze się nie zmienia.</p>
-        <div class="bodies">
-            <button class="small" data-action="body_male" data-class-chosen="body == 'male'">Mężczyzna</button>
-            <button class="small" data-action="body_female" data-class-chosen="body == 'female'">Kobieta</button>
+        <div class="window-header">{{ name }}</div>
+        <!-- what a tab or a row says is on an element inside the repeated one, as in the inventory -->
+        <div class="tabs">
+            <span data-for="one : tabs">
+                <button class="small" data-attr-data-action="'tab_' + one.id" data-class-chosen="one.id == tab">{{ one.label }}</button>
+            </span>
         </div>
-        <!-- what a row says is on an element inside the repeated one, as in the inventory -->
-        <div data-for="part : parts">
-            <div class="row">
-                <span class="label">{{ part.label }}</span>
-                <button class="small arrow" data-attr-data-action="'prev_' + part.id">&lt;</button>
-                <span class="value">{{ part.value }}</span>
-                <button class="small arrow" data-attr-data-action="'next_' + part.id">&gt;</button>
+        <div class="rows">
+            <div data-for="part : rows">
+                <div class="row">
+                    <span class="label">{{ part.label }}</span>
+                    <button class="small arrow" data-attr-data-action="'prev_' + part.id">&lt;</button>
+                    <span class="value">{{ part.value }}</span>
+                    <button class="small arrow" data-attr-data-action="'next_' + part.id">&gt;</button>
+                </div>
             </div>
         </div>
+        <p class="hint" data-if="clothes">Ubranie zobaczą inni. Podgląd pokazuje strój startowy.</p>
+        <p class="hint" data-if="barber">Twarz i ciało wybiera się tylko przy tworzeniu postaci.</p>
+        <p class="hint">Przeciągnij myszą po lewej stronie, aby obrócić postać.</p>
         <div class="last">
             <button data-action="random">Losuj</button>
             <button data-action="done">Gotowe (Esc)</button>

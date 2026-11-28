@@ -49,6 +49,9 @@ public:
     void ShowProblems(bool shown);
     // a problem noticed outside the windows, for that list
     void Problem(std::string line);
+    // How far the mouse dragged over places no window covers since the last call, as degrees of a turn (a drag across
+    // the whole width of the screen is a full turn): the creator's preview turns by it. 0 without a modal window.
+    float TakeTurn();
     // The keys the server wants to hear about (client/game/keys.h), and what happened to them since the last call.
     void SetKeys(const std::vector<std::string>& keys);
     std::vector<KeyEvent> TakeKeys();

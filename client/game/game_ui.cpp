@@ -3,6 +3,7 @@
 #include "../ui/ui_dx12.h"  // first: it includes <windows.h> the way the renderer needs it
 
 #include <RmlUi/Core/Context.h>
+#include <RmlUi/Core/ElementDocument.h>
 #include <RmlUi_Platform_Win32.h>
 
 #include <d3dcompiler.h>
@@ -321,6 +322,10 @@ struct GameUi::Impl {
                 const int x = static_cast<int>(static_cast<long long>(event.x) * frame.width / event.clientWidth);
                 const int y = static_cast<int>(static_cast<long long>(event.y) * frame.height / event.clientHeight);
                 context->ProcessMouseMove(x, y, event.modifiers);
+                if (turning && frame.width > 0) {
+                    std::lock_guard<std::mutex> lock(mutex);
+                    turned += static_cast<float>(x - pointerX) * 360.0f / static_cast<float>(frame.width);
+                }
                 pointerX = x;
                 pointerY = y;
                 pointerThere = true;
@@ -329,9 +334,21 @@ struct GameUi::Impl {
             case Input::Type::Leave:
                 context->ProcessMouseLeave();
                 pointerThere = false;
+                turning = false;
                 break;
-            case Input::Type::Down: context->ProcessMouseButtonDown(event.button, event.modifiers); break;
-            case Input::Type::Up: context->ProcessMouseButtonUp(event.button, event.modifiers); break;
+            case Input::Type::Down:
+                if (event.button == 0) {
+                    // a drag that starts where no window is (a document's own empty body counts as none)
+                    Rml::Element* over = context->GetHoverElement();
+                    turning = !over || over == context->GetRootElement() ||
+                              over == static_cast<Rml::Element*>(over->GetOwnerDocument());
+                }
+                context->ProcessMouseButtonDown(event.button, event.modifiers);
+                break;
+            case Input::Type::Up:
+                if (event.button == 0) turning = false;
+                context->ProcessMouseButtonUp(event.button, event.modifiers);
+                break;
             case Input::Type::Wheel: context->ProcessMouseWheel(Rml::Vector2f(0.0f, event.wheel), event.modifiers); break;
             case Input::Type::KeyDown: context->ProcessKeyDown(event.key, event.modifiers); break;
             case Input::Type::KeyUp: context->ProcessKeyUp(event.key, event.modifiers); break;
@@ -344,6 +361,8 @@ struct GameUi::Impl {
     // below: the thread that shows the frames only
     int pointerX = 0, pointerY = 0;  // pixels of the frame
     bool pointerThere = false;       // the mouse has moved over the window
+    bool turning = false;            // a drag that started where no window is
+    float turned = 0;                // degrees since the last TakeTurn, guarded by `mutex`
     std::function<bool()> systemPointerShown = [] {
         CURSORINFO info{sizeof(info)};
         return GetCursorInfo(&info) && (info.flags & CURSOR_SHOWING) != 0 && info.hCursor != nullptr;
@@ -588,6 +607,13 @@ void GameUi::Problem(std::string line) {
 void GameUi::SetKeys(const std::vector<std::string>& keys) { impl_->keys.Set(keys); }
 std::vector<KeyEvent> GameUi::TakeKeys() { return impl_->keys.Take(); }
 bool GameUi::InputTaken() const { return impl_->modal && !impl_->hidden && !impl_->broken; }
+
+float GameUi::TakeTurn() {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    const float degrees = impl_->modal && !impl_->hidden ? impl_->turned : 0;
+    impl_->turned = 0;
+    return degrees;
+}
 
 std::vector<ui::Action> GameUi::TakeActions() {
     std::lock_guard<std::mutex> lock(impl_->mutex);

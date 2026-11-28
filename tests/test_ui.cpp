@@ -426,14 +426,15 @@ void TestRoleplay() {
     CHECK(!h.Find(chars, "input")->IsVisible(true));  // no room for a fourth
     CHECK(h.ui.Hide(chars));
 
-    // the look of a character: a row for each part there is a choice of; the buttons name the part
+    // the creator: tabs, a row for each choice of the chosen one; the buttons name the row
     const std::string look = "rp_characters:ui/look.rml";
     CHECK(h.Show(look, "rp_characters/ui/look.rml",
-                 R"({"name":"Jan <b>Kowalski</b>","body":"male","parts":[{"id":"head","label":"Twarz","value":"pierwsza"},
-        {"id":"torso","label":"Góra","value":"koszula"}]})"));
-    CHECK(h.Text(look, "h1").find("Jan") != std::string::npos && h.Count(look, "b") == 0);
+                 R"({"name":"Jan <b>Kowalski</b>","tab":"general","barber":false,"clothes":false,
+        "tabs":[{"id":"general","label":"Ogólne"},{"id":"hair","label":"Włosy"}],
+        "rows":[{"id":"body","label":"Płeć","value":"Mężczyzna"},{"id":"age","label":"Wiek","value":"25 lat"}]})"));
+    CHECK(h.Text(look, ".window-header").find("Jan") != std::string::npos && h.Count(look, "b") == 0);
     CHECK(h.Count(look, ".row .value") >= 2 && h.Count(look, "button.chosen") == 1);
-    for (const char* action : {"body_female", "prev_head", "next_torso", "random", "done"}) {
+    for (const char* action : {"tab_hair", "prev_body", "next_age", "random", "done"}) {
         CHECK(h.Click("button[data-action=" + std::string(action) + "]"));
         actions = h.Actions();
         CHECK(actions.size() == 1 && actions[0].action == action);
@@ -441,10 +442,10 @@ void TestRoleplay() {
     press(Rml::Input::KI_ESCAPE);  // keeps what was chosen, as "Gotowe" does
     actions = h.Actions();
     CHECK(actions.size() == 1 && actions[0].action == "done");
-    CHECK(h.ui.SetData(look, R"({"body":"female","parts":[{"id":"hair","label":"Włosy","value":"drugie"}]})", &error));
+    CHECK(h.ui.SetData(look, R"({"tab":"hair","rows":[{"id":"hair","label":"Fryzura","value":"nr 3"}]})", &error));
     h.ui.Update();
-    CHECK(h.Find(look, "button.chosen")->GetAttribute<Rml::String>("data-action", "") == "body_female");
-    CHECK(!h.Find(look, "button[data-action=next_torso]"));
+    CHECK(h.Find(look, "button.chosen")->GetAttribute<Rml::String>("data-action", "") == "tab_hair");
+    CHECK(!h.Find(look, "button[data-action=next_age]"));
     CHECK(h.ui.Hide(look));
 
     // the HUD and the chat take no input; the log starts empty and shows what it is given as text

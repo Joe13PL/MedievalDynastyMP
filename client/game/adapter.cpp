@@ -69,7 +69,12 @@ void Adapter::TakeCommands() {
             break;
         case Command::Kind::ServerGone:
             entry_.ServerGone();
+            creator_.Hide();
             marksShown_ = false;  // its windows are all gone
+            break;
+        case Command::Kind::Creator:
+            if (command.creatorOn) creator_.Show(command.creator, command.camera);
+            else creator_.Hide();
             break;
         }
     }
@@ -139,6 +144,13 @@ void Adapter::Tick() {
     if (canSpawn_ && player.inWorld && !entry_.Left() && !entry_.Switching()) avatars_.Update(unreal_, objects, wanted, log_);
     if (latched && player.inWorld && !entry_.Left() && !entry_.Switching()) ShowWorld(player, objects, wanted);
     else HideMarks();
+    const float turned = windows_.TakeTurn();
+    if (latched && player.inWorld && !entry_.Left() && !entry_.Switching()) {
+        creator_.Turn(turned);
+        creator_.Tick(unreal_, objects, log_);
+    } else {
+        creator_.Forget();
+    }
 }
 
 void Adapter::HideMarks() {

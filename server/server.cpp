@@ -102,6 +102,7 @@ struct Server::Session {
     core::MoveCheck check;
     core::SenderClock clock;
     std::string limitsOwner;  // who set the player's limits; empty: the usual ones
+    std::string creatorOwner;  // who shows the creator's preview; empty: nobody
     uint32_t correctedAt = 0, reportedAt = 0;
     uint32_t unreported = 0;  // violations since the last one reported
     bool reported = false;    // any since the player joined
@@ -790,6 +791,20 @@ bool Server::SetLook(PlayerId id, const PlayerLook& look) {
     return true;
 }
 
+bool Server::SetCreator(PlayerId id, const std::string& owner, const CreatorLook* look, uint8_t camera) {
+    Session* s = Find(id);
+    if (!s || (look && (!IsCreatorLook(*look) || camera >= kCreatorCameraCount))) return false;
+    if (!look && s->creatorOwner.empty()) return true;  // there is none to take away
+    s->creatorOwner = look ? owner : std::string();
+    Writer w(Msg::Creator);
+    w.U8(look ? 1 : 0);
+    if (look) {
+        w.U8(camera);
+        w.Creator(*look);
+    }
+    return net::Send(s->peer, net::kChanEvents, w.Data());
+}
+
 bool Server::SetDimension(PlayerId id, uint16_t dimension) {
     Session* s = Find(id);
     if (!s) return false;
@@ -1251,6 +1266,12 @@ void Server::RemoveOwner(const std::string& owner) {
         if (session.limitsOwner == owner) {
             session.limitsOwner.clear();
             session.player.limits = core::MoveLimits{};
+        }
+        if (session.creatorOwner == owner) {
+            session.creatorOwner.clear();
+            Writer w(Msg::Creator);
+            w.U8(0);
+            net::Send(session.peer, net::kChanEvents, w.Data());
         }
         for (auto it = session.keys.begin(); it != session.keys.end();) {
             if (it->second.erase(owner) && it->second.empty()) {

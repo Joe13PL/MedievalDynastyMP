@@ -236,7 +236,7 @@ const char* const kKeysOfValues[] = {"amount", "firstname", "lastname", "message
                                      "password", "reason",  "target",   "text"};
 const char* const kActions[] = {
     "login",   "register", "pick1",     "pick2",   "pick3",     "create",   "done",   "cancel",  "close",   "random",
-    "body_female", "body_male", "next_",  "prev_",    "ban",     "bring",     "goto_",    "heal",   "kick",    "mute",
+    "next_body", "tab_",        "next_",  "prev_",    "ban",     "bring",     "goto_",    "heal",   "kick",    "mute",
     "unmute",  "revive",   "deposit",   "withdraw", "transfer", "treasury_deposit",      "treasury_withdraw",
     "select_", "use_",     "drop_",     "give_",   "hold_",     "unhold",   "buy_",   "sell_",   "add_",    "remove_",
     "ready_",  "accept_",  "unready",   "respawn", "hello",     "send"};
@@ -321,11 +321,12 @@ const WindowActions kWindows[] = {
     {"trade.rml", {"add_", "remove_", "ready_", "unready", "accept_", "cancel", "close"}},
     {"panel.rml", {"select_", "kick", "ban", "mute", "unmute", "heal", "revive", "bring", "goto_", "close"}},
     {"characters.rml", {"create", "pick1", "pick2", "pick3"}},
-    {"look.rml", {"next_", "prev_", "body_female", "body_male", "random", "done"}},
+    {"look.rml", {"next_", "prev_", "tab_", "random", "done"}},
     {"input.rml", {"send", "close", "cancel"}},
     {"death.rml", {"respawn"}},
 };
-const char* const kGoods[] = {"bread", "apple", "water", "wood", "torch", "axe", "coin", "head", "torso", "legs", "hair"};
+const char* const kGoods[] = {"bread", "apple", "water", "wood", "torch", "axe", "coin", "head", "torso", "legs", "hair",
+                              "body", "age", "beard", "secondIris", "iris", "general", "skin", "clothes", "eyes"};
 
 // one action of the window `doc`, as its buttons and fields send it
 void ActIn(fuzz::Input& in, int who, const std::string& doc) {

@@ -369,6 +369,17 @@ void Client::Handle(const uint8_t* data, size_t size) {
         if (r.Done()) Push(std::move(e));
         break;
     }
+    case Msg::Creator: {
+        ClientEvent e{ClientEvent::Type::Creator};
+        const uint8_t on = r.U8();
+        e.creatorOn = on != 0;
+        if (e.creatorOn) {
+            e.camera = r.U8();
+            e.creator = r.Creator();
+        }
+        if (r.Done() && on <= 1 && e.camera < kCreatorCameraCount) Push(std::move(e));
+        break;
+    }
     case Msg::Manifest: HandleManifest(r); break;
     case Msg::FileData: HandleFileData(r); break;
     case Msg::FileMissing: {

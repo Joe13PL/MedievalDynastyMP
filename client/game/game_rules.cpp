@@ -61,6 +61,10 @@ block GI_MedievalDynasty_C.IsCheatVersion
 block PC_Player_C.ExecuteCheat
 block PC_Player_C.ToggleCM
 block PC_Player_C.CheatMenu
+# the game's character creator is only the preview of the server's own window (client/game/creator.h): what is picked
+# is the server's to keep, so the creator's "accept" must not run
+block UI_CharacterCreator_C.Accept
+block UI_CharacterCreator_C.ConfirmHeld
 hide UI_GameMenu_C.btn_QuickSave
 hide UI_GameMenu_C.btn_Save
 hide UI_GameMenu_C.btn_Load

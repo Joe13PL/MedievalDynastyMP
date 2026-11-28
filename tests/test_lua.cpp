@@ -654,6 +654,15 @@ void TestLooks() {
         CHECK(spoiled([](mdmp::PlayerLook& l) { l.tagRange = -1; }));
         CHECK(spoiled([](mdmp::PlayerLook& l) { l.tagRange = 10001; }));
         CHECK(spoiled([](mdmp::PlayerLook& l) { l.tagRange = std::nanf(""); }));
+        // with a face of the game's creator
+        good.created = true;
+        good.creator.female = true;
+        for (size_t i = 0; i < mdmp::kCreatorFieldCount; i++) good.creator.values[i] = mdmp::kCreatorFields[i].most;
+        CHECK(reads(good));
+        CHECK(spoiled([](mdmp::PlayerLook& l) { l.creator.values[0] = 17; }));   // younger than the creator's youngest
+        CHECK(spoiled([](mdmp::PlayerLook& l) { l.creator.values[0] = 101; }));
+        CHECK(spoiled([](mdmp::PlayerLook& l) { l.creator.values[17] = 11; }));  // an intensity over ten tenths
+        CHECK(std::string(mdmp::kCreatorFields[17].name) == "scarsIntensity");
     }
     fs::remove_all(g_root / "resources");
     Make("dress", kExpect + R"LUA(
@@ -692,6 +701,26 @@ local function dress(p)
     assert(setPlayerHeldItem(p, "StoneAxe") and getPlayerHeldItem(p) == "StoneAxe")
     print("dressed " .. getPlayerName(p))
 end
+local function creator(p)
+    refused("table expected", setPlayerCreator, p)
+    refused("the creator has no 'chin'", setPlayerCreator, p, { chin = 1 })
+    refused("'age' is a whole number from 18", setPlayerCreator, p, { age = 17 })
+    refused("'hair' is a whole number from 0 to 63", setPlayerCreator, p, { hair = 64 })
+    refused("'hair' is a whole number", setPlayerCreator, p, { hair = 1.5 })
+    refused("'scarsFlipped' is a whole number from 0 to 1", setPlayerCreator, p, { scarsFlipped = 2 })
+    refused("'body'", setPlayerCreator, p, { body = "dragon" })
+    refused("a camera of the creator", setPlayerCreator, p, {}, "feet")
+    refused("another than the look's", setPlayerAppearance, p, { body = "male", creator = { body = "female" } })
+    refused("the creator has no 'torso'", setPlayerAppearance, p, { creator = { torso = 1 } })
+    assert(setPlayerAppearance(p, { body = "female", creator = { age = 30, hair = 4, voice = 2 } }))
+    local look = getPlayerAppearance(p)
+    assert(look.creator.body == "female" and look.creator.age == 30 and look.creator.hair == 4 and
+        look.creator.skinColor == 0 and look.creator.voice == 2)
+    assert(setPlayerAppearance(p, look))
+    assert(setPlayerCreator(p, false))   -- none there is to take away
+    assert(setPlayerCreator(p, { body = "female", age = 40, iris = 5, scarsIntensity = 7 }, "eyes"))
+    print("creator " .. getPlayerName(p))
+end
 local function same(p)
     assert(setPlayerHeldItem(p, getPlayerHeldItem(p)) and setPlayerAppearance(p, getPlayerAppearance(p)))
     print("same " .. getPlayerName(p))
@@ -707,7 +736,7 @@ local function undress(p)
 end
 addEventHandler("onPlayerSpawn", function() showUI(source, "ui/say.rml", { modal = false }) end)
 addEventHandler("onPlayerUIEvent", function(file, action)
-    local what = ({ dress = dress, same = same, change = change, undress = undress })[action]
+    local what = ({ dress = dress, same = same, change = change, undress = undress, creator = creator })[action]
     if what then what(source) end
 end)
 )LUA",
@@ -717,7 +746,7 @@ end)
     struct Seeing {
         mdmp::Client client;
         mdmp::MoveState at;
-        std::vector<mdmp::ClientEvent> looks;
+        std::vector<mdmp::ClientEvent> looks, creators;
         std::vector<uint16_t> seen;  // whom snapshots showed
         bool shown = false;
         explicit Seeing(const std::string& name) : client(g_root / ("cache_" + name)) {}
@@ -736,6 +765,7 @@ end)
                 if (e.type == Type::EnterWorld) s->client.Spawned(e.number);
                 if (e.type == Type::UiShow) s->shown = true;
                 if (e.type == Type::Look) s->looks.push_back(e);
+                if (e.type == Type::Creator) s->creators.push_back(e);
                 if (e.type == Type::Snapshot)
                     for (const auto& other : e.players) s->seen.push_back(other.id);
             }
@@ -808,7 +838,23 @@ end)
     CHECK(until([&] { return p.server.Players().size() == 1; }));
     CHECK(join(borys, "Borys"));
     CHECK(until([&] { return !borys.looks.empty() && borys.looks.back().look.held == "StoneAxe"; }));
+    // the creator: its preview only on the player's own screen; others see the face in the look; it goes with its owner
+    anna.client.UiEvent("dress:ui/say.rml", "creator", {});
+    CHECK(until([&] { return Logged("creator Anna") && !anna.creators.empty(); }));
+    wait(300);
+    CHECK(anna.creators.size() == 1 && borys.creators.empty());  // taking away what was not there tells nothing
+    if (!anna.creators.empty()) {
+        const mdmp::ClientEvent& shown = anna.creators.back();
+        CHECK(shown.creatorOn && shown.camera == 3 && shown.creator.female && shown.creator.values[0] == 40 &&
+              shown.creator.values[8] == 5 && shown.creator.values[17] == 7 && shown.creator.values[12] == 0);
+    }
+    CHECK(until([&] { return !borys.looks.empty() && borys.looks.back().look.created; }));
+    CHECK(borys.looks.back().look.creator.female && borys.looks.back().look.creator.values[0] == 30 &&
+          borys.looks.back().look.creator.values[12] == 4);
     CHECK(p.lua->Errors() == 0);
+    CHECK(p.lua->StopResource("dress"));
+    CHECK(until([&] { return anna.creators.size() == 2; }));
+    CHECK(!anna.creators.empty() && !anna.creators.back().creatorOn);
     anna.client.Disconnect();
     borys.client.Disconnect();
 }

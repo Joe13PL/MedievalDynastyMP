@@ -14,6 +14,7 @@
 #include "../core/interpolation.h"
 #include "avatars.h"
 #include "commands.h"
+#include "creator.h"
 #include "entry.h"
 #include "features.h"
 #include "game_rules.h"
@@ -97,6 +98,7 @@ private:
     Link& link_;
     Log log_;
     Entry entry_;
+    CreatorPreview creator_;
     std::optional<Command> correction_;  // the latest the server sent, until the character is put back
     std::string failure_;
     std::string lastWhere_;

@@ -984,12 +984,12 @@ void TestGameBuilds() {
 }
 
 // ---- how the others see a character: its look, the name over its head and what it holds ----
-// What the look window says now about a part, or "(none)" when it has no row for it.
+// What the creator's window says now in a row, or "(none)" when it has no such row.
 std::string LookValue(const Player& p, const std::string& part) {
     for (size_t i = p.events.size(); i-- > 0;) {
         const ClientEvent& e = p.events[i];
         if (e.doc != kLook || (e.type != Type::UiShow && e.type != Type::UiData)) continue;
-        const std::string parts = TopValue(e.data, "parts");
+        const std::string parts = TopValue(e.data, "rows");
         for (size_t open = parts.find('{'); open != std::string::npos; open = parts.find('{', open + 1)) {
             const std::string row = parts.substr(open, parts.find('}', open) - open + 1);
             if (Part(row, "id") == part) return Part(row, "value");
@@ -997,6 +997,23 @@ std::string LookValue(const Player& p, const std::string& part) {
         if (!parts.empty()) return "(none)";
     }
     return "(none)";
+}
+// the place of a value of the creator, by its name
+size_t CreatorIndex(const char* name) {
+    for (size_t i = 0; i < mdmp::kCreatorFieldCount; i++)
+        if (std::string(mdmp::kCreatorFields[i].name) == name) return i;
+    CHECK(!"the creator has no such value");
+    return 0;
+}
+// The latest this player was told of the creator's preview.
+const ClientEvent* Preview(const Player& p) {
+    for (size_t i = p.events.size(); i-- > 0;)
+        if (p.events[i].type == Type::Creator) return &p.events[i];
+    return nullptr;
+}
+bool Previews(const Player& p, const char* name, uint8_t value) {
+    const ClientEvent* e = Preview(p);
+    return e && e->creatorOn && e->creator.values[CreatorIndex(name)] == value;
 }
 // The latest said of how the player with this wire id looks, as this client was told.
 const mdmp::PlayerLook* Told(const Player& p, uint16_t wire) {
@@ -1025,38 +1042,71 @@ void TestLooks() {
         // ---- the window that comes after a character is made ----
         CHECK(w.Until([&] { return jola.Open(kLook) && !jola.Open(kCharacters); }));
         CHECK(jola.Last(Type::UiShow, kLook) && jola.Last(Type::UiShow, kLook)->modal);
-        CHECK(jola.Shows(kLook, "\"body\":\"male\"") && LookValue(jola, "torso") == "koszula" &&
-              LookValue(jola, "hat") == "brak" && LookValue(jola, "neck") == "brak" && LookValue(jola, "feet") == "buty");
+        CHECK(LookValue(jola, "body") == "Mężczyzna" && LookValue(jola, "age") == "25 lat" &&
+              LookValue(jola, "skinColor") == "nr 2" && LookValue(jola, "torso") == "(none)");
+        // the game's picture of the character, behind the window, from the start
+        CHECK(w.Until([&] { return Preview(jola) && Preview(jola)->creatorOn; }));
+        CHECK(Preview(jola) && !Preview(jola)->creator.female && Preview(jola)->camera == 0 && Previews(jola, "age", 25));
         auto press = [&](const char* action) { jola.client.UiEvent(kLook, action); };
+        press("prev_age");
+        CHECK(w.Until([&] { return LookValue(jola, "age") == "24 lata" && Previews(jola, "age", 24); }));
+        press("tab_clothes");
+        CHECK(w.Until([&] { return LookValue(jola, "torso") == "koszula"; }));
+        CHECK(LookValue(jola, "hat") == "brak" && LookValue(jola, "neck") == "brak" && LookValue(jola, "feet") == "buty" &&
+              LookValue(jola, "age") == "(none)");
         press("next_torso");
         CHECK(w.Until([&] { return LookValue(jola, "torso") == "koszula, ciemna"; }));
         press("prev_hat");  // round the end
         CHECK(w.Until([&] { return LookValue(jola, "hat") == "płaski słomkowy kapelusz"; }));
         // what the window does not offer does nothing
         const size_t said = jola.events.size();
-        for (const char* forged : {"next_coin", "prev_", "next_", "body_dragon", "body_", "hax_torso", "next_body",
-                                   "nextt_torso", "next_torso_", "pick1"})
+        for (const char* forged : {"next_coin", "prev_", "next_", "tab_dragon", "tab_", "hax_torso", "next_body",
+                                   "next_age", "next_face", "nextt_torso", "next_torso_", "pick1", "tab_clothes"})
             press(forged);
         w.For(400);
         for (size_t i = said; i < jola.events.size(); i++) CHECK(jola.events[i].doc != kLook);
         CHECK(w.lua->Errors() == 0);
         // a woman: her own choices, and only those there is a choice of
-        press("body_female");
-        CHECK(w.Until([&] { return jola.Shows(kLook, "\"body\":\"female\""); }));
-        CHECK(LookValue(jola, "feet") == "(none)" && LookValue(jola, "legs") == "(none)" &&
-              LookValue(jola, "neck") == "(none)" && LookValue(jola, "torso") == "suknia");
+        press("tab_general");
+        press("next_body");
+        CHECK(w.Until([&] { return LookValue(jola, "body") == "Kobieta" && Preview(jola)->creator.female; }));
+        CHECK(Previews(jola, "age", 24));  // what both bodies have stays
+        press("tab_clothes");
+        CHECK(w.Until([&] { return LookValue(jola, "torso") == "suknia"; }));
+        CHECK(LookValue(jola, "feet") == "(none)" && LookValue(jola, "legs") == "(none)" && LookValue(jola, "neck") == "(none)");
+        press("tab_hair");
+        CHECK(w.Until([&] { return LookValue(jola, "hair") == "nr 2"; }));
+        CHECK(LookValue(jola, "beard") == "(none)" && LookValue(jola, "beardColor") == "(none)");
+        CHECK(Preview(jola) && Preview(jola)->camera == 1);  // the head, from close
         press("next_hair");
-        CHECK(w.Until([&] { return LookValue(jola, "hair") == "drugie"; }));
+        CHECK(w.Until([&] { return LookValue(jola, "hair") == "nr 3" && Previews(jola, "hair", 2); }));
+        press("next_beard");  // not offered: a woman has none
+        press("tab_eyes");
+        CHECK(w.Until([&] { return LookValue(jola, "secondIris") == "jak pierwsza"; }));
+        press("next_iris");  // both eyes, while they are alike
+        CHECK(w.Until([&] { return Previews(jola, "iris", 4) && Previews(jola, "secondIris", 4); }));
+        press("next_secondIris");
+        CHECK(w.Until([&] { return Previews(jola, "secondIris", 5) && LookValue(jola, "secondIris") == "nr 6"; }));
+        press("random");
+        press("tab_hair");
+        CHECK(w.Until([&] { return LookValue(jola, "hair") != "(none)"; }));
+        CHECK(Preview(jola) && Preview(jola)->creator.female && Previews(jola, "age", 24) && Previews(jola, "beard", 0));
+        const uint8_t hair = Preview(jola)->creator.values[CreatorIndex("hair")];
+        CHECK(hair < 8);
         press("done");
         CHECK(w.Until([&] { return !jola.Open(kLook) && jola.Shows(kCharacters, "Nowa postać: Jola Piękna."); }));
+        CHECK(w.Until([&] { return Preview(jola) && !Preview(jola)->creatorOn; }));
         CHECK(w.Until([&] { return StoredLook(kJola).find("\"female\"") != std::string::npos; }));
+        CHECK(StoredLook(kJola).find("\"creator\"") != std::string::npos);
         // ---- into the world: dressed so, with her name over her head ----
         jola.Move(1000, 0, 0, 0);
         jola.client.UiEvent(kCharacters, "pick1");
         CHECK(w.Until([&] { return jola.Open(kHud) && jola.Wants("i"); }));
         const mdmp::Player* j = w.Named("Jola");
-        CHECK(j && j->look.dressed && j->look.female && j->look.parts[6] == 1 && j->look.parts[1] == 0 &&
-              j->look.parts[4] == mdmp::kNoPart);
+        CHECK(j && j->look.dressed && j->look.female && j->look.created && j->look.creator.female &&
+              j->look.creator.values[CreatorIndex("age")] == 24 && j->look.creator.values[CreatorIndex("hair")] == hair);
+        // the villagers' hair, for a viewer whose game cannot show the creator's
+        CHECK(j && j->look.parts[6] == hair % 3);
         CHECK(j && j->look.tag == kJola && j->look.tagRange == 1500 && j->look.tagColor == mdmp::kDefaultTagColor &&
               j->look.held.empty());
         if (!j) return;
@@ -1066,19 +1116,27 @@ void TestLooks() {
         CHECK(Enter(w, zeno, "Zeno", "Zenon", "Zeno"));
         CHECK(w.Until([&] { return Told(zeno, her) != nullptr; }));
         CHECK(Told(zeno, her) && Told(zeno, her)->female && Told(zeno, her)->tag == kJola);
-        // ---- changed in the world: seen at once ----
+        // ---- in the world, the barber: hair and clothes, kept when done ----
         CHECK(Chat(w, jola, "/wyglad"));
-        CHECK(w.Until([&] { return jola.Open(kLook); }));
-        CHECK(jola.Shows(kLook, "\"body\":\"female\"") && LookValue(jola, "hair") == "drugie");
-        press("next_head");
-        CHECK(w.Until([&] { return Told(zeno, her) && Told(zeno, her)->parts[0] == 1; }));
-        press("done");
-        CHECK(w.Until([&] { return !jola.Open(kLook) && StoredLook(kJola).find("\"head\":1") != std::string::npos; }));
-        CHECK(!jola.Open(kCharacters));
-        // a press after the window is gone changes nothing
-        press("next_head");
+        CHECK(w.Until([&] { return jola.Open(kLook) && Preview(jola) && Preview(jola)->creatorOn; }));
+        CHECK(jola.Shows(kLook, "\"barber\":true") && LookValue(jola, "hair") != "(none)");
+        const size_t before = jola.events.size();
+        for (const char* forged : {"tab_general", "tab_shape", "next_body", "next_face", "next_age"}) press(forged);
         w.For(300);
-        CHECK(w.Named("Jola")->look.parts[0] == 1);
+        for (size_t i = before; i < jola.events.size(); i++) CHECK(jola.events[i].doc != kLook);
+        press("next_hair");
+        const uint8_t cut = static_cast<uint8_t>((hair + 1) % 8);
+        CHECK(w.Until([&] { return Previews(jola, "hair", cut); }));
+        w.For(300);
+        CHECK(w.Named("Jola")->look.creator.values[CreatorIndex("hair")] == hair);  // not before it is done
+        press("done");
+        CHECK(w.Until([&] { return Told(zeno, her) && Told(zeno, her)->creator.values[CreatorIndex("hair")] == cut; }));
+        CHECK(!jola.Open(kLook) && !jola.Open(kCharacters));
+        CHECK(w.Until([&] { return Preview(jola) && !Preview(jola)->creatorOn; }));
+        // a press after the window is gone changes nothing
+        press("next_hair");
+        w.For(300);
+        CHECK(w.Named("Jola")->look.creator.values[CreatorIndex("hair")] == cut);
 
         // ---- in the hand ----
         CHECK(w.Until([&] { return Carried(kJola) == kKit; }));
@@ -1136,7 +1194,7 @@ void TestLooks() {
         CHECK(w.lua->RestartResource("rp_characters"));
         CHECK(w.Until([&] { return jola.Wants("i") && w.Named("Jola")->look.tag == kJola; }));
         w.For(500);
-        CHECK(w.Named("Jola")->look.female && w.Named("Jola")->look.parts[0] == 1);
+        CHECK(w.Named("Jola")->look.female && w.Named("Jola")->look.creator.values[CreatorIndex("hair")] == cut);
         // no names over heads when the operator says so
         CHECK(w.lua->SetSetting("rp_characters.nametagRange", "0", &why));
         CHECK(w.lua->RestartResource("rp_characters"));
@@ -1159,11 +1217,26 @@ void TestLooks() {
     jola.client.UiEvent(kCharacters, "pick1");
     CHECK(w.Until([&] { return jola.Open(kHud); }));
     const mdmp::Player* j = w.Named("Jola");
-    CHECK(j && j->look.female && j->look.parts[0] == 1 && j->look.parts[6] == 1 && j->look.tag == kJola);
+    CHECK(j && j->look.female && j->look.created && j->look.creator.values[CreatorIndex("age")] == 24 &&
+          j->look.tag == kJola);
+    // a face that was never chosen is chosen before the world; left in the middle, it is chosen the next time
     CHECK(w.Join(zeno, "Zeno"));
     CHECK(Account(w, zeno, "login", "Zenon"));
     zeno.client.UiEvent(kCharacters, "pick1");
-    CHECK(w.Until([&] { return zeno.Open(kHud); }));
+    CHECK(w.Until([&] { return zeno.Open(kLook) && !zeno.Open(kCharacters); }));
+    zeno.client.UiEvent(kLook, "next_age");
+    w.For(400);
+    CHECK(!zeno.Open(kHud));
+    w.Leave(zeno);
+    w.For(300);
+    CHECK(StoredLook("Zeno Głodny").find("creator") == std::string::npos);
+    CHECK(w.Join(zeno, "Zeno"));
+    CHECK(Account(w, zeno, "login", "Zenon"));
+    zeno.client.UiEvent(kCharacters, "pick1");
+    CHECK(w.Until([&] { return zeno.Open(kLook) && LookValue(zeno, "age") == "25 lat"; }));
+    zeno.client.UiEvent(kLook, "done");
+    CHECK(w.Until([&] { return zeno.Open(kHud) && !zeno.Open(kLook); }));
+    CHECK(w.Until([&] { return StoredLook("Zeno Głodny").find("creator") != std::string::npos; }));
     const mdmp::Player* z = w.Named("Zeno");
     CHECK(z && z->look.dressed && !z->look.female && z->look.parts[1] == 1 && z->look.parts[0] == 0 &&
           z->look.parts[4] == 5);  // what is not offered becomes the usual; what is offered stays

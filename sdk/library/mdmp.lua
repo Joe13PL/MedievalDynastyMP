@@ -255,11 +255,55 @@ function isPlayerDead(player) end
 ---@field hat? integer|false
 ---@field neck? integer|false
 ---@field hair? integer|false
+---@field creator? mdmp.Creator the face of the game's character creator, in place of head and hair
+
+---A face and body of the game's character creator: whole numbers from 0 (age from 18 to 100; the intensities and
+---their like in tenths, 0 to 10; scarsFlipped 0 or 1). A number left out is 0, the age 18.
+---@class mdmp.Creator
+---@field body? "male"|"female"
+---@field age? integer
+---@field skinColor? integer
+---@field skinType? integer
+---@field face? integer
+---@field eyes? integer
+---@field nose? integer
+---@field mouth? integer
+---@field ears? integer
+---@field iris? integer
+---@field secondIris? integer
+---@field eyebrows? integer
+---@field eyebrowsColor? integer
+---@field hair? integer
+---@field hairColor? integer
+---@field beard? integer
+---@field beardColor? integer
+---@field scars? integer
+---@field scarsIntensity? integer
+---@field scarsFlipped? integer
+---@field moles? integer
+---@field molesIntensity? integer
+---@field freckles? integer
+---@field frecklesIntensity? integer
+---@field eyeMakeup? integer
+---@field eyeMakeupColor? integer
+---@field eyeMakeupIntensity? integer
+---@field lipsMakeup? integer
+---@field lipsMakeupColor? integer
+---@field lipsMakeupIntensity? integer
+---@field voice? integer
 
 ---@param player mdmp.Player
 ---@param look mdmp.Appearance|false false: their game shows its usual look
 ---@return boolean
 function setPlayerAppearance(player, look) end
+
+---The game's character creator's preview on the player's screen, behind the server's windows; false takes it away.
+---It goes with the resource that shows it.
+---@param player mdmp.Player
+---@param creator mdmp.Creator|false
+---@param camera? "body"|"head"|"hair"|"eyes"|"nose"|"mouth"|"ears"
+---@return boolean
+function setPlayerCreator(player, creator, camera) end
 
 ---@param player mdmp.Player
 ---@return mdmp.Appearance|false

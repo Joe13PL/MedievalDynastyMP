@@ -68,20 +68,33 @@ local function keyOf(name)
 end
 
 -- ---- how a character looks ----
-local function choice(body, part, value)
+-- A look: { body, creator = the creator's choices (looks.lua), torso, legs, feet, hat, neck, chosen = whether its
+-- face was ever chosen in the creator }.
+local function clothing(body, part, value)
     for i, option in ipairs(LOOKS[body][part]) do
         if option[1] == value then return i end
     end
 end
 
--- A look as it may be: every part one that its body has (else the body's usual one). Takes whatever the database holds.
+local function isChoice(body, name, value)
+    if math.type(value) ~= "integer" then return false end
+    if name == "age" then return value >= AGE_YOUNGEST and value <= AGE_OLDEST end
+    return value >= 0 and value < creatorCount(body, name)
+end
+
+-- A look as it may be: every choice one that its body has (else a new character's). Takes whatever the database holds.
 local function asLook(wanted)
     if type(wanted) ~= "table" then wanted = {} end
     local body = wanted.body == "female" and "female" or "male"
-    local look = { body = body }
-    for _, part in ipairs(PART_ORDER) do
+    local said = type(wanted.creator) == "table" and wanted.creator or {}
+    local look = { body = body, creator = freshCreator(body), chosen = type(wanted.creator) == "table" }
+    for name in pairs(look.creator) do
+        local value = math.tointeger(tonumber(said[name]))
+        if value and isChoice(body, name, value) then look.creator[name] = value end
+    end
+    for _, part in ipairs(CLOTHES_ORDER) do
         local value = wanted[part]
-        if value == nil or not choice(body, part, value) then value = DEFAULT_LOOKS[body][part] end
+        if value == nil or not clothing(body, part, value) then value = DEFAULT_CLOTHES[body][part] end
         look[part] = value
     end
     return look
@@ -91,60 +104,180 @@ local function readLook(text)
     return asLook(type(text) == "string" and fromJSON(text) or nil)
 end
 
+-- the creator's choices with the body, as setPlayerCreator takes them
+local function creatorOf(look)
+    local out = { body = look.body }
+    for name, value in pairs(look.creator) do out[name] = value end
+    return out
+end
+
 local function wear(player, look)
-    setPlayerAppearance(player, look)
+    local head, hair = villagerHead(look.body, look.creator)
+    local appearance = { body = look.body, head = head, hair = hair, creator = look.creator }
+    for _, part in ipairs(CLOTHES_ORDER) do appearance[part] = look[part] end
+    setPlayerAppearance(player, appearance)
+end
+
+-- saves it; what was saved, as the database keeps it
+local function saveLook(state)
+    local look = state.look
+    local kept = { body = look.body, creator = look.creator }
+    for _, part in ipairs(CLOTHES_ORDER) do kept[part] = look[part] end
+    local text = toJSON(kept)
+    dbQuery("UPDATE rp_characters SET look = ? WHERE id = ?", { text, state.id }, function(ok, why)
+        if not ok then print("cannot save how a character looks: " .. tostring(why)) end
+    end)
+    return text
+end
+
+-- the tab as it is offered to this one: all of them while the face is being chosen, only the barber's afterwards
+local function tabOf(state, id)
+    for _, tab in ipairs(CREATOR_TABS) do
+        if tab.id == id and (state.full or tab.barber) then return tab end
+    end
+end
+
+local function isClothes(row) return CLOTHES_NAMES[row] ~= nil end
+
+-- whether there is anything to choose in a row, and whether this one may (in the world no other body)
+local function offered(state, row)
+    local body = state.look.body
+    if isClothes(row) then return #LOOKS[body][row] > 1 end
+    if row == "body" or row == "age" then return state.full end
+    return creatorCount(body, row) > 1
+end
+
+local function years(age)
+    local last, two = age % 10, age % 100
+    return age .. ((last >= 2 and last <= 4 and (two < 12 or two > 14)) and " lata" or " lat")
+end
+
+local function valueText(look, row)
+    if isClothes(row) then return LOOKS[look.body][row][clothing(look.body, row, look[row])][2] end
+    if row == "body" then return look.body == "female" and "Kobieta" or "Mężczyzna" end
+    local value = look.creator[row]
+    if row == "age" then return years(value) end
+    if CREATOR_TENTHS[row] then return value * 10 .. "%" end
+    if row == "scarsFlipped" then return value == 1 and "tak" or "nie" end
+    if row == "secondIris" and value == look.creator.iris then return "jak pierwsza" end
+    if CREATOR_NONE[row] then return value == 0 and "brak" or "nr " .. value end
+    return "nr " .. value + 1
 end
 
 local function lookData(state)
-    local parts = {}
-    for _, part in ipairs(PART_ORDER) do
-        local options = LOOKS[state.look.body][part]
-        -- only what there is a choice of
-        if #options > 1 then
-            parts[#parts + 1] = { id = part, label = PART_NAMES[part],
-                value = options[choice(state.look.body, part, state.look[part])][2] }
+    local tabs, rows = {}, {}
+    for _, tab in ipairs(CREATOR_TABS) do
+        if state.full or tab.barber then tabs[#tabs + 1] = { id = tab.id, label = tab.label } end
+    end
+    for _, row in ipairs(tabOf(state, state.tab).rows) do
+        if offered(state, row) then
+            rows[#rows + 1] = { id = row, label = CLOTHES_NAMES[row] or CREATOR_LABELS[row],
+                value = valueText(state.look, row) }
         end
     end
-    return { name = state.name, body = state.look.body, parts = parts }
+    return { name = state.name, tabs = tabs, tab = state.tab, rows = rows, barber = not state.full,
+        clothes = state.tab == "clothes" }
 end
 
-local function saveLook(state)
-    dbQuery("UPDATE rp_characters SET look = ? WHERE id = ?", { toJSON(state.look), state.id }, function(ok, why)
-        if not ok then print("cannot save how a character looks: " .. tostring(why)) end
-    end)
+-- the window and, behind it, the game's own picture of the character
+local function showLook(player, state)
+    setPlayerCreator(player, creatorOf(state.look), tabOf(state, state.tab).camera)
 end
 
+-- world: chosen in the world with /wyglad. A face that was never chosen may be chosen even there.
 local function openLook(player, id, name, look, world)
-    looking[player] = { id = id, name = name, look = look, world = world }
-    showUI(player, LOOK, { data = lookData(looking[player]) })
+    local full = not world or not look.chosen
+    local state = { id = id, name = name, look = asLook(look), world = world, full = full,
+        tab = full and "general" or "hair" }
+    looking[player] = state
+    showUI(player, LOOK, { data = lookData(state) })
+    showLook(player, state)
 end
 
--- the window asks for a change: only to what looks.lua offers; in the world the others see it at once
-local function changeLook(player, state, action)
-    local look = state.look
-    local body = action:match("^body_(%a+)$")
-    if body and LOOKS[body] then
-        if look.body == body then return end
-        state.look = asLook(DEFAULT_LOOKS[body])
-    elseif action == "random" then
-        local next = { body = look.body }
-        for _, part in ipairs(PART_ORDER) do
-            local options = LOOKS[look.body][part]
-            next[part] = options[math.random(#options)][1]
-        end
-        state.look = next
-    else
-        local way, part = action:match("^(%a+)_(%a+)$")
-        local step = way == "next" and 1 or way == "prev" and -1
-        local options = step and LOOKS[look.body][part]
-        if not options then return end
-        look[part] = options[(choice(look.body, part, look[part]) - 1 + step) % #options + 1][1]
-    end
-    setUIData(player, LOOK, lookData(state))
+local function closeLook(player, state)
+    looking[player] = nil
+    hideUI(player, LOOK)
+    setPlayerCreator(player, false)
+    state.look.chosen = true
+    local kept = saveLook(state)
     if state.world and playing[player] and playing[player].id == state.id then
         playing[player].look = state.look
         wear(player, state.look)
     end
+    return kept
+end
+
+-- left in the middle of choosing: a face that was never chosen stays so, and is chosen the next time
+local function keepUnfinished(state)
+    if not state.full then saveLook(state) end
+end
+
+local function step(state, row, way)
+    local look = state.look
+    if isClothes(row) then
+        local options = LOOKS[look.body][row]
+        look[row] = options[(clothing(look.body, row, look[row]) - 1 + way) % #options + 1][1]
+    elseif row == "body" then
+        -- the other body starts afresh, with what both have
+        local next = asLook({ body = look.body == "male" and "female" or "male", creator = look.creator })
+        next.creator.hair = freshCreator(next.body).hair
+        state.look = next
+    elseif row == "age" then
+        local span = AGE_OLDEST - AGE_YOUNGEST + 1
+        look.creator.age = AGE_YOUNGEST + (look.creator.age - AGE_YOUNGEST + way) % span
+    else
+        local creator = look.creator
+        local both = row == "iris" and creator.secondIris == creator.iris
+        creator[row] = (creator[row] + way) % creatorCount(look.body, row)
+        if both then creator.secondIris = creator.iris end
+    end
+end
+
+-- a random face, hair and clothes, of what may be changed; the body and the age stay
+local function randomize(state)
+    local look = state.look
+    for _, tab in ipairs(CREATOR_TABS) do
+        if state.full or tab.barber then
+            for _, row in ipairs(tab.rows) do
+                if isClothes(row) then
+                    local options = LOOKS[look.body][row]
+                    look[row] = options[math.random(#options)][1]
+                elseif row ~= "body" and row ~= "age" then
+                    local count = creatorCount(look.body, row)
+                    local value = math.random(count) - 1
+                    -- marks on the skin and paint are seldom
+                    if (row == "scars" or row == "moles" or row == "freckles" or row == "eyeMakeup" or
+                        row == "lipsMakeup") and math.random(5) > 1 then
+                        value = 0
+                    end
+                    if CREATOR_TENTHS[row] then value = 4 + math.random(6) end
+                    look.creator[row] = value
+                end
+            end
+        end
+    end
+    if math.random(10) > 1 then look.creator.secondIris = look.creator.iris end
+end
+
+-- the window asks for a change: only to what looks.lua offers; the player's own picture shows it at once
+local function changeLook(player, state, action)
+    local tab = action:match("^tab_(%a+)$")
+    if tab then
+        if not tabOf(state, tab) or state.tab == tab then return end
+        state.tab = tab
+    elseif action == "random" then
+        randomize(state)
+    else
+        local way, row = action:match("^(%a+)_(%a+)$")
+        way = way == "next" and 1 or way == "prev" and -1
+        if not way then return end
+        local here = false
+        for _, one in ipairs(tabOf(state, state.tab).rows) do here = here or one == row end
+        if not here or not offered(state, row) then return end
+        step(state, row, way)
+    end
+    setUIData(player, LOOK, lookData(state))
+    showLook(player, state)
 end
 
 -- ---- the name over the head ----
@@ -242,9 +375,16 @@ end
 
 local function play(player, row)
     local map = getServerMap()
-    playing[player] = { id = row.id, name = row.name, map = map, look = readLook(row.look) }
+    local look = readLook(row.look)
     lists[player] = nil
     hideUI(player, WINDOW)
+    -- before the world: a face that was never chosen (one who left while choosing, or an old character)
+    if not look.chosen then
+        openLook(player, row.id, row.name, look, false)
+        looking[player].pick = row
+        return
+    end
+    playing[player] = { id = row.id, name = row.name, map = map, look = look }
     wear(player, playing[player].look)
     dbQuery("UPDATE rp_characters SET used = ? WHERE id = ?", { os.time(), row.id })
     setPlayerDimension(player, 0)   -- out of the waiting room, before the way there
@@ -259,10 +399,13 @@ addEventHandler("onPlayerUIEvent", function(file, action, values)
     local state = file == LOOK and looking[source]
     if state then
         if action ~= "done" then return changeLook(source, state, action) end
-        looking[source] = nil
-        hideUI(source, LOOK)
-        saveLook(state)
-        if not state.world then showList(source, "Nowa postać: " .. state.name .. ".") end
+        local kept = closeLook(source, state)
+        if state.pick then
+            state.pick.look = kept
+            play(source, state.pick)   -- it was on its way into the world
+        elseif not state.world then
+            showList(source, "Nowa postać: " .. state.name .. ".")
+        end
         return
     end
     if file ~= WINDOW or not lists[source] or playing[source] then return end
@@ -286,20 +429,16 @@ addCommandHandler("wyglad", function(player)
     local character = playing[player]
     if not character or not character.entered or looking[player] then return end
     if isPlayerDead(player) then return end
-    openLook(player, character.id, character.name, asLook(character.look), true)
+    openLook(player, character.id, character.name, character.look, true)
 end)
 
 addEventHandler("onPlayerWasted", function()
     local state = looking[source]
-    if state and state.world then
-        looking[source] = nil
-        hideUI(source, LOOK)
-        saveLook(state)
-    end
+    if state and state.world then closeLook(source, state) end
 end)
 
 addEventHandler("rp:help", function()
-    exports.rp_chat:notice(source, "/wyglad — jak widzą cię inni")
+    exports.rp_chat:notice(source, "/wyglad — fryzura, zarost i ubranie")
 end)
 
 addEventHandler("onPlayerSpawn", function(map)
@@ -374,7 +513,7 @@ addEventHandler("onPlayerQuit", function()
         watchPlace(source, character)
         save(character)
     end
-    if looking[source] then saveLook(looking[source]) end
+    if looking[source] then keepUnfinished(looking[source]) end
     playing[source], lists[source], busy[source], looking[source] = nil, nil, nil, nil
 end)
 
@@ -383,7 +522,7 @@ addEventHandler("onResourceStop", function()
         watchPlace(player, character)
         save(character)
     end
-    for _, state in pairs(looking) do saveLook(state) end
+    for _, state in pairs(looking) do keepUnfinished(state) end
 end)
 
 -- the name of the character somebody plays, once it is in the world; false otherwise

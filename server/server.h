@@ -187,6 +187,10 @@ public:
     // The player's appearance, name tag and what they hold, from now on. Others hear it while they see the player. False:
     // no such player, or not a look (IsLook).
     bool SetLook(PlayerId id, const PlayerLook& look);
+    // The game's character creator's preview on the player's screen (shared/protocol.h, Creator): shown or changed
+    // with these choices and camera, or taken away (null). It goes with its owner (RemoveOwner). False: no such
+    // player, not a creator look or camera.
+    bool SetCreator(PlayerId id, const std::string& owner, const CreatorLook* look, uint8_t camera);
 
     // ---- the movement check (server/core/movement.h) ----
     // The owner's limits for a player, in place of the ones before; gone with the owner (RemoveOwner).

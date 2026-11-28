@@ -1,12 +1,14 @@
 // How other players look in this game: one engine SkeletalMeshActor per body part, without logic, AI or collision, and
 // a StaticMeshActor for what they hold. A player the server dressed (shared/protocol.h, PlayerLook) is built from the
-// game's own villager modules; any other copies the local player's own meshes. It plays one of the game's own locomotion
+// game's own villager modules, with the head, hair and beard of the game's character creator when the look has its
+// choices; any other copies the local player's own meshes. It plays one of the game's own locomotion
 // animations (idle, walk, run, sprint, backwards, a man's or a woman's), without blending between them.
 // Everything here runs on the game thread.
 #pragma once
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -44,6 +46,7 @@ private:
         std::vector<ObjectRef> parts;  // parts[0] carries the others
         ObjectRef body;                // its mesh component: the one that is animated
         PlayerLook look;               // what the body was built for
+        bool wantsHead = false;        // the creator's face is still to be put on (MakeHeads)
         bool female = false;           // which animations and which place in the hand
         std::string held;              // what was put into the hand, also when that could not be done
         ObjectRef inHand;              // its actor
@@ -70,6 +73,24 @@ private:
     void Destroy(Unreal& unreal, Avatar& avatar);
 
     GameData data_;
+    // The creator's faces: one at a time, a renderer of the game's creator is made out of sight, given the look and,
+    // once its meshes are there, its head, hair and beard are copied onto the avatar; then it goes again.
+    void MakeHeads(Unreal& unreal, const PlayerObjects& objects, const std::map<uint16_t, Remote>& wanted, const Log& log);
+    bool StartHead(Unreal& unreal, const PlayerObjects& objects, uint16_t id, const Remote& remote, const Log& log);
+    void CopyHead(Unreal& unreal, const PlayerObjects& objects, Avatar& avatar, uintptr_t renderer, const MoveState& state,
+                  const Log& log);
+    // the villagers' head and hair, when the creator's face cannot be had
+    void VillagerHead(Unreal& unreal, const PlayerObjects& objects, Avatar& avatar, const Remote& remote, const Log& log);
+    struct HeadJob {
+        uint16_t player = 0;
+        PlayerLook look;
+        ObjectRef renderer;
+        ULONGLONG started = 0;
+    };
+    std::optional<HeadJob> job_;
+    Function setHidden_, initRenderer_;
+    ObjectRef rendererClass_;
+
     bool dressing_ = false;  // the game has what building a villager and a held item takes
     std::map<uint16_t, Avatar> avatars_;
     std::set<uint16_t> failed_;  // do not try again in this world

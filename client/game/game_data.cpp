@@ -86,6 +86,18 @@ uintptr_t GameData::Load(Unreal& unreal, const std::string& package) {
     return unreal.Invoke(system_, call) ? call.Get<uintptr_t>("ReturnValue") : 0;
 }
 
+uintptr_t GameData::LoadClass(Unreal& unreal, const std::string& package) {
+    const size_t slash = package.rfind('/');
+    if (!loadClass_.object || slash == std::string::npos) return 0;
+    const uint64_t name = MakeName(unreal, package + "." + package.substr(slash + 1) + "_C");
+    if (!name) return 0;
+    std::array<uint8_t, kSoftPointer> soft{};
+    std::memcpy(soft.data() + kSoftName, &name, sizeof(name));
+    Call call(loadClass_);
+    call.Set("AssetClass", soft);
+    return unreal.Invoke(system_, call) ? call.Get<uintptr_t>("ReturnValue") : 0;
+}
+
 uintptr_t GameData::LoadSoft(Unreal& unreal, uintptr_t address, bool asClass) {
     std::array<uint8_t, kSoftPointer> soft{};
     if (!address || !unreal.Read(address, soft.data(), soft.size())) return 0;

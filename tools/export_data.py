@@ -121,8 +121,42 @@ class Exporter:
                 return []
             item = g.i32(inner + 0x3C)
             return [self.value(self.kind(inner), data[0] + item * i, item, inner, depth + 1) for i in range(data[1])]
+        if kind == "MapProperty":
+            return self.map(address, field, depth)
         self.unknown[kind] = self.unknown.get(kind, 0) + 1
         return None
+
+    # TMap: a set of pairs in a sparse array. FMapProperty holds the key's and the value's properties and then the layout:
+    # where the value is in a pair, and (five numbers on) how far one element is from the next.
+    def map(self, address, field, depth):
+        g = self.g
+        key, value = g.ptr(field + SUB), g.ptr(field + SUB + 8)
+        value_at, stride = g.i32(field + SUB + 0x10), g.i32(field + SUB + 0x10 + 0x14)
+        if not key or not value:
+            return None
+        value_size = g.i32(value + 0x3C)
+        if not 0 < value_at < stride <= 0x4000 or stride < value_at + value_size:
+            self.unknown["MapProperty (layout)"] = self.unknown.get("MapProperty (layout)", 0) + 1
+            return None
+        out = {}
+        for entry in self.elements(address, stride):
+            found = self.value(self.kind(key), entry, g.i32(key + 0x3C), key, depth + 1)
+            out[str(found)] = self.value(self.kind(value), entry + value_at, value_size, value, depth + 1)
+        return out
+
+    # the places of the elements of a sparse array (TSet, TMap): those whose allocation bit is set
+    def elements(self, address, stride):
+        data = self.g.unpack(address, "<Qii")
+        if not data or not 0 <= data[1] <= min(data[2], 100000):
+            return
+        bits_at, bit_count = self.g.ptr(address + 0x20), self.g.i32(address + 0x28)
+        words_address = bits_at or address + 0x10  # up to 128 bits are stored inline
+        for index in range(data[1]):
+            if index < bit_count:
+                word = self.g.unpack(words_address + 4 * (index // 32), "<I")
+                if word and not word[0] >> (index % 32) & 1:
+                    continue
+            yield data[0] + stride * index
 
     def record(self, structure, address, depth=0):
         return {name: self.value(kind, address + offset, size, field, depth)
@@ -131,18 +165,11 @@ class Exporter:
     def table(self, obj):
         # UDataTable: RowStruct at 0x28, RowMap (TMap<FName, uint8*>) at 0x30: a sparse array and its allocation bits
         structure = self.g.ptr(obj + 0x28)
-        elements = self.g.unpack(obj + 0x30, "<Qii")
-        if not structure or not elements or not 0 <= elements[1] <= 100000:
+        found = self.g.unpack(obj + 0x30, "<Qii")
+        if not structure or not found or not 0 <= found[1] <= 100000:
             return None
-        bits_at, bit_count = self.g.ptr(obj + 0x50), self.g.i32(obj + 0x58)
-        words_address = bits_at or obj + 0x40  # up to 128 bits are stored inline
         rows = {}
-        for index in range(elements[1]):
-            if index < bit_count:
-                word = self.g.unpack(words_address + 4 * (index // 32), "<I")
-                if word and not word[0] >> (index % 32) & 1:
-                    continue
-            entry = elements[0] + 24 * index
+        for entry in self.elements(obj + 0x30, 24):
             key, row = self.fname(entry), self.g.ptr(entry + 8)
             if key and row:
                 rows[key] = self.record(structure, row)

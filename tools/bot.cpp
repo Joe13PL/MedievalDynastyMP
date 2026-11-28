@@ -1,6 +1,7 @@
 // A player without a game, for tests: joins, takes the server's rules, downloads the files, goes into the world when the
 // server asks, and walks in a circle there.
 //   mdmp_bot --server 127.0.0.1:7777 --name Bot [--seconds 10] [--press ACTION] [--key NAME] [--cache DIR] [--watch 1]
+// --choose a,b,c clicks these in a new character's creator before "done", e.g. next_body,tab_hair,next_hair.
 // --key presses that key once (down and up) when the server asks to hear about it (Lua's bindKey), e.g. --key f2.
 // --cheat speed (walks straight on at 2000 cm/s) or --cheat teleport (jumps 30 m every 3 s) tests the movement check;
 // the bot goes back where a correction puts it, unless --obey 0.
@@ -33,7 +34,7 @@
 
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
-    std::string server = "127.0.0.1:7777", name = "Bot", press, key, auth, cheat, character, commands;
+    std::string server = "127.0.0.1:7777", name = "Bot", press, key, auth, cheat, character, commands, choose;
     bool stand = false, made = false, picked = false, dressed = false;
     std::filesystem::path cache = mdmp::ClientDirectory() / "bot-cache";
     int seconds = 10;
@@ -57,6 +58,7 @@ int main(int argc, char** argv) {
         else if (a == "--auth") auth = v;
         else if (a == "--commands") commands = v;
         else if (a == "--character") character = v;
+        else if (a == "--choose") choose = v;
         else if (a == "--stand") stand = v == "1";
         else if (a == "--seconds") seconds = std::atoi(v.c_str());
         else if (a == "--cache") cache = v;
@@ -200,6 +202,8 @@ int main(int argc, char** argv) {
                     }
                 }
                 if (!character.empty() && made && !dressed && e.doc == "rp_characters:ui/look.rml") {
+                    std::istringstream list(choose);
+                    for (std::string one; std::getline(list, one, ',');) client.UiEvent(e.doc, one);
                     client.UiEvent(e.doc, "done");  // the list comes again, with the new one first
                     dressed = true;
                 }

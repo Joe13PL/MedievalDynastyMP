@@ -21,12 +21,16 @@ struct Command {  // network -> game
         Correct,     // put the character back there (the server did not accept its movement)
         Life,        // the character died, or lives again
         ServerGone,  // there is no server any more
+        Creator,     // the character creator's preview: on or off, with these choices
     };
     Kind kind;
     std::set<std::string> features{};
     bool alive = true;
     uint32_t epoch = 0;
     SpawnPlace place{};
+    bool creatorOn = false;
+    uint8_t camera = 0;  // a number in kCreatorCameras
+    CreatorLook creator{};
 };
 
 struct Report {  // game -> network

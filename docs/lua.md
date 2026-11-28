@@ -212,7 +212,7 @@ setPlayerHeldItem(gracz, "StoneAxe")          -- false: nic w ręce
 
 | Funkcja | Wynik |
 |---|---|
-| `setPlayerAppearance(g, wygląd \| false)` | `body` to `"male"` (domyślnie) albo `"female"`; `head`, `torso`, `legs`, `feet`, `hat`, `neck`, `hair` to numery modułów 0–63 albo `false` (nic). `false` zamiast tabeli: klient pokazuje swój zwykły wygląd (kopię lokalnej postaci) |
+| `setPlayerAppearance(g, wygląd \| false)` | `body` to `"male"` (domyślnie) albo `"female"`; `head`, `torso`, `legs`, `feet`, `hat`, `neck`, `hair` to numery modułów 0–63 albo `false` (nic). `creator`: twarz z [kreatora gry](#kreator-postaci), zamiast `head` i `hair` (te zostają dla gry, która jej nie pokaże). `false` zamiast tabeli: klient pokazuje swój zwykły wygląd (kopię lokalnej postaci) |
 | `getPlayerAppearance(g)` | taka tabela (bez pustych części) albo `false` |
 | `setPlayerNametag(g, tekst \| false [, { color, range }])` | napis nad głową, do 64 bajtów; `color` `"#rrggbb"`, `range` 0–10000 cm (domyślnie 1500) |
 | `getPlayerNametag(g)` | `tekst, "#rrggbb", zasięg` albo `false` |
@@ -225,6 +225,34 @@ zna tych tabel: nazwy i numery sprawdza dopiero gra widza, a czego nie ma, tego 
 `client.log`). Przedmiot w ręce to **tylko obraz**: nie ma go w żadnym pojemniku i nic nim nie można zrobić.
 Wygląd zostaje, dopóki gracz jest na serwerze, także przez restarty zasobów; na stałe zapisuje go skrypt.
 Przykład: [`rp_characters`](gamemode.md#wygląd-i-nick).
+
+## Kreator postaci
+
+```lua
+setPlayerCreator(gracz, { body = "female", age = 30, hair = 4, hairColor = 9 }, "head")
+setPlayerCreator(gracz, false)
+```
+
+| Funkcja | Wynik |
+|---|---|
+| `setPlayerCreator(g, wybory \| false [, kamera])` | na ekranie gracza podgląd z **kreatora samej gry**: postać na ciemnym tle po lewej, a okna serwera nad nim. `kamera`: `"body"` (domyślnie), `"head"`, `"hair"`, `"eyes"`, `"nose"`, `"mouth"`, `"ears"`. `false` zdejmuje podgląd; znika też, gdy zasób staje. `false` jako wynik: gracz wyszedł |
+
+`wybory` to `body` i dowolne z liczb: `age` (18–100; gra pokazuje 18–60), `skinColor`, `skinType`, `face`, `eyes`,
+`nose`, `mouth`, `ears`, `iris`, `secondIris`, `eyebrows`, `eyebrowsColor`, `hair`, `hairColor`, `beard`,
+`beardColor`, `scars`, `moles`, `freckles`, `eyeMakeup`, `eyeMakeupColor`, `lipsMakeup`, `lipsMakeupColor` (0–63),
+`scarsIntensity`, `molesIntensity`, `frecklesIntensity`, `eyeMakeupIntensity`, `lipsMakeupIntensity` (dziesiąte,
+0–10), `scarsFlipped` (0–1) i `voice` (0–15; gra ma trzy głosy na ciało). Brak liczby to 0, a wieku 18.
+
+Ile wyborów naprawdę ma każde ciało, serwer nie wie: to dane gry. Zakresy zmierzone w grze 2.7.0.5, bez fryzur
+i brody z płatnych dodatków, są w [`looks.lua`](../server/resources/rp_characters/looks.lua). **Wygląd postaci
+należy do serwera**: w kreatorze gry wybiera się nic, klient dostaje tylko to, co pokazać, a jego przycisk
+„Akceptuj” jest zablokowany. Postać obraca się po przeciągnięciu myszą tam, gdzie nie ma okna.
+
+**U innych graczy** (`setPlayerAppearance` z `creator`) klient na chwilę tworzy ukryty renderer kreatora daleko pod
+światem, daje mu te wybory, kopiuje z niego głowę, fryzurę i zarost razem z materiałami na postać z modułów
+mieszkańców, a renderer usuwa. Gdyby się nie udało, zostają `head` i `hair`. Nie przenoszą się **kształty oczu,
+nosa, ust i uszu** (gra robi je animacją, której cudza postać nie ma). Ręce i ciało są z mieszkańców, więc ich odcień
+może być inny niż twarzy, a włosy mogą wystawać spod czapki.
 
 ## Świat: obiekty, strefy, wymiary i czas
 

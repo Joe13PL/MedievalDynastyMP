@@ -67,14 +67,23 @@ public:
     void* Data() { return data_.data(); }
 
 private:
+    // The engine's names do not tell capitals apart, and which a name keeps depends on what the game said first (the
+    // renderer's "sex" was "Sex" in the headers): exactly first, then without regard to capitals.
+    const Param* Find(const char* name) const {
+        const auto exact = function_.params.find(name);
+        if (exact != function_.params.end()) return &exact->second;
+        for (const auto& [other, param] : function_.params)
+            if (_stricmp(other.c_str(), name) == 0) return &param;
+        return nullptr;
+    }
     void* Slot(const char* name, size_t size) {
-        const auto found = function_.params.find(name);
-        if (found == function_.params.end() || found->second.size != static_cast<int32_t>(size) || found->second.offset < 0 ||
-            static_cast<size_t>(found->second.offset) + size > function_.paramsSize) {
+        const Param* found = Find(name);
+        if (!found || found->size != static_cast<int32_t>(size) || found->offset < 0 ||
+            static_cast<size_t>(found->offset) + size > function_.paramsSize) {
             valid_ = false;
             return nullptr;
         }
-        return data_.data() + found->second.offset;
+        return data_.data() + found->offset;
     }
     const Function& function_;
     std::vector<uint8_t> data_;

@@ -69,6 +69,16 @@ Dziś ich postacie są złożone z części mieszkańców (M13). Trzeba zbadać,
 **Gotowe, gdy:** nowa postać powstaje w kreatorze ze zmianami widocznymi na żywo, wygląda tak samo po ponownym
 wejściu, a inny gracz (bot i druga gra) widzi to samo.
 
+**Zrobione (wariant B).** Klient otwiera kreator gry (`ToggleCharacterCreator` w trybie `CharacterCreator`), zostawia
+z niego tylko obraz postaci i wkłada w jego renderer wybory od serwera (protokół 10, `setPlayerCreator`). Okno
+w stylu `kit` ma zakładki jak gra, a o wszystkim decyduje `rp_characters`: twarz i ciało wybiera się raz, w świecie
+`/wyglad` to balwierz. Testy: wszystkie 16 zestawów bez błędów. W grze (jeden komputer i bot): postać sprzed
+kreatora przechodzi przez niego przed wejściem; płeć, fryzura, zarost i kolor włosów zmieniają się na żywo; kamera
+twarzy, obrót myszą, „Gotowe”, wejście do świata i balwierz działają; bot-kobieta ma w grze twarz i fryzurę
+z kreatora. **Niesprawdzone:** druga gra (2PC), zakładki „Kształt”, „Oczy” i „Skóra” na obrazie, czapki z fryzurą
+z kreatora, dokładne kolory twarzy innych w pełnym słońcu. Kształtów oczu, nosa, ust i uszu inni nie widzą. Gotowych
+postaci z gry (16 presetów) nie ma.
+
 ## N4 i dalej: mechaniki z singla
 
 Dane gry (przedmioty, receptury, budynki, meble, kupcy, zadania: `gamedata/`, 311 tabel) są podstawą. Każdy etap

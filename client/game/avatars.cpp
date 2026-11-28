@@ -6,6 +6,8 @@
 #include <cstring>
 #include <iterator>
 
+#include "creator.h"
+
 namespace mdmp::game {
 
 namespace {
@@ -27,6 +29,14 @@ constexpr uint8_t kSnapToTarget = 2;  // EAttachmentRule::SnapToTarget
 constexpr uint8_t kMovable = 2;       // EComponentMobility::Movable
 // the local character's parts, as properties of the pawn: the first one is the body that carries the others
 constexpr const char* kParts[] = {"Mesh", "Torso", "Hair", "Hat", "Beard"};
+// the creator's face: the renderer of the game's creator, made far under the world for a moment
+constexpr const char* kRendererClass = "/Game/Blueprints/CharacterRenderer/BP_CharacterRenderer";
+constexpr const char* kHeadParts[] = {"MainMesh", "AdditionalMesh1", "AdditionalMesh4"};  // head, hair, beard
+// they would light the world around while the renderer is there
+constexpr const char* kRendererLights[] = {"Inventory_DirectionalMainLight", "Inventory_DirectionalAdditionalLight",
+                                           "Inventory_PointFillLight"};
+constexpr float kRendererDepth = 50000;
+constexpr ULONGLONG kHeadSettleMs = 600, kHeadMs = 6000;  // its meshes come a little later
 
 // The game's own animations (it uses the "ALS" locomotion set), per gait: the first one that can be had and fits wins.
 // A woman's have the same names in another folder; two of them have a "2" at the end.
@@ -104,6 +114,7 @@ bool Avatars::Prepare(Unreal& unreal, std::string* why) {
     setMobility_ = unreal.Describe(more[1]);
     setStaticMesh_ = unreal.Describe(more[2]);
     setRelative_ = unreal.Describe(more[3]);
+    setHidden_ = unreal.Describe(unreal.FindObjects({{"SetActorHiddenInGame", "Actor"}})[0]);
     std::string problem;
     dressing_ = data_.Prepare(unreal, &problem);
     return true;
@@ -238,9 +249,16 @@ bool Avatars::Spawn(Unreal& unreal, const PlayerObjects& objects, const Remote& 
         meshYaw_ = turn.yaw;
     }
     if (!remote.look.dressed || !dressing_) return SpawnCopy(unreal, objects, state, out, log);
-    const auto modules = data_.Modules(unreal, remote.look, log);
+    PlayerLook body = remote.look;
+    if (body.created) {
+        // the head and hair come from the creator, a moment later (MakeHeads)
+        body.parts[0] = body.parts[6] = kNoPart;
+        out->wantsHead = true;
+    }
+    const auto modules = data_.Modules(unreal, body, log);
     if (modules.empty()) {
         log("spawn: nothing of the look can be had; a copy of the local player instead");
+        out->wantsHead = false;
         return unreal.CallsEnabled() && SpawnCopy(unreal, objects, state, out, log);
     }
     out->female = remote.look.female;
@@ -264,6 +282,117 @@ bool Avatars::Spawn(Unreal& unreal, const PlayerObjects& objects, const Remote& 
     log("spawned a " + std::string(out->female ? "woman" : "man") + " of " + std::to_string(out->parts.size()) +
         " module(s): " + names);
     return carrier && unreal.CallsEnabled();
+}
+
+void Avatars::VillagerHead(Unreal& unreal, const PlayerObjects& objects, Avatar& avatar, const Remote& remote,
+                           const Log& log) {
+    if (!unreal.Alive(avatar.body)) return;
+    PlayerLook head = remote.look;
+    head.parts.fill(kNoPart);
+    head.parts[0] = remote.look.parts[0];
+    head.parts[6] = remote.look.parts[6];
+    for (const auto& [name, mesh] : data_.Modules(unreal, head, log)) {
+        if (!unreal.CallsEnabled()) return;
+        uintptr_t component = 0;
+        const uintptr_t actor = SpawnMesh(unreal, objects.world, mesh, remote.state, &component, log);
+        if (!actor) continue;
+        avatar.parts.push_back(unreal.Reference(actor));
+        if (component) Follow(unreal, actor, component, avatar.body.object, name, log);
+    }
+}
+
+bool Avatars::StartHead(Unreal& unreal, const PlayerObjects& objects, uint16_t id, const Remote& remote, const Log& log) {
+    if (!unreal.Alive(rendererClass_)) {
+        const uintptr_t found = data_.LoadClass(unreal, kRendererClass);
+        if (!found) {
+            log("a creator's face: the renderer of the game's creator cannot be had");
+            return false;
+        }
+        rendererClass_ = unreal.Reference(found);
+    }
+    MoveState below = remote.state;
+    below.z -= kRendererDepth;
+    const uintptr_t renderer = SpawnActor(unreal, objects.world, rendererClass_.object, below, log);
+    if (!renderer) return false;
+    HeadJob job{id, remote.look, unreal.Reference(renderer), GetTickCount64()};
+    Call hide(setHidden_);
+    hide.Set("bNewHidden", true);
+    unreal.Invoke(renderer, hide);
+    // as the creator's own window does with a renderer it makes
+    const Function init = unreal.Describe(unreal.FindFunction(renderer, "InitCharacterRenderer"));
+    Call start(init);
+    start.Set("RendererType", uint8_t{1}).Set("CharacterType", uint8_t{0})
+        .Set("sex", static_cast<uint8_t>(remote.look.female ? 1 : 0));
+    if (!unreal.Invoke(renderer, start) || !ApplyCreatorLook(unreal, data_, renderer, remote.look.creator, log)) {
+        log("a creator's face: the renderer did not take the look");
+        Remove(unreal, job.renderer);
+        return false;
+    }
+    for (const char* name : kRendererLights) {
+        const uintptr_t light = unreal.Member(renderer, name);
+        if (!light) continue;
+        const Function off = unreal.Describe(unreal.FindFunction(light, "SetVisibility"));
+        Call call(off);
+        call.Set("bNewVisibility", false).Set("bPropagateToChildren", false);
+        unreal.Invoke(light, call);
+    }
+    job_ = std::move(job);
+    return true;
+}
+
+void Avatars::CopyHead(Unreal& unreal, const PlayerObjects& objects, Avatar& avatar, uintptr_t renderer,
+                       const MoveState& state, const Log& log) {
+    std::string names;
+    for (const char* name : kHeadParts) {
+        if (!unreal.CallsEnabled() || !unreal.Alive(avatar.body)) return;
+        const uintptr_t source = unreal.Member(renderer, name);
+        if (!source || !unreal.Member(source, "SkeletalMesh")) continue;
+        uintptr_t component = 0;
+        const uintptr_t actor = SpawnPart(unreal, objects.world, source, state, &component, log);
+        if (!actor) continue;
+        avatar.parts.push_back(unreal.Reference(actor));
+        if (component) Follow(unreal, actor, component, avatar.body.object, name, log);
+        names += std::string(names.empty() ? "" : ", ") + unreal.ObjectName(unreal.Member(source, "SkeletalMesh"));
+    }
+    log("a creator's face put on: " + names);
+}
+
+void Avatars::MakeHeads(Unreal& unreal, const PlayerObjects& objects, const std::map<uint16_t, Remote>& wanted,
+                        const Log& log) {
+    if (job_) {
+        const auto avatar = avatars_.find(job_->player);
+        const auto remote = wanted.find(job_->player);
+        if (avatar == avatars_.end() || remote == wanted.end() || !avatar->second.look.SameBody(job_->look) ||
+            !unreal.Alive(job_->renderer)) {
+            Remove(unreal, job_->renderer);
+            job_.reset();
+            return;
+        }
+        const uintptr_t renderer = job_->renderer.object;
+        const ULONGLONG age = GetTickCount64() - job_->started;
+        const uintptr_t head = unreal.Member(renderer, "MainMesh");
+        const bool there = head && unreal.Member(head, "SkeletalMesh");
+        if (age < kHeadSettleMs || (!there && age < kHeadMs)) return;
+        if (there) {
+            CopyHead(unreal, objects, avatar->second, renderer, remote->second.state, log);
+        } else {
+            log("a creator's face did not come; a villager's head instead");
+            VillagerHead(unreal, objects, avatar->second, remote->second, log);
+        }
+        avatar->second.wantsHead = false;
+        Remove(unreal, job_->renderer);
+        job_.reset();
+        return;
+    }
+    for (auto& [id, avatar] : avatars_) {
+        const auto remote = wanted.find(id);
+        if (!avatar.wantsHead || remote == wanted.end()) continue;
+        if (!StartHead(unreal, objects, id, remote->second, log)) {
+            avatar.wantsHead = false;
+            VillagerHead(unreal, objects, avatar, remote->second, log);
+        }
+        return;  // one at a time
+    }
 }
 
 bool Avatars::SpawnCopy(Unreal& unreal, const PlayerObjects& objects, const MoveState& state, Avatar* out, const Log& log) {
@@ -407,12 +536,15 @@ void Avatars::Update(Unreal& unreal, const PlayerObjects& objects, const std::ma
             Animate(unreal, found->second, remote.state, log);
         }
     }
+    if (unreal.CallsEnabled()) MakeHeads(unreal, objects, wanted, log);
     if (!unreal.CallsEnabled()) log("a game call raised an exception: no further calls into the game until restart");
 }
 
 void Avatars::RemoveAll(Unreal& unreal, const Log& log) {
-    if (unreal.Alive(world_))
+    if (unreal.Alive(world_)) {
+        if (job_) Remove(unreal, job_->renderer);
         for (auto& kv : avatars_) Destroy(unreal, kv.second);
+    }
     if (!avatars_.empty()) log("removed " + std::to_string(avatars_.size()) + " avatar(s)");
     Forget();
 }
@@ -420,6 +552,8 @@ void Avatars::RemoveAll(Unreal& unreal, const Log& log) {
 void Avatars::Forget() {
     avatars_.clear();
     failed_.clear();
+    job_.reset();
+    rendererClass_ = ObjectRef{};
     world_ = ObjectRef{};
     for (auto& body : animations_)
         for (auto& animation : body) animation = ObjectRef{};

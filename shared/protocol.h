@@ -12,6 +12,7 @@
 namespace mdmp {
 
 constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
+// 10: the game's character creator: its preview on a player's screen (Creator), and its choices in a look.
 // 9: how the others look: their appearance, name tag and what they hold (PlayerLook).
 // 8: the world: places a player sees marked and uses (ObjectAdd, ObjectRemove, Interact), and its clock (Clock).
 // 7: the server says whether the character lives (Life).
@@ -19,8 +20,8 @@ constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
 // 5: the keys a server's scripts want to hear about (Keys, Key).
 // 4: the way in is the gamemode's (Policy, EnterWorld, Spawned), moves carry the entry they belong to, no chat.
 // 3: Welcome names the map. 2: every movement state carries the time its sender measured it.
-constexpr uint16_t kProtocolVersion = 9;
-constexpr const char* kClientVersion = "0.9.0";  // of this client (the DLL and the bot)
+constexpr uint16_t kProtocolVersion = 10;
+constexpr const char* kClientVersion = "0.10.0";  // of this client (the DLL and the bot)
 constexpr size_t kMaxVersion = 32;
 constexpr size_t kMaxMapName = 32;
 // The maps a server can choose, and their number in the game's own list (E_Map).
@@ -108,16 +109,54 @@ inline bool IsGameName(std::string_view name) {
     return true;
 }
 
+// A face and body as the game's own character creator describes them: each value is a number the creator takes, up to
+// `most`. Which numbers a body really has is the game's own matter (a server's gamemode offers only those); a client puts
+// them into the game's own structure. Intensities are tenths (0 to 10); scarsFlipped is 0 or 1; voice counts from 0.
+struct CreatorField {
+    const char* name;
+    uint8_t most;
+};
+constexpr CreatorField kCreatorFields[] = {
+    {"age", 100},       {"skinColor", 63},       {"skinType", 63},   {"face", 63},          {"eyes", 63},
+    {"nose", 63},       {"mouth", 63},           {"ears", 63},       {"iris", 63},          {"secondIris", 63},
+    {"eyebrows", 63},   {"eyebrowsColor", 63},   {"hair", 63},       {"hairColor", 63},     {"beard", 63},
+    {"beardColor", 63}, {"scars", 63},           {"scarsIntensity", 10},                    {"scarsFlipped", 1},
+    {"moles", 63},      {"molesIntensity", 10},  {"freckles", 63},   {"frecklesIntensity", 10},
+    {"eyeMakeup", 63},  {"eyeMakeupColor", 63},  {"eyeMakeupIntensity", 10},                {"lipsMakeup", 63},
+    {"lipsMakeupColor", 63},                     {"lipsMakeupIntensity", 10},               {"voice", 15},
+};
+constexpr size_t kCreatorFieldCount = sizeof(kCreatorFields) / sizeof(kCreatorFields[0]);
+constexpr uint8_t kMinCreatorAge = 18;  // the creator's youngest
+struct CreatorLook {
+    bool female = false;
+    std::array<uint8_t, kCreatorFieldCount> values = {kMinCreatorAge};
+    bool operator==(const CreatorLook& o) const { return female == o.female && values == o.values; }
+    bool operator!=(const CreatorLook& o) const { return !(*this == o); }
+};
+inline bool IsCreatorLook(const CreatorLook& look) {
+    for (size_t i = 0; i < kCreatorFieldCount; i++)
+        if (look.values[i] > kCreatorFields[i].most) return false;
+    return look.values[0] >= kMinCreatorAge;
+}
+// Where the preview's camera looks.
+constexpr const char* kCreatorCameras[] = {"body", "head", "hair", "eyes", "nose", "mouth", "ears"};
+constexpr uint8_t kCreatorCameraCount = sizeof(kCreatorCameras) / sizeof(kCreatorCameras[0]);
+
 struct PlayerLook {
     bool dressed = false;  // false: an appearance was not said; the client shows its usual one
     bool female = false;
     std::array<uint8_t, kLookPartCount> parts = {kNoPart, kNoPart, kNoPart, kNoPart, kNoPart, kNoPart, kNoPart};
+    bool created = false;  // the head is the creator's (`creator`), in place of the parts' head and hair
+    CreatorLook creator;
     std::string held;  // what is in the hand: a row of the game's table of items; empty = nothing
     std::string tag;   // the words over the head; empty = none
     uint32_t tagColor = kDefaultTagColor;
     float tagRange = kDefaultTagRange;  // seen from no further than this
 
-    bool SameBody(const PlayerLook& o) const { return dressed == o.dressed && female == o.female && parts == o.parts; }
+    bool SameBody(const PlayerLook& o) const {
+        return dressed == o.dressed && female == o.female && parts == o.parts && created == o.created &&
+               (!created || creator == o.creator);
+    }
     bool operator==(const PlayerLook& o) const {
         return SameBody(o) && held == o.held && tag == o.tag && tagColor == o.tagColor && tagRange == o.tagRange;
     }
@@ -177,6 +216,8 @@ enum class Msg : uint8_t {
                    // player's game keeps its own
     PlayerLook,    // u16 id, look (Writer::Look): how that player looks now; sent when they are first seen, and again
                    // when it changes while they are seen
+    Creator,       // u8 on; when on: u8 camera (a number in kCreatorCameras), creator look (Writer::Creator): the
+                   // game's character creator's preview on this player's screen, with these choices
 };
 
 enum class RejectReason : uint8_t { BadVersion = 1, ServerFull, BadName, NameTaken, Kicked, Protocol, Refused };
@@ -196,6 +237,7 @@ struct MoveState {
 inline bool IsLook(const PlayerLook& look) {
     for (const uint8_t part : look.parts)
         if (part > kMaxPart && part != kNoPart) return false;
+    if (look.created && !IsCreatorLook(look.creator)) return false;
     if (!look.held.empty() && !IsGameName(look.held)) return false;
     if (look.tag.size() > kMaxNameTag) return false;
     for (const unsigned char c : look.tag)
@@ -231,10 +273,17 @@ public:
     void Bytes(const void* p, size_t n) { const auto* b = static_cast<const uint8_t*>(p); buf_.insert(buf_.end(), b, b + n); }
     void Str(std::string_view s) { U32(static_cast<uint32_t>(s.size())); Bytes(s.data(), s.size()); }
     void State(const MoveState& s) { F32(s.x); F32(s.y); F32(s.z); F32(s.vx); F32(s.vy); F32(s.vz); F32(s.yaw); U8(s.flags); }
-    // u8 flags (1 dressed, 2 female), kLookPartCount * u8 part, str held, str tag, u32 tagColor, f32 tagRange
+    // u8 female, kCreatorFieldCount * u8 value
+    void Creator(const CreatorLook& look) {
+        U8(look.female ? 1 : 0);
+        for (const uint8_t value : look.values) U8(value);
+    }
+    // u8 flags (1 dressed, 2 female, 4 created), kLookPartCount * u8 part, a creator look when created, str held,
+    // str tag, u32 tagColor, f32 tagRange
     void Look(const PlayerLook& look) {
-        U8(static_cast<uint8_t>((look.dressed ? 1 : 0) | (look.female ? 2 : 0)));
+        U8(static_cast<uint8_t>((look.dressed ? 1 : 0) | (look.female ? 2 : 0) | (look.created ? 4 : 0)));
         for (const uint8_t part : look.parts) U8(part);
+        if (look.created) Creator(look.creator);
         Str(look.held);
         Str(look.tag);
         U32(look.tagColor);
@@ -274,18 +323,29 @@ public:
         s.x = F32(); s.y = F32(); s.z = F32(); s.vx = F32(); s.vy = F32(); s.vz = F32(); s.yaw = F32(); s.flags = U8();
         return s;
     }
+    // A creator look that is none (IsCreatorLook) spoils the read.
+    CreatorLook Creator() {
+        CreatorLook look;
+        const uint8_t female = U8();
+        look.female = female != 0;
+        for (uint8_t& value : look.values) value = U8();
+        if (female > 1 || !IsCreatorLook(look)) ok_ = false;
+        return look;
+    }
     // A look that is none (IsLook) spoils the read.
     PlayerLook Look() {
         PlayerLook look;
         const uint8_t flags = U8();
         look.dressed = (flags & 1) != 0;
         look.female = (flags & 2) != 0;
+        look.created = (flags & 4) != 0;
         for (uint8_t& part : look.parts) part = U8();
+        if (look.created) look.creator = Creator();
         look.held = Str(kMaxGameName);
         look.tag = Str(kMaxNameTag);
         look.tagColor = U32();
         look.tagRange = F32();
-        if (flags > 3 || !IsLook(look)) ok_ = false;
+        if (flags > 7 || !IsLook(look)) ok_ = false;
         return look;
     }
 

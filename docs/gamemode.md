@@ -31,11 +31,19 @@ serwer przyjął.
 
 ## Wygląd i nick
 
-W oknie wyglądu wybiera się ciało (mężczyzna albo kobieta), twarz, włosy, górę, nogawice, obuwie, nakrycie głowy
-i kaptur (kobiecych części jest mniej); „Losuj” wybiera wszystko naraz, „Gotowe” albo `Esc` zapisuje. W świecie to
-samo okno otwiera `/wyglad`, a inni widzą każdą zmianę od razu. Opcje są w
-[`looks.lua`](../server/resources/rp_characters/looks.lua) i tylko je da się wybrać. **Tak postać widzą inni**;
-własna postać w grze się nie zmienia.
+Nową postać tworzy się w kreatorze jak w singlu: po prawej okno w stylu `kit`, po lewej postać rysowana przez
+kreator samej gry, która zmienia się od razu (przeciągnięcie myszą obraca ją). Zakładki: **Ogólne** (płeć, wiek,
+karnacja, cera, głos), **Kształt** (twarz, oczy, nos, usta, uszy), **Włosy** (fryzura, brwi, zarost i ich kolory),
+**Oczy** (tęczówki, makijaż), **Skóra** (blizny, pieprzyki, piegi, usta) i **Ubranie**. Kamera pokazuje twarz albo
+całą postać, zależnie od zakładki. „Losuj” wybiera naraz, „Gotowe” albo `Esc` zapisuje.
+
+Jak w singlu, **twarz i ciało wybiera się raz**. W świecie `/wyglad` działa jak balwierz: tylko włosy, brwi, zarost
+i ubranie, a inni widzą zmianę po „Gotowe”. Kto wyjdzie z kreatora, zanim skończy (albo ma postać sprzed tego
+kreatora), przejdzie przez niego przy wyborze postaci, zanim wejdzie do świata. Wybory są w
+[`looks.lua`](../server/resources/rp_characters/looks.lua) i tylko je da się wybrać; zakresy twarzy zmierzono w grze.
+Ubranie to moduły mieszkańców: widzą je inni, a podgląd kreatora pokazuje strój startowy gry. Inni widzą twarz,
+fryzurę i zarost z kreatora na ciele mieszkańca ([czego nie widzą](lua.md#kreator-postaci)). **Własna postać w grze
+się nie zmienia.**
 
 Nad głową stoi imię i nazwisko postaci, widoczne z `nametagRange` (15 m; 0 wyłącza). Członek [frakcji](#frakcje)
 ma je w jej kolorze: Straż niebieski, Gildia Kupiecka złoty, Bractwo Drwali zielony.
@@ -204,7 +212,7 @@ myszy.
 | `/b tekst` | `sayRange` | `(( Jan Kowalski: … ))` (poza postacią) |
 | `/o tekst` | wszyscy | `(( OOC Jan Kowalski: … ))` |
 | `/gracze` | tylko pytający | postacie w świecie i ich numery |
-| `/wyglad` | tylko pytający | okno [wyglądu](#wygląd-i-nick) |
+| `/wyglad` | tylko pytający | [balwierz](#wygląd-i-nick) |
 | `/pomoc` | tylko pytający | lista komend |
 
 Komendy frakcji, handlu, prac i administracji opisują ich rozdziały; `/pomoc` pokazuje też je. Czat jest tylko
