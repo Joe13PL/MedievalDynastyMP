@@ -13,7 +13,7 @@ local lying = 0      -- how many
 local nextPile       -- the number of the next one; nil until the database has said which are taken
 
 dbMigrate({
-    "CREATE TABLE rp_inventory_kits(character INTEGER PRIMARY KEY, given INTEGER NOT NULL)",
+    "CREATE TABLE rp_inventory_kits(`character` INTEGER PRIMARY KEY, given INTEGER NOT NULL)",
     [[CREATE TABLE rp_ground(
         id INTEGER PRIMARY KEY,
         map TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL, z REAL NOT NULL, dimension INTEGER NOT NULL,
@@ -22,14 +22,14 @@ dbMigrate({
     -- all containers and in the bank (rp_economy) add up to this.
     [[CREATE TABLE rp_ledger(
         id INTEGER PRIMARY KEY, at INTEGER NOT NULL, kind TEXT NOT NULL, amount INTEGER NOT NULL,
-        character INTEGER NOT NULL, note TEXT NOT NULL)]],
+        `character` INTEGER NOT NULL, note TEXT NOT NULL)]],
 })
 
 -- ---- for the rest of the gamemode ----
 -- The statement for the books, for the transaction that makes (amount > 0) or destroys (amount < 0) coins.
 -- character: whose, or 0.
 function ledgerStatement(kind, amount, character, note)
-    return { "INSERT INTO rp_ledger(at, kind, amount, character, note) VALUES(?, ?, ?, ?, ?)",
+    return { "INSERT INTO rp_ledger(at, kind, amount, `character`, note) VALUES(?, ?, ?, ?, ?)",
         { os.time(), kind, amount, character or 0, note or "" } }
 end
 
@@ -435,7 +435,7 @@ local function starterKit(player, bag)
         end
     end
     if #operations == 0 then return end
-    local statements = { { "INSERT INTO rp_inventory_kits(character, given) VALUES(?, ?)", { bag.id, os.time() } } }
+    local statements = { { "INSERT INTO rp_inventory_kits(`character`, given) VALUES(?, ?)", { bag.id, os.time() } } }
     local coins = 0
     for _, operation in ipairs(operations) do
         if operation[3] == "coin" then coins = coins + operation[4] end

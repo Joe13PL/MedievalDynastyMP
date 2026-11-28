@@ -134,11 +134,14 @@ bool Server::Start(const ServerConfig& config, std::string* error) {
     config_.passwordMin = std::clamp(config_.passwordMin, 4, 64);
     accounts_.reset();
     attempts_ = std::make_unique<Attempts>();
-    if (!config_.accounts.empty()) {
+    if (config_.accountsServer || !config_.accounts.empty()) {
         auto accounts = std::make_unique<core::Accounts>();
-        if (!accounts->Open(config_.accounts, &why)) {
+        if (!(config_.accountsServer ? accounts->Open(*config_.accountsServer, &why) : accounts->Open(config_.accounts, &why))) {
             // without its accounts the server must not run: bans would be forgotten
-            if (error) *error = "cannot open the accounts database " + config_.accounts + ": " + why;
+            const std::string where = config_.accountsServer ? "'" + config_.accountsServer->database + "' on " +
+                                                                   config_.accountsServer->host
+                                                             : config_.accounts;
+            if (error) *error = "cannot open the accounts database " + where + ": " + why;
             return false;
         }
         accounts_ = std::move(accounts);

@@ -4,7 +4,7 @@ local members = {}  -- player -> { id, name, faction = key or nil, rank, loaded 
 local invites = {}  -- who is asked -> { faction, from = the leader's name, seconds }
 
 dbMigrate({
-    "CREATE TABLE rp_factions(character INTEGER PRIMARY KEY, faction TEXT NOT NULL, rank INTEGER NOT NULL)",
+    "CREATE TABLE rp_factions(`character` INTEGER PRIMARY KEY, faction TEXT NOT NULL, `rank` INTEGER NOT NULL)",
 })
 
 local function tell(player, text, kind)
@@ -45,11 +45,11 @@ local function put(player, member, key, rank)
         if not done then print("cannot save the faction of " .. member.name .. ": " .. tostring(problem)) end
     end
     if key then
-        dbQuery("INSERT INTO rp_factions(character, faction, rank) VALUES(?, ?, ?) " ..
-            "ON CONFLICT(character) DO UPDATE SET faction = excluded.faction, rank = excluded.rank",
+        dbQuery("INSERT INTO rp_factions(`character`, faction, `rank`) VALUES(?, ?, ?) " ..
+            "ON CONFLICT(`character`) DO UPDATE SET faction = excluded.faction, `rank` = excluded.`rank`",
             { member.id, key, rank }, ok)
     else
-        dbQuery("DELETE FROM rp_factions WHERE character = ?", { member.id }, ok)
+        dbQuery("DELETE FROM rp_factions WHERE `character` = ?", { member.id }, ok)
     end
 end
 
@@ -94,7 +94,7 @@ local function start(player)
     if not id or (members[player] and members[player].id == id) then return end
     local member = { id = id, name = exports.rp_characters:getCharacterName(player) }
     members[player] = member
-    dbQuery("SELECT faction, rank FROM rp_factions WHERE character = ?", { id }, function(ok, rows)
+    dbQuery("SELECT faction, `rank` FROM rp_factions WHERE `character` = ?", { id }, function(ok, rows)
         if not ok then return print("cannot read a faction: " .. rows) end
         if members[player] ~= member then return end
         member.loaded = true

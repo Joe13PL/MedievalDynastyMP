@@ -66,12 +66,36 @@ if(WIN32)
   target_link_libraries(mdmp_secure PRIVATE bcrypt)  # the system's random numbers
 endif()
 
+# MariaDB Connector/C (LGPL 2.1), for a database on a MariaDB or MySQL server (docs/database.md). It is not kept here:
+# it is taken from an installation of MariaDB or of the connector. Without one the server has SQLite only.
+set(MDMP_MARIADB_DIR "C:/Program Files/MariaDB 13.0" CACHE PATH "Where MariaDB or MariaDB Connector/C is installed")
+find_path(MDMP_MARIADB_INCLUDE mysql.h PATHS "${MDMP_MARIADB_DIR}/include/mysql" "${MDMP_MARIADB_DIR}/include" NO_DEFAULT_PATH)
+find_library(MDMP_MARIADB_LIBRARY libmariadb PATHS "${MDMP_MARIADB_DIR}/lib" NO_DEFAULT_PATH)
+find_file(MDMP_MARIADB_DLL libmariadb.dll PATHS "${MDMP_MARIADB_DIR}/lib" "${MDMP_MARIADB_DIR}/bin" NO_DEFAULT_PATH)
+if(MDMP_MARIADB_INCLUDE AND MDMP_MARIADB_LIBRARY AND MDMP_MARIADB_DLL)
+  set(MDMP_MARIADB_FOUND TRUE)
+  message(STATUS "MariaDB Connector/C: ${MDMP_MARIADB_DLL}")
+else()
+  message(STATUS "MariaDB Connector/C not found in ${MDMP_MARIADB_DIR}: the server is built with SQLite only")
+endif()
+
 # ---- server ----
 add_library(mdmp_server_core STATIC server/server.cpp server/scripting/lua_host.cpp server/scripting/sandbox.cpp
             server/scripting/resources.cpp server/scripting/values.cpp server/scripting/api.cpp server/scripting/data_api.cpp
-            server/scripting/items_api.cpp server/db/database.cpp server/core/accounts.cpp server/core/passwords.cpp
-            server/core/items.cpp)
+            server/scripting/items_api.cpp server/db/database.cpp server/db/dialect.cpp server/core/accounts.cpp
+            server/core/passwords.cpp server/core/items.cpp)
 target_link_libraries(mdmp_server_core PUBLIC mdmp_secure mdmp_lua PRIVATE mdmp_sqlite mdmp_argon2)
+if(MDMP_MARIADB_FOUND)
+  target_sources(mdmp_server_core PRIVATE server/db/mariadb.cpp)
+  target_compile_definitions(mdmp_server_core PUBLIC MDMP_WITH_MARIADB)
+  target_include_directories(mdmp_server_core SYSTEM PRIVATE "${MDMP_MARIADB_INCLUDE}")
+  target_link_libraries(mdmp_server_core PRIVATE "${MDMP_MARIADB_LIBRARY}")
+  # beside the programs of the build, for the server and the tests
+  file(COPY "${MDMP_MARIADB_DLL}" DESTINATION "${CMAKE_BINARY_DIR}")
+  file(GLOB MDMP_MARIADB_PLUGINS "${MDMP_MARIADB_DIR}/lib/plugin/auth_*.dll"
+       "${MDMP_MARIADB_DIR}/lib/plugin/caching_sha2_password.dll" "${MDMP_MARIADB_DIR}/lib/plugin/sha256_password.dll"
+       "${MDMP_MARIADB_DIR}/lib/plugin/client_ed25519.dll" "${MDMP_MARIADB_DIR}/lib/plugin/parsec.dll")
+endif()
 add_executable(mdmp_server server/main.cpp)
 target_link_libraries(mdmp_server PRIVATE mdmp_server_core)
 
@@ -147,6 +171,9 @@ add_test(NAME secure COMMAND test_secure)
 add_executable(test_accounts tests/test_accounts.cpp)
 target_link_libraries(test_accounts PRIVATE mdmp_server_core mdmp_client_core)
 add_test(NAME accounts COMMAND test_accounts)
+add_executable(test_database tests/test_database.cpp)
+target_link_libraries(test_database PRIVATE mdmp_server_core)
+add_test(NAME database COMMAND test_database)
 add_executable(test_movement tests/test_movement.cpp)
 target_link_libraries(test_movement PRIVATE mdmp_server_core mdmp_client_core)
 add_test(NAME movement COMMAND test_movement)
@@ -199,6 +226,11 @@ install(DIRECTORY server/resources DESTINATION server)
 install(FILES third_party/enet/LICENSE DESTINATION server RENAME enet-LICENSE.txt)
 install(FILES third_party/mbedtls/LICENSE DESTINATION server RENAME mbedtls-LICENSE.txt)
 install(FILES third_party/argon2/LICENSE DESTINATION server RENAME argon2-LICENSE.txt)
+if(MDMP_MARIADB_FOUND)
+  install(FILES "${MDMP_MARIADB_DLL}" DESTINATION server)
+  install(FILES ${MDMP_MARIADB_PLUGINS} DESTINATION server/mariadb-plugins)
+  install(FILES third_party/mariadb-connector-NOTICE.txt DESTINATION server)
+endif()
 if(WIN32)
   install(TARGETS mdmp_launcher RUNTIME DESTINATION client)
   install(TARGETS mdmp_client RUNTIME DESTINATION client)

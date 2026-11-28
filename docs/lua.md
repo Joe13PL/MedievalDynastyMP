@@ -341,11 +341,12 @@ end)
 
 ## Baza danych
 
-Jedna baza SQLite dla skryptów (`data/game.db`, `database` w `server.cfg`), wspólna dla wszystkich zasobów, żeby jedna
-transakcja mogła objąć np. bank i gotówkę. Zapytania idą na osobnym wątku **po kolei**; serwer na nie nie czeka.
+Jedna baza dla skryptów (SQLite w `data/game.db`, `database` w `server.cfg`, albo [MariaDB](database.md)), wspólna dla
+wszystkich zasobów, żeby jedna transakcja mogła objąć np. bank i gotówkę. Żeby skrypt działał w obu, trzymaj się
+[wspólnego SQL](database.md#wspólny-sql). Zapytania idą na osobnym wątku **po kolei**; serwer na nie nie czeka.
 
 ```lua
-dbMigrate({ "CREATE TABLE bank(owner TEXT PRIMARY KEY, money INTEGER NOT NULL CHECK(money >= 0))" })
+dbMigrate({ "CREATE TABLE bank(owner VARCHAR(64) PRIMARY KEY, money INTEGER NOT NULL CHECK(money >= 0))" })
 
 dbQuery("SELECT money FROM bank WHERE owner = ?", { account }, function(ok, rows, info)
     if ok and rows[1] then setUIData(player, "ui/bank.rml", { money = rows[1].money }) end
@@ -373,7 +374,7 @@ end)
 - Zapytanie bez funkcji zwrotnej, które się nie powiodło, trafia do logu jako błąd skryptu.
 - Zatrzymany zasób nie dostaje już odpowiedzi, ale zlecone zapisy (także z `onResourceStop`) są wykonywane.
 - **Piaskownica SQL:** nie działają `ATTACH`, `VACUUM INTO`, `PRAGMA`, `BEGIN`/`COMMIT`, tabele `mdmp_*` ani tabele
-  wirtualne. Zapytanie dłuższe niż 5 s jest przerywane; wynik może mieć do 100 000 wierszy i 16 MB.
+  wirtualne (na MariaDB [tak](database.md#piaskownica-sql-na-serwerze)). Zapytanie dłuższe niż 5 s jest przerywane; wynik może mieć do 100 000 wierszy i 16 MB.
 - Zasoby widzą nawzajem swoje tabele. Kont w tej bazie nie ma.
 
 ## Przedmioty i pojemniki

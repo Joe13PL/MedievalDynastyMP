@@ -8,10 +8,12 @@ namespace {
 
 using db::Value;
 
+// Written so that SQLite and MariaDB take it alike (docs/database.md): texts that keys are made of are VARCHAR, and
+// foreign keys stand on their own (MariaDB passes over those written at a column).
 const char* const kTables = R"SQL(
 CREATE TABLE mdmp_containers(
     id INTEGER PRIMARY KEY,
-    key TEXT NOT NULL UNIQUE,
+    `key` VARCHAR(128) NOT NULL UNIQUE,
     slots INTEGER NOT NULL,
     capacity INTEGER NOT NULL);
 -- the last id given to a stack. Not SQLite's AUTOINCREMENT: its table is one a script's SQL can write to
@@ -19,9 +21,10 @@ CREATE TABLE mdmp_last_item(id INTEGER NOT NULL);
 INSERT INTO mdmp_last_item VALUES(0);
 CREATE TABLE mdmp_items(
     id INTEGER PRIMARY KEY,
-    container INTEGER NOT NULL REFERENCES mdmp_containers(id),
-    item TEXT NOT NULL,
-    amount INTEGER NOT NULL CHECK(amount > 0));
+    container INTEGER NOT NULL,
+    item VARCHAR(64) NOT NULL,
+    amount INTEGER NOT NULL CHECK(amount > 0),
+    FOREIGN KEY(container) REFERENCES mdmp_containers(id));
 CREATE INDEX mdmp_items_container ON mdmp_items(container);
 )SQL";
 
@@ -137,7 +140,7 @@ private:
     const Touched& Touch(const std::string& key) {
         const auto known = touched_.find(key);
         if (known != touched_.end()) return known->second;
-        const auto found = Ask("SELECT id, slots, capacity FROM mdmp_containers WHERE key = ?", {Str(key)});
+        const auto found = Ask("SELECT id, slots, capacity FROM mdmp_containers WHERE `key` = ?", {Str(key)});
         if (found.rows.empty()) throw Refused{"no-container"};
         Touched touched{found.rows[0][0].integer, found.rows[0][1].integer, found.rows[0][2].integer, {}};
         touched.before = Count(touched.id);
@@ -154,7 +157,9 @@ private:
     }
     // a new stack, with an id no stack has had
     void Insert(int64_t container, const std::string& item, int64_t amount) {
-        const db::Result id = Ask("UPDATE mdmp_last_item SET id = id + 1 RETURNING id", {});
+        // inside the transaction nobody else counts between the two
+        Run("UPDATE mdmp_last_item SET id = id + 1", {});
+        const db::Result id = Ask("SELECT id FROM mdmp_last_item", {});
         if (id.rows.size() != 1) throw Refused{"failed: no count of the ids"};
         Run("INSERT INTO mdmp_items(id, container, item, amount) VALUES(?, ?, ?, ?)",
             {id.rows[0][0], Int(container), Str(item), Int(amount)});
@@ -245,8 +250,8 @@ ItemResult CreateContainer(db::Database& database, const std::string& key, int s
         return result;
     }
     const db::Result done = database.Platform(
-        {"INSERT INTO mdmp_containers(key, slots, capacity) VALUES(?, ?, ?) "
-         "ON CONFLICT(key) DO UPDATE SET slots = excluded.slots, capacity = excluded.capacity",
+        {"INSERT INTO mdmp_containers(`key`, slots, capacity) VALUES(?, ?, ?) "
+         "ON CONFLICT(`key`) DO UPDATE SET slots = excluded.slots, capacity = excluded.capacity",
          {Str(key), Int(slots), Int(capacity)}});
     result.ok = done.ok;
     if (!done.ok) result.error = "failed: " + done.error;
@@ -255,7 +260,7 @@ ItemResult CreateContainer(db::Database& database, const std::string& key, int s
 
 ItemResult ReadContainer(db::Database& database, const ItemTypes& types, const std::string& key, Container* out) {
     ItemResult result;
-    const db::Result container = database.Platform({"SELECT id, slots, capacity FROM mdmp_containers WHERE key = ?", {Str(key)}});
+    const db::Result container = database.Platform({"SELECT id, slots, capacity FROM mdmp_containers WHERE `key` = ?", {Str(key)}});
     if (!container.ok || container.rows.empty()) {
         result.error = container.ok ? "no-container" : "failed: " + container.error;
         return result;

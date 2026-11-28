@@ -18,7 +18,7 @@ Wbudowany co-op gry **nie jest używany**.
 | Wejście na serwer (protokół 9) | decyduje gamemode: weto, zasady klienta, pliki, okna, wejście do świata; bez gamemode'u nikt nie wchodzi; czatu w rdzeniu nie ma. Całą drogę przechodzi bot w testach; w grze sprawdzone wejście, teleport i przełączanie HUD ([M4](docs/roadmap.md#m4-przebieg-wejścia-protokół-4-2026-11-26)) |
 | Szyfrowanie połączeń, rozpoznawanie serwera po kluczu, limity | działa w testach, także przy 20% strat i z wrogimi datagramami; sprawdzone też w prawdziwej grze na jednym komputerze; **przez internet niesprawdzone** |
 | Lua na serwerze | piaskownica z limitami, zasoby z zależnościami, gamemode, eksporty, ustawienia, własne zdarzenia i weta, `async`, JSON, pliki; sprawdzone w testach ([opis](docs/lua.md)). Funkcji dotyczących świata gry jeszcze nie ma |
-| Konta, bany, uprawnienia, baza SQLite dla skryptów | działają w testach, także po zabiciu procesu w trakcie zapisu; logowanie w grze działa w gamemode'ie `rp`. MySQL: etap M14 |
+| Konta, bany, uprawnienia, baza dla skryptów | SQLite albo [MariaDB](docs/database.md) (MySQL niesprawdzony); działają w testach na obu, także po zabiciu procesu w trakcie zapisu ([M14](docs/roadmap.md#m14-mariadb-2026-11-28)); logowanie w grze działa w gamemode'ie `rp` |
 | Pobieranie plików UI przez ENet, cache z sumami SHA-256 | działa w testach |
 | Sterowanie UI z serwera i zdarzenia od gracza | protokół działa w testach |
 | Launcher (konsolowy) | start przez Steam i ładowanie DLL sprawdzone z prawdziwą grą |
@@ -56,7 +56,8 @@ Potrzebne: Visual Studio 2022 Build Tools (C++ x64) z CMake i Ninja.
 tools\build.bat
 ```
 
-Skrypt kompiluje, uruchamia testy i składa paczki:
+Skrypt kompiluje, uruchamia testy (na SQLite) i składa paczki. Gdy znajdzie MariaDB Connector/C (np. w instalacji
+MariaDB), serwer umie też [MariaDB](docs/database.md):
 
 - `dist\server\`: `mdmp_server.exe`, `server.cfg`, `resources\`; przy pierwszym starcie powstaje `identity\` (klucz serwera:
   zachowaj przy aktualizacji i nikomu nie udostępniaj `server.key`)
@@ -158,6 +159,7 @@ DLL można wyładować bez zamykania gry zdarzeniem `Local\MDMP_Unload_<pid>`, t
 - [Okna serwera (RmlUi) i podgląd](docs/ui.md)
 - [Protokół](docs/protocol.md)
 - [Bezpieczeństwo](docs/security.md)
+- [Bazy danych: SQLite i MariaDB](docs/database.md)
 
 ## Biblioteki
 

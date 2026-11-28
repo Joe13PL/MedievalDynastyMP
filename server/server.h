@@ -8,6 +8,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -41,6 +42,7 @@ struct ServerConfig {
     core::MoveMode movement = core::MoveMode::Enforce;
     // ---- accounts, bans and permissions (server/core/accounts.h). Their database is not one scripts can reach. ----
     std::string accounts;              // the database file, ":memory:", or empty = no accounts
+    std::optional<db::ServerSettings> accountsServer;  // on a MariaDB or MySQL server in place of that file
     int passwordMin = 8;               // characters a new password has at least
 };
 

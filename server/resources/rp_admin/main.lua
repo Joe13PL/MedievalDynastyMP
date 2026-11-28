@@ -8,8 +8,8 @@ dbMigrate({
     [[
     CREATE TABLE rp_admin_log(id INTEGER PRIMARY KEY, at INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL,
         target TEXT NOT NULL, detail TEXT NOT NULL);
-    CREATE TABLE rp_admin_mutes(account TEXT PRIMARY KEY, until_ INTEGER NOT NULL);
-    CREATE TABLE rp_admin_setup(id INTEGER PRIMARY KEY CHECK(id = 1));
+    CREATE TABLE rp_admin_mutes(account VARCHAR(64) PRIMARY KEY, until_ INTEGER NOT NULL);
+    CREATE TABLE rp_admin_setup(id BIGINT NOT NULL PRIMARY KEY CHECK(id = 1));
     ]],
 })
 

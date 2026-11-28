@@ -837,6 +837,35 @@ te cztery nie mają w grze ustawień chwytu, więc mogą leżeć w dłoni krzywo
 ubrań (mogą się przenikać). Nick przy szybkim ruchu kamery zostaje trochę w tyle. Własna postać gracza się nie
 zmienia, a kolorów skóry, włosów i tkanin nie ma w wyborze.
 
+### M14: MariaDB (2026-11-28)
+
+- **[MariaDB](database.md)** obok SQLite: `database_server` w `server.cfg`, obie bazy (gry i kont) na serwerze,
+  Connector/C 3.4.10 z instalacji MariaDB (nic nie pobierano).
+- Ten sam SQL w obu bazach: [tłumacz](../server/db/dialect.cpp) i piaskownica skryptów, która wysyła do MariaDB tylko
+  sprawdzone tokeny. Start odmawia, gdy skrypty mogłyby dosięgnąć kont, porównywanie tekstu nie jest binarne albo
+  brak TLS.
+- SQL platformy i `rp` przepisany na część wspólną (`VARCHAR` w kluczach, nazwy zajęte w apostrofach, klucze obce
+  osobno). Istniejące bazy SQLite się nie zmieniają.
+
+**Sprawdzone** (MariaDB 13.0.2 na tym samym komputerze, użytkownicy testowi z dostępem tylko do swoich baz):
+
+- „te same testy bazy i ekonomii na obu”: [`tools\test_mariadb.bat`](../tools/test_mariadb.bat) dwa razy z rzędu
+  bez błędów, za każdym razem 19 745 sprawdzeń: `test_database` 264, `test_accounts` 193 (z zabijaniem procesu w
+  trakcie zapisu), `test_items` 18 272 (z losowymi żądaniami i zabijanym serwerem), `test_rp` 471, `test_economy` 545
+  (z losowymi żądaniami i zgodnością sald);
+- na SQLite wszystkie 16 zestawów, razem 142 433 sprawdzenia;
+- po celowym zepsuciu po kolei pięciu zabezpieczeń (kontrola dostępu do kont, ochrona tabel `mdmp_*`, usuwanie
+  komentarzy, liczenie pasujących wierszy, `INSERT OR IGNORE` tylko dla duplikatu) `test_database` nie przechodził;
+- paczka `dist\server` z `database_server`: bot założył konto i postać, po restarcie zalogował się i zobaczył ją; przy
+  złych ustawieniach serwer nie wystartował i nie utworzył plików SQLite; w logach nie było haseł.
+
+**Znalezione na prawdziwym serwerze i poprawione:** tłumacz odrzucał własne pytanie serwera z `@@`; przerwane zbyt
+długie zapytanie wracało z pustym błędem; `MIN(a, b)` to w MariaDB `LEAST`. W testach: klucze `TEXT`, brak listy kolumn
+przy `INSERT OR IGNORE` i testy korzystające z samego SQLite.
+
+**Niesprawdzone:** MySQL od Oracle, serwer bazy na innym komputerze, certyfikat od własnego urzędu (`ca`), obciążenie.
+Nie ma przenoszenia danych z SQLite. Do paczki dla innych brakuje tekstu licencji LGPL biblioteki.
+
 ## Etap 1. Tryb multiplayer w grze (po 0.1 i 0.2)
 
 Wyłączamy:

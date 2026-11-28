@@ -16,11 +16,11 @@ ACTIONS = {}       -- "bank" | "shop" -> function(player, p, action, values)
 
 dbMigrate({
     [[
-    CREATE TABLE rp_bank(owner TEXT PRIMARY KEY, balance INTEGER NOT NULL CHECK(balance >= 0));
-    CREATE TABLE rp_bank_log(id INTEGER PRIMARY KEY, at INTEGER NOT NULL, owner TEXT NOT NULL,
-        change INTEGER NOT NULL, what TEXT NOT NULL);
+    CREATE TABLE rp_bank(owner VARCHAR(64) PRIMARY KEY, balance INTEGER NOT NULL CHECK(balance >= 0));
+    CREATE TABLE rp_bank_log(id INTEGER PRIMARY KEY, at INTEGER NOT NULL, owner VARCHAR(64) NOT NULL,
+        `change` INTEGER NOT NULL, what TEXT NOT NULL);
     CREATE INDEX rp_bank_log_owner ON rp_bank_log(owner, id);
-    CREATE TABLE rp_economy_opened(id INTEGER PRIMARY KEY CHECK(id = 1));
+    CREATE TABLE rp_economy_opened(id BIGINT NOT NULL PRIMARY KEY CHECK(id = 1));
     ]],
     [[CREATE TABLE rp_trades(id INTEGER PRIMARY KEY, at INTEGER NOT NULL, first INTEGER NOT NULL,
         second INTEGER NOT NULL, given TEXT NOT NULL, taken TEXT NOT NULL)]],

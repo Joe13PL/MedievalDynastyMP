@@ -15,7 +15,7 @@ Row Stored(const std::string& name) {
     mdmp::db::Database database;
     std::string error;
     Row row;
-    if (!database.Open((g_root / "data" / "game.db").string(), {}, &error)) return row;
+    if (!mdmp::testdb::OpenGame(database, (g_root / "data" / "game.db").string(), &error)) return row;
     const auto result = database.Run({"SELECT name, x, y, z, yaw FROM rp_characters WHERE name = ?", {mdmp::db::Value::Of(name)}});
     if (!result.ok || result.rows.empty()) return row;
     const auto& values = result.rows[0];
@@ -455,10 +455,10 @@ std::map<std::string, int64_t> Carried(const std::string& character) {
     mdmp::db::Database database;
     std::string error;
     std::map<std::string, int64_t> out;
-    if (!database.Open((g_root / "data" / "game.db").string(), {}, &error)) return out;
+    if (!mdmp::testdb::OpenGame(database, (g_root / "data" / "game.db").string(), &error)) return out;
     const auto result = database.Run(
         {"SELECT i.item, SUM(i.amount) FROM mdmp_items i JOIN mdmp_containers c ON c.id = i.container "
-         "JOIN rp_characters r ON c.key = 'rp:character:' || r.id WHERE r.name = ? GROUP BY i.item",
+         "JOIN rp_characters r ON c.`key` = 'rp:character:' || r.id WHERE r.name = ? GROUP BY i.item",
          {mdmp::db::Value::Of(character)}});
     for (const auto& row : result.rows) out[row[0].text] = row[1].integer;
     return out;
@@ -469,9 +469,9 @@ using Things = std::map<std::string, int64_t>;
 std::pair<double, double> SavedHunger(const std::string& character) {
     mdmp::db::Database database;
     std::string error;
-    if (!database.Open((g_root / "data" / "game.db").string(), {}, &error)) return {-1, -1};
+    if (!mdmp::testdb::OpenGame(database, (g_root / "data" / "game.db").string(), &error)) return {-1, -1};
     const auto result = database.Run(
-        {"SELECT n.hunger, n.ate_hunger FROM rp_needs n JOIN rp_characters r ON r.id = n.character WHERE r.name = ?",
+        {"SELECT n.hunger, n.ate_hunger FROM rp_needs n JOIN rp_characters r ON r.id = n.`character` WHERE r.name = ?",
          {mdmp::db::Value::Of(character)}});
     if (!result.ok || result.rows.empty()) return {-1, -1};
     const auto number = [](const mdmp::db::Value& v) {
@@ -654,9 +654,9 @@ void TestInventory() {
     {
         mdmp::db::Database database;
         std::string error;
-        CHECK(database.Open((g_root / "data" / "game.db").string(), {}, &error));
+        CHECK(mdmp::testdb::OpenGame(database, (g_root / "data" / "game.db").string(), &error));
         CHECK(SavedHunger(kOlek) == std::make_pair(50.0, 0.0));
-        CHECK(database.Run({"UPDATE rp_needs SET ate_hunger = 25 WHERE character = (SELECT id FROM rp_characters "
+        CHECK(database.Run({"UPDATE rp_needs SET ate_hunger = 25 WHERE `character` = (SELECT id FROM rp_characters "
                             "WHERE name = ?)", {mdmp::db::Value::Of(kOlek)}}).changes == 1);
     }
     const Things before = Together(Carried(kAla), Carried(kOlek));
@@ -703,7 +703,7 @@ Ground OnGround() {
     mdmp::db::Database database;
     std::string error;
     Ground out;
-    if (!database.Open((g_root / "data" / "game.db").string(), {}, &error)) return out;
+    if (!mdmp::testdb::OpenGame(database, (g_root / "data" / "game.db").string(), &error)) return out;
     const auto rows = database.Run(
         {"SELECT g.amount, (SELECT COALESCE(SUM(i.amount), 0) FROM mdmp_items i JOIN mdmp_containers c ON c.id = i.container "
          "WHERE c.key = 'rp:ground:' || g.id AND i.item = g.item) FROM rp_ground g", {}});
@@ -956,7 +956,7 @@ const mdmp::PlayerLook* Told(const Player& p, uint16_t wire) {
 std::string StoredLook(const std::string& name) {
     mdmp::db::Database database;
     std::string error;
-    if (!database.Open((g_root / "data" / "game.db").string(), {}, &error)) return "(no database)";
+    if (!mdmp::testdb::OpenGame(database, (g_root / "data" / "game.db").string(), &error)) return "(no database)";
     const auto result = database.Run({"SELECT look FROM rp_characters WHERE name = ?", {mdmp::db::Value::Of(name)}});
     return result.ok && !result.rows.empty() ? result.rows[0][0].text : "(no character)";
 }
@@ -1096,7 +1096,7 @@ void TestLooks() {
     {
         mdmp::db::Database database;
         std::string error;
-        CHECK(database.Open((g_root / "data" / "game.db").string(), {}, &error));
+        CHECK(mdmp::testdb::OpenGame(database, (g_root / "data" / "game.db").string(), &error));
         CHECK(database.Run({"UPDATE rp_characters SET look = ? WHERE name = ?",
                             {mdmp::db::Value::Of("{\"body\":\"male\",\"torso\":99,\"head\":\"x\",\"hat\":5}"),
                              mdmp::db::Value::Of("Zeno Głodny")}})
@@ -1128,6 +1128,14 @@ int main() {
     fs::remove_all(g_root);
     fs::create_directories(g_root);
     enet_initialize();
+    if (mdmp::testdb::TestServer().wanted) {
+        std::string why = mdmp::testdb::TestServer().problem;
+        if (!why.empty() || !mdmp::testdb::EmptyBoth(&why)) {
+            std::printf("FAILED: the test database server: %s\n1 checks, 1 failed\n", why.c_str());
+            return 1;
+        }
+        std::printf("on the test database server\n");
+    }
     const std::pair<const char*, void (*)()> tests[] = {{"the shipped config", TestShippedConfig},
                                                         {"the way into the world and the chat", TestTheWay},
                                                         {"after a restart of the server", TestAfterRestart},

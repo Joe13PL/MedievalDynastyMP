@@ -10,21 +10,23 @@ namespace mdmp::core {
 namespace {
 using db::Value;
 
+// Written so that SQLite and MariaDB take it alike (docs/database.md).
 const char* const kTables = R"SQL(
 CREATE TABLE accounts(
     id INTEGER PRIMARY KEY,
-    name TEXT NOT NULL,
-    key TEXT NOT NULL UNIQUE,
+    name VARCHAR(64) NOT NULL,
+    `key` VARCHAR(64) NOT NULL UNIQUE,
     password TEXT NOT NULL,
     created INTEGER NOT NULL,
     last_login INTEGER);
 CREATE TABLE account_groups(
-    account INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-    grp TEXT NOT NULL,
-    PRIMARY KEY(account, grp));
+    account INTEGER NOT NULL,
+    grp VARCHAR(64) NOT NULL,
+    PRIMARY KEY(account, grp),
+    FOREIGN KEY(account) REFERENCES accounts(id) ON DELETE CASCADE);
 CREATE TABLE group_permissions(
-    grp TEXT NOT NULL,
-    permission TEXT NOT NULL,
+    grp VARCHAR(64) NOT NULL,
+    permission VARCHAR(80) NOT NULL,
     PRIMARY KEY(grp, permission));
 CREATE TABLE bans(
     id INTEGER PRIMARY KEY,
@@ -33,7 +35,7 @@ CREATE TABLE bans(
     reason TEXT NOT NULL,
     author TEXT NOT NULL,
     created INTEGER NOT NULL,
-    until INTEGER NOT NULL);
+    `until` INTEGER NOT NULL);
 )SQL";
 
 Value Int(int64_t v) { return Value::Of(v); }
@@ -88,13 +90,25 @@ bool Accounts::Open(const std::string& path, std::string* error) {
     db::Options options;
     options.timeoutMs = 10000;
     if (!database_.Open(path, options, error)) return false;
+    return Load(error);
+}
+
+bool Accounts::Open(const db::ServerSettings& server, std::string* error) {
+    worker_.reset();
+    db::Options options;
+    options.timeoutMs = 10000;
+    if (!database_.OpenServer(server, options, error)) return false;
+    return Load(error);
+}
+
+bool Accounts::Load(std::string* error) {
     const db::Result migrated = database_.Migrate("core", {kTables});
     if (!migrated.ok) {
         if (error) *error = migrated.error;
         return false;
     }
     const db::Result bans =
-        database_.Run({"SELECT account, address, reason, author, created, until FROM bans WHERE until = 0 OR until > ?",
+        database_.Run({"SELECT account, address, reason, author, created, `until` FROM bans WHERE `until` = 0 OR `until` > ?",
                        {Int(static_cast<int64_t>(std::time(nullptr)))}});
     const db::Result permissions = database_.Run({"SELECT grp, permission FROM group_permissions", {}});
     if (!bans.ok || !permissions.ok) {
@@ -118,7 +132,7 @@ void Accounts::Register(const std::string& name, std::string password, AuthDone 
     auto secret = std::make_shared<std::string>(std::move(password));
     worker_->Post([this, name, secret, done]() -> db::Worker::Done {
         AuthResult result;
-        const db::Result taken = database_.Run({"SELECT 1 FROM accounts WHERE key = ?", {Str(Key(name))}});
+        const db::Result taken = database_.Run({"SELECT 1 FROM accounts WHERE `key` = ?", {Str(Key(name))}});
         std::string hash;
         if (!taken.ok) {
             result.code = AuthCode::Failed;
@@ -126,7 +140,7 @@ void Accounts::Register(const std::string& name, std::string password, AuthDone 
             result.code = AuthCode::NameTaken;
         } else if (HashPassword(*secret, &hash)) {
             const int64_t now = static_cast<int64_t>(std::time(nullptr));
-            const db::Result added = database_.Run({"INSERT INTO accounts(name, key, password, created, last_login) VALUES(?, ?, ?, ?, ?)",
+            const db::Result added = database_.Run({"INSERT INTO accounts(name, `key`, password, created, last_login) VALUES(?, ?, ?, ?, ?)",
                                                     {Str(name), Str(Key(name)), Str(hash), Int(now), Int(now)}});
             if (added.ok) {
                 result.code = AuthCode::Ok;
@@ -144,7 +158,7 @@ void Accounts::Login(const std::string& name, std::string password, AuthDone don
     auto secret = std::make_shared<std::string>(std::move(password));
     worker_->Post([this, name, secret, done]() -> db::Worker::Done {
         AuthResult result;
-        const db::Result found = database_.Run({"SELECT id, name, password FROM accounts WHERE key = ?", {Str(Key(name))}});
+        const db::Result found = database_.Run({"SELECT id, name, password FROM accounts WHERE `key` = ?", {Str(Key(name))}});
         if (!found.ok) {
             result.code = AuthCode::Failed;
         } else if (found.rows.empty()) {
@@ -190,7 +204,7 @@ void Accounts::AddBan(Ban ban) {
     ban.account = Key(ban.account);
     if (ban.account.empty() && ban.address.empty()) return;
     bans_.push_back(ban);
-    Write("INSERT INTO bans(account, address, reason, author, created, until) VALUES(?, ?, ?, ?, ?, ?)",
+    Write("INSERT INTO bans(account, address, reason, author, created, `until`) VALUES(?, ?, ?, ?, ?, ?)",
           {Str(ban.account), Str(ban.address), Str(ban.reason), Str(ban.author), Int(ban.created), Int(ban.until)});
 }
 size_t Accounts::RemoveBans(const std::string& target) {
@@ -215,7 +229,7 @@ void Accounts::ChangeGroup(const std::string& account, const std::string& group,
         bool ok = false;
         std::string name = account, why;
         std::vector<std::string> groups;
-        const db::Result found = database_.Run({"SELECT id, name FROM accounts WHERE key = ?", {Str(Key(account))}});
+        const db::Result found = database_.Run({"SELECT id, name FROM accounts WHERE `key` = ?", {Str(Key(account))}});
         if (!found.ok) {
             why = found.error;
         } else if (found.rows.empty()) {

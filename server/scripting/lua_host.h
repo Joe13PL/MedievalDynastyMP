@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "../server.h"
@@ -22,6 +23,7 @@ struct LuaOptions {
     int memoryMB = 256;                 // for all scripts together
     std::map<std::string, std::string> settings;  // "resource.name" -> value, over the defaults in meta.xml
     std::string database;               // the SQLite file scripts write SQL for; empty = <dataDirectory>/game.db
+    std::optional<db::ServerSettings> databaseServer;  // on a MariaDB or MySQL server in place of that file
 };
 
 class LuaHost {

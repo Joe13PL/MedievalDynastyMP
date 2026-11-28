@@ -15,16 +15,16 @@ dbMigrate({
     [[
     CREATE TABLE rp_characters(
         id INTEGER PRIMARY KEY,
-        account TEXT NOT NULL,
+        account VARCHAR(64) NOT NULL,
         name TEXT NOT NULL,
-        name_key TEXT NOT NULL UNIQUE,
+        name_key VARCHAR(128) NOT NULL UNIQUE,
         map TEXT, x REAL, y REAL, z REAL, yaw REAL,
         created INTEGER NOT NULL,
         used INTEGER NOT NULL DEFAULT 0);
     CREATE INDEX rp_characters_account ON rp_characters(account);
     ]],
     -- start places said while the server runs (setStart), instead of the settings
-    "CREATE TABLE rp_starts(map TEXT PRIMARY KEY, x REAL NOT NULL, y REAL NOT NULL, z REAL NOT NULL, yaw REAL NOT NULL)",
+    "CREATE TABLE rp_starts(map VARCHAR(32) PRIMARY KEY, x REAL NOT NULL, y REAL NOT NULL, z REAL NOT NULL, yaw REAL NOT NULL)",
     "ALTER TABLE rp_characters ADD COLUMN look TEXT",   -- as JSON; NULL: the look of a new man
 })
 

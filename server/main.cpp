@@ -30,6 +30,7 @@ struct Settings {
     mdmp::ServerConfig server;
     std::string resources = "resources";
     mdmp::LuaOptions lua;
+    std::string databaseServer;  // the settings file of a MariaDB or MySQL server; empty = SQLite files
 };
 
 bool LoadSettings(const std::string& path, Settings* s) {
@@ -71,6 +72,7 @@ bool LoadSettings(const std::string& path, Settings* s) {
         else if (key == "accounts" && !value.empty()) s->server.accounts = value == "off" ? std::string() : value;
         else if (key == "password_min_length" && n >= 4 && n <= 64) s->server.passwordMin = static_cast<int>(n);
         else if (key == "database" && !value.empty()) s->lua.database = value;
+        else if (key == "database_server" && !value.empty()) s->databaseServer = value;
         else if (key == "identity" && !value.empty()) s->server.identity = value;
         else if (key == "connections_per_address" && n >= 1 && n <= 4096) s->server.perAddress = static_cast<int>(n);
         else if (key == "gamemode") s->lua.gamemode = value.substr(0, value.find_first_of(" \t"));
@@ -122,8 +124,29 @@ int Serve(int argc, char** argv) {
         std::strftime(stamp, sizeof(stamp), "%H:%M:%S", std::localtime(&t));
         std::printf("%s %s\n", stamp, text.c_str());
     };
-    mdmp::Server server(log);
     std::string error;
+    if (!settings.databaseServer.empty()) {
+        // never SQLite instead: the data would be split between the two without anybody noticing
+        mdmp::db::ServerSettings game, accounts;
+        if (!mdmp::db::ReadServerSettings(settings.databaseServer, &game, &accounts, &error)) {
+            log("cannot start: " + error);
+            return 1;
+        }
+        if (!mdmp::db::ServerSupported()) {
+            log("cannot start: this server was built without MariaDB (docs/database.md)");
+            return 1;
+        }
+        mdmp::db::Database check;
+        mdmp::db::Options sandbox;
+        sandbox.sandbox = true;
+        if (!check.OpenServer(game, sandbox, &error)) {
+            log("cannot start: " + error);
+            return 1;
+        }
+        settings.lua.databaseServer = game;
+        if (!settings.server.accounts.empty()) settings.server.accountsServer = accounts;
+    }
+    mdmp::Server server(log);
     if (!server.Start(settings.server, &error)) {
         log("cannot start: " + error);
         return 1;

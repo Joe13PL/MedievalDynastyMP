@@ -108,6 +108,12 @@ Dotyczy gry i podglądu `mdmp_ui_preview`.
   próbować zgadywać po wycieku pliku.
 - **Czego nie ma:** zmiany i odzyskiwania hasła, drugiego składnika, usuwania kont, wymuszania silnych haseł poza długością.
 
+- Na [MariaDB](database.md) zamiast plików są dwie bazy i dwóch użytkowników. Serwer nie startuje, gdy użytkownik
+  skryptów widzi bazę kont. Połączenie domyślnie wymaga TLS ze sprawdzonym certyfikatem. SQL skryptów jest
+  [sprawdzany i składany od nowa](database.md#piaskownica-sql-na-serwerze); to własna kontrola platformy, bez
+  niezależnego przeglądu, więc **użytkownikowi bazy daj prawa tylko do jego bazy**. Hasła do bazy są jawnie w pliku
+  ustawień.
+
 ## Pieniądze, handel i administracja w `rp`
 
 To zasady przykładowego [gamemode'u](gamemode.md), nie rdzenia: inny tryb musi zadbać o to sam.

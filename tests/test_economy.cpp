@@ -19,7 +19,7 @@ using Value = mdmp::db::Value;
 mdmp::db::Result Query(const std::string& sql, std::vector<Value> parameters = {}) {
     mdmp::db::Database database;
     std::string error;
-    if (!database.Open((g_root / "data" / "game.db").string(), {}, &error)) {
+    if (!mdmp::testdb::OpenGame(database, (g_root / "data" / "game.db").string(), &error)) {
         mdmp::db::Result failed;
         failed.error = error;
         return failed;
@@ -35,7 +35,7 @@ int64_t Number(const std::string& sql, std::vector<Value> parameters = {}) {
 int64_t Has(const std::string& character, const std::string& item) {
     return Number(
         "SELECT COALESCE(SUM(i.amount), 0) FROM mdmp_items i JOIN mdmp_containers c ON c.id = i.container "
-        "JOIN rp_characters r ON c.key = 'rp:character:' || r.id WHERE r.name = ? AND i.item = ?",
+        "JOIN rp_characters r ON c.`key` = 'rp:character:' || r.id WHERE r.name = ? AND i.item = ?",
         {Value::Of(character), Value::Of(item)});
 }
 int64_t Cash(const std::string& character) { return Has(character, "coin"); }
@@ -166,6 +166,11 @@ void Fresh() {
     fs::remove(g_root / "core.db", ec);
     fs::remove(g_root / "core.db-wal", ec);
     fs::remove(g_root / "core.db-shm", ec);
+    if (mdmp::testdb::TestServer().wanted) {
+        std::string why = mdmp::testdb::TestServer().problem;
+        CHECK(why.empty() && mdmp::testdb::EmptyBoth(&why));
+        if (!why.empty()) std::printf("  the test database server: %s\n", why.c_str());
+    }
 }
 
 std::string First(const std::string& full) { return full.substr(0, full.find(' ')); }
@@ -342,7 +347,7 @@ void TestShop() {
     // nor another character's things sold
     const int64_t theirs = Number(
         "SELECT i.id FROM mdmp_items i JOIN mdmp_containers c ON c.id = i.container JOIN rp_characters r "
-        "ON c.key = 'rp:character:' || r.id WHERE r.name = ? AND i.item = 'bread'", {Value::Of(kOlek)});
+        "ON c.`key` = 'rp:character:' || r.id WHERE r.name = ? AND i.item = 'bread'", {Value::Of(kOlek)});
     CHECK(theirs > 0);
     Deal(ala, kShop, "sell_" + std::to_string(theirs), "1");
     w.For(500);
@@ -981,7 +986,7 @@ void TestAdmin() {
         CHECK(w.Until([&] { return !adam.Open(kPanel); }));
 
         // ---- a coin from nowhere is found ----
-        CHECK(Query("INSERT INTO rp_ledger(at, kind, amount, character, note) VALUES(0, 'test', -3, 0, '')").ok);
+        CHECK(Query("INSERT INTO rp_ledger(at, kind, amount, `character`, note) VALUES(0, 'test', -3, 0, '')").ok);
         CHECK(Command(w, adam, "/salda", "RÓŻNICA 3!"));
         CHECK(Query("DELETE FROM rp_ledger WHERE kind = 'test'").ok);
         CHECK(Command(w, adam, "/salda", "zgadza się."));

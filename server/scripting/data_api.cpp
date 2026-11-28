@@ -29,11 +29,16 @@ const Player* CheckPlayer(lua_State* L, int index) {
 
 void LuaHost::Impl::OpenDatabase(lua_State* L) {
     if (databaseWorker) return;
-    const std::string path = !options.database.empty() ? options.database : options.dataDirectory + "/game.db";
+    const std::string path = options.databaseServer ? "'" + options.databaseServer->database + "' on " +
+                                                          options.databaseServer->host
+                             : !options.database.empty() ? options.database
+                                                         : options.dataDirectory + "/game.db";
     db::Options sandbox;
     sandbox.sandbox = true;
     std::string error;
-    if (!database.Open(path, sandbox, &error) || !core::SetupItems(database, &error)) {
+    const bool open = options.databaseServer ? database.OpenServer(*options.databaseServer, sandbox, &error)
+                                             : database.Open(path, sandbox, &error);
+    if (!open || !core::SetupItems(database, &error)) {
         database.Close();
         luaL_error(L, "cannot open the database %s: %s", path.c_str(), error.c_str());
     }

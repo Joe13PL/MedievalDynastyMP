@@ -11,7 +11,7 @@ local function change(owner, by)
     return { "UPDATE rp_bank SET balance = balance + ? WHERE owner = ?", { by, owner } }
 end
 local function note(owner, by, what)
-    return { "INSERT INTO rp_bank_log(at, owner, change, what) VALUES(?, ?, ?, ?)", { os.time(), owner, by, what } }
+    return { "INSERT INTO rp_bank_log(at, owner, `change`, what) VALUES(?, ?, ?, ?)", { os.time(), owner, by, what } }
 end
 
 REFRESH.bank = function(player, p)
@@ -21,7 +21,7 @@ REFRESH.bank = function(player, p)
         if not ok then return print("cannot read the cash: " .. stacks) end
         local mine, treasury = "c:" .. p.id, faction and ("f:" .. faction.key) or ""
         local accounts = dbAwait("SELECT owner, balance FROM rp_bank WHERE owner IN (?, ?)", { mine, treasury })
-        local history = dbAwait("SELECT at, change, what FROM rp_bank_log WHERE owner = ? ORDER BY id DESC LIMIT 5",
+        local history = dbAwait("SELECT at, `change`, what FROM rp_bank_log WHERE owner = ? ORDER BY id DESC LIMIT 5",
             { mine })
         if playing[player] ~= p or p.window ~= "bank" or not isElement(player) then return end
         local cash, balance, saved = 0, 0, 0

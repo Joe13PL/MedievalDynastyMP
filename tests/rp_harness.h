@@ -16,6 +16,7 @@
 #include "../server/db/database.h"
 #include "../server/scripting/lua_host.h"
 #include "../server/server.h"
+#include "server_db.h"
 
 namespace fs = std::filesystem;
 using Type = mdmp::ClientEvent::Type;
@@ -131,10 +132,14 @@ struct World {
         config.identity = "";
         config.map = "valley";
         config.accounts = (g_root / "core.db").string();
+        const auto& db = mdmp::testdb::TestServer();
+        if (db.wanted) config.accountsServer = db.accounts;
         std::string error;
         CHECK(server.Start(config, &error));
+        if (!error.empty()) std::printf("  %s\n", error.c_str());
         mdmp::LuaOptions options;
         options.dataDirectory = (g_root / "data").string();
+        if (db.wanted) options.databaseServer = db.game;
         options.settings["rp_policy.movement"] = movement;  // off where players are put anywhere (test_movement)
         options.settings["rp_chat.floodMessages"] = "0";
         for (const auto& [name, value] : settings) options.settings[name] = value;

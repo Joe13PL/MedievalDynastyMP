@@ -3,8 +3,16 @@
 #include <cctype>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 
 #include "../../third_party/sqlite/sqlite3.h"
+#ifdef MDMP_WITH_MARIADB
+#include "mariadb.h"
+#else
+namespace mdmp::db {
+class MariaDb {};  // never made: OpenServer says so
+}  // namespace mdmp::db
+#endif
 
 namespace mdmp::db {
 
@@ -65,7 +73,113 @@ bool OnlySpace(const char* text) {
     return true;
 }
 
+// a name of a database or a user, which goes into a statement or a connection as it is
+bool PlainName(const std::string& name) {
+    if (name.empty() || name.size() > 64) return false;
+    for (const char c : name)
+        if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_') return false;
+    return true;
+}
+
 }  // namespace
+
+bool ServerSupported() {
+#ifdef MDMP_WITH_MARIADB
+    return true;
+#else
+    return false;
+#endif
+}
+
+bool ReadServerSettings(const std::string& path, ServerSettings* game, ServerSettings* accounts, std::string* error) {
+    std::ifstream file(std::filesystem::path(std::u8string(path.begin(), path.end())), std::ios::binary);
+    if (!file) {
+        *error = "cannot read " + path;
+        return false;
+    }
+    ServerSettings both;
+    *game = ServerSettings{};
+    *accounts = ServerSettings{};
+    std::string line;
+    for (int number = 1; std::getline(file, line); number++) {
+        if (number == 1 && line.rfind("\xEF\xBB\xBF", 0) == 0) line.erase(0, 3);
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) line.pop_back();
+        const size_t from = line.find_first_not_of(" \t");
+        if (from == std::string::npos || line[from] == '#') continue;
+        const size_t space = line.find_first_of(" \t", from);
+        const std::string key = line.substr(from, space == std::string::npos ? space : space - from);
+        const size_t start = space == std::string::npos ? std::string::npos : line.find_first_not_of(" \t", space);
+        const std::string value = start == std::string::npos ? std::string() : line.substr(start);
+        auto bad = [&](const std::string& why) {
+            *error = path + ", line " + std::to_string(number) + ": " + why;  // never the line: it may hold a password
+            return false;
+        };
+        if (key == "host" && !value.empty()) {
+            both.host = value;
+        } else if (key == "port") {
+            const unsigned long port = std::strtoul(value.c_str(), nullptr, 10);
+            if (port < 1 || port > 65535) return bad("port is from 1 to 65535");
+            both.port = static_cast<uint16_t>(port);
+        } else if (key == "tls") {
+            if (value != "verify" && value != "off") return bad("tls is verify or off");
+            both.verify = value == "verify";
+        } else if (key == "ca") {
+            both.ca = value;
+        } else if (key == "game_database") {
+            game->database = value;
+        } else if (key == "game_user") {
+            game->user = value;
+        } else if (key == "game_password") {
+            game->password = value;
+        } else if (key == "accounts_database") {
+            accounts->database = value;
+        } else if (key == "accounts_user") {
+            accounts->user = value;
+        } else if (key == "accounts_password") {
+            accounts->password = value;
+        } else {
+            return bad("there is no setting '" + key.substr(0, 32) + "'");
+        }
+    }
+    for (ServerSettings* one : {game, accounts}) {
+        one->host = both.host;
+        one->port = both.port;
+        one->verify = both.verify;
+        one->ca = both.ca;
+        if (!PlainName(one->database) || !PlainName(one->user)) {
+            *error = path + ": game_database, game_user, accounts_database and accounts_user are needed (letters, digits, _)";
+            return false;
+        }
+    }
+    if (game->database == accounts->database || game->user == accounts->user) {
+        *error = path + ": the accounts need a database and a user of their own, or scripts could read them";
+        return false;
+    }
+    game->keptOut = accounts->database;
+    return true;
+}
+
+Database::Database() = default;
+Database::~Database() { Close(); }
+
+bool Database::OpenServer(const ServerSettings& settings, const Options& options, std::string* error) {
+    Close();
+    options_ = options;
+#ifdef MDMP_WITH_MARIADB
+    auto server = std::make_unique<MariaDb>();
+    std::string why;
+    if (!server->Connect(settings, options, &why)) {
+        if (error) *error = why;
+        return false;
+    }
+    server_ = std::move(server);
+    return true;
+#else
+    (void)settings;
+    if (error) *error = "this program was built without MariaDB: build it where MariaDB Connector/C is (docs/database.md)";
+    return false;
+#endif
+}
 
 int Database::Progress(void* self) {
     return std::chrono::steady_clock::now() > static_cast<Database*>(self)->deadline_ ? 1 : 0;
@@ -115,6 +229,7 @@ bool Database::Open(const std::string& path, const Options& options, std::string
 }
 
 void Database::Close() {
+    server_.reset();
     if (db_) sqlite3_close_v2(db_);
     db_ = nullptr;
 }
@@ -199,11 +314,17 @@ bool Database::Own(const char* sql, std::string* error) {
 }
 
 Result Database::Run(const Statement& statement) {
+#ifdef MDMP_WITH_MARIADB
+    if (server_) return server_->Execute(statement.sql, statement.parameters, Sandboxed());
+#endif
     Arm();
     return Execute(statement.sql, statement.parameters, nullptr);
 }
 
 Result Database::Platform(const Statement& statement) {
+#ifdef MDMP_WITH_MARIADB
+    if (server_) return server_->Execute(statement.sql, statement.parameters, false);
+#endif
     Arm();
     const bool before = own_;
     own_ = true;
@@ -220,6 +341,21 @@ void Database::Rollback() {
 
 Result Database::Transaction(const std::function<bool()>& work) {
     Result result;
+#ifdef MDMP_WITH_MARIADB
+    if (server_) {
+        result = server_->Begin();
+        if (!result.ok) return result;
+        try {
+            result.ok = work();
+        } catch (...) {
+            server_->Rollback();
+            throw;
+        }
+        if (result.ok) result = server_->Commit();
+        if (!result.ok) server_->Rollback();
+        return result;
+    }
+#endif
     Arm();
     if (!Own("BEGIN IMMEDIATE", &result.error)) return result;
     try {
@@ -238,6 +374,28 @@ Result Database::Transaction(const std::function<bool()>& work) {
 
 Result Database::Batch(const std::vector<Statement>& statements) {
     Result result;
+#ifdef MDMP_WITH_MARIADB
+    if (server_) {
+        result = server_->Begin();
+        if (!result.ok) return result;
+        int64_t changes = 0;
+        for (size_t i = 0; i < statements.size(); i++) {
+            result = server_->Execute(statements[i].sql, statements[i].parameters, Sandboxed());
+            if (!result.ok) {
+                result.error = "statement " + std::to_string(i + 1) + ": " + result.error;
+                break;
+            }
+            changes += result.changes;
+        }
+        if (result.ok) {
+            const Result committed = server_->Commit();
+            if (!committed.ok) result = committed;
+        }
+        if (!result.ok) server_->Rollback();
+        else result.changes = changes;
+        return result;
+    }
+#endif
     Arm();
     if (!Own("BEGIN IMMEDIATE", &result.error)) return result;
     int64_t changes = 0;
@@ -264,6 +422,9 @@ Result Database::Batch(const std::vector<Statement>& statements) {
 
 Result Database::Migrate(const std::string& owner, const std::vector<std::string>& steps, bool platform) {
     Result result;
+#ifdef MDMP_WITH_MARIADB
+    if (server_) return server_->Migrate(owner, steps, options_.sandbox && !platform);
+#endif
     Arm();
     own_ = true;
     const Result known = Execute("SELECT version FROM mdmp_migrations WHERE owner = ?", {Value::Of(owner)}, nullptr);

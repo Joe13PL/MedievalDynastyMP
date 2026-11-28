@@ -18,6 +18,7 @@
 #include "../server/db/database.h"
 #include "../server/scripting/lua_host.h"
 #include "../server/server.h"
+#include "server_db.h"
 
 namespace fs = std::filesystem;
 using Fields = std::vector<std::pair<std::string, std::string>>;
@@ -243,11 +244,14 @@ struct World {
         config.bind = "127.0.0.1";
         config.identity = "";
         config.accounts = accounts ? (g_root / "server" / "core.db").string() : "";
+        const auto& db = mdmp::testdb::TestServer();
+        if (accounts && db.wanted) config.accountsServer = db.accounts;
         std::string error;
         CHECK(server.Start(config, &error));
         if (!error.empty()) std::printf("  %s\n", error.c_str());
         mdmp::LuaOptions options;
         options.dataDirectory = (g_root / "server" / "data").string();
+        if (db.wanted) options.databaseServer = db.game;
         lua = std::make_unique<mdmp::LuaHost>(server, [](const std::string& s) { g_log.push_back(s); }, options);
         lua->StartAll((g_root / "resources").string());
     }
@@ -332,6 +336,15 @@ void TestLogin() {
     // neither the log nor the database holds the password
     for (const auto& line : g_log) CHECK(line.find(kSecret) == std::string::npos);
     std::string stored = ReadBytes(g_root / "server" / "core.db") + ReadBytes(g_root / "server" / "core.db-wal");
+    if (mdmp::testdb::TestServer().wanted) {  // every column of every row of the accounts
+        Database core;
+        std::string why;
+        CHECK(core.OpenServer(mdmp::testdb::TestServer().accounts, {}, &why));
+        const auto rows = core.Run({"SELECT * FROM accounts", {}});
+        CHECK(rows.ok && !rows.rows.empty());
+        for (const auto& row : rows.rows)
+            for (const auto& value : row) stored += value.text + "\n";
+    }
     CHECK(stored.find(kSecret) == std::string::npos);
     CHECK(stored.find("$argon2id$v=19$m=19456,t=2,p=1$") != std::string::npos);
     // ---- another server on the same database: the account is still there ----
@@ -459,11 +472,11 @@ void TestNoAccounts() {
 const char* const kBankScript = R"LUA(
 local function note(text) print("db " .. text) end
 dbMigrate({
-    "CREATE TABLE bank(owner TEXT PRIMARY KEY, money INTEGER NOT NULL CHECK(money >= 0))",
+    "CREATE TABLE bank(owner VARCHAR(40) PRIMARY KEY, money INTEGER NOT NULL CHECK(money >= 0))",
     "CREATE TABLE history(id INTEGER PRIMARY KEY, what TEXT, note TEXT)",
 }, function(ok, result, info) note("migrated " .. tostring(ok) .. " " .. tostring(ok and info.changes or result)) end)
-dbQuery("INSERT OR IGNORE INTO bank VALUES(?, ?)", { "anna", 100 })
-dbQuery("INSERT OR IGNORE INTO bank VALUES(?, ?)", { "bartek", 50 }, function(ok, rows, info)
+dbQuery("INSERT OR IGNORE INTO bank(owner, money) VALUES(?, ?)", { "anna", 100 })
+dbQuery("INSERT OR IGNORE INTO bank(owner, money) VALUES(?, ?)", { "bartek", 50 }, function(ok, rows, info)
     note("inserted " .. tostring(ok) .. " " .. info.changes)
 end)
 local function transfer(amount, done)
@@ -538,7 +551,7 @@ void TestScriptDatabase() {
     }  // the bank resource stops with the host: what it saved then must be on disk
     std::string error;
     Database game;
-    CHECK(game.Open((g_root / "server" / "data" / "game.db").string(), {}, &error));
+    CHECK(mdmp::testdb::OpenGame(game, (g_root / "server" / "data" / "game.db").string(), &error));
     const auto saved = game.Run({"SELECT COUNT(*) FROM history WHERE what = 'saved at stop'", {}});
     CHECK(saved.ok && saved.rows[0][0].integer == 1);
     CHECK(!game.Run({"SELECT * FROM accounts", {}}).ok);  // the accounts live in another file
@@ -552,9 +565,13 @@ int Child(const fs::path& folder) {
     mdmp::core::Accounts accounts;
     Database money;
     std::string error;
-    if (!accounts.Open((folder / "core.db").string(), &error) || !money.Open((folder / "money.db").string(), {}, &error)) return 2;
-    money.Migrate("test", {"CREATE TABLE cash(v INTEGER); CREATE TABLE bank(v INTEGER); INSERT INTO cash VALUES(1000000); "
-                           "INSERT INTO bank VALUES(0)"});
+    const auto& db = mdmp::testdb::TestServer();
+    const bool opened = db.wanted ? accounts.Open(db.accounts, &error) && money.OpenServer(db.game, {}, &error)
+                                  : accounts.Open((folder / "core.db").string(), &error) &&
+                                        money.Open((folder / "money.db").string(), {}, &error);
+    if (!opened) return 2;
+    money.Migrate("test", {"CREATE TABLE cash(v INTEGER); CREATE TABLE vault(v INTEGER)",
+                           "INSERT INTO cash VALUES(1000000); INSERT INTO vault VALUES(0)"});
     for (int i = 0; i < 100000; i++) {
         bool done = false, ok = false;
         accounts.Register("user" + std::to_string(i), "haslo-numer-" + std::to_string(i), [&](const mdmp::core::AuthResult& r) {
@@ -568,7 +585,7 @@ int Child(const fs::path& folder) {
         if (!ok) return 3;
         std::printf("account %d\n", i);
         for (int j = 0; j < 7; j++) {
-            if (!money.Batch({{"UPDATE cash SET v = v - 1", {}}, {"UPDATE bank SET v = v + 1", {}}}).ok) return 4;
+            if (!money.Batch({{"UPDATE cash SET v = v - 1", {}}, {"UPDATE vault SET v = v + 1", {}}}).ok) return 4;
             std::printf("moved %d\n", i * 7 + j + 1);
         }
     }
@@ -580,6 +597,11 @@ void TestKilledProcess() {
     fs::create_directories(folder);
     for (int round = 0; round < 3; round++) {
         const fs::path here = folder / std::to_string(round);
+        const bool onServer = mdmp::testdb::TestServer().wanted;
+        if (onServer) {
+            std::string why;
+            CHECK(mdmp::testdb::EmptyBoth(&why));
+        }
         SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};
         HANDLE read = nullptr, write = nullptr;
         CHECK(CreatePipe(&read, &write, &inherit, 0));
@@ -620,23 +642,27 @@ void TestKilledProcess() {
 
         std::string error;
         Database money;
-        CHECK(money.Open((here / "money.db").string(), {}, &error));
-        const auto integrity = money.Run({"PRAGMA integrity_check", {}});
-        CHECK(integrity.ok && !integrity.rows.empty() && integrity.rows[0][0].text == "ok");
+        CHECK(mdmp::testdb::OpenGame(money, (here / "money.db").string(), &error));
+        if (!onServer) {
+            const auto integrity = money.Run({"PRAGMA integrity_check", {}});
+            CHECK(integrity.ok && !integrity.rows.empty() && integrity.rows[0][0].text == "ok");
+        }
         const auto cash = money.Run({"SELECT v FROM cash", {}});
-        const auto bank = money.Run({"SELECT v FROM bank", {}});
+        const auto bank = money.Run({"SELECT v FROM vault", {}});
         CHECK(cash.ok && bank.ok);
         if (cash.ok && bank.ok) {
             CHECK(cash.rows[0][0].integer + bank.rows[0][0].integer == 1000000);  // never half a transfer
             CHECK(bank.rows[0][0].integer >= moved);                              // nothing confirmed is lost
         }
-        Database core;
-        CHECK(core.Open((here / "core.db").string(), {}, &error));
-        const auto sound = core.Run({"PRAGMA integrity_check", {}});
-        CHECK(sound.ok && sound.rows[0][0].text == "ok");
-        core.Close();
+        if (!onServer) {
+            Database core;
+            CHECK(core.Open((here / "core.db").string(), {}, &error));
+            const auto sound = core.Run({"PRAGMA integrity_check", {}});
+            CHECK(sound.ok && sound.rows[0][0].text == "ok");
+        }
         mdmp::core::Accounts accounts;
-        CHECK(accounts.Open((here / "core.db").string(), &error));
+        CHECK(onServer ? accounts.Open(mdmp::testdb::TestServer().accounts, &error)
+                       : accounts.Open((here / "core.db").string(), &error));
         int loggedIn = 0, answered = 0;
         for (int i = 0; i < accountsSeen; i++)
             accounts.Login("user" + std::to_string(i), "haslo-numer-" + std::to_string(i), [&](const mdmp::core::AuthResult& r) {
@@ -667,11 +693,21 @@ int main(int argc, char** argv) {
     WriteText(g_root / "resources" / "auth" / "ui" / "login.rml", "<rml>login</rml>");
     WriteText(g_root / "resources" / "auth" / "ui" / "other.rml", "<rml>other</rml>");
     enet_initialize();
+    const bool onServer = mdmp::testdb::TestServer().wanted;
+    if (onServer) {
+        std::string why = mdmp::testdb::TestServer().problem;
+        if (!why.empty() || !mdmp::testdb::EmptyBoth(&why)) {
+            std::printf("FAILED: the test database server: %s\n1 checks, 1 failed\n", why.c_str());
+            return 1;
+        }
+        std::printf("on the test database server\n");
+    }
     const std::pair<const char*, void (*)()> tests[] = {
         {"database", TestDatabase},   {"passwords", TestPasswords},   {"login", TestLogin},
         {"permissions and bans", TestPermissionsAndBans}, {"no accounts", TestNoAccounts},
         {"script database", TestScriptDatabase}, {"killed process", TestKilledProcess}};
     for (const auto& [name, test] : tests) {
+        if (onServer && std::string(name) == "database") continue;  // SQLite's own; a server: test_database
         const uint64_t start = GetTickCount64();
         std::printf("== %s\n", name);
         test();

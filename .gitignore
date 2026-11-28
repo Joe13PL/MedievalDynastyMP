@@ -8,6 +8,9 @@ server/data/
 __pycache__/
 *.log
 secrets.cfg
+# local files with passwords, such as the tests' MariaDB users (tests/mariadb/)
+*.local.sql
+*.local.cfg
 launcher.cfg
 session.cfg
 hooks.cfg

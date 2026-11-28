@@ -20,6 +20,7 @@
 #include "../server/db/database.h"
 #include "../server/scripting/lua_host.h"
 #include "../server/server.h"
+#include "server_db.h"
 
 namespace fs = std::filesystem;
 using mdmp::core::Container;
@@ -75,7 +76,13 @@ struct Items {
         mdmp::db::Options options;
         options.sandbox = true;
         std::string error;
-        CHECK(db.Open((g_root / name).string(), options, &error));
+        const auto& server = mdmp::testdb::TestServer();
+        if (server.wanted) {
+            CHECK(mdmp::testdb::Empty(server.game, &error) && db.OpenServer(server.game, options, &error));
+        } else {
+            CHECK(db.Open((g_root / name).string(), options, &error));
+        }
+        if (!error.empty()) std::printf("  %s\n", error.c_str());
         CHECK(mdmp::core::SetupItems(db, &error));
     }
     bool Make(const std::string& key, int slots = 100, int64_t capacity = 0) {
@@ -233,7 +240,7 @@ void TestLimits() {
 void TestStatements() {
     Items w("statements.db");
     CHECK(w.Make("shop") && w.Make("anna"));
-    CHECK(w.db.Run({"CREATE TABLE bank(owner TEXT PRIMARY KEY, money INTEGER NOT NULL CHECK(money >= 0))", {}}).ok);
+    CHECK(w.db.Run({"CREATE TABLE bank(owner VARCHAR(40) PRIMARY KEY, money INTEGER NOT NULL CHECK(money >= 0))", {}}).ok);
     CHECK(w.db.Run({"INSERT INTO bank VALUES('anna', 100)", {}}).ok);
     CHECK(w.Try({Add("shop", "bread", 30)}) == "ok");
     const auto money = [&] { return w.db.Run({"SELECT money FROM bank WHERE owner = 'anna'", {}}).rows[0][0].integer; };
@@ -260,15 +267,17 @@ void TestStatements() {
         if (why.rfind("statement: ", 0) != 0) std::printf("  allowed: %s -> %s\n", sql, why.c_str());
         CHECK(w.Stacks("anna") == "bread:10" && money() == 40);
     }
-    // a script's trigger cannot reach them either
-    CHECK(w.db.Run({"CREATE TABLE note(a)", {}}).ok);
-    CHECK(w.db.Run({"CREATE TRIGGER sneaky AFTER INSERT ON note BEGIN DELETE FROM mdmp_items; END", {}}).ok ==
-          false ||
-          !w.db.Run({"INSERT INTO note VALUES(1)", {}}).ok);
+    // a script's trigger cannot reach them either (on a server scripts make no triggers at all: test_database)
+    if (!w.db.OnServer()) {
+        CHECK(w.db.Run({"CREATE TABLE note(a)", {}}).ok);
+        CHECK(w.db.Run({"CREATE TRIGGER sneaky AFTER INSERT ON note BEGIN DELETE FROM mdmp_items; END", {}}).ok ==
+              false ||
+              !w.db.Run({"INSERT INTO note VALUES(1)", {}}).ok);
+    }
     CHECK(w.Stacks("anna") == "bread:10");
 
     // a statement that ends the whole transaction by itself: nothing stays, and nothing after it runs
-    CHECK(w.db.Run({"CREATE TABLE once(who TEXT PRIMARY KEY)", {}}).ok);
+    CHECK(w.db.Run({"CREATE TABLE once(who VARCHAR(40) PRIMARY KEY)", {}}).ok);
     CHECK(w.db.Run({"INSERT INTO once VALUES('anna')", {}}).ok);
     CHECK(w.Try({Add("anna", "coin", 1)}, {{"INSERT INTO once VALUES('bob')", {}},
                                            {"INSERT OR ROLLBACK INTO once VALUES('anna')", {}},
@@ -277,6 +286,7 @@ void TestStatements() {
     CHECK(w.db.Run({"SELECT who FROM once", {}}).rows.size() == 1 && w.Stacks("anna") == "bread:10");
     // the database goes on working after all of that
     CHECK(w.Try({Add("anna", "coin", 1)}, {{"INSERT INTO once VALUES('bob')", {}}}) == "ok");
+    if (w.db.OnServer()) return;  // the rest is about SQLite's own counting
     // scripts' own tables that count by themselves still do
     CHECK(w.db.Run({"CREATE TABLE counted(id INTEGER PRIMARY KEY AUTOINCREMENT, a)", {}}).ok);
     CHECK(w.db.Run({"INSERT INTO counted(a) VALUES(1)", {}}).ok && w.db.Run({"INSERT INTO counted(a) VALUES(2)", {}}).lastId == 2);
@@ -400,6 +410,7 @@ struct Platform {
         CHECK(server.Start(config, &error));
         mdmp::LuaOptions options;
         options.dataDirectory = (g_root / "data").string();
+        if (mdmp::testdb::TestServer().wanted) options.databaseServer = mdmp::testdb::TestServer().game;
         lua = std::make_unique<mdmp::LuaHost>(server, [](const std::string& s) { g_log.push_back(s); }, options);
         CHECK(lua->StartAll((g_root / "resources").string()) >= 0);
     }
@@ -420,6 +431,10 @@ void MakeResource(const std::string& name, const std::string& code) {
 }
 
 void TestLua() {
+    if (mdmp::testdb::TestServer().wanted) {  // the other tests left their containers there; a file of its own with SQLite
+        std::string why;
+        CHECK(mdmp::testdb::Empty(mdmp::testdb::TestServer().game, &why));
+    }
     MakeResource("goods", kAsk + R"LUA(
 assert(defineItem("bread", { stack = 10, weight = 400 }))
 assert(defineItem("ring", { weight = 20 }))
@@ -471,7 +486,7 @@ async(function()
     local ok, why = ask(inventoryTransaction, { { "add", "a", "coin", 2000 } })   -- a stack there is room for
     assert(ok == false and why == "too-heavy", tostring(why))
     -- the script's own statements go with the operations
-    dbAwait("CREATE TABLE once(who TEXT PRIMARY KEY)")
+    dbAwait("CREATE TABLE once(who VARCHAR(40) PRIMARY KEY)")
     local give = function() return ask(inventoryTransaction, { { "add", "b", "coin", 10 } },
         { { "INSERT INTO once VALUES(?)", { "anna" } } }) end
     assert(give())
@@ -642,6 +657,7 @@ int Child(const fs::path& folder) {
     if (!server.Start(config, &error)) return 2;
     mdmp::LuaOptions options;
     options.dataDirectory = (folder / "data").string();
+    if (mdmp::testdb::TestServer().wanted) options.databaseServer = mdmp::testdb::TestServer().game;
     mdmp::LuaHost lua(server, say, options);
     lua.StartAll((folder / "resources").string());
     if (!lua.StartResource("churn")) return 3;
@@ -659,6 +675,11 @@ void TestKilledServer() {
     WriteText(folder / "resources" / "churn" / "meta.xml", "<meta autostart=\"false\">\n<script src=\"main.lua\" />\n</meta>\n");
     WriteText(folder / "resources" / "churn" / "main.lua", kChurn);
     int confirmedSoFar = 0;
+    const bool onServer = mdmp::testdb::TestServer().wanted;
+    if (onServer) {
+        std::string why;
+        CHECK(mdmp::testdb::Empty(mdmp::testdb::TestServer().game, &why));
+    }
     // the same database again and again: killed at another moment, then started on what is left
     for (int round = 0; round < 6; round++) {
         SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};
@@ -703,10 +724,12 @@ void TestKilledServer() {
 
         Database db;  // not sandboxed: it looks at everything
         std::string error;
-        CHECK(db.Open((folder / "data" / "game.db").string(), {}, &error));
-        const auto integrity = db.Run({"PRAGMA integrity_check", {}});
-        CHECK(integrity.ok && !integrity.rows.empty() && integrity.rows[0][0].text == "ok");
-        CHECK(db.Run({"PRAGMA foreign_key_check", {}}).rows.empty());
+        CHECK(mdmp::testdb::OpenGame(db, (folder / "data" / "game.db").string(), &error));
+        if (!onServer) {
+            const auto integrity = db.Run({"PRAGMA integrity_check", {}});
+            CHECK(integrity.ok && !integrity.rows.empty() && integrity.rows[0][0].text == "ok");
+            CHECK(db.Run({"PRAGMA foreign_key_check", {}}).rows.empty());
+        }
         // what is there is what there was at the start, and what the book says was made and used since
         const auto sums = db.Run(
             {"SELECT item, (SELECT COALESCE(SUM(amount), 0) FROM mdmp_items i WHERE i.item = t.item), "
@@ -736,6 +759,7 @@ int main(int argc, char** argv) {
     fs::remove_all(g_root);
     fs::create_directories(g_root);
     enet_initialize();
+    if (mdmp::testdb::TestServer().wanted) std::printf("on the test database server\n");
     const std::pair<const char*, void (*)()> tests[] = {
         {"operations", TestOperations}, {"limits", TestLimits},   {"the script's statements", TestStatements},
         {"random requests", TestRandom}, {"in Lua", TestLua},     {"a killed server", TestKilledServer}};

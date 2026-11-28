@@ -5,7 +5,7 @@ local well             -- the object's id, or nil
 local places = {}      -- zone id -> its name
 local drawn = {}       -- player -> true while they have to wait for the next water from the well
 
-dbMigrate({ "CREATE TABLE rp_clock(id INTEGER PRIMARY KEY CHECK(id = 1), minute INTEGER NOT NULL)" })
+dbMigrate({ "CREATE TABLE rp_clock(id BIGINT NOT NULL PRIMARY KEY CHECK(id = 1), minute INTEGER NOT NULL)" })
 
 -- ---- the time ----
 local function dayMinutes()

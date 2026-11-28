@@ -56,6 +56,7 @@ public:
     ~Accounts();
     // Opens or creates the database and brings its tables up to date.
     bool Open(const std::string& path, std::string* error);
+    bool Open(const db::ServerSettings& server, std::string* error);  // on a MariaDB or MySQL server
 
     // The password is wiped as soon as it has been used. Names and passwords must have been checked by the caller.
     void Register(const std::string& name, std::string password, AuthDone done);
@@ -78,6 +79,7 @@ public:
     bool Allows(const std::vector<std::string>& groups, const std::string& permission) const;
 
 private:
+    bool Load(std::string* error);  // once the database is open: its tables, bans and permissions
     void Write(const std::string& sql, std::vector<db::Value> parameters);
 
     db::Database database_;  // after Open only the worker's thread touches it
