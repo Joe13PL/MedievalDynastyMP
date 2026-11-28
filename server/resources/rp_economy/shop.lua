@@ -8,6 +8,11 @@ local MOST = 100   -- in one deal
 local price = {}
 for _, ware in ipairs(FOR_SALE) do price[ware[1]] = ware[2] end
 
+-- what he pays for one of a stack: less for what is worn or going off, nothing for what is nearly gone
+local function unitPrice(stack)
+    return math.floor(BUYS[stack.item] * exports.rp_inventory:stackWorth(stack))
+end
+
 REFRESH.shop = function(player, p)
     async(function()
         local ok, stacks = things(p.key)
@@ -18,11 +23,11 @@ REFRESH.shop = function(player, p)
         for _, stack in ipairs(stacks) do
             if stack.item == COIN then
                 cash = cash + stack.amount
-            elseif BUYS[stack.item] then
+            elseif BUYS[stack.item] and unitPrice(stack) > 0 then
                 local id = tostring(stack.id)
                 p.stacks[id] = stack
-                selling[#selling + 1] = { id = id, name = itemName(stack.item), amount = stack.amount,
-                    price = BUYS[stack.item] }
+                selling[#selling + 1] = { id = id, name = stackName(stack), amount = stack.amount,
+                    price = unitPrice(stack) }
             end
         end
         local buying = {}
@@ -63,7 +68,9 @@ ACTIONS.shop = function(player, p, action, values)
     local id = action:match("^sell_(%d+)$")
     local stack = id and p.stacks and p.stacks[id]
     if not stack or not BUYS[stack.item] then return end
-    local total = BUYS[stack.item] * amount
+    local each = unitPrice(stack)
+    if each <= 0 then return say(player, p, "Tego już nie kupię.") end
+    local total = each * amount
     deal(player, p, { { "take", p.key, stack.id, amount }, { "add", p.key, COIN, total } },
         exports.rp_inventory:ledgerStatement("shop-sell", total, p.id, stack.item .. " x " .. amount),
         "Sprzedano: " .. amount .. " × " .. itemName(stack.item) .. " za " .. total .. ".", "Tyle nie masz.")

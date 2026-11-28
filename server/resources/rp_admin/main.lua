@@ -318,6 +318,24 @@ function DO.give(actor, target, item, typed)
     return true, "Dodaję: " .. amount .. " × " .. known.name .. "."
 end
 
+local FOUND = 15   -- the most /przedmiot names at once
+
+function DO.findItem(actor, text)
+    if not may(actor, "economy.give") then return false, NO end
+    local wanted = text:lower()
+    if #wanted < 2 then return false, "Użycie: /przedmiot część nazwy (np. chleb, axe)" end
+    local found = {}
+    for id, item in pairs(exports.rp_inventory:describeItems()) do
+        if id:find(wanted, 1, true) or item.name:lower():find(wanted, 1, true) or item.name:find(text, 1, true) then
+            found[#found + 1] = id .. " — " .. item.name
+        end
+    end
+    table.sort(found)
+    for i = 1, math.min(FOUND, #found) do say(actor, found[i]) end
+    return true, #found == 0 and "Nic takiego." or ("Przedmiotów: " .. #found ..
+        (#found > FOUND and " (pokazanych " .. FOUND .. ": wpisz więcej liter)." or "."))
+end
+
 function DO.faction(actor, target, key, rank)
     local no = onTarget(actor, "factions.set", target)
     if no then return false, no end
@@ -434,6 +452,8 @@ command("heal", function(actor, number)
 end)
 command("ozyw", function(actor, number) return DO.revive(actor, anyPlayer(number)) end)
 command("daj", function(actor, number, item, amount) return DO.give(actor, anyPlayer(number), item, amount) end)
+-- with the game's catalog there are hundreds of items: /przedmiot finds the name /daj takes
+command("przedmiot", function(actor, ...) return DO.findItem(actor, rest(...)) end)
 command("ustawfrakcje", function(actor, number, key, rank)
     return DO.faction(actor, anyPlayer(number), key, rank)
 end)
@@ -469,6 +489,6 @@ addEventHandler("rp:help", function()
     exports.rp_chat:notice(source, "F4 /admin; /kick /ban /unban /bany /mute /unmute /tp /tphere /heal /ozyw " ..
         "/ogloszenie /dziennik /salda /pozycja", "admin")
     if level(source) == 2 then
-        exports.rp_chat:notice(source, "/banip /daj /ustawfrakcje /grupa /uprawnienie /punktstartu /czas", "admin")
+        exports.rp_chat:notice(source, "/banip /daj /przedmiot /ustawfrakcje /grupa /uprawnienie /punktstartu /czas", "admin")
     end
 end)

@@ -39,7 +39,7 @@ local function listed(t, side)
     local rows = {}
     for _, id in ipairs(sortedIds(t.offer[side])) do
         local stack = t.bags[side][id]
-        rows[#rows + 1] = { id = id, name = stack and itemName(stack.item) or "?", amount = t.offer[side][id] }
+        rows[#rows + 1] = { id = id, name = stack and stackName(stack) or "?", amount = t.offer[side][id] }
     end
     return rows
 end
@@ -54,7 +54,7 @@ local function data(t, me)
     for _, stack in ipairs(t.lists[me]) do
         local id = tostring(stack.id)
         local left = stack.amount - (t.offer[me][id] or 0)
-        if left > 0 then free[#free + 1] = { id = id, name = itemName(stack.item), amount = left } end
+        if left > 0 then free[#free + 1] = { id = id, name = stackName(stack), amount = left } end
     end
     return {
         partner = playing[them] and playing[them].name or "?",

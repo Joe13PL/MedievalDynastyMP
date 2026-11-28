@@ -70,11 +70,12 @@ itd.; 0 wyłącza.
 
 ## Ekwipunek
 
-`I` otwiera okno z tym, co postać niesie, jego wagą i liczbą miejsc (domyślnie 20 miejsc i 30 kg); **Esc** zamyka.
-Po zaznaczeniu rzeczy:
+`I` otwiera okno z tym, co postać niesie, jego wagą i liczbą miejsc (domyślnie 100 miejsc i 30 kg); **Esc** zamyka.
+Kategorie (Jedzenie, Narzędzia, Ubrania, Surowce, Różne) są takie jak w grze. Po zaznaczeniu rzeczy:
 
-- **Użyj** (jedzenie i woda): znika jedna sztuka, a rosną sytość lub nawodnienie. Chleb +25 sytości, jabłko +8
-  i +7 nawodnienia, porcja wody +35 nawodnienia.
+- **Użyj** (jedzenie i woda): znika jedna sztuka, a rosną sytość lub nawodnienie. Bez
+  [katalogu z gry](#wszystkie-przedmioty-z-gry): chleb +25 sytości, jabłko +8 i +7 nawodnienia, porcja wody +35
+  nawodnienia.
 - **Daj:** komuś, kto stoi w odległości do 3 m, wybraną liczbę sztuk. Oboje dostają wiadomość na czacie. Odbiorca
   musi mieć miejsce i udźwignąć rzeczy.
 - **Wyrzuć na ziemię:** wybrana liczba sztuk leży tam, gdzie stoi postać, ze znacznikiem. Każdy, kto podejdzie,
@@ -86,6 +87,35 @@ Każda nowa postać dostaje raz zestaw startowy: 3 chleby, 2 jabłka, 3 porcje w
 postaci po śmierci i po restarcie serwera, a rzeczy na ziemi leżą dalej po restarcie. Martwa postać nic z nimi nie
 robi i nic nie dostaje.
 
+### Wszystkie przedmioty z gry
+
+Sam gamemode zna tylko kilka przedmiotów (chleb, jabłko, woda, drewno, pochodnia, siekiera, monety). **Wszystkie
+przedmioty gry** dostaje z katalogu, który właściciel serwera robi ze **swojej kopii gry**. Katalog to treść gry,
+więc nie ma go w paczkach ani w repozytorium i nie wolno go rozpowszechniać.
+
+1. Uruchom grę i wczytaj dowolny świat (nazwy będą w języku gry).
+2. `python -I tools\export_data.py gamedata` czyta tabele z pamięci działającej gry (tylko czyta).
+3. `python -I tools\make_items.py gamedata server` zapisuje `server\data\rp_inventory\items.json`.
+4. Uruchom serwer (albo `restart rp_inventory`). W logu: `the game's item catalog: ... items`.
+
+Z katalogiem każdy przedmiot ma wagę, nazwę, opis i cenę z gry, a do tego, jak w singlu:
+
+- **Jedzenie i picie** daje sytość, nawodnienie i zdrowie według gry (słone jedzenie zwiększa pragnienie). Rzeczy
+  trujących (np. zgnilizny) nie da się zjeść: trucizny jeszcze nie ma.
+- **Porcje:** bukłak z wodą ma 4 łyki, wiadra 10; po ostatnim zostaje pusty. Studnia napełnia (albo dopełnia)
+  bukłak lub wiadro, a bez nich daje porcję wody.
+- **Psucie się:** jedzenie traci w sezonie część świeżości podaną przez grę (sezon to `daysPerSeason` dni świata,
+  domyślnie 3); zepsute zamienia się w to, co mówi gra (np. zgniliznę), także w kieszeni. Dni liczy serwer, kiedy
+  działa (`dayMinutes`).
+- **Zużycie narzędzi:** narzędzia mają trwałość z gry. Praca drwala zużywa siekierę, warta pochodnię (`woodWear`,
+  `watchWear`, po 5), najpierw tę w ręce; zepsute znikają. Ile zużywa pojedyncze uderzenie w singlu, nie jest
+  ustalone: te liczby to zasady gamemode'u.
+- Chleb, jabłko, drewno, pochodnia i siekiera gamemode'u zachowują swoje nazwy, a resztę biorą z gry. Okna pokazują
+  stan, porcje i świeżość, a kupiec płaci za zużyte i nieświeże odpowiednio mniej.
+
+Czego jeszcze nie ma: ubierania ubrań z ekwipunku, efektów mikstur i alkoholu, trucizny, trwałości samego bukłaka
+z wodą i wiadra (liczą się porcje).
+
 O wszystkim decyduje serwer ([przedmioty](lua.md#przedmioty-i-pojemniki)): okno tylko prosi. Posiłek zapisuje się
 w tej samej transakcji, która zabiera jedzenie, więc zabicie serwera w złej chwili nie zje chleba bez sytości.
 Sterta to osobny pojemnik zapisany w tej samej transakcji, która zabiera rzeczy z postaci.
@@ -95,8 +125,9 @@ Sterta to osobny pojemnik zapisany w tej samej transakcji, która zabiera rzeczy
 - **Czas** jest jeden dla wszystkich i płynie: domyślnie doba trwa 48 prawdziwych minut (`dayMinutes`), nowy świat
   zaczyna o 8:00. Godzinę widać na HUD, a niebo w grze jej odpowiada. Serwer zapisuje czas co minutę i przy
   zatrzymaniu.
-- **Studnia** (w Valley kilka kroków od startu): „[E] Nabierz wody” daje porcję wody, co `wellSeconds` sekund, jeśli
-  postać ma miejsce i ją udźwignie.
+- **Studnia** (w Valley kilka kroków od startu): „[E] Nabierz wody” napełnia bukłak albo wiadro (z
+  [katalogiem z gry](#wszystkie-przedmioty-z-gry)), a bez nich daje porcję wody, co `wellSeconds` sekund.
+- **Dni:** serwer liczy dni świata, kiedy działa; od nich zależy świeżość jedzenia.
 - **Nazwane miejsca:** na HUD widać „Okolica: …” (w Valley „Rozstaje” wokół startu).
 - Miejsca są w ustawieniach `rp_world` dla każdej mapy osobno; Oxbow i Backwood nie mają jeszcze żadnych.
 
@@ -192,6 +223,7 @@ i komendy sprawdzają uprawnienia przy każdym użyciu. Każde działanie trafia
 | `/tp numer`, `/tp x y z`, `/tphere numer`, `/pozycja` | teleport (tylko żywych) i twoje położenie |
 | `/heal [numer]`, `/ozyw numer` | pełne zdrowie i potrzeby; przywrócenie martwej postaci |
 | `/daj numer przedmiot ile`, `/ustawfrakcje numer frakcja\|brak [ranga]` | rzeczy i monety (w księdze); frakcja |
+| `/przedmiot część nazwy` | nazwy przedmiotów dla `/daj` (z katalogiem jest ich ponad 600) |
 | `/grupa konto dodaj\|usun grupa`, `/uprawnienie grupa [nazwa dodaj\|usun]` | grupy i uprawnienia |
 | `/punktstartu` | nowe i odradzane postacie zaczynają tam, gdzie stoisz (na tej mapie, także po restarcie) |
 | `/czas godzina [minuta]`, `/ogloszenie tekst` | czas świata; wiadomość do wszystkich |
@@ -232,11 +264,11 @@ od `/`, do [`executeCommand`](lua.md#wejście-do-świata-i-zasady-klienta), wię
 | `rp_characters` | postacie, ich wygląd i nick, wejście do świata, zapis pozycji | `maxCharacters` (1–3), `saveSeconds` (5–600), `nametagRange` (cm), `startValley`, `startOxbow`, `startBackwood`; wygląd w `looks.lua` |
 | `rp_ui` | HUD | `title` |
 | `rp_needs` | zdrowie, sytość, nawodnienie, śmierć i odrodzenie | `hungerMinutes`, `thirstMinutes`, `starveMinutes`, `regenMinutes`, `respawnSeconds`, `saveSeconds` |
-| `rp_inventory` | ekwipunek: jedzenie, woda, przekazywanie, rzeczy na ziemi i w ręce | `slots`, `capacity` (kg), `giveRange` (cm), `maxPiles`, `starterKit` (`przedmiot:ile ...`) |
+| `rp_inventory` | ekwipunek: jedzenie, picie, porcje, psucie się, narzędzia, przekazywanie, rzeczy na ziemi i w ręce; [katalog z gry](#wszystkie-przedmioty-z-gry) | `slots`, `capacity` (kg), `giveRange` (cm), `maxPiles`, `daysPerSeason`, `spoilSeconds`, `starterKit` (`przedmiot:ile ...`) |
 | `rp_world` | czas, nazwane miejsca, studnia | `dayMinutes`, `startHour`, `wellSeconds`, `wellValley` (`x y z`), `placeValley` (`x y z promień nazwa`) i tak samo dla `Oxbow`, `Backwood` |
 | `rp_factions` | frakcje i rangi | `inviteSeconds`; frakcje w `factions.lua` |
 | `rp_economy` | bank, kupiec, handel, księga | `bankValley`, `shopValley` (`x y z`, tak samo dla `Oxbow`, `Backwood`), `tradeRange` (cm), `tradeSeconds`, `auditMinutes`; ceny w `shop.lua` |
-| `rp_jobs` | prace | `boardValley`, `heraldValley`, `woodyardValley`, `watchValley` (`x y z`), `stopsValley` (`x y z nazwa; ...`), `courierPay`, `courierSeconds`, `messengerPay`, `messengerSeconds`, `woodSeconds`, `woodYield`, `watchSeconds`, `watchPay`, `watchFaction`, `cooldownSeconds` |
+| `rp_jobs` | prace (zużywają narzędzia: `woodWear`, `watchWear`) | `boardValley`, `heraldValley`, `woodyardValley`, `watchValley` (`x y z`), `stopsValley` (`x y z nazwa; ...`), `courierPay`, `courierSeconds`, `messengerPay`, `messengerSeconds`, `woodSeconds`, `woodYield`, `watchSeconds`, `watchPay`, `watchFaction`, `cooldownSeconds` |
 | `rp_admin` | panel, kary, teleport, punkt startu, dziennik | `modBanMinutes` |
 | `rp_chat` | czat i komendy | `sayRange`, `shoutRange`, `whisperRange`, `actionRange`, `floodMessages` |
 

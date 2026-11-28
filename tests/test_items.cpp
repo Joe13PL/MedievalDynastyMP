@@ -192,6 +192,94 @@ void TestOperations() {
     CHECK(w.Try({Take("a", last, 50), Add("a", "coin", 1)}) == "ok" && w.Id("a") > last);
 }
 
+// what is left of items (uses), when they were made (stamp), and using them up (Spend)
+void TestUsesAndStamps() {
+    Items w("uses.db");
+    CHECK(w.Make("t") && w.Make("u"));
+    // an axe of three uses, a waterskin of four portions (five to a stack), a pear that goes off
+    ItemTypes types = kTypes;
+    types["axe"] = {1, 2000, 3};
+    types["skin"] = {5, 500, 4};
+    types["empty"] = {5, 200};
+    types["pear"] = {10, 100, 0, true};
+    types.stamp = 7;
+    const auto doing = [&](const std::vector<ItemOp>& ops) {
+        return mdmp::core::Transact(w.db, types, ops);
+    };
+    const auto in = [&](const std::string& key) {
+        Container c;
+        CHECK(mdmp::core::ReadContainer(w.db, types, key, &c).ok);
+        return c;
+    };
+    // "axe:1/3" is a stack of one with three uses; "@7": its stamp
+    const auto all = [&](const std::string& key) {
+        std::string out;
+        for (const auto& s : in(key).items) {
+            out += (out.empty() ? "" : " ") + s.item + ":" + std::to_string(s.amount);
+            if (s.uses) out += "/" + std::to_string(s.uses);
+            if (s.stamp) out += "@" + std::to_string(s.stamp);
+        }
+        return out;
+    };
+    const auto spend = [](const std::string& key, int64_t id, int64_t by,
+                          std::vector<std::pair<std::string, int64_t>> into = {}) {
+        ItemOp op{Kind::Spend, key, "", "", id, by};
+        op.into = std::move(into);
+        return op;
+    };
+    CHECK(doing({Add("t", "axe", 2)}).ok && all("t") == "axe:1/3 axe:1/3");
+    const int64_t axe = in("t").items[0].id;
+    ItemResult r = doing({spend("t", axe, 1)});
+    CHECK(r.ok && r.done[0].item == "axe" && r.done[0].amount == 1 && r.done[0].uses == 2);
+    CHECK(all("t") == "axe:1/2 axe:1/3" && in("t").items[0].id == axe);  // a single one keeps its id
+    r = doing({spend("t", axe, 5, {{"log", 1}})});  // more than is left: used up
+    CHECK(r.ok && r.done[0].uses == 0 && all("t") == "axe:1/3 log:1");
+    CHECK(doing({spend("t", in("t").items[1].id, 1)}).error == "no-uses");  // a log is not used up
+    CHECK(doing({spend("t", 999999, 1)}).error == "no-item" && doing({spend("u", in("t").items[0].id, 1)}).error == "no-item");
+    CHECK(doing({spend("t", in("t").items[0].id, 0)}).error == "bad-operation");
+    CHECK(doing({spend("t", in("t").items[0].id, 3, {{"Bad", 1}})}).error == "bad-operation");
+    CHECK(doing({spend("t", in("t").items[0].id, 3, {{"log", 0}})}).error == "bad-operation");
+    CHECK(doing({spend("t", in("t").items[0].id, 3, {5, {"log", 1}})}).error == "bad-operation");
+    CHECK(doing({spend("t", in("t").items[0].id, 3, {{"stone", 1}})}).error == "unknown-item");
+    CHECK(all("t") == "axe:1/3 log:1");  // nothing of what was refused happened
+
+    // one of a stack: it goes apart, and joins others as used as it is
+    CHECK(doing({Add("u", "skin", 3)}).ok && all("u") == "skin:3/4");
+    const int64_t full = in("u").items[0].id;
+    CHECK(doing({spend("u", full, 1, {{"empty", 1}})}).ok && all("u") == "skin:2/4 skin:1/3");
+    CHECK(doing({spend("u", full, 1, {{"empty", 1}})}).ok && all("u") == "skin:1/4 skin:2/3");
+    const int64_t used = in("u").items[1].id;
+    CHECK(doing({spend("u", used, 3, {{"empty", 1}})}).ok && all("u") == "skin:1/4 skin:1/3 empty:1");
+    CHECK(doing({spend("u", used, 3, {{"empty", 1}})}).ok && all("u") == "skin:1/4 empty:2");  // joins the empty ones
+
+    // said on adding; stacks that differ are not put together; a move keeps both
+    ItemOp half = Add("u", "skin", 1);
+    half.uses = 2;
+    CHECK(doing({half}).ok && all("u") == "skin:1/4 empty:2 skin:1/2");
+    CHECK(doing({Add("u", "pear", 3)}).ok);
+    types.stamp = 9;
+    CHECK(doing({Add("u", "pear", 2)}).ok);
+    ItemOp old = Add("u", "pear", 1);
+    old.stamp = 7;
+    CHECK(doing({old}).ok && all("u") == "skin:1/4 empty:2 skin:1/2 pear:4@7 pear:2@9");
+    CHECK(doing({Move("u", in("u").items[3].id, "t", 1)}).ok && all("t") == "axe:1/3 log:1 pear:1@7");
+    // a whole stack keeps its id, older than that of the part moved before it
+    CHECK(doing({Move("u", in("u").items[4].id, "t")}).ok && all("t") == "axe:1/3 log:1 pear:2@9 pear:1@7");
+    CHECK(doing({Move("u", in("u").items[2].id, "t")}).ok && all("t") == "axe:1/3 log:1 skin:1/2 pear:2@9 pear:1@7");
+    // what a used-up thing turns into is new: of the moment, with its own uses
+    CHECK(doing({spend("t", in("t").items[0].id, 3, {{"pear", 2}, {"skin", 1}})}).ok);
+    CHECK(all("t") == "log:1 skin:1/2 pear:4@9 pear:1@7 skin:1/4");
+
+    // one kept from before its type had uses is as a new one
+    ItemTypes before = types;
+    before["ring"] = {1, 20};
+    CHECK(mdmp::core::Transact(w.db, before, {Add("t", "ring", 1)}).ok);
+    types["ring"] = {1, 20, 5};
+    const Container now = in("t");
+    CHECK(now.items.back().item == "ring" && now.items.back().uses == 5);
+    CHECK(doing({spend("t", now.items.back().id, 2)}).done[0].uses == 3);
+}
+
 void TestLimits() {
     Items w("limits.db");
     CHECK(w.Make("two", 2) && w.Make("light", 100, 4000) && w.Make("big"));
@@ -451,7 +539,20 @@ refused("slots from 1", createContainer, "a", {})
 refused("slots from 1", createContainer, "a", { slots = 5000 })
 refused("there is no setting 'weight'", createContainer, "a", { slots = 5, weight = 10 })
 refused("1 to 64 operations", inventoryTransaction, {})
-refused("add, remove, take, move or destroy", inventoryTransaction, { { "make", "a", "bread", 1 } })
+refused("add, remove, take, move, spend or destroy", inventoryTransaction, { { "make", "a", "bread", 1 } })
+refused("uses from 0", defineItem, "x", { uses = -1 })
+refused("'stamped' is true or false", defineItem, "x", { stamped = 1 })
+refused("'uses' is a whole number", inventoryTransaction, { { "add", "a", "bread", 1, { uses = 1.5 } } })
+refused("uses and stamp are whole numbers from 0", inventoryTransaction, { { "add", "a", "bread", 1, { stamp = -1 } } })
+refused("there is no setting 'wear'", inventoryTransaction, { { "add", "a", "bread", 1, { wear = 1 } } })
+refused("what it turns into is a list", inventoryTransaction, { { "spend", "a", 1, 1, "bread" } })
+refused("{ item, amount }", inventoryTransaction, { { "spend", "a", 1, 1, { "bread" } } })
+refused("{ item, amount }", inventoryTransaction, { { "spend", "a", 1, 1, { { "bread", 0 } } } })
+refused("{ item, amount }", inventoryTransaction, { { "spend", "a", 1, 1, { { "bread", 1, 2 } } } })
+refused("at most 4 things", inventoryTransaction, { { "spend", "a", 1, 1,
+    { { "bread", 1 }, { "bread", 1 }, { "bread", 1 }, { "bread", 1 }, { "bread", 1 } } } })
+refused("more than it takes", inventoryTransaction, { { "spend", "a", 1, 1, nil, 1 } })
+refused("a whole number from 0", setItemStamp, -1)
 refused("more than it takes", inventoryTransaction, { { "destroy", "a", 1 } })
 refused("an amount is 1 or more", inventoryTransaction, { { "add", "a", "bread", 0 } })
 refused("part 4 is a whole number", inventoryTransaction, { { "add", "a", "bread", 1.5 } })
@@ -551,6 +652,24 @@ async(function()
     assert(loaves_left == in_a + 5, loaves_left .. " " .. in_a)   -- the five loaves are in the hands
     local ok, none = ask(countItems, "nothing_like_it")
     assert(ok and none == 0)
+    -- uses and stamps, as Lua sees them
+    assert(defineItem("axe", { weight = 2000, uses = 3 }))
+    assert(defineItem("pear", { stack = 10, weight = 100, stamped = true }))
+    assert(setItemStamp(12) and getItemStamp() == 12)
+    assert(ask(createContainer, "tools", { slots = 10 }))
+    assert(ask(inventoryTransaction, { { "add", "tools", "axe", 1 }, { "add", "tools", "pear", 2 },
+        { "add", "tools", "pear", 1, { stamp = 4 } } }))
+    local _, held = ask(getContainerItems, "tools")
+    assert(held[1].uses == 3 and held[1].stamp == nil and held[2].stamp == 12 and held[2].uses == nil and
+        held[3].stamp == 4)
+    local ok, done = ask(inventoryTransaction, { { "spend", "tools", held[1].id, 1 } })
+    assert(ok and done[1].item == "axe" and done[1].uses == 2, tostring(done))
+    local ok, done = ask(inventoryTransaction, { { "spend", "tools", held[1].id, 2, { { "pear", 1 } } } })
+    assert(ok and done[1].uses == 0, tostring(done))
+    local ok, why = ask(inventoryTransaction, { { "spend", "tools", held[2].id, 1 } })
+    assert(ok == false and why == "no-uses", tostring(why))
+    local _, held = ask(getContainerItems, "tools")
+    assert(#held == 2 and held[1].item == "pear" and held[1].amount == 3, #held)
     -- nobody waits for this one: its failure is written down
     inventoryTransaction({ { "remove", "b", "bread", 1000 } })
     dbQuery("SELECT 1", function() outputServerLog("goods: all through") end)
@@ -762,7 +881,8 @@ int main(int argc, char** argv) {
     if (mdmp::testdb::TestServer().wanted) std::printf("on the test database server\n");
     const std::pair<const char*, void (*)()> tests[] = {
         {"operations", TestOperations}, {"limits", TestLimits},   {"the script's statements", TestStatements},
-        {"random requests", TestRandom}, {"in Lua", TestLua},     {"a killed server", TestKilledServer}};
+        {"random requests", TestRandom}, {"in Lua", TestLua},     {"a killed server", TestKilledServer},
+        {"uses and stamps", TestUsesAndStamps}};
     for (const auto& [name, test] : tests) {
         const uint64_t start = GetTickCount64();
         std::printf("== %s\n", name);

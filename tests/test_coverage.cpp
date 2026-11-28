@@ -36,8 +36,6 @@ const std::map<std::string, std::string> kNotByRp = {
     {"dbMigrateAwait", "rp makes its tables as it starts; the questions after dbMigrate wait their turn by themselves"},
     {"destroyZone", "rp's zones live as long as their resource, and go when it stops"},
     {"fileDelete", "rp keeps everything in the database"},
-    {"fileExists", "rp keeps everything in the database"},
-    {"fileRead", "rp keeps everything in the database"},
     {"fileWrite", "rp keeps everything in the database"},
     {"getCancelReason", "for listeners that care what others refused; rp has one that refuses (the mute)"},
     {"wasEventCancelled", "for listeners that care what others refused; rp has one that refuses (the mute)"},

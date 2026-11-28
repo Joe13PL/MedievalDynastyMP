@@ -1,11 +1,16 @@
--- The gamemode's world: the time of day, which the server keeps for everybody and saves; places with names; and the
--- well, where characters fill up on water. The places are the server's: a client only asks to use one, and the server
+-- The gamemode's world: the time of day and the days gone by, which the server keeps for everybody and saves (what
+-- goes off counts its age in them); places with names; and the well, where characters fill up on water. The places are the server's: a client only asks to use one, and the server
 -- has already checked that it is near enough before a script hears of it (onPlayerInteract).
 local well             -- the object's id, or nil
 local places = {}      -- zone id -> its name
 local drawn = {}       -- player -> true while they have to wait for the next water from the well
 
-dbMigrate({ "CREATE TABLE rp_clock(id BIGINT NOT NULL PRIMARY KEY CHECK(id = 1), minute INTEGER NOT NULL)" })
+dbMigrate({
+    "CREATE TABLE rp_clock(id BIGINT NOT NULL PRIMARY KEY CHECK(id = 1), minute INTEGER NOT NULL)",
+    "CREATE TABLE rp_days(id BIGINT NOT NULL PRIMARY KEY CHECK(id = 1), day INTEGER NOT NULL, passed INTEGER NOT NULL)",
+})
+
+local days             -- { day = from 1, passed = real seconds of it }, once read
 
 -- ---- the time ----
 local function dayMinutes()
@@ -17,7 +22,14 @@ local function setMinute(minute)
     setWorldTime(minute // 60 % 24, minute % 60, dayMinutes())
 end
 
+local function saveDays()
+    if not days then return end
+    dbQuery("INSERT INTO rp_days(id, day, passed) VALUES(1, ?, ?) ON CONFLICT(id) DO UPDATE SET day = excluded.day, " ..
+        "passed = excluded.passed", { days.day, days.passed })
+end
+
 local function save()
+    saveDays()
     local hour, minute = getWorldTime()
     if not hour then return end
     dbQuery("INSERT INTO rp_clock(id, minute) VALUES(1, ?) ON CONFLICT(id) DO UPDATE SET minute = excluded.minute",
@@ -29,6 +41,25 @@ dbQuery("SELECT minute FROM rp_clock WHERE id = 1", function(ok, rows)
     local start = math.max(0, math.min(23, math.tointeger(tonumber(get("startHour"))) or 8)) * 60
     setMinute(rows[1] and rows[1].minute or start)
 end)
+
+-- a day of the world goes by with every dayMinutes the server runs (none while the time stands); what goes off ages by
+-- them (setItemStamp)
+dbQuery("SELECT day, passed FROM rp_days WHERE id = 1", function(ok, rows)
+    if not ok then return print("cannot read the days: " .. rows) end
+    days = { day = rows[1] and rows[1].day or 1, passed = rows[1] and rows[1].passed or 0 }
+    setItemStamp(days.day)
+end)
+
+setTimer(function()
+    local length = dayMinutes() * 60
+    if not days or length <= 0 then return end
+    days.passed = days.passed + 1
+    if days.passed >= length then
+        days.day, days.passed = days.day + 1, 0
+        setItemStamp(days.day)
+        saveDays()
+    end
+end, 1000, 0)
 
 -- for the administration: the clock stays this resource's (it goes when this resource stops)
 function setTime(hour, minute)
@@ -78,26 +109,18 @@ addEventHandler("onPlayerLeaveZone", function(zone)
 end)
 
 -- ---- the well ----
-local NOT_THERE = { full = "Nie masz już wolnego miejsca.", ["too-heavy"] = "Więcej nie udźwigniesz." }
-
 addEventHandler("onPlayerInteract", function(object)
     if object ~= well or isPlayerDead(source) then return end
     local player = source
-    local character = exports.rp_characters:getCharacterId(player)
-    if not character then return end
+    if not exports.rp_characters:getCharacterId(player) then return end
     if drawn[player] then return exports.rp_chat:notice(player, "Studnia: poczekaj chwilę.") end
     local wait = math.max(0, math.tointeger(tonumber(get("wellSeconds"))) or 5)
     if wait > 0 then
         drawn[player] = true
         setTimer(function() drawn[player] = nil end, wait * 1000, 1)
     end
-    -- the character's things are a container of the platform's items (rp_inventory)
-    inventoryTransaction({ { "add", "rp:character:" .. character, "water", 1 } }, function(ok, why)
-        if not ok and not NOT_THERE[why] then print("cannot give water: " .. why) end
-        if isElement(player) then
-            exports.rp_chat:notice(player, ok and "Nabierasz porcję wody." or NOT_THERE[why] or "Nie udało się.")
-        end
-    end)
+    -- what holds water is the character's things' (rp_inventory)
+    exports.rp_inventory:drawWater(player)
 end)
 
 addEventHandler("onPlayerQuit", function() drawn[source] = nil end)

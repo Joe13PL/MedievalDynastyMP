@@ -516,9 +516,11 @@ void TestRoleplay() {
     // the inventory: a row chooses a stack; what can be done with it carries its id, and the amount typed
     const std::string bag = "rp_inventory:ui/inventory.rml";
     CHECK(h.Show(bag, "rp_inventory/ui/inventory.rml",
-                 R"({"items":[{"id":"7","name":"Chleb","amount":3,"weight":"1,2"},{"id":"12","name":"Moneta","amount":20,"weight":"0,1"}],
+                 R"({"items":[{"id":"7","name":"Chleb","amount":3,"weight":"1,2","state":"świeżość 80%"},
+        {"id":"12","name":"Moneta","amount":20,"weight":"0,1","state":""}],
+        "categories":[{"id":"all","label":"Wszystko"},{"id":"food","label":"Jedzenie"}],"category":"all",
         "weight":"1,3","capacity":"30,0","used":2,"slots":20,"selected":"","selectedName":"","selectedAmount":0,"usable":false,
-        "holdable":false,"held":false,"inHand":"","people":{},"message":""})"));
+        "selectedState":"","selectedAbout":"","holdable":false,"held":false,"inHand":"","people":{},"message":""})"));
     auto seen = [&](const char* selector) {
         Rml::ElementList found;
         h.ui.Document(bag)->QuerySelectorAll(found, selector);
@@ -530,6 +532,12 @@ void TestRoleplay() {
     // where the list begins does not change when something is said
     const float listTop = h.Find(bag, ".list")->GetAbsoluteOffset(Rml::BoxArea::Border).y;
     CHECK(h.Text(bag, ".totals") == "Ciężar: 1,3 z 30,0 kg. Miejsca: 2 z 20.");
+    // the categories: the chosen one marked, a click says which
+    CHECK(seen(".categories button") == 2 &&
+          h.Find(bag, ".categories button.chosen")->GetAttribute<Rml::String>("data-action", "") == "category_all");
+    CHECK(h.Click("button[data-action=category_food]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "category_food");
     CHECK(h.Click(".row[data-action=select_12]"));
     actions = h.Actions();
     CHECK(actions.size() == 1 && actions[0].action == "select_12");
@@ -542,6 +550,10 @@ void TestRoleplay() {
         "people":[{"id":"2","name":"Olek Kowal"},{"id":"5","name":"Żaneta Nowak"}]})", &error));
     h.ui.Update();
     CHECK(seen(".use") == 1 && seen(".nobody") == 0 && seen(".person button") == 2);
+    CHECK(seen(".selectedstate") == 0 && seen(".about") == 0);
+    CHECK(h.ui.SetData(bag, R"({"selectedState":"świeżość 80%","selectedAbout":"Chleb z żyta."})", &error));
+    h.ui.Update();
+    CHECK(h.Text(bag, ".selectedstate") == "świeżość 80%" && h.Text(bag, ".about") == "Chleb z żyta.");
     // what can be held goes into the hand, and back
     CHECK(seen(".hands button") == 1 && seen(".inhand") == 0);
     CHECK(h.ui.SetData(bag, R"({"holdable":true})", &error));

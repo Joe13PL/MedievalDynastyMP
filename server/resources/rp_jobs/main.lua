@@ -195,9 +195,12 @@ end)
 local function completeWork(player, job)
     if not isPlayerInZone(player, spots[job.spot].zone) then return finish(player, "Za daleko: praca przerwana.") end
     local id = exports.rp_characters:getCharacterId(player)
+    -- the work wears the tool, when the character has one of its own (else a lent one is used)
     if job.kind == "watch" then
+        exports.rp_inventory:wearTool(player, "torch", number("watchWear", 0, 1000, 5))
         return payCoins(player, job, number("watchPay", 0, 10000, 12), "watch")
     end
+    exports.rp_inventory:wearTool(player, "axe", number("woodWear", 0, 1000, 5))
     local yield = number("woodYield", 1, 100, 3)
     pay(player, job, { { "add", "rp:character:" .. id, "wood", yield } }, nil, "Masz drewno: " .. yield .. " szt.")
 end

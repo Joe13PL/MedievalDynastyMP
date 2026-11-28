@@ -34,6 +34,11 @@ end
 function itemName(item)
     return ITEMS[item] and ITEMS[item].name or item
 end
+-- a stack's name with what is to be said of it: "Siekiera (stan 40%)"
+function stackName(stack)
+    local state = exports.rp_inventory:stackState(stack)
+    return itemName(stack.item) .. (state ~= "" and " (" .. state .. ")" or "")
+end
 
 -- a whole number from 1 to `most` out of what a player typed, or nil
 function amountOf(typed, most)

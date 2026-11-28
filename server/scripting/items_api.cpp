@@ -21,6 +21,7 @@ void LuaHost::Impl::DropItemTypes(Resource* r) {
 std::shared_ptr<const core::ItemTypes> LuaHost::Impl::ItemTypesNow() {
     if (!itemSnapshot) {
         auto types = std::make_shared<core::ItemTypes>();
+        types->stamp = itemStamp;
         for (const auto& [name, owned] : itemTypes) types->emplace(name, owned.type);
         itemSnapshot = std::move(types);
     }
@@ -41,14 +42,16 @@ std::string CheckItemName(lua_State* L, int index) {
     return name;
 }
 
-// A table of settings: only these names, each a whole number; the ones left out keep their values.
+// A table of settings: only these names (and `other`, read by the caller), each a whole number; the ones left out keep
+// their values.
 void ReadNumbers(lua_State* L, int index, const std::vector<std::pair<const char*, int64_t*>>& fields,
-                 int64_t* given = nullptr) {
+                 int64_t* given = nullptr, const char* other = nullptr) {
     luaL_checktype(L, index, LUA_TTABLE);
     index = lua_absindex(L, index);
     for (lua_pushnil(L); lua_next(L, index); lua_pop(L, 1)) {
         if (lua_type(L, -2) != LUA_TSTRING) luaL_error(L, "the settings have names");
         const std::string name = lua_tostring(L, -2);
+        if (other && name == other) continue;
         const auto field = std::find_if(fields.begin(), fields.end(), [&](const auto& f) { return name == f.first; });
         if (field == fields.end()) luaL_error(L, "there is no setting '%s' here", name.c_str());
         int whole = 0;
@@ -59,14 +62,23 @@ void ReadNumbers(lua_State* L, int index, const std::vector<std::pair<const char
     }
 }
 
-// defineItem(name [, { stack = the most in one stack, weight = grams of one }])
+// defineItem(name [, { stack = the most in one stack, weight = grams of one, uses = what a new one has left (0: it is
+// not used up), stamped = new ones get the stamp of the moment (setItemStamp) }])
 int defineItem(lua_State* L) {
     auto* resource = CurrentResource(L);
     const std::string name = CheckItemName(L, 1);
     core::ItemType type;
-    if (!lua_isnoneornil(L, 2)) ReadNumbers(L, 2, {{"stack", &type.stack}, {"weight", &type.weight}});
+    if (!lua_isnoneornil(L, 2)) {
+        ReadNumbers(L, 2, {{"stack", &type.stack}, {"weight", &type.weight}, {"uses", &type.uses}}, nullptr, "stamped");
+        if (const int kind = lua_getfield(L, 2, "stamped"); kind != LUA_TNIL) {
+            if (kind != LUA_TBOOLEAN) return luaL_error(L, "'stamped' is true or false");
+            type.stamped = lua_toboolean(L, -1) != 0;
+        }
+        lua_pop(L, 1);
+    }
     luaL_argcheck(L, type.stack >= 1 && type.stack <= core::kMaxStack, 2, "stack from 1 to 1000000000");
     luaL_argcheck(L, type.weight >= 0 && type.weight <= core::kMaxUnitWeight, 2, "weight from 0 to 1000000 grams");
+    luaL_argcheck(L, type.uses >= 0 && type.uses <= core::kMaxUses, 2, "uses from 0 to 1000000000");
     Impl* self = Self(L);
     const auto found = self->itemTypes.find(name);
     if (found != self->itemTypes.end() && found->second.resource != resource)
@@ -77,6 +89,26 @@ int defineItem(lua_State* L) {
     self->itemTypes[name] = {resource, type};
     self->itemSnapshot.reset();
     lua_pushboolean(L, 1);
+    return 1;
+}
+
+// setItemStamp(number): what new items of stamped types get from now on (such as the world's day). It stays until it
+// is set again, also when the resource that set it stops.
+int setItemStamp(lua_State* L) {
+    const lua_Integer stamp = luaL_checkinteger(L, 1);
+    luaL_argcheck(L, stamp >= 0 && stamp <= core::kMaxStamp, 1, "a whole number from 0");
+    Impl* self = Self(L);
+    if (self->itemStamp != stamp) {
+        self->itemStamp = stamp;
+        self->itemSnapshot.reset();
+    }
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+// getItemStamp() -> what new items of stamped types get now
+int getItemStamp(lua_State* L) {
+    lua_pushinteger(L, Self(L)->itemStamp);
     return 1;
 }
 
@@ -130,8 +162,9 @@ void Field(lua_State* L, const char* name, const std::string& value) {
     lua_setfield(L, -2, name);
 }
 
-// getContainerItems(key, callback(ok, items | error, info)): items = { { id =, item =, amount = }, ... } in the order
-// of their ids, info = { slots =, capacity =, weight = of what is in it }
+// getContainerItems(key, callback(ok, items | error, info)): items = { { id =, item =, amount =, uses =, stamp = },
+// ... } in the order of their ids (uses and stamp only where they are not 0), info = { slots =, capacity =, weight = of
+// what is in it }
 int getContainerItems(lua_State* L) {
     auto* resource = CurrentResource(L);
     Impl* self = Self(L);
@@ -146,10 +179,12 @@ int getContainerItems(lua_State* L) {
         [](lua_State* state, const core::ItemResult&, const core::Container& container) {
             lua_createtable(state, static_cast<int>(container.items.size()), 0);
             for (size_t i = 0; i < container.items.size(); i++) {
-                lua_createtable(state, 0, 3);
+                lua_createtable(state, 0, 5);
                 Field(state, "id", container.items[i].id);
                 Field(state, "item", container.items[i].item);
                 Field(state, "amount", container.items[i].amount);
+                if (container.items[i].uses) Field(state, "uses", container.items[i].uses);
+                if (container.items[i].stamp) Field(state, "stamp", container.items[i].stamp);
                 lua_rawseti(state, -2, static_cast<lua_Integer>(i + 1));
             }
             lua_createtable(state, 0, 3);
@@ -181,8 +216,9 @@ int countItems(lua_State* L) {
     return 1;
 }
 
-// One operation: { "add", container, item, amount }, { "remove", container, item, amount },
-// { "take", container, id, amount }, { "move", from, id, to [, amount] }, { "destroy", container }
+// One operation: { "add", container, item, amount [, { uses =, stamp = }] }, { "remove", container, item, amount },
+// { "take", container, id, amount }, { "move", from, id, to [, amount] }, { "destroy", container },
+// { "spend", container, id, by [, { { item, amount }, ... }] }
 core::ItemOp CheckOperation(lua_State* L, int index, int number) {
     if (!lua_istable(L, index)) luaL_error(L, "operation %d is not a table", number);
     const int table = lua_absindex(L, index);
@@ -217,11 +253,49 @@ core::ItemOp CheckOperation(lua_State* L, int index, int number) {
     const std::string kind = text(1);
     op.container = key(2);
     int parts = 4;
+    const auto item = [&](const std::string& name) {
+        if (!core::IsItemName(name)) luaL_error(L, "operation %d: not an item's name", number);
+        return name;
+    };
     if (kind == "add" || kind == "remove") {
         op.kind = kind == "add" ? core::ItemOp::Kind::Add : core::ItemOp::Kind::Remove;
-        op.item = text(3);
-        if (!core::IsItemName(op.item)) luaL_error(L, "operation %d: not an item's name", number);
+        op.item = item(text(3));
         op.amount = amount(4);
+        if (kind == "add") {
+            parts = 5;
+            if (!lua_isnil(L, top + 5)) {
+                if (!lua_istable(L, top + 5))
+                    luaL_error(L, "operation %d: more than it takes (an add's fifth part is { uses =, stamp = })", number);
+                int64_t given = 0;
+                ReadNumbers(L, top + 5, {{"uses", &op.uses}, {"stamp", &op.stamp}}, &given);
+                if (((given & 1) && (op.uses < 0 || op.uses > core::kMaxUses)) ||
+                    ((given & 2) && (op.stamp < 0 || op.stamp > core::kMaxStamp)))
+                    luaL_error(L, "operation %d: uses and stamp are whole numbers from 0", number);
+            }
+        }
+    } else if (kind == "spend") {
+        op.kind = core::ItemOp::Kind::Spend;
+        op.id = stack(3);
+        op.amount = amount(4);
+        parts = 5;
+        if (!lua_isnil(L, top + 5)) {
+            if (!lua_istable(L, top + 5)) luaL_error(L, "operation %d: what it turns into is a list", number);
+            const auto many = static_cast<lua_Integer>(lua_rawlen(L, top + 5));
+            if (many > static_cast<lua_Integer>(core::kMaxSpendInto))
+                luaL_error(L, "operation %d: it turns into at most %d things", number, static_cast<int>(core::kMaxSpendInto));
+            for (lua_Integer i = 1; i <= many; i++) {
+                if (lua_rawgeti(L, top + 5, i) != LUA_TTABLE) luaL_error(L, "operation %d: { item, amount }", number);
+                lua_rawgeti(L, -1, 1);
+                lua_rawgeti(L, -2, 2);
+                int is = 0;
+                const lua_Integer count = lua_tointegerx(L, -1, &is);
+                if (lua_type(L, -2) != LUA_TSTRING || lua_type(L, -1) != LUA_TNUMBER || !is || count < 1 ||
+                    count > core::kMaxStack || lua_rawlen(L, -3) != 2)
+                    luaL_error(L, "operation %d: { item, amount }", number);
+                op.into.emplace_back(item(lua_tostring(L, -2)), count);
+                lua_pop(L, 3);
+            }
+        }
     } else if (kind == "take") {
         op.kind = core::ItemOp::Kind::Take;
         op.id = stack(3);
@@ -236,7 +310,7 @@ core::ItemOp CheckOperation(lua_State* L, int index, int number) {
         op.kind = core::ItemOp::Kind::Destroy;
         parts = 2;
     } else {
-        luaL_error(L, "operation %d: add, remove, take, move or destroy", number);
+        luaL_error(L, "operation %d: add, remove, take, move, spend or destroy", number);
     }
     // nothing more: a misplaced amount must not pass unnoticed
     for (lua_pushnil(L); lua_next(L, table); lua_pop(L, 1))
@@ -247,7 +321,8 @@ core::ItemOp CheckOperation(lua_State* L, int index, int number) {
 }
 
 // inventoryTransaction(operations [, statements] [, callback(ok, done | error)]): all of the operations and of the
-// statements (as for dbBatch), or none. done = { { item =, amount = }, ... }, one for each operation.
+// statements (as for dbBatch), or none. done = { { item =, amount = }, ... }, one for each operation; a spend's also
+// has uses = what is left of that one (0: it is gone).
 int inventoryTransaction(lua_State* L) {
     auto* resource = CurrentResource(L);
     Impl* self = Self(L);
@@ -277,10 +352,11 @@ int inventoryTransaction(lua_State* L) {
         [](lua_State* state, const core::ItemResult&, const std::vector<core::ItemDone>& done) {
             lua_createtable(state, static_cast<int>(done.size()), 0);
             for (size_t i = 0; i < done.size(); i++) {
-                lua_createtable(state, 0, 2);
+                lua_createtable(state, 0, 3);
                 // a "destroy" is about no item: its entry is an empty table, so that the entries stay in their places
                 if (!done[i].item.empty()) Field(state, "item", done[i].item);
                 Field(state, "amount", done[i].amount);
+                if (done[i].uses >= 0) Field(state, "uses", done[i].uses);
                 lua_rawseti(state, -2, static_cast<lua_Integer>(i + 1));
             }
             return 1;
@@ -293,8 +369,9 @@ int inventoryTransaction(lua_State* L) {
 
 const luaL_Reg* LuaHost::Impl::ItemsApi() {
 #define MDMP_API(name) {#name, name}
-    static const luaL_Reg functions[] = {MDMP_API(defineItem), MDMP_API(createContainer), MDMP_API(getContainerItems),
-                                         MDMP_API(countItems), MDMP_API(inventoryTransaction), {nullptr, nullptr}};
+    static const luaL_Reg functions[] = {MDMP_API(defineItem), MDMP_API(setItemStamp), MDMP_API(getItemStamp),
+                                         MDMP_API(createContainer), MDMP_API(getContainerItems), MDMP_API(countItems),
+                                         MDMP_API(inventoryTransaction), {nullptr, nullptr}};
 #undef MDMP_API
     return functions;
 }

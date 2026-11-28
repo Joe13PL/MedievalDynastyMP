@@ -55,6 +55,26 @@ class Exporter:
         raw = self.g.read(data[0], data[1] * 2)
         return raw.decode("utf-16le", "replace").rstrip("\0") if raw else ""
 
+    # What an FText shows, in the game's language. A text of a string table keeps it a few pointers from its ITextData
+    # (followed in the running game, 2.7.0.5: the English text it was made from lies beside it); others keep a string
+    # right in their data.
+    def text(self, address):
+        g = self.g
+        holder = g.ptr(address)
+        if not holder:
+            return None
+        entry = g.ptr(g.ptr(holder + 0x18) + 0x38)
+        shown = g.ptr(entry + 0x28) if entry else 0
+        for at in ((shown + 0x10) if shown else 0, entry + 0x10 if entry else 0):
+            found = self.string(at) if at else ""
+            if found and found.isprintable():
+                return found
+        for offset in (0x28, 0x20, 0x30, 0x18):
+            found = self.string(holder + offset)
+            if found and found.isprintable():
+                return found
+        return None
+
     def enum_name(self, enum, value):
         if enum not in self.enums:
             names = {}
@@ -90,12 +110,7 @@ class Exporter:
         if kind == "StrProperty":
             return self.string(address)
         if kind == "TextProperty":
-            holder = g.ptr(address)  # ITextData: the displayed string is a few fields in; take the first that reads as text
-            for offset in (0x28, 0x20, 0x30, 0x18):
-                text = self.string(holder + offset) if holder else ""
-                if text and text.isprintable():
-                    return text
-            return None
+            return self.text(address)
         if kind == "ByteProperty":
             data = g.unpack(address, "<B")
             enum = g.ptr(field + SUB)

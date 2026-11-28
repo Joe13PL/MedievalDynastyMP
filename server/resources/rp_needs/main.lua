@@ -16,6 +16,7 @@ dbMigrate({
     -- what meals give that the saved numbers do not hold yet
     [[ALTER TABLE rp_needs ADD COLUMN ate_hunger REAL NOT NULL DEFAULT 0;
     ALTER TABLE rp_needs ADD COLUMN ate_thirst REAL NOT NULL DEFAULT 0]],
+    "ALTER TABLE rp_needs ADD COLUMN ate_health REAL NOT NULL DEFAULT 0",
 })
 
 local function value(player, name)
@@ -77,8 +78,9 @@ local function start(player, id)
     playing[player] = character
     -- first what was eaten and not saved (the server stopped in between), then what the character has
     dbBatch({
-        { "UPDATE rp_needs SET hunger = MIN(100, hunger + ate_hunger), thirst = MIN(100, thirst + ate_thirst), " ..
-            "ate_hunger = 0, ate_thirst = 0 WHERE `character` = ?", { id } },
+        { "UPDATE rp_needs SET health = MIN(100, health + ate_health), " ..
+            "hunger = MAX(0, MIN(100, hunger + ate_hunger)), thirst = MAX(0, MIN(100, thirst + ate_thirst)), " ..
+            "ate_health = 0, ate_hunger = 0, ate_thirst = 0 WHERE `character` = ?", { id } },
         { "SELECT health, hunger, thirst, dead FROM rp_needs WHERE `character` = ?", { id } },
     }, function(ok, rows)
         if not ok then return print("cannot read the needs: " .. rows) end
@@ -98,15 +100,16 @@ end
 
 -- ---- meals (for rp_inventory) ----
 -- The statement that writes down what a meal gives, for the transaction that takes the food: { sql, parameters }, or
--- false while this character's needs are not there. meal = { hunger = ..., thirst = ... }
+-- false while this character's needs are not there. meal = { hunger = ..., thirst = ..., health = ... }
 function mealStatement(player, meal)
     local character = playing[player]
     if not character or not character.loaded then return false end
-    return { "INSERT INTO rp_needs(`character`, health, hunger, thirst, dead, ate_hunger, ate_thirst) " ..
-        "VALUES(?, ?, ?, ?, 0, ?, ?) ON CONFLICT(`character`) DO UPDATE SET " ..
-        "ate_hunger = ate_hunger + excluded.ate_hunger, ate_thirst = ate_thirst + excluded.ate_thirst",
+    return { "INSERT INTO rp_needs(`character`, health, hunger, thirst, dead, ate_hunger, ate_thirst, ate_health) " ..
+        "VALUES(?, ?, ?, ?, 0, ?, ?, ?) ON CONFLICT(`character`) DO UPDATE SET " ..
+        "ate_hunger = ate_hunger + excluded.ate_hunger, ate_thirst = ate_thirst + excluded.ate_thirst, " ..
+        "ate_health = ate_health + excluded.ate_health",
         { character.id, value(player, "health"), value(player, "hunger"), value(player, "thirst"),
-            meal.hunger or 0, meal.thirst or 0 } }
+            meal.hunger or 0, meal.thirst or 0, meal.health or 0 } }
 end
 
 -- The meal's transaction is done: the character has it now, and the saved numbers will hold it. When the character is
@@ -116,11 +119,14 @@ function ate(player, id, meal)
     if not character or character.id ~= id or not character.loaded or not isElement(player) then return false end
     setPlayerStat(player, "hunger", value(player, "hunger") + (meal.hunger or 0))
     setPlayerStat(player, "thirst", value(player, "thirst") + (meal.thirst or 0))
+    if not isPlayerDead(player) then
+        setPlayerStat(player, "health", value(player, "health") + (meal.health or 0))
+    end
     refresh(player, character)
     dbQuery("UPDATE rp_needs SET health = ?, hunger = ?, thirst = ?, dead = ?, ate_hunger = ate_hunger - ?, " ..
-        "ate_thirst = ate_thirst - ? WHERE `character` = ?",
+        "ate_thirst = ate_thirst - ?, ate_health = ate_health - ? WHERE `character` = ?",
         { value(player, "health"), value(player, "hunger"), value(player, "thirst"), isPlayerDead(player) and 1 or 0,
-            meal.hunger or 0, meal.thirst or 0, id })
+            meal.hunger or 0, meal.thirst or 0, meal.health or 0, id })
     return true
 end
 

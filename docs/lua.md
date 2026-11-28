@@ -415,7 +415,8 @@ wszystkie operacje razem z Twoimi instrukcjami SQL albo nic, także gdy dwie pro
 serwer zostanie zabity w trakcie. Transakcje idą jedna po drugiej, a każda sprawdza w sobie, co jest w pojemniku.
 
 ```lua
-defineItem("bread", { stack = 10, weight = 400 })          -- w stosie najwyżej 10, jeden waży 400 g
+defineItem("bread", { stack = 10, weight = 400, stamped = true })  -- w stosie najwyżej 10, jeden waży 400 g
+defineItem("waterskinwithwater", { weight = 500, uses = 4 })       -- cztery porcje
 createContainer("rp:character:12", { slots = 20, capacity = 30000 })  -- 20 stosów, 30 kg
 
 inventoryTransaction({ { "add", "rp:character:12", "bread", 3 } })
@@ -433,7 +434,8 @@ inventoryTransaction(
 
 | Funkcja | Opis |
 |---|---|
-| `defineItem(nazwa [, { stack, weight }])` | typ przedmiotu: ile w stosie (domyślnie 1, do 10⁹) i waga sztuki w gramach (domyślnie 0, do 10⁶). Nazwa: 1–48 znaków `a-z 0-9 _ . -`. Należy do zasobu, który go zdefiniował |
+| `defineItem(nazwa [, { stack, weight, uses, stamped }])` | typ przedmiotu: ile w stosie (domyślnie 1, do 10⁹), waga sztuki w gramach (domyślnie 0, do 10⁶), ile **zostało w nowej** (`uses`, domyślnie 0: nie zużywa się) i czy nowe dostają znacznik chwili (`stamped`). Nazwa: 1–48 znaków `a-z 0-9 _ . -`. Należy do zasobu, który go zdefiniował |
+| `setItemStamp(liczba)` / `getItemStamp()` | znacznik, który od teraz dostają nowe sztuki typów `stamped` (np. dzień świata); zostaje do następnej zmiany |
 | `createContainer(klucz, { slots, capacity } [, fn(ok, błąd)])` | nowy pojemnik albo nowe limity dla istniejącego: `slots` 1–1000 stosów, `capacity` w gramach (0 = bez limitu). Klucz: 1–96 znaków ASCII bez spacji; zawartość zostaje |
 | `getContainerItems(klucz, fn(ok, stosy\|błąd, info))` | stosy w kolejności numerów |
 | `countItems(przedmiot, fn(ok, ile\|błąd))` | ile sztuk jest we **wszystkich** pojemnikach razem. Pytania do bazy idą po kolei, więc `countItems` i zaraz po nim `dbQuery` widzą ten sam stan (tak [`rp`](gamemode.md#pieniądze) sprawdza pieniądze) |
@@ -441,16 +443,21 @@ inventoryTransaction(
 
 | Operacja | Znaczenie |
 |---|---|
-| `{ "add", pojemnik, przedmiot, ile }` | nowe sztuki; dopełniają stosy z miejscem, reszta to nowe stosy |
+| `{ "add", pojemnik, przedmiot, ile [, { uses, stamp }] }` | nowe sztuki (domyślnie z `uses` typu i bieżącym znacznikiem); dopełniają stosy z miejscem, reszta to nowe stosy |
 | `{ "remove", pojemnik, przedmiot, ile }` | znika tyle sztuk, z dowolnych stosów (od najnowszych) |
 | `{ "take", pojemnik, numer, ile }` | znika tyle ze stosu, który **musi być w tym pojemniku** |
 | `{ "move", z, numer, do [, ile] }` | cały stos albo jego część do innego pojemnika; cały przenoszony zachowuje numer (chyba że w całości dopełnił inne) |
+| `{ "spend", pojemnik, numer, o_ile [, { { przedmiot, ile }, ... }] }` | **jedna** sztuka ze stosu traci `o_ile` z `uses`; gdy nic nie zostaje, znika, a w jej miejsce wchodzi to z listy (do 4). Wynik ma `uses` (0 = zużyta). Bez `uses`: `no-uses` |
 | `{ "destroy", pojemnik }` | usuwa pusty pojemnik (np. stertę po podniesieniu rzeczy); niepusty: `not-empty`. Wynik tej operacji to pusta tabela |
 
+- **`uses` i `stamp`** to liczby stosu, takie same dla wszystkich jego sztuk (`getContainerItems` podaje je, gdy nie
+  są zerem). Co znaczą, mówi skrypt: trwałość narzędzia, porcje w bukłaku, dzień zerwania jabłka. Łączą się tylko
+  stosy równe w obu. Zużywana jedna sztuka z większego stosu staje się osobnym stosem. Stos sprzed zdefiniowania
+  `uses` liczy się jak nowy.
 - **Numer od gracza sprawdza operacja:** `take` i `move` działają tylko na stos z podanego pojemnika. Który pojemnik
   należy do kogo, wie Twój skrypt: nigdy nie bierz klucza z okna gracza.
 - Błędy: `no-container`, `no-item` (nie ma takiego stosu w tym pojemniku), `not-enough`, `full`, `too-heavy`,
-  `unknown-item`, `same-container`, `not-empty`, `bad-operation`, a od Twoich instrukcji `statement: ...` (np.
+  `unknown-item`, `same-container`, `not-empty`, `no-uses`, `bad-operation`, a od Twoich instrukcji `statement: ...` (np.
   `statement: UNIQUE constraint failed: ...`). Błąd bez funkcji zwrotnej trafia do logu.
 - Limity liczą się **po wszystkich operacjach** (dwie rzeczy mogą zamienić się miejscami). Pojemnik ponad limitem
   (np. po jego zmniejszeniu) zachowuje, co ma, ale nic nie może do niego dojść; wyjmować wolno.
@@ -521,7 +528,7 @@ Każdy uruchomiony zasób może banować i zmieniać grupy. Instaluj tylko zasob
 | `bindKey`, `unbindKey` | [klawisze](#klawisze) |
 | `setPlayerMovementLimits`, `getPlayerMovementLimits` | [sprawdzanie ruchu](#sprawdzanie-ruchu) |
 | `setPlayerStat`, `getPlayerStat`, `killPlayer`, `isPlayerDead` | [statystyki i śmierć](#statystyki-i-śmierć) |
-| `defineItem`, `createContainer`, `getContainerItems`, `countItems`, `inventoryTransaction` | [przedmioty](#przedmioty-i-pojemniki) |
+| `defineItem`, `setItemStamp`, `getItemStamp`, `createContainer`, `getContainerItems`, `countItems`, `inventoryTransaction` | [przedmioty](#przedmioty-i-pojemniki) |
 | `createWorldObject`, `destroyWorldObject`, `createZone`, `destroyZone`, `isPlayerInZone`, `setPlayerDimension`, `getPlayerDimension`, `setWorldTime`, `getWorldTime` | [świat](#świat-obiekty-strefy-wymiary-i-czas) |
 | `hideUI(g, plik)` | |
 | `setUIData(g, plik, tabela)` | tylko dla pokazanego dokumentu |

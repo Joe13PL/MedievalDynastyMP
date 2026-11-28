@@ -79,14 +79,31 @@ z kreatora. **Niesprawdzone:** druga gra (2PC), zakładki „Kształt”, „Ocz
 z kreatora, dokładne kolory twarzy innych w pełnym słońcu. Kształtów oczu, nosa, ust i uszu inni nie widzą. Gotowych
 postaci z gry (16 presetów) nie ma.
 
-## N4 i dalej: mechaniki z singla
+## N4. Przedmioty z gry
+
+**Zrobione.** Platforma: każdy stos ma `uses` (trwałość albo porcje) i `stamp` (dzień powstania), a operacja
+`spend` zużywa jedną sztukę i w tej samej transakcji zamienia ją w to, co zostaje (`setItemStamp` daje dni). Katalog
+619 przedmiotów robi właściciel serwera ze swojej gry (`tools/export_data.py` czyta teraz polskie nazwy,
+`tools/make_items.py` robi plik w folderze danych serwera); w repozytorium go nie ma. Gamemode: waga, nazwy, opisy,
+jedzenie, picie i zdrowie z gry, porcje bukłaka i wiader, studnia je napełnia, psucie się według gry (sezon to
+domyślnie 3 dni; długość sezonu w singlu nie jest potwierdzona),
+trwałość narzędzi zużywana pracą, kategorie i stan w oknie, kupiec płaci mniej za zużyte, `/przedmiot`.
+
+Testy: wszystkie 16 zestawów na SQLite (w tym katalog zmyślony na potrzeby testu) i przedmioty, Roleplay,
+gospodarka i baza na MariaDB. W grze z prawdziwym katalogiem (stara baza przeszła migrację): nazwy, `/przedmiot`,
+`/daj`, porcje bukłaka i zaspokojone pragnienie, świeżość 100% i zgnicie jabłek po przyspieszeniu dni.
+**Tylko w testach:** zużycie narzędzi pracą, napełnianie przy studni, mikstury i słone jedzenie.
+**Brakuje:** ubierania ubrań, efektów mikstur i alkoholu, trucizny, trwałości samego bukłaka z wodą; ile trwałości
+zabiera uderzenie w singlu, nie jest ustalone (prace zużywają po 5). Rzeczy sprzed tej zmiany nie mają daty i się
+nie psują.
+
+## N5 i dalej: mechaniki z singla
 
 Dane gry (przedmioty, receptury, budynki, meble, kupcy, zadania: `gamedata/`, 311 tabel) są podstawą. Każdy etap
 kończy się próbą w grze.
 
 | Etap | Co | Jak po stronie serwera | Ocena |
 |---|---|---|---|
-| N4 | wszystkie przedmioty gry, ich waga, jedzenie, narzędzia i zużycie | katalog z tabel gry w Lua | realne |
 | N5 | rzemiosło i warsztaty (receptury 1:1) | transakcje: składniki → produkt, czas po stronie serwera | realne |
 | N6 | zbieranie: drzewa, kamienie, rośliny | serwer pamięta, co ścięte i kiedy odrośnie; klient pokazuje i prosi | trudne: trzeba rozpoznawać obiekty świata |
 | N7 | umiejętności i doświadczenie, potrzeby, temperatura, pory roku, pogoda | liczby i czas na serwerze | realne |

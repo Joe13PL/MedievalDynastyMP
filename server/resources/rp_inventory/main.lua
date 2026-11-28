@@ -33,11 +33,83 @@ function ledgerStatement(kind, amount, character, note)
         { os.time(), kind, amount, character or 0, note or "" } }
 end
 
--- name -> { name = as shown, weight = grams, stack = the most in one }
+-- name -> { name = as shown, weight = grams, stack = the most in one, category, price = the game's, if it says }
 function describeItems()
     local out = {}
-    for name, item in pairs(ITEMS) do out[name] = { name = item.name, weight = item.weight, stack = item.stack } end
+    for name, item in pairs(ITEMS) do
+        out[name] = { name = item.name, weight = item.weight, stack = item.stack, category = item.category,
+            price = item.price }
+    end
     return out
+end
+
+-- ---- going off ----
+local function seasonDays()
+    return math.max(1, math.min(1000, math.tointeger(tonumber(get("daysPerSeason"))) or 3))
+end
+
+-- how fresh a stack is, 1 to 0; nil for what does not go off (or was made before the days were counted)
+local function freshness(stack)
+    local known, today = ITEMS[stack.item], getItemStamp()
+    if not known or not known.fresh or not stack.stamp or today <= 0 then return nil end
+    return math.max(0, 1 - known.fresh * math.max(0, today - stack.stamp) / seasonDays())
+end
+
+local function spoiled(stack)
+    return freshness(stack) == 0
+end
+
+-- how much of a stack's worth is left, 1 to 0: its strength or portions, and its freshness
+function stackWorth(stack)
+    local known = type(stack) == "table" and ITEMS[stack.item]
+    if not known then return 1 end
+    local full = known.portions or known.wear
+    local part = full and stack.uses and math.min(1, stack.uses / full) or 1
+    return part * (freshness(stack) or 1)
+end
+
+-- what is said about a stack beside its name: "stan 40%", "porcje 2/4", "świeżość 66%"; "" for nothing
+function stackState(stack)
+    local known = type(stack) == "table" and ITEMS[stack.item]
+    if not known then return "" end
+    local parts = {}
+    if known.portions and stack.uses then
+        parts[#parts + 1] = "porcje " .. stack.uses .. "/" .. known.portions
+    elseif known.wear and stack.uses then
+        parts[#parts + 1] = "stan " .. math.ceil(math.min(1, stack.uses / known.wear) * 100) .. "%"
+    end
+    local fresh = freshness(stack)
+    if fresh then parts[#parts + 1] = "świeżość " .. math.ceil(fresh * 100) .. "%" end
+    return table.concat(parts, ", ")
+end
+
+local expiring = {}   -- container -> true while what went off in it is being replaced
+
+-- What went off in a container turns into what it leaves (nothing, rot ...), in one transaction. Calls done(changed)
+-- when that is through; false: there is nothing to do now.
+local function expire(key, stacks, done)
+    if expiring[key] then return false end
+    local operations, count = {}, 0
+    for _, stack in ipairs(stacks) do
+        if count < 12 and spoiled(stack) then   -- the rest the next time: a transaction takes 64 operations
+            count = count + 1
+            operations[#operations + 1] = { "take", key, stack.id, stack.amount }
+            for _, into in ipairs(ITEMS[stack.item].expired or {}) do
+                operations[#operations + 1] = { "add", key, into[1], into[2] * stack.amount }
+            end
+        end
+    end
+    if count == 0 then return false end
+    expiring[key] = true
+    inventoryTransaction(operations, function(ok, why)
+        expiring[key] = nil
+        -- "too-heavy" and "full": what is left of it does not fit; it goes off all the same later
+        if not ok and why ~= "no-item" and why ~= "not-enough" and why ~= "too-heavy" and why ~= "full" then
+            print("cannot let things go off: " .. why)
+        end
+        if done then done(ok) end
+    end)
+    return true
 end
 
 local function limits()
@@ -54,9 +126,10 @@ local function nameOf(item)
     return ITEMS[item] and ITEMS[item].name or item
 end
 
+-- eaten or drunk
 local function usable(item)
     local known = ITEMS[item]
-    return known ~= nil and (known.hunger ~= nil or known.thirst ~= nil)
+    return known ~= nil and (known.hunger ~= nil or known.thirst ~= nil or known.health ~= nil)
 end
 
 -- in the world and alive: only then does a character do anything with its things, or take any
@@ -140,31 +213,41 @@ local function selection(bag)
         selected = bag.selected or "",
         selectedName = stack and nameOf(stack.item) or "",
         selectedAmount = stack and stack.amount or 0,
-        usable = stack ~= nil and usable(stack.item),
+        selectedState = stack and stackState(stack) or "",
+        selectedAbout = known and known.about or "",
+        usable = stack ~= nil and usable(stack.item) and not spoiled(stack),
         holdable = known ~= nil and known.model ~= nil and bag.holding ~= stack.item,
         held = stack ~= nil and bag.holding == stack.item,
         inHand = bag.holding and nameOf(bag.holding) or "",
     }
 end
 
--- what is in the container now, into the window (which is shown with it the first time)
-local function refresh(player, bag)
+-- what is in the container now, into the window (which is shown with it the first time); what has gone off first
+local function refresh(player, bag, checked)
     checkHand(player, bag)
     if not bag.open then return end
     getContainerItems(bag.key, function(ok, stacks, info)
         if playing[player] ~= bag or not bag.open or not isElement(player) then return end
         if not ok then return print("cannot read an inventory: " .. stacks) end
+        if not checked and expire(bag.key, stacks, function()
+            if playing[player] == bag and isElement(player) then refresh(player, bag, true) end
+        end) then
+            return
+        end
         bag.items = {}
         local rows = {}
         for _, stack in ipairs(stacks) do
             local id = tostring(stack.id)
             local known = ITEMS[stack.item]
             bag.items[id] = stack
-            rows[#rows + 1] = { id = id, name = nameOf(stack.item), amount = stack.amount,
-                weight = kilograms(known and known.weight * stack.amount or 0) }
+            if bag.category == "all" or (known and known.category == bag.category) then
+                rows[#rows + 1] = { id = id, name = nameOf(stack.item), amount = stack.amount, state = stackState(stack),
+                    weight = kilograms(known and known.weight * stack.amount or 0) }
+            end
         end
         local data = selection(bag)
-        data.items, data.used, data.slots = rows, #rows, info.slots
+        data.items, data.used, data.slots = rows, #stacks, info.slots
+        data.categories, data.category = CATEGORIES, bag.category
         data.weight, data.capacity = kilograms(info.weight), info.capacity > 0 and kilograms(info.capacity) or "∞"
         data.message = bag.message or ""
         local list = people(player, bag)
@@ -201,23 +284,106 @@ end
 local function use(player, bag, id)
     local stack = bag.items[id]
     if bag.busy or not stack or not usable(stack.item) or not able(player) then return end
+    if spoiled(stack) then
+        say(player, bag, "To się już zepsuło.")
+        return refresh(player, bag)
+    end
     local known = ITEMS[stack.item]
-    local meal = { hunger = known.hunger or 0, thirst = known.thirst or 0 }
+    local meal = { hunger = known.hunger or 0, thirst = known.thirst or 0, health = known.health or 0 }
     local statement = exports.rp_needs:mealStatement(player, meal)
     if not statement then return end
+    -- one portion of what has portions (the last leaves what held them), else one of the stack
+    local operation = { "take", bag.key, stack.id, 1 }
+    if known.portions then
+        operation = { "spend", bag.key, stack.id, 1, known.exhausted and { { known.exhausted, 1 } } or nil }
+    end
     bag.busy = true
     -- the food goes and what it gives is written down in one transaction
-    inventoryTransaction({ { "take", bag.key, stack.id, 1 } }, { statement }, function(ok, why)
+    inventoryTransaction({ operation }, { statement }, function(ok, result)
         bag.busy = false
         if ok then
             exports.rp_needs:ate(player, bag.id, meal)
-        elseif why ~= "no-item" and why ~= "not-enough" then
-            print("cannot use an item: " .. why)
+        elseif result ~= "no-item" and result ~= "not-enough" then
+            print("cannot use an item: " .. result)
         end
         if playing[player] ~= bag or not isElement(player) then return end
-        say(player, bag, ok and ("Użyto: " .. known.name .. ".") or "Tego już nie masz.")
+        local left = ok and known.portions and result[1].uses or 0
+        say(player, bag, ok and ("Użyto: " .. known.name .. (left > 0 and " (zostało porcji: " .. left .. ")" or "") .. ".")
+            or "Tego już nie masz.")
         refresh(player, bag)
     end)
+end
+
+-- ---- tools in use ----
+-- Work with a tool of this kind wears one the character carries: the one in the hand first, else the most worn one.
+-- Gone when nothing is left of it (what it leaves behind takes its place). false: the character is not there.
+function wearTool(player, tool, by)
+    local bag = playing[player]
+    by = math.tointeger(by)
+    if not bag or not bag.ready or not by or by < 1 then return false end
+    getContainerItems(bag.key, function(ok, stacks)
+        if not ok or playing[player] ~= bag then return end
+        local best
+        for _, stack in ipairs(stacks) do
+            local known = ITEMS[stack.item]
+            if known and known.tool == tool and known.wear then
+                if stack.item == bag.holding then
+                    best = stack
+                    break
+                end
+                if not best or (stack.uses or known.wear) < (best.uses or ITEMS[best.item].wear) then best = stack end
+            end
+        end
+        if not best then return end
+        local known = ITEMS[best.item]
+        inventoryTransaction({ { "spend", bag.key, best.id, by, known.broken } }, function(done, result)
+            if not done then
+                if result ~= "no-item" then print("cannot wear a tool: " .. result) end
+                return
+            end
+            if playing[player] ~= bag or not isElement(player) then return end
+            if result[1].uses == 0 then exports.rp_chat:notice(player, "Zepsuło się: " .. known.name .. ".") end
+            refresh(player, bag)
+        end)
+    end)
+    return true
+end
+
+-- ---- water ----
+local NO_ROOM = { full = "Nie masz już wolnego miejsca.", ["too-heavy"] = "Więcej nie udźwigniesz." }
+-- what holds water: filled from empty, or topped up (the game's catalog; without it a portion of water is given)
+local VESSELS = { { full = "waterskinwithwater", empty = "waterskin", said = "Napełniasz bukłak." },
+    { full = "bucketwithwater", empty = "bucket", said = "Napełniasz wiadro." } }
+
+function drawWater(player)
+    local bag = playing[player]
+    if not bag or not bag.ready or not able(player) then return false end
+    getContainerItems(bag.key, function(ok, stacks)
+        if not ok or playing[player] ~= bag or not isElement(player) then return end
+        local operations, said
+        for _, vessel in ipairs(VESSELS) do
+            local full = ITEMS[vessel.full]
+            for _, stack in ipairs(full and full.portions and stacks or {}) do
+                -- a half-empty one first, else an empty one
+                if not operations and stack.item == vessel.full and (stack.uses or full.portions) < full.portions then
+                    operations, said = { { "take", bag.key, stack.id, 1 }, { "add", bag.key, vessel.full, 1 } }, vessel.said
+                end
+            end
+            for _, stack in ipairs(full and stacks or {}) do
+                if not operations and stack.item == vessel.empty then
+                    operations, said = { { "take", bag.key, stack.id, 1 }, { "add", bag.key, vessel.full, 1 } }, vessel.said
+                end
+            end
+        end
+        if not operations then operations, said = { { "add", bag.key, "water", 1 } }, "Nabierasz porcję wody." end
+        inventoryTransaction(operations, function(done, why)
+            if not done and not NO_ROOM[why] and why ~= "no-item" then print("cannot give water: " .. why) end
+            if not isElement(player) then return end
+            exports.rp_chat:notice(player, done and said or NO_ROOM[why] or "Nie udało się.")
+            if playing[player] == bag then refresh(player, bag) end
+        end)
+    end)
+    return true
 end
 
 -- ---- giving ----
@@ -377,6 +543,16 @@ addEventHandler("onPlayerUIEvent", function(file, action, values)
     local bag = playing[source]
     if file ~= WINDOW or not bag or not bag.open then return end
     if action == "close" then return close(source, bag) end
+    local category = action:match("^category_(%a+)$")
+    if category then
+        for _, one in ipairs(CATEGORIES) do
+            if one.id == category and bag.category ~= category then
+                bag.category, bag.selected, bag.message = category, nil, ""
+                return refresh(source, bag)
+            end
+        end
+        return
+    end
     local id = action:match("^select_(%d+)$")
     if id then
         if bag.items[id] then
@@ -408,6 +584,23 @@ addEventHandler("onPlayerUIEvent", function(file, action, values)
     local what, whom = action:match("^give_(%d+)_(%d+)$")
     if what then give(source, bag, what, whom, values.amount) end
 end)
+
+-- what goes off, goes off while its owner is in the world too
+setTimer(function()
+    for player, bag in pairs(playing) do
+        if bag.ready then
+            getContainerItems(bag.key, function(ok, stacks)
+                if not ok or playing[player] ~= bag then return end
+                expire(bag.key, stacks, function(done)
+                    if done and playing[player] == bag and isElement(player) then
+                        exports.rp_chat:notice(player, "Coś w twoich rzeczach się zepsuło.")
+                        refresh(player, bag, true)
+                    end
+                end)
+            end)
+        end
+    end
+end, math.max(1, math.min(3600, math.tointeger(tonumber(get("spoilSeconds"))) or 60)) * 1000, 0)
 
 -- who is near changes while the window is open
 setTimer(function()
@@ -452,7 +645,7 @@ end
 
 local function start(player, id)
     if not id or (playing[player] and playing[player].id == id) then return end
-    local bag = { id = id, key = "rp:character:" .. id, items = {}, offered = {} }
+    local bag = { id = id, key = "rp:character:" .. id, items = {}, offered = {}, category = "all" }
     playing[player] = bag
     createContainer(bag.key, limits(), function(ok, why)
         if not ok then return print("cannot make an inventory: " .. why) end

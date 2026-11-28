@@ -541,7 +541,7 @@ void TestInventory() {
         CHECK(w.Until([&] { return ala.Open(kBag); }));
         CHECK(ala.Last(Type::UiShow, kBag) && ala.Last(Type::UiShow, kBag)->modal);
         CHECK(Said(ala, "weight") == "\"3,1\"" && Said(ala, "capacity") == "\"30,0\"" && Said(ala, "used") == "4" &&
-              Said(ala, "slots") == "20" && Said(ala, "selected") == "\"\"");
+              Said(ala, "slots") == "100" && Said(ala, "selected") == "\"\"");
         const std::string bread = RowId(ala, "items", "Chleb"), apple = RowId(ala, "items", "Jabłko"),
                           coin = RowId(ala, "items", "Moneta");
         CHECK(!bread.empty() && !apple.empty() && !coin.empty() && !RowId(ala, "items", "Porcja wody").empty());
@@ -1243,6 +1243,130 @@ void TestLooks() {
     CHECK(w.lua->Errors() == 0);
 }
 
+// ---- with a catalog of items (what tools/make_items.py makes from the game; here a made-up one) ----
+const char* const kCatalog = R"JSON({"format":1,"items":[
+{"id":"ryebread","row":"RyeBread","name":"Chleb żytni","weight":300,"category":"food","food":0.3,"fresh":1.0,
+ "expired":[["rot",2]],"model":true},
+{"id":"rot","row":"Rot","name":"Zgnilizna","weight":50,"category":"food","food":0.01,"poison":0.5},
+{"id":"waterskin","row":"Waterskin","name":"Bukłak","weight":250,"category":"tools","tool":"waterskin","wear":100},
+{"id":"waterskinwithwater","row":"WaterskinWithWater","name":"Bukłak z wodą","weight":500,"category":"food",
+ "water":0.25,"portions":2,"exhausted":"waterskin"},
+{"id":"stoneaxe","row":"StoneAxe","name":"Kamienna siekiera","weight":2500,"category":"tools","tool":"axe","wear":6,
+ "about":"Do drzew.","model":true},
+{"id":"potion","row":"Potion","name":"Mikstura","weight":100,"category":"food","health":0.4},
+{"id":"salted","row":"SaltedMeat","name":"Solone mięso","weight":200,"category":"food","food":0.2,"water":-0.1},
+{"id":"Bad Id","name":"nonsense","weight":1}]})JSON";
+
+// What the open inventory says of the first row called `name`, or "(none)".
+std::string RowState(const Player& p, const std::string& name) {
+    const std::string all = Said(p, "items");
+    for (size_t open = all.find('{'); open != std::string::npos; open = all.find('{', open + 1)) {
+        const std::string object = all.substr(open, all.find('}', open) - open + 1);
+        if (Part(object, "name") == name) return Part(object, "state");
+    }
+    return "(none)";
+}
+
+void TestCatalog() {
+    const std::string kKuba = "Kuba Głodny";
+    const fs::path catalog = g_root / "data" / "rp_inventory" / "items.json";
+    fs::create_directories(catalog.parent_path());
+    std::ofstream(catalog, std::ios::binary | std::ios::trunc) << kCatalog;
+    {
+        auto settings = Still();
+        settings["rp_inventory.starterKit"] = "bread:2 waterskinwithwater:1 axe:1 potion:1 salted:1 coin:20";
+        settings["rp_inventory.daysPerSeason"] = "1";
+        settings["rp_inventory.spoilSeconds"] = "1";
+        settings["rp_jobs.woodSeconds"] = "5";
+        settings["rp_jobs.woodWear"] = "4";
+        settings["rp_jobs.cooldownSeconds"] = "0";
+        World w("off", settings);
+        Player kuba("kuba");
+        CHECK(Count("the game's item catalog: 7 items") == 1);  // all but the nonsense; "Chleb" and "Siekiera" are ours
+        CHECK(Enter(w, kuba, "Kuba", "Jakub", "Kuba"));
+        CHECK(w.Until([&] { return Carried(kKuba).count("coin") && Carried(kKuba).count("axe"); }));
+        Press(kuba, "i");
+        CHECK(w.Until([&] { return kuba.Open(kBag) && !RowId(kuba, "items", "Chleb").empty(); }));
+        CHECK(RowState(kuba, "Chleb") == "świeżość 100%" && RowState(kuba, "Siekiera") == "stan 100%");
+        CHECK(RowState(kuba, "Bukłak z wodą") == "porcje 2/2" && RowState(kuba, "Moneta").empty());
+        CHECK(Said(kuba, "categories").find("Narzędzia") != std::string::npos);
+        // ---- the categories, as the game's ----
+        Click(kuba, "category_tools");
+        CHECK(w.Until([&] { return RowId(kuba, "items", "Chleb").empty() && !RowId(kuba, "items", "Siekiera").empty(); }));
+        Click(kuba, "category_weapons");  // there is none such
+        w.For(300);
+        CHECK(!RowId(kuba, "items", "Siekiera").empty());
+        Click(kuba, "category_all");
+        CHECK(w.Until([&] { return !RowId(kuba, "items", "Chleb").empty(); }));
+        Click(kuba, "select_" + RowId(kuba, "items", "Siekiera"));
+        CHECK(w.Until([&] { return Said(kuba, "selectedAbout") == "\"Do drzew.\"" && Said(kuba, "usable") == "false"; }));
+
+        // ---- a waterskin: a portion at a time, the last leaves it empty ----
+        const mdmp::PlayerId id = w.Named("Kuba")->serial;
+        CHECK(w.server.SetStat(id, "thirst", 40));
+        Click(kuba, "use_" + RowId(kuba, "items", "Bukłak z wodą"));
+        CHECK(w.Until([&] { return Stat(w, "Kuba", "thirst") == 65 && RowState(kuba, "Bukłak z wodą") == "porcje 1/2"; }));
+        CHECK(Said(kuba, "message").find("zostało porcji: 1") != std::string::npos);
+        Click(kuba, "use_" + RowId(kuba, "items", "Bukłak z wodą"));
+        CHECK(w.Until([&] { return Stat(w, "Kuba", "thirst") == 90 && !RowId(kuba, "items", "Bukłak").empty(); }));
+        CHECK(RowId(kuba, "items", "Bukłak z wodą").empty() && RowState(kuba, "Bukłak") == "stan 100%");
+        // a potion heals; salted meat feeds and makes thirsty
+        CHECK(w.server.SetStat(id, "health", 50));
+        Click(kuba, "use_" + RowId(kuba, "items", "Mikstura"));
+        CHECK(w.Until([&] { return Stat(w, "Kuba", "health") == 90; }));
+        CHECK(w.server.SetStat(id, "hunger", 50));
+        Click(kuba, "use_" + RowId(kuba, "items", "Solone mięso"));
+        CHECK(w.Until([&] { return Stat(w, "Kuba", "hunger") == 70 && Stat(w, "Kuba", "thirst") == 80; }));
+
+        // ---- the well fills the empty waterskin ----
+        Click(kuba, "close");
+        CHECK(w.Until([&] { return !kuba.Open(kBag); }));
+        kuba.Move(39700, 11560, 6760, 0);
+        CHECK(w.Until([&] { return Marked(kuba, "Studnia") != 0; }));
+        w.For(600);
+        kuba.client.Interact(Marked(kuba, "Studnia"));
+        CHECK(w.Until([&] { return kuba.Heard("Napełniasz bukłak.") && Carried(kKuba).count("waterskinwithwater"); }));
+        CHECK(!Carried(kKuba).count("waterskin") && !Carried(kKuba).count("water"));
+
+        // ---- work wears the axe, until it breaks ----
+        kuba.Move(40300, 11700, 6780, 0);
+        CHECK(w.Until([&] { return Marked(kuba, "Drwalnia") != 0; }));
+        w.For(600);
+        kuba.client.Interact(Marked(kuba, "Drwalnia"));
+        CHECK(w.Until([&] { return kuba.Heard("Praca trwa"); }));
+        w.Advance(6000);
+        CHECK(w.Until([&] { return kuba.Heard("Masz drewno"); }));
+        Press(kuba, "i");
+        CHECK(w.Until([&] { return RowState(kuba, "Siekiera") == "stan 34%"; }));  // 2 of 6
+        Click(kuba, "close");
+        CHECK(w.Until([&] { return !kuba.Open(kBag); }));
+        w.For(1000);
+        kuba.client.Interact(Marked(kuba, "Drwalnia"));
+        w.For(300);
+        w.Advance(6000);
+        CHECK(w.Until([&] { return kuba.Heard("Zepsuło się: Siekiera.") && !Carried(kKuba).count("axe"); }));
+
+        // ---- the days go by: what goes off turns into what it leaves ----
+        std::string why;
+        CHECK(Carried(kKuba)["bread"] == 2);
+        CHECK(w.lua->SetSetting("rp_world.dayMinutes", "0.4", &why));
+        w.Advance(30000);
+        CHECK(w.Until([&] { return !Carried(kKuba).count("bread") && Carried(kKuba)["rot"] == 4; }));
+        CHECK(kuba.Heard("Coś w twoich rzeczach się zepsuło."));
+        Press(kuba, "i");
+        CHECK(w.Until([&] { return kuba.Open(kBag) && !RowId(kuba, "items", "Zgnilizna").empty(); }));
+        Click(kuba, "select_" + RowId(kuba, "items", "Zgnilizna"));
+        CHECK(w.Until([&] { return Said(kuba, "usable") == "false"; }));  // poisonous: not eaten
+        // the staff find an item by a part of its name
+        w.server.ChangeGroup("Jakub", "admin", true);
+        w.For(500);
+        CHECK(Chat(w, kuba, "/przedmiot siek"));
+        CHECK(w.Until([&] { return kuba.Heard("axe — Siekiera"); }));
+        CHECK(w.lua->Errors() == 0);
+    }
+    fs::remove(catalog);
+}
+
 }  // namespace
 
 int main() {
@@ -1268,7 +1392,8 @@ int main() {
                                                         {"what characters carry", TestInventory},
                                                         {"the world", TestWorld},
                                                         {"how characters look", TestLooks},
-                                                        {"builds of the game", TestGameBuilds}};
+                                                        {"builds of the game", TestGameBuilds},
+                                                        {"the game's catalog", TestCatalog}};
     for (const auto& [name, test] : tests) {
         std::printf("== %s\n", name);
         const size_t from = g_log.size();

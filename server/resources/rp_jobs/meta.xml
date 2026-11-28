@@ -32,6 +32,8 @@
     <setting name="messengerSeconds" value="300" />
     <setting name="woodSeconds" value="15" />
     <setting name="woodYield" value="3" />
+    <setting name="woodWear" value="5" />    <!-- how much a woodcutter's work wears the axe the character carries -->
+    <setting name="watchWear" value="5" />   <!-- ... and a watch the torch -->
     <setting name="watchSeconds" value="60" />
     <setting name="watchPay" value="12" />
     <setting name="watchFaction" value="straz" />   <!-- who may stand watch; empty = anybody -->

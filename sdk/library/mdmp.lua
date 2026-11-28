@@ -507,9 +507,17 @@ function dbMigrateAwait(steps) end
 -- ---- items and containers: kept by the server, changed only by transactions ----
 
 ---@param name string 1 to 48 of a-z 0-9 _ . -
----@param options? { stack?: integer, weight?: integer } the most in one stack (1), grams of one (0)
+---@param options? { stack?: integer, weight?: integer, uses?: integer, stamped?: boolean } the most in one stack (1), grams of one (0), what a new one has left (0: not used up), whether new ones get the stamp of the moment
 ---@return boolean
 function defineItem(name, options) end
+
+---What new items of stamped types get from now on, such as the world's day (kept until set again).
+---@param stamp integer from 0
+---@return boolean
+function setItemStamp(stamp) end
+
+---@return integer
+function getItemStamp() end
 
 ---A new container, or new limits for one that exists.
 ---@param key string 1 to 96 characters without spaces
@@ -522,6 +530,8 @@ function createContainer(key, limits, callback) end
 ---@field id integer never given a second time
 ---@field item string
 ---@field amount integer
+---@field uses? integer what is left of each of them (nil: not used up)
+---@field stamp? integer set when they were made (nil: none)
 
 ---@param key string
 ---@param callback fun(ok: boolean, stacks: mdmp.Stack[]|string, info?: { slots: integer, capacity: integer, weight: integer })
@@ -535,11 +545,13 @@ function getContainerItems(key, callback) end
 function countItems(item, callback) end
 
 ---All of the operations and statements, or none. Operations:
----{"add", container, item, amount}, {"remove", container, item, amount}, {"take", container, id, amount},
----{"move", from, id, to, amount?}, {"destroy", container}
+---{"add", container, item, amount, { uses?, stamp? }?}, {"remove", container, item, amount},
+---{"take", container, id, amount}, {"move", from, id, to, amount?}, {"destroy", container},
+---{"spend", container, id, by, { {item, amount}, ... }?}: one item of the stack loses `by` of its uses; with none left
+---it is gone and what the list says takes its place
 ---@param operations any[][] 1 to 64
 ---@param statements? { [1]: string, [2]?: any[] }[] up to 32, in the same transaction
----@param callback? fun(ok: boolean, done: { item?: string, amount?: integer }[]|string)
+---@param callback? fun(ok: boolean, done: { item?: string, amount?: integer, uses?: integer }[]|string)
 ---@return boolean
 function inventoryTransaction(operations, statements, callback) end
 

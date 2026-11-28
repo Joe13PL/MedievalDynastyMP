@@ -315,7 +315,7 @@ struct WindowActions {
     std::vector<const char*> actions;
 };
 const WindowActions kWindows[] = {
-    {"inventory.rml", {"select_", "use_", "drop_", "give_", "hold_", "unhold", "close"}},
+    {"inventory.rml", {"select_", "use_", "drop_", "give_", "hold_", "unhold", "category_", "close"}},
     {"bank.rml", {"deposit", "withdraw", "transfer", "treasury_deposit", "treasury_withdraw", "close"}},
     {"shop.rml", {"buy_", "sell_", "close"}},
     {"trade.rml", {"add_", "remove_", "ready_", "unready", "accept_", "cancel", "close"}},
@@ -326,7 +326,8 @@ const WindowActions kWindows[] = {
     {"death.rml", {"respawn"}},
 };
 const char* const kGoods[] = {"bread", "apple", "water", "wood", "torch", "axe", "coin", "head", "torso", "legs", "hair",
-                              "body", "age", "beard", "secondIris", "iris", "general", "skin", "clothes", "eyes"};
+                              "body", "age", "beard", "secondIris", "iris", "general", "skin", "clothes", "eyes",
+                              "all", "food", "tools", "crafting", "misc"};
 
 // one action of the window `doc`, as its buttons and fields send it
 void ActIn(fuzz::Input& in, int who, const std::string& doc) {

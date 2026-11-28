@@ -244,6 +244,8 @@ endif()
 # ---- packages: cmake --install build --prefix dist ----
 install(TARGETS mdmp_server RUNTIME DESTINATION server)
 install(FILES server/server.cfg DESTINATION server)
+# the tools that take the item catalog from the owner's copy of the game (docs/gamemode.md)
+install(FILES tools/export_data.py tools/ue_probe.py tools/make_items.py DESTINATION tools)
 install(DIRECTORY server/resources DESTINATION server)
 install(FILES third_party/enet/LICENSE DESTINATION server RENAME enet-LICENSE.txt)
 install(FILES third_party/mbedtls/LICENSE DESTINATION server RENAME mbedtls-LICENSE.txt)

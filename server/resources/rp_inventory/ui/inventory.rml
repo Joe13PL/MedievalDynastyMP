@@ -5,11 +5,16 @@
     <link type="text/rcss" href="../../rp_theme/theme.rcss" />
     <style>
         body { font-size: 17dp; }
-        .window { top: 90dp; width: 760dp; margin-left: -406dp; }
+        .window { top: 60dp; width: 900dp; margin-left: -476dp; }
         .top { display: flex; margin-bottom: 8dp; }
+        .categories { margin-bottom: 8dp; }
+        .categories button { margin-right: 4dp; padding: 0 10dp; }
+        .row .state { width: 150dp; text-align: right; color: #c4ad86; font-size: 15dp; }
+        .selectedstate { color: #ffd892; margin-bottom: 8dp; }
+        .about { font-size: 15dp; color: #b9a78c; margin-bottom: 10dp; max-height: 90dp; overflow: auto; }
         .totals { flex: 1; color: #d6c096; }
         .columns { display: flex; margin-bottom: 12dp; }
-        .list { width: 430dp; height: 320dp; }
+        .list { width: 570dp; height: 400dp; }
         .row .name { flex: 1; }
         .row .amount { width: 90dp; text-align: right; }
         .row .weight { width: 80dp; text-align: right; color: #c4ad86; }
@@ -32,6 +37,11 @@
             <span class="totals">Ciężar: {{ weight }} z {{ capacity }} kg. Miejsca: {{ used }} z {{ slots }}.</span>
             <span class="inhand" data-if="inHand != ''">W ręce: {{ inHand }}.</span>
         </div>
+        <div class="categories">
+            <span data-for="one : categories">
+                <button class="small" data-attr-data-action="'category_' + one.id" data-class-chosen="one.id == category">{{ one.label }}</button>
+            </span>
+        </div>
         <div class="message fixed">{{ message }}</div>
         <div class="columns">
             <div class="list">
@@ -40,6 +50,7 @@
                 <div data-for="it : items">
                     <div class="row pick" data-attr-data-action="'select_' + it.id" data-class-selected="it.id == selected">
                         <span class="name">{{ it.name }}</span>
+                        <span class="state">{{ it.state }}</span>
                         <span class="amount">× {{ it.amount }}</span>
                         <span class="weight">{{ it.weight }} kg</span>
                     </div>
@@ -48,6 +59,8 @@
             </div>
             <div class="details" data-if="selected != ''">
                 <h2>{{ selectedName }} × {{ selectedAmount }}</h2>
+                <div class="selectedstate" data-if="selectedState != ''">{{ selectedState }}</div>
+                <div class="about" data-if="selectedAbout != ''">{{ selectedAbout }}</div>
                 <div class="hands">
                     <button class="small use" data-if="usable" data-attr-data-action="'use_' + selected">Użyj</button>
                     <button class="small" data-if="holdable" data-attr-data-action="'hold_' + selected">Weź do ręki</button>

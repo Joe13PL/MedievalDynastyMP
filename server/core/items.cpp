@@ -28,6 +28,12 @@ CREATE TABLE mdmp_items(
 CREATE INDEX mdmp_items_container ON mdmp_items(container);
 )SQL";
 
+// what is left of the items of a stack, and when they were made (0: not kept)
+const char* const kUsesAndStamp = R"SQL(
+ALTER TABLE mdmp_items ADD COLUMN uses INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE mdmp_items ADD COLUMN stamp INTEGER NOT NULL DEFAULT 0;
+)SQL";
+
 Value Int(int64_t v) { return Value::Of(v); }
 Value Str(std::string v) { return Value::Of(std::move(v)); }
 
@@ -48,8 +54,34 @@ public:
         case ItemOp::Kind::Add: {
             const auto type = types_.find(op.item);
             if (type == types_.end()) throw Refused{"unknown-item"};
-            Put(Touch(op.container).id, op.item, op.amount);
+            Put(Touch(op.container).id, op.item, op.amount, op.uses >= 0 ? op.uses : type->second.uses,
+                op.stamp >= 0 ? op.stamp : type->second.stamped ? types_.stamp : 0);
             return {op.item, op.amount};
+        }
+        case ItemOp::Kind::Spend: {
+            const int64_t container = Touch(op.container).id;
+            const ItemStack stack = Find(container, op.id);
+            const auto type = types_.find(stack.item);
+            // a stack kept from before its type had uses is as a new one
+            const int64_t had = stack.uses ? stack.uses : type != types_.end() ? type->second.uses : 0;
+            if (had <= 0) throw Refused{"no-uses"};
+            const int64_t left = std::max<int64_t>(0, had - op.amount);
+            if (left && stack.amount == 1) {
+                Run("UPDATE mdmp_items SET uses = ? WHERE id = ?", {Int(left), Int(stack.id)});
+            } else {
+                Shrink(stack.id, stack.amount, 1);
+                if (left) {
+                    // the one used apart from the others of its stack, with others as used as it is
+                    if (!Join(container, stack.item, 1, left, stack.stamp)) Insert(container, stack.item, 1, left, stack.stamp);
+                } else {
+                    for (const auto& [item, amount] : op.into) {
+                        const auto becomes = types_.find(item);
+                        if (becomes == types_.end()) throw Refused{"unknown-item"};
+                        Put(container, item, amount, becomes->second.uses, becomes->second.stamped ? types_.stamp : 0);
+                    }
+                }
+            }
+            return {stack.item, 1, left};
         }
         case ItemOp::Kind::Remove: {
             const int64_t container = Touch(op.container).id;
@@ -78,14 +110,14 @@ public:
             const ItemStack stack = Find(from, op.id);
             const int64_t amount = op.amount ? op.amount : stack.amount;
             if (amount > stack.amount) throw Refused{"not-enough"};
-            const int64_t left = amount - Join(to, stack.item, amount);
+            const int64_t left = amount - Join(to, stack.item, amount, stack.uses, stack.stamp);
             if (amount == stack.amount) {
                 // the whole stack goes: what did not join another one stays itself, with its id
                 if (left) Run("UPDATE mdmp_items SET container = ?, amount = ? WHERE id = ?", {Int(to), Int(left), Int(stack.id)});
                 else Run("DELETE FROM mdmp_items WHERE id = ?", {Int(stack.id)});
             } else {
                 Shrink(stack.id, stack.amount, amount);
-                if (left) Insert(to, stack.item, left);
+                if (left) Insert(to, stack.item, left, stack.uses, stack.stamp);
             }
             return {stack.item, amount};
         }
@@ -147,30 +179,32 @@ private:
         return touched_.emplace(key, touched).first->second;
     }
     ItemStack Find(int64_t container, int64_t id) {
-        const auto found = Ask("SELECT item, amount FROM mdmp_items WHERE id = ? AND container = ?", {Int(id), Int(container)});
+        const auto found = Ask("SELECT item, amount, uses, stamp FROM mdmp_items WHERE id = ? AND container = ?",
+                               {Int(id), Int(container)});
         if (found.rows.empty()) throw Refused{"no-item"};
-        return {id, found.rows[0][0].text, found.rows[0][1].integer};
+        return {id, found.rows[0][0].text, found.rows[0][1].integer, found.rows[0][2].integer, found.rows[0][3].integer};
     }
     void Shrink(int64_t id, int64_t had, int64_t less) {
         if (less == had) Run("DELETE FROM mdmp_items WHERE id = ?", {Int(id)});
         else Run("UPDATE mdmp_items SET amount = ? WHERE id = ?", {Int(had - less), Int(id)});
     }
     // a new stack, with an id no stack has had
-    void Insert(int64_t container, const std::string& item, int64_t amount) {
+    void Insert(int64_t container, const std::string& item, int64_t amount, int64_t uses, int64_t stamp) {
         // inside the transaction nobody else counts between the two
         Run("UPDATE mdmp_last_item SET id = id + 1", {});
         const db::Result id = Ask("SELECT id FROM mdmp_last_item", {});
         if (id.rows.size() != 1) throw Refused{"failed: no count of the ids"};
-        Run("INSERT INTO mdmp_items(id, container, item, amount) VALUES(?, ?, ?, ?)",
-            {id.rows[0][0], Int(container), Str(item), Int(amount)});
+        Run("INSERT INTO mdmp_items(id, container, item, amount, uses, stamp) VALUES(?, ?, ?, ?, ?, ?)",
+            {id.rows[0][0], Int(container), Str(item), Int(amount), Int(uses), Int(stamp)});
     }
-    // Adds to the container's stacks of this type that have room; how many found some.
-    int64_t Join(int64_t container, const std::string& item, int64_t amount) {
+    // Adds to the container's stacks of this type, as used and as old, that have room; how many found some.
+    int64_t Join(int64_t container, const std::string& item, int64_t amount, int64_t uses, int64_t stamp) {
         const auto type = types_.find(item);
         if (type == types_.end()) return 0;
         const int64_t most = type->second.stack;
-        const auto stacks = Ask("SELECT id, amount FROM mdmp_items WHERE container = ? AND item = ? AND amount < ? ORDER BY id",
-                                {Int(container), Str(item), Int(most)});
+        const auto stacks = Ask("SELECT id, amount FROM mdmp_items WHERE container = ? AND item = ? AND uses = ? AND "
+                                "stamp = ? AND amount < ? ORDER BY id",
+                                {Int(container), Str(item), Int(uses), Int(stamp), Int(most)});
         int64_t joined = 0;
         for (const auto& row : stacks.rows) {
             if (joined == amount) break;
@@ -181,11 +215,11 @@ private:
         return joined;
     }
     // New items: into the stacks with room, the rest as new ones.
-    void Put(int64_t container, const std::string& item, int64_t amount) {
+    void Put(int64_t container, const std::string& item, int64_t amount, int64_t uses, int64_t stamp) {
         const int64_t most = types_.at(item).stack;
-        int64_t left = amount - Join(container, item, amount);
+        int64_t left = amount - Join(container, item, amount, uses, stamp);
         if (left / most >= kMaxSlots) throw Refused{"full"};  // more stacks than any container holds
-        for (; left > 0; left -= std::min(left, most)) Insert(container, item, std::min(left, most));
+        for (; left > 0; left -= std::min(left, most)) Insert(container, item, std::min(left, most), uses, stamp);
     }
 
     db::Database& database_;
@@ -198,7 +232,13 @@ bool Sound(const ItemOp& op) {
     const bool amount = op.amount >= 1 && op.amount <= kMaxAmount;
     switch (op.kind) {
     case ItemOp::Kind::Add:
+        return amount && IsItemName(op.item) && op.uses <= kMaxUses && op.stamp <= kMaxStamp;
     case ItemOp::Kind::Remove: return amount && IsItemName(op.item);
+    case ItemOp::Kind::Spend:
+        return amount && op.amount <= kMaxUses && op.id > 0 && op.into.size() <= kMaxSpendInto &&
+               std::all_of(op.into.begin(), op.into.end(), [](const auto& one) {
+                   return IsItemName(one.first) && one.second >= 1 && one.second <= kMaxStack;
+               });
     case ItemOp::Kind::Take: return amount && op.id > 0;
     case ItemOp::Kind::Move: return (amount || op.amount == 0) && op.id > 0 && IsContainerKey(op.to);
     case ItemOp::Kind::Destroy: return true;
@@ -238,7 +278,7 @@ bool IsContainerKey(const std::string& key) {
 }
 
 bool SetupItems(db::Database& database, std::string* error) {
-    const db::Result made = database.MigratePlatform("mdmp:items", {kTables});
+    const db::Result made = database.MigratePlatform("mdmp:items", {kTables, kUsesAndStamp});
     if (!made.ok && error) *error = made.error;
     return made.ok;
 }
@@ -266,7 +306,7 @@ ItemResult ReadContainer(db::Database& database, const ItemTypes& types, const s
         return result;
     }
     const db::Result items = database.Platform(
-        {"SELECT id, item, amount FROM mdmp_items WHERE container = ? ORDER BY id", {container.rows[0][0]}});
+        {"SELECT id, item, amount, uses, stamp FROM mdmp_items WHERE container = ? ORDER BY id", {container.rows[0][0]}});
     if (!items.ok) {
         result.error = "failed: " + items.error;
         return result;
@@ -275,9 +315,11 @@ ItemResult ReadContainer(db::Database& database, const ItemTypes& types, const s
     out->slots = static_cast<int>(container.rows[0][1].integer);
     out->capacity = container.rows[0][2].integer;
     for (const auto& row : items.rows) {
-        out->items.push_back({row[0].integer, row[1].text, row[2].integer});
+        out->items.push_back({row[0].integer, row[1].text, row[2].integer, row[3].integer, row[4].integer});
         const auto type = types.find(row[1].text);
-        if (type != types.end()) out->weight += row[2].integer * type->second.weight;
+        if (type == types.end()) continue;
+        out->weight += row[2].integer * type->second.weight;
+        if (!out->items.back().uses) out->items.back().uses = type->second.uses;  // from before it had uses: as new
     }
     result.ok = true;
     return result;

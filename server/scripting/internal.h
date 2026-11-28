@@ -227,6 +227,7 @@ struct LuaHost::Impl {
     };
     std::map<std::string, OwnedType> itemTypes;           // what resources have defined
     std::shared_ptr<const core::ItemTypes> itemSnapshot;  // what the database's thread works with; made anew after a change
+    int64_t itemStamp = 0;                                // what new items of stamped types get (setItemStamp)
     std::shared_ptr<const core::ItemTypes> ItemTypesNow();
     void DropItemTypes(Resource* r);
     static const luaL_Reg* ItemsApi();
