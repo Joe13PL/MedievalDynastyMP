@@ -26,7 +26,8 @@ gracz nie dosięga niczego.
 innych graczy i obiektów, przejście po wyborze postaci; wszystkie 16 zestawów bez błędów. W grze (jeden komputer):
 od startu launchera do okna logowania **24 s** bez żadnego kliknięcia (połączenie po 10 s, świat od 14 s, postać po
 23 s). Okno pojawia się przy ok. 95% paska wczytywania, chwilę później widać świat. W grze sprawdzone też założenie
-konta w poczekalni; dalsze przejście (postać → świat) tylko w testach.
+konta w poczekalni, a przy próbie N2 logowanie, nowa postać i przejście do świata. Że w poczekalni nie widać innych
+graczy ani obiektów, sprawdzają tylko testy (w grze był jeden gracz).
 
 ## N2. Okna z zestawu `kit`
 
@@ -37,8 +38,12 @@ konta w poczekalni; dalsze przejście (postać → świat) tylko w testach.
   sumy git zgodne).
 - Zestaw jest Twój: trafi do repozytorium i do paczek, jeśli masz do niego takie prawa.
 
-**Zrobione dotąd:** zasób `rp_theme` (kit i fonty), podgląd okien czyta też sąsiednie zasoby, okno logowania
-w nowym stylu (zrzut z podglądu; `test_ui` i `test_rp` bez błędów). **Zostało:** pozostałe okna `rp` i próba w grze.
+**Zrobione:** zasób `rp_theme` (kit i fonty), podgląd okien czyta też sąsiednie zasoby, wszystkie okna `rp` w nowym
+stylu. Testy: wszystkie 16 zestawów bez błędów; każde okno ma zrzut z podglądu (1280×720, przykładowe dane) bez
+ostrzeżeń RmlUi. W grze (jeden komputer) sprawdzone: logowanie, postacie, wygląd, HUD, potrzeby, czat z polem
+wpisywania (polskie znaki) i ekwipunek z wybranym przedmiotem. **Tylko w podglądzie i testach:** śmierć, bank,
+sklep, handel i panel administracji. Znaczniki nad obiektami świata rysuje klient i nie mają jeszcze tego stylu.
+Okno wyglądu zastąpi kreator z N3.
 
 ## N3. Kreator postaci jak w singlu
 
