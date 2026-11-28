@@ -1,40 +1,39 @@
 <rml>
 <head>
     <title>Wygląd</title>
+    <link type="text/rcss" href="../../rp_theme/kit/rcss/kuznia-ui.rcss" />
+    <link type="text/rcss" href="../../rp_theme/theme.rcss" />
     <style>
-        body { width: 100%; height: 100%; font-size: 17dp; color: #e8dcc0; }
         /* to the side: in the world one sees the others, and the others see the change at once */
-        .window { position: absolute; left: 40dp; top: 120dp; width: 460dp; padding: 20dp;
-                  background-color: #1e1812f2; border: 2dp #8a6d3b; }
-        h1 { font-size: 24dp; margin-bottom: 6dp; }
-        p { margin-bottom: 10dp; color: #c8b890; font-size: 14dp; }
-        .bodies { margin-bottom: 12dp; }
-        .row { display: flex; margin-bottom: 6dp; }
-        .row .label { width: 140dp; padding-top: 6dp; }
-        .row .value { flex: 1; padding-top: 6dp; text-align: center; background-color: #0f0c09a0; }
-        .arrow { width: 36dp; text-align: center; }
-        button { padding: 6dp 12dp; background-color: #6b4f24; }
-        button:hover { background-color: #8a6d3b; }
-        button.chosen { background-color: #a8854a; color: #1e1812; }
+        .window { left: 40dp; top: 70dp; width: 440dp; margin-left: 0dp; }
+        .hint { text-align: center; }
+        .bodies, .last { text-align: center; }
+        .bodies { margin-bottom: 10dp; }
+        .bodies button, .last button { margin: 0 4dp; }
+        .row { display: flex; align-items: center; margin-bottom: 4dp; }
+        .row .label { width: 140dp; }
+        .row .value { flex: 1; height: 36dp; line-height: 36dp; text-align: center; background-color: #0f0c09b0;
+                      margin: 0 4dp; }
+        .arrow { width: 40dp; }
         .last { margin-top: 12dp; }
-        .bodies button, .last button { margin-right: 8dp; }
     </style>
 </head>
 <body data-model="server" data-cancel="done">
-    <div class="window">
-        <h1>Wygląd: {{ name }}</h1>
-        <p>Tak zobaczą cię inni. Twoja własna postać w grze się nie zmienia.</p>
+    <div class="window panel-sm frame">
+        <div class="window-header">Wygląd</div>
+        <h1>{{ name }}</h1>
+        <p class="hint">Tak zobaczą cię inni. Twoja własna postać w grze się nie zmienia.</p>
         <div class="bodies">
-            <button data-action="body_male" data-class-chosen="body == 'male'">Mężczyzna</button>
-            <button data-action="body_female" data-class-chosen="body == 'female'">Kobieta</button>
+            <button class="small" data-action="body_male" data-class-chosen="body == 'male'">Mężczyzna</button>
+            <button class="small" data-action="body_female" data-class-chosen="body == 'female'">Kobieta</button>
         </div>
         <!-- what a row says is on an element inside the repeated one, as in the inventory -->
         <div data-for="part : parts">
             <div class="row">
                 <span class="label">{{ part.label }}</span>
-                <button class="arrow" data-attr-data-action="'prev_' + part.id">&lt;</button>
+                <button class="small arrow" data-attr-data-action="'prev_' + part.id">&lt;</button>
                 <span class="value">{{ part.value }}</span>
-                <button class="arrow" data-attr-data-action="'next_' + part.id">&gt;</button>
+                <button class="small arrow" data-attr-data-action="'next_' + part.id">&gt;</button>
             </div>
         </div>
         <div class="last">

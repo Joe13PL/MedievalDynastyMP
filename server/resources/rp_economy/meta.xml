@@ -2,6 +2,7 @@
      the merchant sells and buys; two players trade with /handel. Every coin made or destroyed is written into the books
      in the same transaction, so that all of it can be checked (/salda). -->
 <meta autostart="false">
+    <include resource="rp_theme" />
     <include resource="rp_characters" />
     <include resource="rp_chat" />
     <include resource="rp_inventory" />

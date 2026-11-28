@@ -3,6 +3,7 @@
      once for the two groups and then changed in the console or with /uprawnienie. Nobody acts on somebody of their own
      level or above. F4 or /admin opens the panel; everything done is written into a log. -->
 <meta autostart="false">
+    <include resource="rp_theme" />
     <include resource="rp_characters" />
     <include resource="rp_chat" />
     <include resource="rp_needs" />

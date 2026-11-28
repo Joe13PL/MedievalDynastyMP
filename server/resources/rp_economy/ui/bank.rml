@@ -1,55 +1,52 @@
 <rml>
 <head>
     <title>Bank</title>
+    <link type="text/rcss" href="../../rp_theme/kit/rcss/kuznia-ui.rcss" />
+    <link type="text/rcss" href="../../rp_theme/theme.rcss" />
     <style>
-        body { width: 100%; height: 100%; font-size: 16dp; color: #e8dcc0; }
-        .window { position: absolute; left: 50%; top: 120dp; width: 560dp; margin-left: -302dp; padding: 20dp;
-                  background-color: #1e1812f2; border: 2dp #8a6d3b; }
-        h1 { font-size: 24dp; margin-bottom: 4dp; }
-        h2 { font-size: 18dp; margin-top: 14dp; margin-bottom: 8dp; }
-        .totals { color: #c8b890; margin-bottom: 8dp; }
-        /* always as high as one line: a button must not move away from the pointer when something is said */
-        .message { height: 22dp; color: #f0b060; margin-bottom: 8dp; }
-        .line { margin-bottom: 10dp; }
-        input.text { padding: 5dp 8dp; margin-right: 8dp; background-color: #0f0c09; }
-        input.amount { width: 110dp; }
-        input.target { width: 220dp; }
-        button { padding: 8dp 14dp; margin-right: 8dp; background-color: #6b4f24; }
-        button:hover { background-color: #8a6d3b; }
-        .history { padding: 6dp 10dp; background-color: #0f0c09a0; font-size: 14dp; color: #c8b890; height: 100dp;
-                   overflow: auto; }
-        .close { margin-top: 12dp; }
+        body { font-size: 17dp; }
+        .window { top: 64dp; width: 580dp; margin-left: -316dp; }
+        h2 { font-size: 17dp; margin: 8dp 0 6dp 0; }
+        .totals { color: #d6c096; margin-bottom: 6dp; }
+        .field > span { width: 100dp; }
+        .field input.amount { width: 110dp; }
+        .field input.target { width: 220dp; }
+        .field button { margin-right: 6dp; }
+        .line { margin-bottom: 8dp; }
+        .line button { margin-right: 6dp; }
+        .history { height: 92dp; font-size: 15dp; color: #cdbb98; padding: 8dp 10dp; }
+        .buttons { margin-top: 12dp; }
     </style>
 </head>
 <body data-model="server" data-cancel="close">
-    <div class="window">
-        <h1>Bank</h1>
+    <div class="window panel-sm frame">
+        <div class="window-header">Bank</div>
         <div class="totals">Przy sobie: {{ cash }} monet. Na koncie: {{ balance }}.</div>
-        <div class="message">{{ message }}</div>
-        <div class="line">
-            Kwota
+        <div class="message fixed">{{ message }}</div>
+        <div class="field">
+            <span>Kwota</span>
             <input type="text" class="amount" name="amount" value="10" maxlength="10" />
-            <button data-action="deposit">Wpłać</button>
-            <button data-action="withdraw">Wypłać</button>
+            <button class="small" data-action="deposit">Wpłać</button>
+            <button class="small" data-action="withdraw">Wypłać</button>
         </div>
-        <div class="line">
-            Przelew do
+        <div class="field">
+            <span>Przelew do</span>
             <input type="text" class="target" name="target" maxlength="40" />
-            <button data-action="transfer">Przelej kwotę</button>
+            <button class="small" data-action="transfer">Przelej kwotę</button>
         </div>
         <div data-if="faction != ''">
             <h2>Skarbiec frakcji {{ faction }}: {{ treasury }}</h2>
             <div class="line">
-                <button data-action="treasury_deposit">Wpłać kwotę do skarbca</button>
-                <button data-if="leader" data-action="treasury_withdraw">Wypłać ze skarbca</button>
+                <button class="small" data-action="treasury_deposit">Wpłać kwotę do skarbca</button>
+                <button class="small" data-if="leader" data-action="treasury_withdraw">Wypłać ze skarbca</button>
             </div>
         </div>
         <h2>Ostatnie na koncie</h2>
-        <div class="history">
+        <div class="list history">
             <div data-for="entry : history">{{ entry.text }}</div>
             <div data-if="history.size == 0">Nic tu jeszcze nie ma.</div>
         </div>
-        <button class="close" data-action="close">Zamknij (Esc)</button>
+        <div class="buttons"><button class="close" data-action="close">Zamknij (Esc)</button></div>
     </div>
 </body>
 </rml>

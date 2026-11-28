@@ -2,6 +2,7 @@
      (others see it), giving things to someone nearby, dropping them on the ground, where E picks them up. The items are the server's, and every change is a transaction
      (docs/lua.md): nothing is lost or doubled. -->
 <meta autostart="false">
+    <include resource="rp_theme" />
     <include resource="rp_characters" />
     <include resource="rp_needs" />
     <include resource="rp_chat" />

@@ -1,5 +1,6 @@
 <!-- Roleplay: the HUD: who you play, how many are on the server, the world's time and where you are. -->
 <meta autostart="false">
+    <include resource="rp_theme" />
     <include resource="rp_characters" />
     <setting name="title" value="Roleplay" />
     <export function="setPlace" />

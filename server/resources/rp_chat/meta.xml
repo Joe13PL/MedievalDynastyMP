@@ -1,6 +1,7 @@
 <!-- Roleplay: the chat. T opens the line to type in; what starts with "/" is a command (any resource's:
      addCommandHandler). The ranges are in the game's units, centimetres. -->
 <meta autostart="false">
+    <include resource="rp_theme" />
     <include resource="rp_characters" />
     <setting name="sayRange" value="2000" />
     <setting name="shoutRange" value="6000" />

@@ -16,3 +16,27 @@ input.text, input.password { display: block; width: 100%; box-sizing: border-box
 button, .btn { display: inline-block; box-sizing: border-box; font-size: 17dp; }
 .buttons { text-align: center; }
 .buttons button { margin: 0 4dp; }
+
+/* ---- shared pieces ---- */
+/* a large window: the kit's thin frame (.panel-sm) with a title bar (.window-header) over it */
+.frame { padding: 20dp 26dp 22dp 26dp; }
+.frame > .window-header { margin-bottom: 12dp; }
+/* a list that scrolls, in the kit's inset */
+.list { box-sizing: border-box; overflow: auto; decorator: ninepatch(inset, inset-inner, 1.0); padding: 6dp; }
+.list .row { display: flex; padding: 5dp 10dp; border-bottom: 1dp #5a432666; }
+.list .row.pick:hover { background-color: #5a3f1c90; }
+.list .row.selected { background-color: #7a5624c0; }
+.empty, .nobody, .soft { color: #b9a78c; }
+/* as high as one line at all times: a button must not move away from the pointer when something is said */
+.message.fixed { height: 24dp; margin-bottom: 8dp; }
+/* smaller buttons, in rows of lists and narrow places */
+button.small { height: 36dp; line-height: 34dp; min-width: 0; padding: 0 14dp; font-size: 14dp; }
+button.danger { color: #ffb4a4; }
+button.accept { color: #cdf0a6; }
+button.chosen { decorator: ninepatch(button-hover, button-hover-inner, 1.0); color: #ffe7a3; }
+.divider { margin: 6dp 0 14dp 0; }
+.frame > .window-header { font-weight: bold; font-size: 21dp; }
+/* a line with words beside a field: the words in a span (RmlUi shows no bare text of a flex box) */
+.field { display: flex; align-items: center; margin-bottom: 8dp; }
+.field > span { margin-right: 10dp; }
+.field input.text { margin: 0dp 10dp 0dp 0dp; }

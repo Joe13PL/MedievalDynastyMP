@@ -1,21 +1,22 @@
 <rml>
 <head>
     <title>Śmierć</title>
+    <link type="text/rcss" href="../../rp_theme/kit/rcss/kuznia-ui.rcss" />
+    <link type="text/rcss" href="../../rp_theme/theme.rcss" />
     <style>
-        body { width: 100%; height: 100%; font-size: 18dp; color: #e8dcc0; background-color: #140000a0; }
-        .window { position: absolute; left: 50%; top: 340dp; width: 420dp; margin-left: -232dp; padding: 20dp;
-                  text-align: center; background-color: #1e1210f2; border: 2dp #8a3b3b; }
-        h1 { font-size: 28dp; margin-bottom: 14dp; }
-        p { margin-bottom: 10dp; }
-        button { padding: 10dp 24dp; background-color: #6b2f24; }
-        button:hover { background-color: #8a3f30; }
+        body { background-color: #1a0000a8; }
+        .window { top: 210dp; width: 400dp; margin-left: -258dp; padding: 48dp 58dp 44dp 58dp; text-align: center; }
+        h1 { color: #ff9c86; }
+        .skull { width: 56dp; height: 56dp; margin: 0 auto 10dp auto; }
     </style>
 </head>
 <body data-model="server">
-    <div class="window">
+    <div class="window panel">
+        <div class="icon skull"></div>
         <h1>Twoja postać nie żyje</h1>
+        <div class="divider"></div>
         <p class="reason" data-if="reason != ''">Przyczyna: {{ reason }}.</p>
-        <p class="wait" data-if="!ready">Można wrócić za {{ seconds }} s.</p>
+        <p class="wait soft" data-if="!ready">Można wrócić za {{ seconds }} s.</p>
         <button data-action="respawn" data-if="ready">Odródź postać</button>
     </div>
 </body>

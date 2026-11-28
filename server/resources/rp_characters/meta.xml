@@ -4,6 +4,7 @@
      exports.rp_characters:getCharacterName(player); "rp:characterEntered" (source: the player; the name) says that
      somebody's character is in the world. -->
 <meta autostart="false">
+    <include resource="rp_theme" />
     <setting name="maxCharacters" value="3" />   <!-- 1 to 3: the window has three places -->
     <setting name="saveSeconds" value="15" />    <!-- how often positions are saved, besides when somebody leaves -->
     <setting name="nametagRange" value="1500" /> <!-- how far off names are seen, cm; 0: no names over heads -->

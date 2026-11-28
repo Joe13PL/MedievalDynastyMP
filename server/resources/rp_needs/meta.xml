@@ -1,6 +1,7 @@
 <!-- Roleplay: health, hunger and thirst, death and coming back. All of it is the server's: a changed number in a
      player's game changes nothing. Times in minutes; 0 = never. -->
 <meta autostart="false">
+    <include resource="rp_theme" />
     <include resource="rp_characters" />
     <setting name="hungerMinutes" value="120" />   <!-- from full to hungry -->
     <setting name="thirstMinutes" value="90" />    <!-- from full to thirsty -->
