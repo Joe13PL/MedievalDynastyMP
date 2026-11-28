@@ -1,5 +1,6 @@
--- Everybody who has the files and is not logged in gets the login window; it goes when they are. What happens next is
--- the business of whoever listens to onPlayerLogin (rp_characters).
+-- Everybody who is in the world and not logged in gets the login window; it goes when they are. rp_characters brings
+-- them into the world, to a waiting room, as soon as they have the files, so the window is not over the game's menu.
+-- What happens next is the business of whoever listens to onPlayerLogin (rp_characters).
 local WINDOW = "ui/login.rml"
 
 local MESSAGES = {
@@ -20,9 +21,13 @@ local function show(player)
     showUI(player, WINDOW, { auth = true, data = { message = "" } })
 end
 
--- also after this resource was restarted: those who are logged in are not asked again
+addEventHandler("onPlayerSpawn", function()
+    if not getPlayerAccount(source) and not open[source] then show(source) end
+end)
+
+-- after this resource was restarted: who waits in the world is asked again, who is logged in is not
 addEventHandler("onPlayerReady", function()
-    if not getPlayerAccount(source) then show(source) end
+    if not getPlayerAccount(source) and isPlayerSpawned(source) then show(source) end
 end)
 
 addEventHandler("onPlayerLogin", function(account)

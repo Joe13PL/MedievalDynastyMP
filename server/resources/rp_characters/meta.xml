@@ -12,6 +12,10 @@
     <setting name="startValley" value="39419 12047 6796 -60" />
     <setting name="startOxbow" value="" />
     <setting name="startBackwood" value="" />
+    <!-- the waiting room, where players log in and choose: "x y z yaw"; empty: the map's start place -->
+    <setting name="lobbyValley" value="" />
+    <setting name="lobbyOxbow" value="" />
+    <setting name="lobbyBackwood" value="" />
     <export function="getCharacterName" />
     <export function="getCharacterId" />
     <export function="respawn" />

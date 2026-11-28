@@ -1,0 +1,90 @@
+# Plan v2: jak w singlu, a o wszystkim decyduje serwer
+
+**Zatwierdzony** (2026-11-28), w N3 wariant **B**: nasz kreator w stylu `kit`. Plan [M0–M15](roadmap.md) jest zrobiony. Cel nowego etapu: wejście jak
+w grze, kreator postaci z podglądem na żywo, okna w Twoim stylu (`kit`) i mechaniki z singla przeniesione do
+skryptów serwera, tak samo albo lepiej.
+
+## Zasada, która zostaje
+
+O wszystkim decyduje serwer. Gra klienta pokazuje i prosi, serwer sprawdza i zapisuje. Wszystkie zasady są w Lua.
+
+## N1. Szybkie wejście, logowanie już w świecie
+
+Dziś okno logowania pojawia się w menu głównym, a świat wczytuje się dopiero po wyborze postaci. Nowa kolejność:
+
+1. launcher uruchamia grę, a klient od razu wczytuje świat, bez czekania na logowanie;
+2. gracz trafia do „poczekalni”: własny wymiar (nikt go nie widzi), postać stoi, widoki z gry w tle;
+3. tam logowanie i wybór postaci, a dopiero po nich przejście na zapisane miejsce.
+
+W większości to zmiana w Lua (`rp`): `spawnPlayer` od razu po `onPlayerReady`, z osobnym wymiarem. Do sprawdzenia
+w grze: ile trwa wejście, co widać podczas ładowania i czy w poczekalni na pewno nic nie można zrobić.
+
+**Gotowe, gdy:** od uruchomienia launchera do okna logowania w świecie nic nie trzeba klikać, a przed zalogowaniem
+gracz nie dosięga niczego.
+
+**Zrobione** (w `rp_characters` i `rp_auth`, bez zmian w C++). Testy: świat przed logowaniem, osobny wymiar, brak
+innych graczy i obiektów, przejście po wyborze postaci; wszystkie 16 zestawów bez błędów. W grze (jeden komputer):
+od startu launchera do okna logowania **24 s** bez żadnego kliknięcia (połączenie po 10 s, świat od 14 s, postać po
+23 s). Okno pojawia się przy ok. 95% paska wczytywania, chwilę później widać świat. W grze sprawdzone też założenie
+konta w poczekalni; dalsze przejście (postać → świat) tylko w testach.
+
+## N2. Okna z zestawu `kit`
+
+- Zestaw trafia do osobnego zasobu motywu, a pozostałe zasoby go dołączają (`<include>`). Okna `rp` przechodzą na jego
+  klasy: ramki, przyciski, sloty, paski, banery, ikony.
+- Sprawdzanie w `mdmp_ui_preview` ze zrzutami ekranu, potem w grze.
+- Fonty Cinzel i Alegreya (SIL OFL 1.1) pobrane za zgodą z github.com/google/fonts (commity `3dd7884` i `1b1793b`,
+  sumy git zgodne).
+- Zestaw jest Twój: trafi do repozytorium i do paczek, jeśli masz do niego takie prawa.
+
+## N3. Kreator postaci jak w singlu
+
+Gra ma własny kreator (`UI_CharacterCreator_C`) z podglądem postaci (osobny „renderer”), otwierany przez
+`PC_Player.ToggleCharacterCreator`. Wynik to numery wyborów (`FST_PlayerModulesIDs`: twarz, skóra, oczy, włosy,
+broda, blizny, piegi, makijaż, głos) oraz płeć i wiek. Postać przyjmuje je przez `ApplyCharacterCreatorParams_BPI`.
+Dane pochodzą z nagłówków z UE4SS i tabeli `DT_CharacterCreator_Presets`. **W działaniu niesprawdzone.**
+
+Dwie drogi:
+
+| | A: kreator gry | B: nasz kreator w stylu `kit` |
+|---|---|---|
+| wygląd i obsługa | dokładnie jak w singlu | Twój zestaw; podgląd z renderera gry |
+| kto steruje | gra; klient przechwytuje „Akceptuj” i wysyła wybory serwerowi | serwer (RmlUi + Lua), jak reszta okien |
+| zasady serwera (np. co wolno wybrać) | tylko po zatwierdzeniu: odrzuca i otwiera od nowa | w trakcie wybierania |
+| ryzyko | kreator gry może chcieć rzeczy z singla (imię, zapis, DLC) | trzeba samemu sterować podglądem i kamerą |
+| praca | mniejsza | większa |
+
+W obu serwer sprawdza zakresy wyborów i sam je przechowuje. **Osobne ryzyko:** inni gracze muszą wyglądać tak samo.
+Dziś ich postacie są złożone z części mieszkańców (M13). Trzeba zbadać, jak zbudować cudzą postać z numerów kreatora
+(np. renderer gry albo `SetCustomizedCharacterModules_Single` na pomocniczej postaci).
+
+**Gotowe, gdy:** nowa postać powstaje w kreatorze ze zmianami widocznymi na żywo, wygląda tak samo po ponownym
+wejściu, a inny gracz (bot i druga gra) widzi to samo.
+
+## N4 i dalej: mechaniki z singla
+
+Dane gry (przedmioty, receptury, budynki, meble, kupcy, zadania: `gamedata/`, 311 tabel) są podstawą. Każdy etap
+kończy się próbą w grze.
+
+| Etap | Co | Jak po stronie serwera | Ocena |
+|---|---|---|---|
+| N4 | wszystkie przedmioty gry, ich waga, jedzenie, narzędzia i zużycie | katalog z tabel gry w Lua | realne |
+| N5 | rzemiosło i warsztaty (receptury 1:1) | transakcje: składniki → produkt, czas po stronie serwera | realne |
+| N6 | zbieranie: drzewa, kamienie, rośliny | serwer pamięta, co ścięte i kiedy odrośnie; klient pokazuje i prosi | trudne: trzeba rozpoznawać obiekty świata |
+| N7 | umiejętności i doświadczenie, potrzeby, temperatura, pory roku, pogoda | liczby i czas na serwerze | realne |
+| N8 | budowanie i meble | budynek jako obiekt serwera, stawiany u wszystkich | trudne: wstawianie do cudzej gry, kolizje |
+| N9 | rolnictwo i zwierzęta gospodarskie | wzrost i stan na serwerze | średnie / trudne |
+| N10 | walka między graczami | trafienia sprawdzane na serwerze | trudne: serwer nie zna geometrii; uczciwość przy lagu |
+| N11 | handel z kupcami, zadania, podatki, wieś i dynastia | Lua na danych gry | dużo pracy, mało ryzyka technicznego |
+| N12 | zwierzęta dzikie i NPC | ktoś musi prowadzić ich sztuczną inteligencję | **największe ryzyko**: serwer nie ma gry; „wybrana gra liczy NPC” łamie zasadę serwera |
+
+„Lepiej niż w singlu” tam, gdzie multiplayer na to pozwala: handel i frakcje graczy, wspólne budowanie z uprawnieniami,
+okna czytelniejsze niż w grze. Nie obiecuję, że wszystko da się 1:1. Przy N6, N8, N10 i N12 najpierw będzie próba
+techniczna z odpowiedzią, czy i jak da się to zrobić.
+
+To praca na **wiele sesji**. Terminu nie podaję. Zaczynam od N1, N2 i N3.
+
+## Zgody, o które zapytam po drodze
+
+Fonty (N2), ewentualne narzędzia do badania gry, kolejne zmiany ustawień gry. Instalacja Cheat Engine nadal wymaga
+osobnej zgody. Przed każdą próbą w grze kopia zapisów.

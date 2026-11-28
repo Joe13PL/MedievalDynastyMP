@@ -73,7 +73,7 @@ struct Bot {
     int index = 0;
     std::unique_ptr<mdmp::Client> client;
     std::map<std::string, std::string> windows;  // the open ones, with the data last given
-    bool started = false, spawned = false, failed = false;
+    bool started = false, spawned = false, failed = false, picked = false;
     std::string why;
     double startAt = 0, startedAt = 0, spawnedAt = 0, acted = 0;
     int logins = 0;
@@ -129,6 +129,7 @@ void Take(const Options& options, Bot& bot, Numbers& numbers, double now) {
         case Type::UiHide: bot.windows.erase(e.doc); break;
         case Type::EnterWorld: {
             client.Spawned(e.number);
+            if (!bot.picked) break;  // rp's waiting room, before the character is chosen
             if (!bot.placed) {
                 bot.placed = true;
                 const float x = e.place.hasPlace ? e.place.x : 0, y = e.place.hasPlace ? e.place.y : 0;
@@ -190,7 +191,10 @@ void ComeIn(Bot& bot, double now) {
         bot.acted = now;
         if (found->second.find("\"name1\":\"\"") != std::string::npos)
             client.UiEvent(kCharacters, "create", {{"firstname", "Bo" + bot.Name()}, {"lastname", "Te" + bot.Name()}});
-        else client.UiEvent(kCharacters, "pick1");
+        else {
+            bot.picked = true;
+            client.UiEvent(kCharacters, "pick1");
+        }
     }
 }
 

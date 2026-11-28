@@ -151,7 +151,7 @@ void Stand(int who, float x, float y, float z) {
 
 bool InWorld(int who) {
     const mdmp::Player* p = g_room.world->Named(kNicks[who]);
-    return p && p->spawned && !p->spawning;
+    return p && p->spawned && !p->spawning && p->dimension == 0;  // past rp's waiting room
 }
 
 // Brings a player to where it belongs: the first two into the world, the third to the login window.

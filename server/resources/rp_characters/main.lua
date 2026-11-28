@@ -1,6 +1,8 @@
--- The characters of the accounts. After logging in a player chooses one of theirs or makes one; it comes into the world
--- where it was last, or where the game starts a new one. While it plays, its place is looked at twice a second and saved
--- every few seconds, when the player leaves and when this resource stops.
+-- The characters of the accounts, and the way into the world. As soon as a player has the files, their game loads the
+-- world into a waiting room: a dimension of their own, where nobody sees them and nothing of the world can be reached.
+-- There they log in (rp_auth) and choose a character or make one; then it goes where it was last, or where the game
+-- starts a new one. While it plays, its place is looked at twice a second and saved every few seconds, when the player
+-- leaves and when this resource stops.
 local WINDOW = "ui/characters.rml"
 local LOOK = "ui/look.rml"
 
@@ -216,6 +218,28 @@ local function startOf(map)
     if x and y and z and yaw then return { x = x, y = y, z = z, yaw = yaw } end
 end
 
+-- ---- the waiting room ----
+local LOBBY = 60000   -- the dimensions from here up are waiting rooms, one for each player
+
+local function inLobby(player)
+    return (getPlayerDimension(player) or 0) >= LOBBY
+end
+
+-- where the waiting room is: the setting lobbyValley (lobbyOxbow, lobbyBackwood), else the map's start place
+local function lobbyPlace()
+    local map = getServerMap()
+    local x, y, z, yaw = tostring(get("lobby" .. map:sub(1, 1):upper() .. map:sub(2)) or ""):match(
+        "^%s*(%S+)%s+(%S+)%s+(%S+)%s+(%S+)%s*$")
+    x, y, z, yaw = tonumber(x), tonumber(y), tonumber(z), tonumber(yaw)
+    if x and y and z and yaw then return { x = x, y = y, z = z, yaw = yaw } end
+    return startOf(map)
+end
+
+local function enterLobby(player)
+    setPlayerDimension(player, LOBBY + getPlayerID(player))
+    spawnPlayer(player, lobbyPlace())
+end
+
 local function play(player, row)
     local map = getServerMap()
     playing[player] = { id = row.id, name = row.name, map = map, look = readLook(row.look) }
@@ -223,6 +247,7 @@ local function play(player, row)
     hideUI(player, WINDOW)
     wear(player, playing[player].look)
     dbQuery("UPDATE rp_characters SET used = ? WHERE id = ?", { os.time(), row.id })
+    setPlayerDimension(player, 0)   -- out of the waiting room, before the way there
     if row.map == map and row.x then
         spawnPlayer(player, { x = row.x, y = row.y, z = row.z, yaw = row.yaw })
     else
@@ -290,12 +315,21 @@ addEventHandler("onPlayerLogin", function() showList(source) end)
 -- onPlayerQuit then saves it.
 addEventHandler("onPlayerLogout", function() kickPlayer(source, "Wylogowano z konta.") end)
 
--- also after this resource was restarted: who is in the world goes on with the character they played last
+-- The player has the files: into the waiting room. Also after this resource was restarted: who is waiting goes on
+-- waiting (and gets the list again), who is in the world goes on with the character they played last.
 addEventHandler("onPlayerReady", function()
     local player = source
+    if playing[player] then return end
     local account = getPlayerAccount(player)
-    if not account then return end
-    if not isPlayerSpawned(player) then return showList(player) end
+    if inLobby(player) then
+        if account then showList(player) end
+        return
+    end
+    if not (account and isPlayerSpawned(player)) then
+        enterLobby(player)
+        if account then showList(player) end
+        return
+    end
     dbQuery("SELECT id, name, look FROM rp_characters WHERE account = ? ORDER BY used DESC, id LIMIT 1", { account:lower() },
         function(ok, rows)
             if not ok or not isElement(player) or playing[player] then return end

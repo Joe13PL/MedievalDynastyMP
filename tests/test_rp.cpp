@@ -44,7 +44,10 @@ void TestTheWay() {
     CHECK(w.Until([&] { return anna.Open(kLogin); }));
     CHECK(anna.Last(Type::Policy) && anna.Last(Type::Policy)->features == std::vector<std::string>{"sprint"});
     w.For(200);
-    CHECK(!anna.Last(Type::EnterWorld) && !anna.Open(kCharacters));
+    // the world was loaded first, into a waiting room of her own, at the start place; logging in happens there
+    CHECK(At(anna.Last(Type::EnterWorld), 39419, 12047, 6796, -60) && !anna.Open(kCharacters));
+    CHECK(w.Named("Gracz1") && w.Named("Gracz1")->spawned && w.Named("Gracz1")->dimension >= 60000);
+    CHECK(anna.places.empty());  // nothing of the world is told there
     anna.client.UiEvent(kLogin, "login", {{"name", "Jagna"}, {"password", kPassword}});
     CHECK(w.Until([&] { return anna.Shows(kLogin, "Zła nazwa konta albo hasło."); }));
     anna.client.UiEvent(kLogin, "register", {{"name", "Jagna"}, {"password", "krótk"}});
@@ -70,9 +73,10 @@ void TestTheWay() {
     make(anna, "  jan ", "KOWALSKI");
     CHECK(Dressed(w, anna));
     CHECK(w.Until([&] { return anna.Shows(kCharacters, "\"name1\":\"Jan Kowalski\""); }));
+    const int entered = Count("[enter] ");
     anna.client.UiEvent(kCharacters, "pick2");  // nothing in that place
     w.For(200);
-    CHECK(!anna.Last(Type::EnterWorld) && anna.Open(kCharacters));
+    CHECK(Count("[enter] ") == entered && anna.Open(kCharacters) && w.Named("Gracz1")->dimension >= 60000);
     anna.client.UiEvent(kCharacters, "pick1");
     CHECK(w.Until([&] { return anna.Open(kHud) && anna.Open(kChat); }));
     // a new character starts at the gamemode's place on this map
@@ -83,8 +87,23 @@ void TestTheWay() {
     anna.Move(1000, 2000, 300, 90);
 
     // ---- a second player ----
+    CHECK(w.Named("Gracz1")->dimension == 0);
     CHECK(w.Join(borys, "Gracz2"));
     CHECK(Account(w, borys, "register", "Borys"));
+    // each waits in a room of their own: not seen by those in the world, seeing neither them nor anything there
+    w.For(600);
+    const uint16_t his = w.Named("Gracz2")->wireId, hers = w.Named("Gracz1")->wireId;
+    const auto saw = [](const Player& p, uint16_t wire) {
+        for (const ClientEvent& e : p.events)
+            if (e.type == Type::Snapshot)
+                for (const auto& other : e.players)
+                    if (other.id == wire) return true;
+        return false;
+    };
+    CHECK(!saw(anna, his));
+    CHECK(!saw(borys, hers));
+    CHECK(borys.places.empty());
+    CHECK(w.Named("Gracz2")->dimension >= 60000 && w.Named("Gracz2")->dimension != 0);
     make(borys, "jan", "kowalski");  // taken, whatever the capitals
     CHECK(w.Until([&] { return borys.Shows(kCharacters, "Taka postać już istnieje."); }));
     make(borys, "żANNA", "łĘCKA");
@@ -93,7 +112,13 @@ void TestTheWay() {
     borys.client.UiEvent(kCharacters, "pick1");
     borys.Move(1500, 2000, 300, 0);
     CHECK(w.Until([&] { return borys.Open(kHud) && borys.Wants("t"); }));
-    CHECK(w.Until([&] { return anna.Heard("Żanna Łęcka wchodzi do świata.") && anna.Shows(kHud, "\"online\":2"); }));
+    CHECK(w.Until([&] { return anna.Heard("Żanna Łęcka wchodzi do świata."); }));
+    // the HUD is given only what changed (the time too), so any of its updates may have said it
+    CHECK(w.Until([&] {
+        for (const ClientEvent& e : anna.events)
+            if (e.doc == kHud && e.data.find("\"online\":2") != std::string::npos) return true;
+        return false;
+    }));
     CHECK(!borys.Heard("Żanna Łęcka wchodzi do świata."));
 
     // ---- the chat ----

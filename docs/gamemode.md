@@ -11,12 +11,15 @@ konta w osobnej bazie serwera (`data/core.db`). Obie warto kopiować.
 
 ## Droga gracza
 
-1. Gracz łączy się i, jeszcze w menu głównym gry, dostaje okno logowania. **Enter** loguje, „Załóż konto” rejestruje
-   (nazwa 3–24 znaki bez polskich liter, hasło co najmniej `password_min_length`).
+1. Gracz łączy się, a gra **od razu wczytuje świat** i trafia do **poczekalni**: własnego wymiaru, w którym nikt go
+   nie widzi, on nikogo nie widzi i niczego ze świata nie dosięgnie (o tym pilnuje serwer). Poczekalnia jest w miejscu
+   startu mapy albo tam, gdzie mówi `lobbyValley` (`lobbyOxbow`, `lobbyBackwood`). Tam dostaje okno logowania (pojawia
+   się, gdy gra kończy wczytywanie). **Enter** loguje, „Załóż konto” rejestruje (nazwa 3–24 znaki bez polskich liter,
+   hasło co najmniej `password_min_length`).
 2. Po zalogowaniu wybiera jedną ze swoich postaci (najwyżej 3, ostatnio grana na górze) albo tworzy nową: imię
    i nazwisko po 2–16 liter, także polskich. Wielkość liter jest poprawiana, a nazwiska różniące się tylko nią to to samo
    nazwisko. Po stworzeniu otwiera się okno [wyglądu](#wygląd-i-nick).
-3. Postać wchodzi do świata tam, gdzie była ostatnio, a nowa (albo ostatnio widziana na innej mapie niż mapa serwera)
+3. Postać wychodzi z poczekalni tam, gdzie była ostatnio, a nowa (albo ostatnio widziana na innej mapie niż mapa serwera)
    w miejscu startu mapy (`startValley`, `startOxbow`, `startBackwood`; dla Valley to start nowej gry, dla pozostałych
    puste, więc decyduje gra).
 4. W świecie widać HUD (postać, liczba graczy, godzina, okolica), czat, [paski potrzeb](#potrzeby-i-śmierć)

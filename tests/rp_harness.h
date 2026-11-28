@@ -61,6 +61,7 @@ struct Player {
     mdmp::Client client;
     std::vector<ClientEvent> events;
     mdmp::MoveState at;
+    bool placed = false;  // a test has said where the character is (Move)
     int corrections = 0;
     std::map<uint32_t, mdmp::WorldPlace> places;  // of the world, as the client has been told of them
     explicit Player(const std::string& name) : client(g_root / "clients" / name / "cache", g_root / "clients" / name / "known.txt") {}
@@ -69,7 +70,16 @@ struct Player {
         ClientEvent e;
         while (client.NextEvent(&e)) {
             if (e.type == Type::Policy) client.AckPolicy(e.number);
-            if (e.type == Type::EnterWorld) client.Spawned(e.number);  // a client with no world is there at once
+            if (e.type == Type::EnterWorld) {
+                // until a test says where the character is, it stands where it is put, as the game's does
+                if (!placed && e.place.hasPlace) {
+                    at.x = e.place.x;
+                    at.y = e.place.y;
+                    at.z = e.place.z;
+                    at.yaw = e.place.yaw;
+                }
+                client.Spawned(e.number);  // a client with no world is there at once
+            }
             if (e.type == Type::ObjectAdd) places[e.object.id] = e.object;
             if (e.type == Type::ObjectRemove) places.erase(e.object.id);
             if (e.type == Type::Correct) {  // and back where it was, as the game's character would be
@@ -111,6 +121,7 @@ struct Player {
         return e && std::find(e->keys.begin(), e->keys.end(), key) != e->keys.end();
     }
     void Move(float x, float y, float z, float yaw) {
+        placed = true;
         at = {};
         at.x = x;
         at.y = y;
