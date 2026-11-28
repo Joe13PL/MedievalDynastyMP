@@ -10,13 +10,16 @@
         .whisper { color: #bcb4a4; }
         .ooc { color: #98c0d0; }
         .system { color: #ecd070; }
+        .faction { color: #9cd89c; }
+        .admin { color: #ff9c8c; }
     </style>
 </head>
 <body data-model="server">
     <div class="log" data-if="lines.size > 0">
         <div class="line" data-for="line : lines" data-class-me="line.kind == 'me'" data-class-do="line.kind == 'do'"
              data-class-shout="line.kind == 'shout'" data-class-whisper="line.kind == 'whisper'"
-             data-class-ooc="line.kind == 'ooc'" data-class-system="line.kind == 'system'">{{ line.text }}</div>
+             data-class-ooc="line.kind == 'ooc'" data-class-system="line.kind == 'system'"
+             data-class-faction="line.kind == 'faction'" data-class-admin="line.kind == 'admin'">{{ line.text }}</div>
     </div>
 </body>
 </rml>

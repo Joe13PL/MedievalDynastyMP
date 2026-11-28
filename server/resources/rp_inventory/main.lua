@@ -15,7 +15,27 @@ dbMigrate({
         id INTEGER PRIMARY KEY,
         map TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL, z REAL NOT NULL, dimension INTEGER NOT NULL,
         item TEXT NOT NULL, amount INTEGER NOT NULL)]],
+    -- the books: every coin made or destroyed, written in the same transaction that makes or destroys it. All coins in
+    -- all containers and in the bank (rp_economy) add up to this.
+    [[CREATE TABLE rp_ledger(
+        id INTEGER PRIMARY KEY, at INTEGER NOT NULL, kind TEXT NOT NULL, amount INTEGER NOT NULL,
+        character INTEGER NOT NULL, note TEXT NOT NULL)]],
 })
+
+-- ---- for the rest of the gamemode ----
+-- The statement for the books, for the transaction that makes (amount > 0) or destroys (amount < 0) coins.
+-- character: whose, or 0.
+function ledgerStatement(kind, amount, character, note)
+    return { "INSERT INTO rp_ledger(at, kind, amount, character, note) VALUES(?, ?, ?, ?, ?)",
+        { os.time(), kind, amount, character or 0, note or "" } }
+end
+
+-- name -> { name = as shown, weight = grams, stack = the most in one }
+function describeItems()
+    local out = {}
+    for name, item in pairs(ITEMS) do out[name] = { name = item.name, weight = item.weight, stack = item.stack } end
+    return out
+end
 
 local function limits()
     local slots = math.max(1, math.min(1000, math.tointeger(tonumber(get("slots"))) or 20))
@@ -299,6 +319,12 @@ local function pickUp(player, bag, object)
     end)
 end
 
+-- another part of the gamemode changed what the character carries: an open window shows it
+function changed(player)
+    local bag = playing[player]
+    if bag and bag.open then refresh(player, bag) end
+end
+
 addEventHandler("onPlayerInteract", function(object)
     local bag = playing[source]
     if bag and bag.ready then pickUp(source, bag, object) end
@@ -352,8 +378,13 @@ local function starterKit(player, bag)
         end
     end
     if #operations == 0 then return end
-    inventoryTransaction(operations, { { "INSERT INTO rp_inventory_kits(character, given) VALUES(?, ?)",
-        { bag.id, os.time() } } }, function(ok, why)
+    local statements = { { "INSERT INTO rp_inventory_kits(character, given) VALUES(?, ?)", { bag.id, os.time() } } }
+    local coins = 0
+    for _, operation in ipairs(operations) do
+        if operation[3] == "coin" then coins = coins + operation[4] end
+    end
+    if coins > 0 then statements[2] = ledgerStatement("kit", coins, bag.id) end
+    inventoryTransaction(operations, statements, function(ok, why)
         if ok then
             if playing[player] == bag then refresh(player, bag) end
         elseif not why:find("UNIQUE constraint failed: rp_inventory_kits", 1, true) then

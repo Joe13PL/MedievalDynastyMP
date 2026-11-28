@@ -5,6 +5,7 @@
     <include resource="rp_chat" />
     <include resource="rp_inventory" />
     <include resource="rp_ui" />
+    <export function="setTime" />
     <setting name="dayMinutes" value="48" />     <!-- real minutes a whole day takes; 0 = time stands -->
     <setting name="startHour" value="8" />       <!-- the time of a new world -->
     <setting name="wellSeconds" value="5" />     <!-- between two portions of water from the well -->

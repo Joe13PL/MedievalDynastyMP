@@ -1,0 +1,40 @@
+<!-- Roleplay: jobs. The courier takes one parcel from the board to a place, the herald's messenger goes round all the
+     places in turn, both in a set time; at the woodyard and on watch the work takes time and one stays close. One job
+     at a time; /praca shows it, /praca stop gives it up. Pay is new money, written into the books. -->
+<meta autostart="false">
+    <include resource="rp_characters" />
+    <include resource="rp_chat" />
+    <include resource="rp_inventory" />
+    <include resource="rp_factions" />
+    <include resource="rp_ui" />
+    <!-- "x y z" of the board, the herald, the woodyard and the watch post; empty = none. z is where a character
+         standing there is (/pozycja): Valley's were measured in the game. -->
+    <setting name="boardValley" value="38900 11800 6810" />
+    <setting name="heraldValley" value="39100 11400 6780" />
+    <setting name="woodyardValley" value="40300 11700 6780" />
+    <setting name="watchValley" value="40200 12900 6850" />
+    <!-- where things are taken: "x y z name; x y z name; ..." -->
+    <setting name="stopsValley" value="37800 12800 6900 Chata przy drodze; 40900 10600 6840 Stary dąb; 38200 10300 6760 Brzeg stawu" />
+    <setting name="boardOxbow" value="" />
+    <setting name="heraldOxbow" value="" />
+    <setting name="woodyardOxbow" value="" />
+    <setting name="watchOxbow" value="" />
+    <setting name="stopsOxbow" value="" />
+    <setting name="boardBackwood" value="" />
+    <setting name="heraldBackwood" value="" />
+    <setting name="woodyardBackwood" value="" />
+    <setting name="watchBackwood" value="" />
+    <setting name="stopsBackwood" value="" />
+    <!-- coins: for every parcel, and for every 2 m it goes -->
+    <setting name="courierPay" value="8" />
+    <setting name="courierSeconds" value="180" />
+    <setting name="messengerPay" value="20" />
+    <setting name="messengerSeconds" value="300" />
+    <setting name="woodSeconds" value="15" />
+    <setting name="woodYield" value="3" />
+    <setting name="watchSeconds" value="60" />
+    <setting name="watchPay" value="12" />
+    <setting name="watchFaction" value="straz" />   <!-- who may stand watch; empty = anybody -->
+    <setting name="cooldownSeconds" value="30" />  <!-- between two jobs of the same kind -->
+    <script src="main.lua" />
+</meta>

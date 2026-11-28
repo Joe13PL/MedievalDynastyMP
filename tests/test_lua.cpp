@@ -565,6 +565,27 @@ addCommandHandler("later", function(player)
 end)
 addEvent("nested")
 addEventHandler("nested", function() print("nested source " .. tostring(source and getPlayerName(source))) end)
+-- commands that are taken back, one function at a time or all of a name
+local function never() error("a removed command ran") end
+local function stays(player) say("stays ran", player) end
+addCommandHandler("gone", never)
+assert(removeCommandHandler("gone") == true and removeCommandHandler("gone") == false)
+addCommandHandler("two", never)
+addCommandHandler("two", stays)
+assert(removeCommandHandler("two", never) == true and removeCommandHandler("two", never) == false)
+addCommandHandler("removed", function(player)
+    assert(not executeCommand(player, "gone"))
+    assert(executeCommand(player, "two"))
+end)
+-- a repeating timer that is killed fires no more; a killed or foreign one is not killed twice
+local ticks = 0
+local ticking
+ticking = setTimer(function()
+    ticks = ticks + 1
+    print("tick " .. ticks)
+    if ticks == 2 then assert(killTimer(ticking) == true and killTimer(ticking) == false) end
+end, 20, 0)
+assert(killTimer(987654) == false)
 )LUA",
          "<file src=\"ui/a.rml\" />\n<file src=\"ui/say.rml\" />", "type=\"gamemode\"");
     WriteText(g_root / "resources" / "who" / "ui" / "a.rml", "<rml/>");
@@ -587,6 +608,10 @@ addEventHandler("nested", function() print("nested source " .. tostring(source a
     CHECK(p.Until([&] { return p.Got(Type::UiShow, "unknown checked"); }));
     send("nest");
     CHECK(p.Until([&] { return p.Got(Type::UiShow, "outer source Anna"); }));
+    send("cmd", "removed");
+    CHECK(p.Until([&] { return p.Got(Type::UiShow, "stays ran"); }));
+    p.Advance(500);
+    CHECK(Logged("tick 2") && !Logged("tick 3"));
     CHECK(Logged("nested source nil"));
     CHECK(p.lua->Errors() == 0);
     client.Disconnect();

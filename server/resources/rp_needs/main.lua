@@ -166,20 +166,43 @@ setTimer(function()
     end
 end, 1000, 0)
 
+local function comeBack(player, character)
+    character.wait, character.reason = nil, nil
+    setPlayerStat(player, "health", 100)
+    setPlayerStat(player, "hunger", math.max(value(player, "hunger"), 50))
+    setPlayerStat(player, "thirst", math.max(value(player, "thirst"), 50))
+    hideUI(player, DEATH)
+    exports.rp_characters:respawn(player)
+    refresh(player, character)
+    save(player, character)
+end
+
 -- what the window sends is only a request: dead, and waited long enough, is checked here
 addEventHandler("onPlayerUIEvent", function(file, action)
     local character = playing[source]
     if file ~= DEATH or action ~= "respawn" or not character or not character.loaded then return end
     if not isPlayerDead(source) or not character.wait or character.wait > 0 then return end
-    character.wait, character.reason = nil, nil
-    setPlayerStat(source, "health", 100)
-    setPlayerStat(source, "hunger", math.max(value(source, "hunger"), 50))
-    setPlayerStat(source, "thirst", math.max(value(source, "thirst"), 50))
-    hideUI(source, DEATH)
-    exports.rp_characters:respawn(source)
-    refresh(source, character)
-    save(source, character)
+    comeBack(source, character)
 end)
+
+-- ---- for the administration ----
+-- full health and needs for a living character
+function heal(player)
+    local character = playing[player]
+    if not character or not character.loaded or isPlayerDead(player) then return false end
+    for _, name in ipairs(NAMES) do setPlayerStat(player, name, 100) end
+    refresh(player, character)
+    save(player, character)
+    return true
+end
+
+-- a dead character comes back at once
+function revive(player)
+    local character = playing[player]
+    if not character or not character.loaded or not isPlayerDead(player) then return false end
+    comeBack(player, character)
+    return true
+end
 
 setTimer(function()
     for player, character in pairs(playing) do save(player, character) end

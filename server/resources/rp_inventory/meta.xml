@@ -11,6 +11,9 @@
     <setting name="maxPiles" value="500" />      <!-- the most things lying on the ground at once -->
     <!-- what a character gets the first time it enters the world: item:amount ... -->
     <setting name="starterKit" value="bread:3 apple:2 water:3 coin:20" />
+    <export function="describeItems" />
+    <export function="ledgerStatement" />
+    <export function="changed" />
     <script src="items.lua" />
     <script src="main.lua" />
     <file src="ui/inventory.rml" />

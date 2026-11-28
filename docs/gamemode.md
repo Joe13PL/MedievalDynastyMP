@@ -2,8 +2,9 @@
 
 Przykład całego trybu gry, domyślny w `server.cfg` (`gamemode rp`). Wszystkie jego zasady są w Lua
 ([`server/resources/`](../server/resources)); serwer w C++ o nich nie wie. Teraz jest logowanie, postacie,
-powrót w to samo miejsce, HUD, czat, potrzeby i śmierć, ekwipunek, rzeczy na ziemi, studnia, nazwane miejsca
-i wspólny czas. Praca, bank, sklepy i administracja to kolejne etapy ([plan](roadmap.md)).
+powrót w to samo miejsce, HUD, czat, potrzeby i śmierć, ekwipunek, rzeczy na ziemi, studnia, nazwane miejsca,
+wspólny czas, frakcje, [pieniądze](#pieniądze) (bank, kupiec, [handel](#handel) między graczami), [prace](#prace)
+i [administracja](#administracja) ([plan](roadmap.md)).
 
 **Wymaga kont** (`accounts` w `server.cfg` nie może być `off`). Postacie są w bazie skryptów (`data/game.db`),
 konta w osobnej bazie serwera (`data/core.db`). Obie warto kopiować.
@@ -41,8 +42,9 @@ miejsce startu mapy ze zdrowiem 100 i sytością oraz nawodnieniem co najmniej 5
 z serwera, po powrocie dalej nie żyje.
 
 Martwa postać nie mówi i nie wykonuje `/me`, `/do`, `/k`, `/sz`; poza postacią (`/b`, `/o`) można pisać.
-Sytość i nawodnienie wracają z jedzeniem i wodą z [ekwipunku](#ekwipunek). Na razie jedzenie i wodę dostaje się
-tylko w zestawie startowym (i od innych graczy); studnie, sklepy i prace to M11–M12. Czasy zmienia `setting rp_needs.hungerMinutes 240` itd.; 0 wyłącza.
+Sytość i nawodnienie wracają z jedzeniem i wodą z [ekwipunku](#ekwipunek). Jedzenie i wodę daje zestaw startowy,
+inni gracze, [kupiec](#pieniądze) i (wodę) [studnia](#świat). Czasy zmienia `setting rp_needs.hungerMinutes 240`
+itd.; 0 wyłącza.
 
 ## Ekwipunek
 
@@ -74,6 +76,102 @@ Sterta to osobny pojemnik zapisany w tej samej transakcji, która zabiera rzeczy
 - **Nazwane miejsca:** na HUD widać „Okolica: …” (w Valley „Rozstaje” wokół startu).
 - Miejsca są w ustawieniach `rp_world` dla każdej mapy osobno; Oxbow i Backwood nie mają jeszcze żadnych.
 
+## Pieniądze
+
+Gotówka to **monety w ekwipunku** (przedmiot `coin`): można je wyrzucić, dać albo wymienić jak wszystko inne.
+Miejsca w Valley (kilka–kilkanaście metrów od startu, `E`):
+
+- **Bank:** wpłata i wypłata, przelew na imię i nazwisko (także do kogoś, kogo nie ma na serwerze), ostatnie
+  operacje, a dla członka frakcji **skarbiec**: wpłaca każdy, wypłaca tylko przywódca.
+- **Kupiec** sprzedaje chleb (6), jabłka (3), porcje wody (2) i drewno (8), a skupuje drewno (4), chleb (2)
+  i jabłka (1). Skupuje taniej, niż sprzedaje, więc obrotem z nim nie da się zarobić.
+
+Okno zamyka się, gdy postać odejdzie (ponad 4,5 m) albo umrze. Serwer sprawdza to przy każdej prośbie.
+
+**Księga pieniędzy.** Każda moneta, która powstaje (zestaw startowy, zapłata za pracę, sprzedaż kupcowi, `/daj`)
+albo znika (zakup u kupca), trafia do tabeli `rp_ledger` **w tej samej transakcji**. Dlatego zawsze:
+
+> gotówka we wszystkich pojemnikach (także na ziemi) + wszystkie konta w banku = suma księgi.
+
+`/salda` sprawdza to na żywo, a co `auditMinutes` serwer sprawdza sam i zapisuje w logu różnicę, gdyby powstała.
+Zasób, który tworzy albo niszczy monety, **musi** dopisać do transakcji
+`exports.rp_inventory:ledgerStatement(rodzaj, ile, postać, opis)`, inaczej `/salda` to pokaże. Na świecie sprzed
+tego etapu pierwsze uruchomienie wpisuje zastane monety jako „opening” (tylko raz).
+
+## Handel
+
+Dwie postacie stojące obok (do 4 m): `/handel numer` (numery pokazuje `/gracze`), druga `/handel tak` albo
+`/handel nie`. Każda strona dodaje rzeczy ze swojego ekwipunku (także monety), potem obie klikają **Gotowe**,
+a na końcu **Akceptuję wymianę**.
+
+- **Każda zmiana oferty cofa zgody obu stron.** Przyciski liczą się tylko dla oferty, którą okno właśnie
+  pokazywało, więc nie da się podmienić jej w ostatniej chwili.
+- Wymiana to **jedna transakcja**: dzieje się cała albo wcale (np. gdy komuś zabrakłoby miejsca albo udźwigu,
+  albo coś zostało w międzyczasie zjedzone).
+- Gdy coś z oferty zniknie z ekwipunku, oferta się zmniejsza i trzeba potwierdzić od nowa.
+- Odejście, śmierć, wyjście z serwera, `Esc` i `tradeSeconds` (5 min) kończą handel bez wymiany.
+- Udane wymiany zapisuje tabela `rp_trades`.
+
+## Frakcje
+
+Straż (`straz`), Gildia Kupiecka (`kupcy`) i Bractwo Drwali (`drwale`), każda z trzema rangami
+([`factions.lua`](../server/resources/rp_factions/factions.lua)). Postać należy najwyżej do jednej; najwyższa
+ranga przewodzi. Pierwszego przywódcę ustawia administracja (`/ustawfrakcje numer straz`).
+
+| Komenda | Kto | Co robi |
+|---|---|---|
+| `/frakcje`, `/frakcja` | każdy | lista frakcji; twoja ranga i członkowie w świecie |
+| `/f tekst` | członek | czat frakcji (żywa postać, bez wyciszenia) |
+| `/zapros numer` | przywódca | zaproszenie; ważne `inviteSeconds` (60 s) |
+| `/dolacz`, `/opusc` | zaproszony, członek | |
+| `/awansuj numer`, `/zdegraduj numer` | przywódca | tylko niższych od siebie, najwyżej do rangi pod swoją |
+| `/wydal numer` | przywódca | usunięcie z frakcji |
+
+Członkostwo zostaje po restarcie. Zarządza się tylko postaciami, które są w świecie.
+
+## Prace
+
+Jedno zadanie naraz; pokazuje je HUD i `/praca`, a `/praca stop` porzuca. Po zadaniu tej samej pracy trzeba
+poczekać `cooldownSeconds` (30 s), także po ponownym wejściu na serwer.
+
+| Praca | Gdzie | Co trzeba zrobić | Zapłata |
+|---|---|---|---|
+| kurier | „Tablica kurierska” | zanieść paczkę do wskazanego miejsca w 3 minuty (`E` na miejscu) | 8 monet + 1 za każde 2 m od tablicy |
+| posłaniec | „Herold” | obejść wszystkie miejsca w podanej kolejności w 5 minut | 20 monet + 1 za każde 3 m trasy |
+| drwal | „Drwalnia” | zostać przy drwalni 15 s | 3 drewna (kupiec je skupuje) |
+| warta (tylko Straż) | „Posterunek” | zostać przy posterunku 60 s | 12 monet |
+
+Odejście od pracy na czas ją przerywa, a śmierć przerywa każde zadanie. Czy gracz jest dość blisko miejsca,
+sprawdza serwer. Gdy zapłata za paczkę się nie mieści, zadanie czeka na ponowne oddanie.
+
+## Administracja
+
+Administracja to konta w grupach **`moderator`** i **`admin`**. Pierwszego admina nadaje się w konsoli serwera:
+`group Konto add admin`. Grupy dostają swoje [uprawnienia](lua.md#konta-uprawnienia-bany) przy pierwszym
+uruchomieniu (potem zmienia je konsola albo `/uprawnienie`):
+
+- **moderator:** panel, wyrzucanie, wyciszanie, bany do `modBanMinutes` (tydzień), teleport, leczenie, ogłoszenia,
+  dziennik i salda;
+- **admin:** wszystko (`rp.*`), także dłuższe i wieczne bany, bany kont spoza serwera, zdejmowanie banów, bany IP,
+  przedmioty i pieniądze, frakcje, grupy i uprawnienia, punkt startu i czas.
+
+**Nikt nie działa na kimś równym ani wyższym** (moderator nie ruszy moderatora ani admina). `F4` albo `/admin`
+otwiera panel: lista graczy, teleport, leczenie, wyciszenie, wyrzucenie, ban i ostatnie wpisy dziennika. Panel
+i komendy sprawdzają uprawnienia przy każdym użyciu. Każde działanie trafia do `rp_admin_log` i do logu serwera.
+
+| Komenda | Robi |
+|---|---|
+| `/kick numer powód`, `/ban numer\|konto minuty powód` (0 = na zawsze), `/banip numer minuty powód` | wyrzuca, banuje |
+| `/unban konto\|adres`, `/bany` | zdejmuje ban, pokazuje bany |
+| `/mute numer minuty [powód]`, `/unmute numer` | wyciszenie (czat, `/me`, `/f` i reszta); zostaje po restarcie |
+| `/tp numer`, `/tp x y z`, `/tphere numer`, `/pozycja` | teleport (tylko żywych) i twoje położenie |
+| `/heal [numer]`, `/ozyw numer` | pełne zdrowie i potrzeby; przywrócenie martwej postaci |
+| `/daj numer przedmiot ile`, `/ustawfrakcje numer frakcja\|brak [ranga]` | rzeczy i monety (w księdze); frakcja |
+| `/grupa konto dodaj\|usun grupa`, `/uprawnienie grupa [nazwa dodaj\|usun]` | grupy i uprawnienia |
+| `/punktstartu` | nowe i odradzane postacie zaczynają tam, gdzie stoisz (na tej mapie, także po restarcie) |
+| `/czas godzina [minuta]`, `/ogloszenie tekst` | czas świata; wiadomość do wszystkich |
+| `/dziennik`, `/salda` | ostatnie wpisy dziennika; sprawdzenie pieniędzy |
+
 ## Czat
 
 `T` otwiera linię do pisania, **Enter** wysyła, **Esc** zamyka. Gdy linia jest otwarta, gra nie dostaje klawiszy ani
@@ -91,7 +189,8 @@ myszy.
 | `/gracze` | tylko pytający | postacie w świecie i ich numery |
 | `/pomoc` | tylko pytający | lista komend |
 
-Czat jest tylko dla graczy z postacią w świecie. Wiadomość ma najwyżej 200 znaków; więcej niż `floodMessages` (5)
+Komendy frakcji, handlu, prac i administracji opisują ich rozdziały; `/pomoc` pokazuje też je. Czat jest tylko
+dla graczy z postacią w świecie. Wiadomość ma najwyżej 200 znaków; więcej niż `floodMessages` (5)
 w 5 sekund serwer nie przepuszcza.
 
 **Własne komendy:** dowolny zasób woła `addCommandHandler("nazwa", funkcja)`. Czat przekazuje wszystko, co zaczyna się
@@ -109,16 +208,31 @@ od `/`, do [`executeCommand`](lua.md#wejście-do-świata-i-zasady-klienta), wię
 | `rp_needs` | zdrowie, sytość, nawodnienie, śmierć i odrodzenie | `hungerMinutes`, `thirstMinutes`, `starveMinutes`, `regenMinutes`, `respawnSeconds`, `saveSeconds` |
 | `rp_inventory` | ekwipunek: jedzenie, woda, przekazywanie, rzeczy na ziemi | `slots`, `capacity` (kg), `giveRange` (cm), `maxPiles`, `starterKit` (`przedmiot:ile ...`) |
 | `rp_world` | czas, nazwane miejsca, studnia | `dayMinutes`, `startHour`, `wellSeconds`, `wellValley` (`x y z`), `placeValley` (`x y z promień nazwa`) i tak samo dla `Oxbow`, `Backwood` |
+| `rp_factions` | frakcje i rangi | `inviteSeconds`; frakcje w `factions.lua` |
+| `rp_economy` | bank, kupiec, handel, księga | `bankValley`, `shopValley` (`x y z`, tak samo dla `Oxbow`, `Backwood`), `tradeRange` (cm), `tradeSeconds`, `auditMinutes`; ceny w `shop.lua` |
+| `rp_jobs` | prace | `boardValley`, `heraldValley`, `woodyardValley`, `watchValley` (`x y z`), `stopsValley` (`x y z nazwa; ...`), `courierPay`, `courierSeconds`, `messengerPay`, `messengerSeconds`, `woodSeconds`, `woodYield`, `watchSeconds`, `watchPay`, `watchFaction`, `cooldownSeconds` |
+| `rp_admin` | panel, kary, teleport, punkt startu, dziennik | `modBanMinutes` |
 | `rp_chat` | czat i komendy | `sayRange`, `shoutRange`, `whisperRange`, `actionRange`, `floodMessages` |
 
 Ustawienia zmienia się w `server.cfg` (`setting rp_policy.features sprint hud`) albo w konsoli (`set`). Zmiana
 `saveSeconds` działa po `restart rp_characters`.
 
+Domyślne miejsca banku, kupca i prac w Valley to punkty kilka–kilkanaście metrów od startu.
+
 **Dla innych zasobów:** `exports.rp_characters:getCharacterName(gracz)` zwraca nazwisko postaci w świecie albo `false`
-(`getCharacterId` jej numer w bazie, a `respawn(gracz)` przenosi ją na start mapy);
+(`getCharacterId` jej numer w bazie, `findPlayer(numer)` gracza po numerze z `/gracze`, `keyOfName(nazwisko)`
+nazwisko tak, jak porównuje je baza, `respawn(gracz)` przenosi postać na start mapy, `setStart(mapa, miejsce)`
+zmienia start);
 zdarzenie `rp:characterEntered` (`source` to gracz, argument to nazwisko) mówi, że postać weszła do świata.
-`exports.rp_chat:notice(gracz, tekst)` dopisuje linię na jego czacie, a `exports.rp_ui:setPlace(gracz, nazwa)`
-ustawia „Okolica: …” na HUD. Ekwipunek postaci to pojemnik
+`exports.rp_chat:notice(gracz, tekst [, "faction"|"admin"])` dopisuje linię na jego czacie, a
+`exports.rp_chat:mayTalk(gracz, rodzaj, tekst)` pyta przed własnym czatem, czy wolno. Zdarzenie
+`rp:chatMessage` (`source` gracz; rodzaj, tekst) można zawetować `cancelEvent(powód)`, tak działa wyciszenie,
+a w `rp:help` zasób dopisuje swoje komendy do `/pomoc`. `exports.rp_ui:setPlace(gracz, nazwa)` ustawia
+„Okolica: …” na HUD, `setTask(gracz, tekst)` zadanie pod nią. `exports.rp_factions:getFaction(gracz)` daje
+`{ key, name, rank, rankName, leader }` albo `false`. `exports.rp_economy:audit(gracz)` sprawdza pieniądze,
+`exports.rp_economy:grant(gracz, ile, kto, opis)` dodaje monety (z wpisem do księgi). `exports.rp_inventory`:
+`describeItems()`, `ledgerStatement(...)`, `changed(gracz)` (odśwież otwarte okno po zmianie rzeczy).
+`exports.rp_needs:heal(gracz)`, `revive(gracz)`; `exports.rp_world:setTime(godzina, minuta)`. Ekwipunek postaci to pojemnik
 `rp:character:<numer z getCharacterId>`: inne zasoby dają i zabierają rzeczy przez `inventoryTransaction`.
 `exports.rp_needs:mealStatement(gracz, { hunger, thirst })` daje instrukcję do tej transakcji, a po niej
 `exports.rp_needs:ate(gracz, numer, posiłek)` nakarmi postać.

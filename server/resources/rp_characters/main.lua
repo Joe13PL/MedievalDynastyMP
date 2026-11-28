@@ -21,7 +21,16 @@ dbMigrate({
         used INTEGER NOT NULL DEFAULT 0);
     CREATE INDEX rp_characters_account ON rp_characters(account);
     ]],
+    -- start places said while the server runs (setStart), instead of the settings
+    "CREATE TABLE rp_starts(map TEXT PRIMARY KEY, x REAL NOT NULL, y REAL NOT NULL, z REAL NOT NULL, yaw REAL NOT NULL)",
 })
+
+local starts = {}    -- map -> { x, y, z, yaw }, from rp_starts
+
+dbQuery("SELECT map, x, y, z, yaw FROM rp_starts", function(ok, rows)
+    if not ok then return print("cannot read the start places: " .. rows) end
+    for _, row in ipairs(rows) do starts[row.map] = { x = row.x, y = row.y, z = row.z, yaw = row.yaw } end
+end)
 
 -- ---- names ----
 -- Each part of a name: 2 to 16 letters, also Polish ones, written with a capital first. Two characters cannot have names
@@ -103,8 +112,10 @@ local function create(player, values)
         end)
 end
 
--- the setting startValley, startOxbow or startBackwood as a place, or nil
+-- where new characters and those who come back start on a map: as said with setStart, else the setting
+-- (startValley, startOxbow, startBackwood), else nil
 local function startOf(map)
+    if starts[map] then return starts[map] end
     local x, y, z, yaw = tostring(get("start" .. map:sub(1, 1):upper() .. map:sub(2)) or ""):match(
         "^%s*(%S+)%s+(%S+)%s+(%S+)%s+(%S+)%s*$")
     x, y, z, yaw = tonumber(x), tonumber(y), tonumber(z), tonumber(yaw)
@@ -223,6 +234,35 @@ end
 function getCharacterId(player)
     local character = playing[player]
     return character and character.entered and character.id or false
+end
+
+-- the player who plays the character with this number on the server (getPlayerID), once in the world; false otherwise
+function findPlayer(number)
+    number = math.tointeger(tonumber(number))
+    if not number then return false end
+    for player, character in pairs(playing) do
+        if character.entered and getPlayerID(player) == number then return player end
+    end
+    return false
+end
+
+-- a name as the database compares them, or false when no character can have it
+function keyOfName(name)
+    if type(name) ~= "string" or #name > 64 or not utf8.len(name) then return false end
+    local first, last = name:match("^%s*(%S+)%s+(%S+)%s*$")
+    first, last = namePart(first), namePart(last)
+    return first and last and keyOf(first .. " " .. last) or false
+end
+
+-- from now on characters start here on this map (also after a restart)
+function setStart(map, place)
+    if type(map) ~= "string" or map == "" or type(place) ~= "table" then return false end
+    local x, y, z, yaw = tonumber(place.x), tonumber(place.y), tonumber(place.z), tonumber(place.yaw)
+    if not (x and y and z and yaw) then return false end
+    starts[map] = { x = x, y = y, z = z, yaw = yaw }
+    dbQuery("INSERT INTO rp_starts(map, x, y, z, yaw) VALUES(?, ?, ?, ?, ?) ON CONFLICT(map) DO UPDATE SET " ..
+        "x = excluded.x, y = excluded.y, z = excluded.z, yaw = excluded.yaw", { map, x, y, z, yaw })
+    return true
 end
 
 -- brings the character back at the map's start (after it died); it is saved there from now on

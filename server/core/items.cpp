@@ -278,6 +278,20 @@ ItemResult ReadContainer(db::Database& database, const ItemTypes& types, const s
     return result;
 }
 
+ItemResult CountItem(db::Database& database, const std::string& item, int64_t* amount) {
+    ItemResult result;
+    if (!IsItemName(item)) {
+        result.error = "bad-operation";
+        return result;
+    }
+    const db::Result counted =
+        database.Platform({"SELECT COALESCE(SUM(amount), 0) FROM mdmp_items WHERE item = ?", {Str(item)}});
+    result.ok = counted.ok && counted.rows.size() == 1;
+    if (!result.ok) result.error = "failed: " + counted.error;
+    else *amount = counted.rows[0][0].integer;
+    return result;
+}
+
 ItemResult Transact(db::Database& database, const ItemTypes& types, const std::vector<ItemOp>& operations,
                     const std::vector<db::Statement>& statements) {
     if (operations.empty() || operations.size() > kMaxItemOps || statements.size() > kMaxItemStatements ||

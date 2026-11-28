@@ -83,6 +83,10 @@ ItemResult CreateContainer(db::Database& database, const std::string& key, int s
 
 ItemResult ReadContainer(db::Database& database, const ItemTypes& types, const std::string& key, Container* out);
 
+// How many of this item there are in all containers together: what a script's books are checked against. Asked between
+// two transactions, so it never sees half of one.
+ItemResult CountItem(db::Database& database, const std::string& item, int64_t* amount);
+
 // All the operations, then the script's statements, in one transaction. A container may end over its limits only when
 // the transaction did not add to what is over (checked at the end: two things can change places).
 ItemResult Transact(db::Database& database, const ItemTypes& types, const std::vector<ItemOp>& operations,

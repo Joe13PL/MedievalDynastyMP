@@ -9,12 +9,20 @@
 // --character "First Last" plays in the rp gamemode: it takes the account's first character, making this one if there is
 // none. --stand 1 stays where it entered the world instead of walking.
 // --watch 1 prints once a second where the server says the others are (needs a view_distance that reaches them from the origin).
+// --commands FILE does what is written into FILE while the bot runs, line by line as it is added:
+//   chat TEXT                 presses T and sends TEXT (the rp chat; "/..." is a command)
+//   ui DOC ACTION [name=value ...]   a click in a window the server shows (values without spaces; "_" stands for one)
+//   use LABEL                 uses the place of the world with this label
 // --follow 1 walks a circle (--radius cm, default 250) around the first other player it sees, to be seen in the game
 // (the server needs movement_check off: it jumps there).
 // --gaits 1 (with --follow) takes turns every 8 s: stand (facing the player), walk, run, sprint, walk backwards.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <deque>
+#include <fstream>
+#include <map>
+#include <sstream>
 #include <string>
 
 #include "../client/core/client.h"
@@ -23,7 +31,7 @@
 
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
-    std::string server = "127.0.0.1:7777", name = "Bot", press, key, auth, cheat, character;
+    std::string server = "127.0.0.1:7777", name = "Bot", press, key, auth, cheat, character, commands;
     bool stand = false, made = false, picked = false;
     std::filesystem::path cache = mdmp::ClientDirectory() / "bot-cache";
     int seconds = 10;
@@ -45,6 +53,7 @@ int main(int argc, char** argv) {
         else if (a == "--cheat") cheat = v;
         else if (a == "--obey") obey = v != "0";
         else if (a == "--auth") auth = v;
+        else if (a == "--commands") commands = v;
         else if (a == "--character") character = v;
         else if (a == "--stand") stand = v == "1";
         else if (a == "--seconds") seconds = std::atoi(v.c_str());
@@ -69,6 +78,40 @@ int main(int argc, char** argv) {
     size_t seen = 0;
     bool joined = false, spawned = false;
     mdmp::SpawnPlace entry;
+    // --commands: lines of the file already done, the places the server has told of, and what waits for the chat's line
+    size_t done = 0;
+    uint32_t looked = 0;
+    std::map<std::string, uint32_t> places;
+    std::deque<std::string> chat;
+    const std::string kInput = "rp_chat:ui/input.rml";
+    const auto run = [&](const std::string& line) {
+        std::istringstream in(line);
+        std::string what, rest;
+        in >> what;
+        if (what == "chat" || what == "use") std::getline(in >> std::ws, rest);
+        if (what == "chat") {
+            chat.push_back(rest);
+            client.Key("t", true);
+            client.Key("t", false);
+        } else if (what == "use" && places.count(rest)) {
+            client.Interact(places[rest]);
+        } else if (what == "ui") {
+            std::string doc, action, pair;
+            in >> doc >> action;
+            std::vector<std::pair<std::string, std::string>> values;
+            while (in >> pair) {
+                const size_t equals = pair.find('=');
+                std::string value = equals == std::string::npos ? std::string() : pair.substr(equals + 1);
+                std::replace(value.begin(), value.end(), '_', ' ');
+                values.emplace_back(pair.substr(0, equals), value);
+            }
+            client.UiEvent(doc, action, values);
+        } else {
+            std::printf("cannot do: %s\n", line.c_str());
+            return;
+        }
+        std::printf("did: %s\n", line.c_str());
+    };
     while (!client.Closed() && enet_time_get() - start < static_cast<uint32_t>(seconds) * 1000) {
         client.Poll(1);
         mdmp::ClientEvent e;
@@ -113,8 +156,16 @@ int main(int argc, char** argv) {
             case Type::AssetsReady:
                 std::printf("files ready: %zu, downloaded %llu bytes\n", client.Files().size(), static_cast<unsigned long long>(client.DownloadedBytes()));
                 break;
+            case Type::ObjectAdd:
+                places[e.object.label] = e.object.id;
+                std::printf("place %u: %s\n", e.object.id, e.object.label.c_str());
+                break;
             case Type::UiShow:
                 std::printf("UI show %s data=%s\n", e.doc.c_str(), e.data.c_str());
+                if (e.doc == kInput && !chat.empty()) {
+                    client.UiEvent(kInput, "send", {{"text", chat.front()}});
+                    chat.pop_front();
+                }
                 if (!press.empty()) client.UiEvent(e.doc, press, {{"message", "hej z bota"}});
                 if (!character.empty() && !picked && e.doc == "rp_characters:ui/characters.rml") {
                     const size_t space = character.find(' ');
@@ -172,6 +223,18 @@ int main(int argc, char** argv) {
             }
         }
         const uint32_t now = enet_time_get();
+        if (!commands.empty() && spawned && now - looked >= 200) {
+            looked = now;
+            std::ifstream file(commands, std::ios::binary);
+            std::string line;
+            // only lines that are complete: one being written is left for the next look
+            for (size_t i = 0; std::getline(file, line); i++) {
+                if (file.eof() || i < done) continue;
+                done = i + 1;
+                if (!line.empty() && line.back() == '\r') line.pop_back();
+                if (!line.empty()) run(line);
+            }
+        }
         const double clock = mdmp::NowMs();
         if (clock - lastMove >= mdmp::kMoveIntervalMs + 1) {
             // seconds that really passed: the circle is walked at the stated speed however unevenly we get to send

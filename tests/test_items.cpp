@@ -449,6 +449,8 @@ refused("an amount is 1 or more", inventoryTransaction, { { "move", "a", 1, "b",
 refused("not a container's key", inventoryTransaction, { { "move", "a", 1, "" } })
 refused("is not a table", inventoryTransaction, { "add" })
 refused("inventoryTransaction: statement 1", inventoryTransaction, { { "add", "a", "bread", 1 } }, { "DELETE FROM x" })
+refused("an item's name", countItems, "Bread", function() end)
+refused("function expected", countItems, "bread")
 
 async(function()
     assert(ask(createContainer, "a", { slots = 3, capacity = 10000 }))
@@ -522,6 +524,18 @@ async(function()
     local coins = 0
     for _, stack in ipairs(items) do if stack.item == "coin" then coins = coins + stack.amount end end
     assert(coins == 510, coins)
+    -- all containers together: what went from hand to hand is counted once
+    local ok, all = ask(countItems, "coin")
+    assert(ok and all == 510 and math.type(all) == "integer", tostring(all))
+    local _, loaves_left = ask(countItems, "bread")
+    local _, a_bread = ask(getContainerItems, "a")
+    local in_a = 0
+    for _, stack in ipairs(a_bread) do if stack.item == "bread" then in_a = in_a + stack.amount end end
+    local _, b_bread = ask(getContainerItems, "b")
+    for _, stack in ipairs(b_bread) do if stack.item == "bread" then in_a = in_a + stack.amount end end
+    assert(loaves_left == in_a + 5, loaves_left .. " " .. in_a)   -- the five loaves are in the hands
+    local ok, none = ask(countItems, "nothing_like_it")
+    assert(ok and none == 0)
     -- nobody waits for this one: its failure is written down
     inventoryTransaction({ { "remove", "b", "bread", 1000 } })
     dbQuery("SELECT 1", function() outputServerLog("goods: all through") end)

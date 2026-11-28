@@ -162,6 +162,25 @@ int getContainerItems(lua_State* L) {
     return 1;
 }
 
+// countItems(item, callback(ok, amount | error)): how many there are in all containers together
+int countItems(lua_State* L) {
+    auto* resource = CurrentResource(L);
+    Impl* self = Self(L);
+    self->OpenDatabase(L);
+    const std::string item = CheckItemName(L, 1);
+    luaL_checktype(L, 2, LUA_TFUNCTION);
+    const lua_Integer id = self->Remember(L, resource, 2);
+    AskItems<int64_t>(
+        self, id, "countItems",
+        [item](db::Database& database, int64_t& amount) { return core::CountItem(database, item, &amount); },
+        [](lua_State* state, const core::ItemResult&, const int64_t& amount) {
+            lua_pushinteger(state, amount);
+            return 1;
+        });
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
 // One operation: { "add", container, item, amount }, { "remove", container, item, amount },
 // { "take", container, id, amount }, { "move", from, id, to [, amount] }, { "destroy", container }
 core::ItemOp CheckOperation(lua_State* L, int index, int number) {
@@ -275,7 +294,7 @@ int inventoryTransaction(lua_State* L) {
 const luaL_Reg* LuaHost::Impl::ItemsApi() {
 #define MDMP_API(name) {#name, name}
     static const luaL_Reg functions[] = {MDMP_API(defineItem), MDMP_API(createContainer), MDMP_API(getContainerItems),
-                                         MDMP_API(inventoryTransaction), {nullptr, nullptr}};
+                                         MDMP_API(countItems), MDMP_API(inventoryTransaction), {nullptr, nullptr}};
 #undef MDMP_API
     return functions;
 }

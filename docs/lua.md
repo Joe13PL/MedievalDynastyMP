@@ -121,7 +121,7 @@ end)
 
 | Funkcja | Wynik |
 |---|---|
-| `spawnPlayer(g [, { x=, y=, z=, yaw=, map= }])` | każe klientowi być w tym miejscu; `x y z` razem albo wcale, `map` domyślnie z `server.cfg`. `onPlayerSpawn`, gdy tam jest |
+| `spawnPlayer(g [, { x=, y=, z=, yaw=, map= }])` | każe klientowi być w tym miejscu (gdy coś tam stoi, np. teren leży wyżej, gra próbuje do 3 m wyżej); `x y z` razem albo wcale, `map` domyślnie z `server.cfg`. `onPlayerSpawn`, gdy tam jest |
 | `isPlayerSpawned(g)` | czy jest w świecie |
 | `getServerMap()` | mapa z `server.cfg` |
 | `setPlayerFeature(g, nazwa, true\|false)` | włącza [funkcję gry](#funkcje-gry) dla gracza albo cofa to. Domyślnie **wszystko wyłączone**. Funkcja działa, dopóki trzyma ją którykolwiek zasób |
@@ -379,6 +379,7 @@ inventoryTransaction(
 | `defineItem(nazwa [, { stack, weight }])` | typ przedmiotu: ile w stosie (domyślnie 1, do 10⁹) i waga sztuki w gramach (domyślnie 0, do 10⁶). Nazwa: 1–48 znaków `a-z 0-9 _ . -`. Należy do zasobu, który go zdefiniował |
 | `createContainer(klucz, { slots, capacity } [, fn(ok, błąd)])` | nowy pojemnik albo nowe limity dla istniejącego: `slots` 1–1000 stosów, `capacity` w gramach (0 = bez limitu). Klucz: 1–96 znaków ASCII bez spacji; zawartość zostaje |
 | `getContainerItems(klucz, fn(ok, stosy\|błąd, info))` | stosy w kolejności numerów |
+| `countItems(przedmiot, fn(ok, ile\|błąd))` | ile sztuk jest we **wszystkich** pojemnikach razem. Pytania do bazy idą po kolei, więc `countItems` i zaraz po nim `dbQuery` widzą ten sam stan (tak [`rp`](gamemode.md#pieniądze) sprawdza pieniądze) |
 | `inventoryTransaction(operacje [, instrukcje] [, fn(ok, wykonane\|błąd)])` | 1–64 operacje i do 32 instrukcji SQL (jak w `dbBatch`) |
 
 | Operacja | Znaczenie |
@@ -401,7 +402,9 @@ inventoryTransaction(
 - Typy żyją tyle co zasób. Dopóki typu nie ma, jego stosów nie można dodawać (`add`), przy przenoszeniu nie łączą
   się i nic nie ważą.
 - Instrukcje w transakcji nie widzą tabel przedmiotów i nie mogą kończyć transakcji. Instrukcja, która zmieniła 0
-  wierszy, **nie** jest błędem: pilnuj tego warunkami w tabeli (`CHECK`, `UNIQUE`).
+  wierszy, **nie** jest błędem: pilnuj tego warunkami w tabeli (`CHECK`, `UNIQUE`). **Uwaga przy pieniądzach:**
+  `UPDATE` wiersza, którego nie ma, nic nie zmienia i się udaje; przed `UPDATE salda - ?` dopisz w tej samej
+  transakcji `INSERT OR IGNORE` tego wiersza, inaczej wypłata stworzy monety z niczego.
 - Przedmiotów nie ma w pamięci gry: gra ma pusty ekwipunek, a okno pokazuje to, co przyśle serwer.
 
 ## Konta, uprawnienia, bany
@@ -461,7 +464,7 @@ Każdy uruchomiony zasób może banować i zmieniać grupy. Instaluj tylko zasob
 | `bindKey`, `unbindKey` | [klawisze](#klawisze) |
 | `setPlayerMovementLimits`, `getPlayerMovementLimits` | [sprawdzanie ruchu](#sprawdzanie-ruchu) |
 | `setPlayerStat`, `getPlayerStat`, `killPlayer`, `isPlayerDead` | [statystyki i śmierć](#statystyki-i-śmierć) |
-| `defineItem`, `createContainer`, `getContainerItems`, `inventoryTransaction` | [przedmioty](#przedmioty-i-pojemniki) |
+| `defineItem`, `createContainer`, `getContainerItems`, `countItems`, `inventoryTransaction` | [przedmioty](#przedmioty-i-pojemniki) |
 | `createWorldObject`, `destroyWorldObject`, `createZone`, `destroyZone`, `isPlayerInZone`, `setPlayerDimension`, `getPlayerDimension`, `setWorldTime`, `getWorldTime` | [świat](#świat-obiekty-strefy-wymiary-i-czas) |
 | `hideUI(g, plik)` | |
 | `setUIData(g, plik, tabela)` | tylko dla pokazanego dokumentu |

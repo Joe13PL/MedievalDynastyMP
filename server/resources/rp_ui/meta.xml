@@ -3,6 +3,7 @@
     <include resource="rp_characters" />
     <setting name="title" value="Roleplay" />
     <export function="setPlace" />
+    <export function="setTask" />
     <script src="main.lua" />
     <file src="ui/hud.rml" />
 </meta>

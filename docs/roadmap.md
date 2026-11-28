@@ -732,6 +732,56 @@ wyrzucania ma własny wiersz.
 opóźnieniem; pora roku i pogoda (zostają z gry każdego gracza); mapy Oxbow i Backwood; wiele obiektów naraz
 (limit 64 na gracza sprawdzony tylko w testach). Znaczniki to nie przedmioty w świecie: widać je przez ściany.
 
+### M12: frakcje, prace, bank, sklepy, handel, administracja (2026-11-28)
+
+- **Platforma:** jedna nowa funkcja, [`countItems`](lua.md#przedmioty-i-pojemniki) (ile przedmiotu jest we
+  wszystkich pojemnikach). Reszta to Lua.
+- **[`rp`](gamemode.md#pieniądze):** nowe zasoby `rp_economy` (bank, kupiec, [handel](gamemode.md#handel)),
+  `rp_factions`, `rp_jobs` i `rp_admin` (panel `F4`, kary, teleport, punkt startu, dziennik).
+- **Księga pieniędzy:** każde stworzenie i zniszczenie monety jest zapisywane w tej samej transakcji, a gotówka
+  i bank muszą się z nią zgadzać (`/salda`).
+
+**Sprawdzone bez gry:**
+
+- **scenariusze botów** ([`test_economy`](../tests/test_economy.cpp), klienci bez gry): bank z fałszywymi kwotami,
+  przelewy, wypłata z konta, którego jeszcze nie ma, wiele kliknięć naraz, kupiec z fałszywymi nazwami i cudzymi
+  stosami, handel (także **podmiana oferty w ostatniej chwili**, zmniejszenie się oferty, brak udźwigu, odejście,
+  śmierć, wyjście), frakcje i skarbiec, wszystkie prace (z daleka, po czasie, bez miejsca na zapłatę), cała
+  administracja z poziomami, restarty, zastany świat bez księgi;
+- **zgodność sald:** po każdym etapie scenariuszy i co 60 z 900 losowych próśb trzech graczy (bank, kupiec,
+  wyrzucanie, przekazywanie, podnoszenie, handel) cała gotówka i bank zgadzają się z księgą; także po restarcie;
+- **testy wykrywają błędy:** po celowym zepsuciu po kolei czterech zabezpieczeń (wiersz konta przed wypłatą,
+  numer oferty w handlu, wpis sprzedaży do księgi, poziom w administracji) `test_economy` nie przechodził;
+- **pokrycie API** ([`test_coverage`](../tests/test_coverage.cpp)): z 85 funkcji i 19 zdarzeń platformy `rp`
+  używa 80, a pozostałe 24 są na liście z powodem (każdą sprawdza test platformy);
+- okna banku, kupca, handlu i panelu w [`test_ui`](../tests/test_ui.cpp).
+
+**W grze** (jeden komputer; drugi gracz to `mdmp_bot`, któremu dodano `--commands`, żeby dało się nim sterować
+krok po kroku; przed każdym z dwóch uruchomień kopia zapisów, po zamknięciu wszystkie 11 plików bez zmian):
+
+| Próba | Wynik |
+|---|---|
+| `/tp` do banku, `E`, wpłata 10 | okno banku, gotówka 20 → 10, konto 10, wpis w historii |
+| kupiec: sprzedaż chleba, zakup jabłka | gotówka 10 → 12 → 9 |
+| kurier | HUD „Paczka → Stary dąb (2:58)”, u celu „Zapłata: 19 monet” (zgodnie ze wzorem) |
+| drwalnia | HUD „Rąbiesz drewno (10 s)”, po 15 s 3 drewna |
+| handel z botem, w tym podmiana: bot akceptuje 10 monet, zmieniam na 1, bot klika dalej „Akceptuję” starej oferty | „Oferta się zmieniła…”, nic nie zmienia właściciela; po nowych zgodach wymiana 1 moneta za 1 chleb |
+| panel `F4`: wyciszenie bota, bot próbuje mówić, wyrzucenie | „Masz wyciszenie jeszcze 10 min.”, jego słowa nie docierają; bot wyrzucony z powodem; wpisy w dzienniku |
+| `/salda` na końcu | „Gotówka 48 + bank 10 = 58, w księdze 58: zgadza się.” |
+
+**Znalezione w grze i poprawione:**
+
+- **gra odmawiała teleportu**, gdy w miejscu coś stało, np. teren leżał wyżej (przy kupcu o ok. 1,4 m), a klient
+  mimo to zgłaszał serwerowi, że jest na miejscu; serwer tego nie widział (pierwsza pozycja po przeniesieniu może
+  być do 11 m dalej). Klient próbuje teraz do 3 m wyżej, a postać opada na ziemię. Dotyczy też startu i powrotu
+  do zapisanego miejsca;
+- domyślne wysokości banku, kupca i prac były zgadnięte (6780); teraz są zmierzone w grze (6758–6920);
+- w panelu przycisk „Banuj” spadał sam do nowego wiersza (poprawkę sprawdziłem w podglądzie okien).
+
+**Niesprawdzone:** dwie prawdziwe gry (2PC); w grze posłaniec, warta, frakcje, przelew, skarbiec, teleport i
+leczenie z panelu, ban i punkt startu (są w testach z botami); mapy Oxbow i Backwood (bez miejsc). Gdy miejsce
+jest w czymś także 3 m wyżej (np. w drzewie albo w budynku), gra nadal odmówi, a serwer się o tym nie dowie.
+
 ## Etap 1. Tryb multiplayer w grze (po 0.1 i 0.2)
 
 Wyłączamy:

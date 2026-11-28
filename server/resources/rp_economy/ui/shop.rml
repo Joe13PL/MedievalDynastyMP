@@ -1,0 +1,59 @@
+<rml>
+<head>
+    <title>Kupiec</title>
+    <style>
+        body { width: 100%; height: 100%; font-size: 16dp; color: #e8dcc0; }
+        .window { position: absolute; left: 50%; top: 130dp; width: 760dp; margin-left: -402dp; padding: 20dp;
+                  background-color: #1e1812f2; border: 2dp #8a6d3b; }
+        h1 { font-size: 24dp; margin-bottom: 4dp; }
+        h2 { font-size: 18dp; margin-bottom: 8dp; }
+        .totals { color: #c8b890; margin-bottom: 8dp; }
+        .message { height: 22dp; color: #f0b060; margin-bottom: 8dp; }
+        .amountline { margin-bottom: 12dp; }
+        input.text { width: 90dp; padding: 5dp 8dp; margin-left: 8dp; background-color: #0f0c09; }
+        .columns { display: flex; margin-bottom: 12dp; }
+        .column { width: 370dp; }
+        .right { margin-left: 20dp; }
+        .list { height: 260dp; overflow: auto; background-color: #0f0c09a0; }
+        .row { display: flex; padding: 5dp 10dp; border-bottom: 1dp #4a3a22; }
+        .row .name { flex: 1; padding-top: 6dp; }
+        .empty { padding: 10dp; color: #c8b890; }
+        button { padding: 6dp 12dp; background-color: #6b4f24; }
+        button:hover { background-color: #8a6d3b; }
+    </style>
+</head>
+<body data-model="server" data-cancel="close">
+    <div class="window">
+        <h1>Kupiec</h1>
+        <div class="totals">Przy sobie: {{ cash }} monet.</div>
+        <div class="message">{{ message }}</div>
+        <div class="amountline">Ile sztuk <input type="text" name="amount" value="1" maxlength="3" /></div>
+        <div class="columns">
+            <div class="column">
+                <h2>Kupiec sprzedaje</h2>
+                <div class="list">
+                    <div data-for="ware : buying">
+                        <div class="row">
+                            <span class="name">{{ ware.name }} — {{ ware.price }}</span>
+                            <button data-attr-data-action="'buy_' + ware.id">Kup</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="column right">
+                <h2>Kupiec skupuje od ciebie</h2>
+                <div class="list">
+                    <div data-for="mine : selling">
+                        <div class="row">
+                            <span class="name">{{ mine.name }} × {{ mine.amount }} — po {{ mine.price }}</span>
+                            <button data-attr-data-action="'sell_' + mine.id">Sprzedaj</button>
+                        </div>
+                    </div>
+                    <div class="empty" data-if="selling.size == 0">Nie masz nic, co skupuje.</div>
+                </div>
+            </div>
+        </div>
+        <button data-action="close">Zamknij (Esc)</button>
+    </div>
+</body>
+</rml>

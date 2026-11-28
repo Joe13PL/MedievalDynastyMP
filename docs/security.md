@@ -103,6 +103,20 @@ Dotyczy gry i podglądu `mdmp_ui_preview`.
   próbować zgadywać po wycieku pliku.
 - **Czego nie ma:** zmiany i odzyskiwania hasła, drugiego składnika, usuwania kont, wymuszania silnych haseł poza długością.
 
+## Pieniądze, handel i administracja w `rp`
+
+To zasady przykładowego [gamemode'u](gamemode.md), nie rdzenia: inny tryb musi zadbać o to sam.
+
+- **Pieniądze** zmieniają się tylko w transakcjach, razem z wpisem do księgi. Gotówka i bank muszą się zgadzać
+  z księgą; `/salda` i sprawdzanie co kilka minut wykryją monetę znikąd (np. przez błąd w nowym zasobie). To
+  **wykrywanie**, nie cofanie: kto i kiedy, trzeba odczytać z `rp_ledger`, `rp_bank_log` i `rp_trades`.
+- **Handel:** „Akceptuję” liczy się tylko dla oferty, którą okno gracza pokazywało (numer wersji), a wymiana to
+  jedna transakcja. Nie chroni to przed oszustwem w rozmowie (np. obietnicą czegoś „później”).
+- **Administracja:** uprawnienia i poziom są sprawdzane przy każdym działaniu, nie tylko przy otwarciu panelu.
+  Poziom (kto może działać na kim) wynika z grup `moderator` i `admin`. **Konto admina to pełna władza**: chroń jego
+  hasło. Komendy w konsoli serwera nie przechodzą przez te zasady i nie trafiają do `rp_admin_log`.
+- Przelew i skarbiec przyjmują nazwiska i kwoty od gracza; serwer sprawdza je i pyta bazę, kim jest odbiorca.
+
 ## Zmiany w cudzym kodzie
 
 - [`third_party/enet/enet.h`](../third_party/enet/enet.h): dodany `ENetTransport`, przez który przechodzą wszystkie

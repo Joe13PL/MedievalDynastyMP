@@ -406,7 +406,7 @@ void TestRoleplay() {
     // the HUD and the chat take no input; the log starts empty and shows what it is given as text
     const std::string hud = "rp_ui:ui/hud.rml";
     CHECK(h.Show(hud, "rp_ui/ui/hud.rml",
-                 R"({"title":"Roleplay","name":"Jan Kowalski","online":2,"time":"08:15","place":""})", false));
+                 R"({"title":"Roleplay","name":"Jan Kowalski","online":2,"time":"08:15","place":"","task":""})", false));
     CHECK(h.Text(hud, ".time") == "Godzina: 08:15" && !h.Find(hud, ".place")->IsVisible(true));
     {
         std::string why;
@@ -521,6 +521,120 @@ void TestRoleplay() {
     CHECK(seen(".row") == 0 && seen(".empty") == 1 && seen(".details") == 0 &&
           h.Text(bag, ".message") == "Przekazano: 3 × Chleb.");
     CHECK(h.Find(bag, ".list")->GetAbsoluteOffset(Rml::BoxArea::Border).y == listTop);
+    h.ui.Update();
+    h.ui.Render();
+    CHECK(h.log.empty());
+    if (!h.log.empty()) std::printf("%s", h.Logged().c_str());
+}
+
+// the bank, the merchant, trade and the staff's panel (M12)
+void TestRoleplayEconomy() {
+    Harness h;
+    for (const char* resource : {"rp_economy", "rp_admin"}) h.AddResource(resource);
+    std::string error;
+    auto press = [&](Rml::Input::KeyIdentifier key) {
+        if (Rml::Context* context = h.ui.InputContext()) {
+            context->ProcessKeyDown(key, 0);
+            context->ProcessKeyUp(key, 0);
+        }
+        h.ui.Update();
+    };
+    auto seen = [&](const std::string& doc, const char* selector) {
+        Rml::ElementList found;
+        h.ui.Document(doc)->QuerySelectorAll(found, selector);
+        int visible = 0;
+        for (Rml::Element* element : found) visible += element->IsVisible(true) ? 1 : 0;
+        return visible;
+    };
+    auto one = [&](const char* action, const char* name = nullptr, const char* value = nullptr) {
+        const auto actions = h.Actions();
+        return actions.size() == 1 && actions[0].action == action && (!name || Value(actions[0], name) == value);
+    };
+
+    // the bank: no faction, no history; the amount goes with every button
+    const std::string bank = "rp_economy:ui/bank.rml";
+    CHECK(h.Show(bank, "rp_economy/ui/bank.rml",
+                 R"({"cash":120,"balance":0,"faction":"","treasury":0,"leader":false,"history":{},"message":""})"));
+    CHECK(h.Text(bank, ".totals") == "Przy sobie: 120 monet. Na koncie: 0.");
+    CHECK(seen(bank, "h2") == 1 && seen(bank, "button") == 4);  // deposit, withdraw, transfer, close
+    const float buttons = h.Find(bank, "button[data-action=deposit]")->GetAbsoluteOffset(Rml::BoxArea::Border).y;
+    CHECK(h.Click("button[data-action=deposit]") && one("deposit", "amount", "10"));
+    CHECK(h.Click("input.target"));
+    h.Type("Olek Kowal");
+    CHECK(h.Click("button[data-action=transfer]") && one("transfer", "target", "Olek Kowal"));
+    CHECK(h.ui.SetData(bank, R"({"message":"Wpłacono 10.","cash":110,"balance":10,"faction":"Straż","treasury":55,
+        "leader":false,"history":[{"text":"28.11 12:00  +10  wpłata: Jan Kowalski"}]})", &error));
+    h.ui.Update();
+    CHECK(h.Text(bank, ".totals") == "Przy sobie: 110 monet. Na koncie: 10.");
+    CHECK(h.Find(bank, "button[data-action=deposit]")->GetAbsoluteOffset(Rml::BoxArea::Border).y == buttons);
+    CHECK(seen(bank, "button[data-action=treasury_deposit]") == 1 && seen(bank, "button[data-action=treasury_withdraw]") == 0);
+    CHECK(h.ui.SetData(bank, R"({"leader":true})", &error));
+    h.ui.Update();
+    CHECK(h.Click("button[data-action=treasury_withdraw]") && one("treasury_withdraw"));
+    press(Rml::Input::KI_ESCAPE);
+    CHECK(one("close"));
+    CHECK(h.ui.Hide(bank));
+
+    // the merchant: the item's name goes with buying, the stack with selling
+    const std::string shop = "rp_economy:ui/shop.rml";
+    CHECK(h.Show(shop, "rp_economy/ui/shop.rml",
+                 R"({"cash":20,"buying":[{"id":"bread","name":"Chleb","price":6},{"id":"wood","name":"Drewno","price":8}],
+        "selling":{},"message":""})"));
+    CHECK(seen(shop, ".empty") == 1 && h.Text(shop, ".totals") == "Przy sobie: 20 monet.");
+    CHECK(h.Click("button[data-action=buy_wood]") && one("buy_wood", "amount", "1"));
+    CHECK(h.ui.SetData(shop, R"({"selling":[{"id":"31","name":"Drewno","amount":3,"price":4}]})", &error));
+    h.ui.Update();
+    CHECK(seen(shop, ".empty") == 0);
+    CHECK(h.Click("button[data-action=sell_31]") && one("sell_31", "amount", "1"));
+    CHECK(h.ui.SetData(shop, R"({"selling":{}})", &error));  // sold: the list gets shorter without warnings
+    h.ui.Update();
+    press(Rml::Input::KI_ESCAPE);
+    CHECK(one("close"));
+    CHECK(h.ui.Hide(shop));
+
+    // trade: the number of the offers goes with ready and accept
+    const std::string trade = "rp_economy:ui/trade.rml";
+    CHECK(h.Show(trade, "rp_economy/ui/trade.rml",
+                 R"({"partner":"Olek Kowal","version":"1","bag":[{"id":"4","name":"Chleb","amount":3}],"offer":{},
+        "theirs":{},"myState":"wybiera","theirState":"wybiera","isReady":false,"canAccept":false,"message":""})"));
+    CHECK(seen(trade, ".accept") == 0 && seen(trade, "button[data-action=ready_1]") == 1);
+    CHECK(h.Click("button[data-action=add_4]") && one("add_4", "amount", "1"));
+    CHECK(h.ui.SetData(trade, R"({"version":"7","bag":{},"offer":[{"id":"4","name":"Chleb","amount":3}],
+        "theirs":[{"id":"9","name":"Moneta","amount":15}]})", &error));
+    h.ui.Update();
+    CHECK(seen(trade, "button[data-action=ready_1]") == 0 && seen(trade, "button[data-action=ready_7]") == 1);
+    CHECK(h.Click("button[data-action=ready_7]") && one("ready_7"));
+    CHECK(h.ui.SetData(trade, R"({"isReady":true,"canAccept":true,"myState":"gotowe","theirState":"gotowe"})", &error));
+    h.ui.Update();
+    CHECK(seen(trade, "button[data-action=unready]") == 1 && seen(trade, "button[data-action=ready_7]") == 0);
+    CHECK(h.Click("button.accept") && one("accept_7"));
+    CHECK(h.Click("button[data-action=remove_4]") && one("remove_4"));
+    press(Rml::Input::KI_ESCAPE);
+    CHECK(one("cancel"));
+    CHECK(h.ui.Hide(trade));
+
+    // the staff's panel: what may be done depends on the permissions
+    const std::string panel = "rp_admin:ui/panel.rml";
+    CHECK(h.Show(panel, "rp_admin/ui/panel.rml",
+                 R"({"players":[{"id":"1","name":"Jan Kowalski [Jagna]","state":"w świecie"},
+        {"id":"2","name":"olek","state":"w menu"}],"selected":"","selectedName":"","message":"","log":{},
+        "canKick":true,"canBan":false,"canMute":true,"canTp":true,"canHeal":false})"));
+    CHECK(seen(panel, ".row") == 2 && seen(panel, ".details") == 0 && seen(panel, ".log") == 0);
+    CHECK(h.Click(".row[data-action=select_2]") && one("select_2"));
+    CHECK(h.ui.SetData(panel, R"({"selected":"2","selectedName":"olek",
+        "log":[{"text":"28.11 12:00 Jagna: kick olek"}]})", &error));
+    h.ui.Update();
+    CHECK(seen(panel, ".details") == 1 && seen(panel, ".log") == 1);
+    CHECK(seen(panel, "button[data-action=ban]") == 0 && seen(panel, "button[data-action=heal]") == 0 &&
+          seen(panel, "button[data-action=kick]") == 1 && seen(panel, "button[data-action=goto_]") == 1);
+    CHECK(h.Click("input.reason"));
+    h.Type("spam");
+    CHECK(h.Click("button[data-action=mute]"));
+    auto actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "mute" && Value(actions[0], "reason") == "spam" &&
+          Value(actions[0], "minutes") == "10");
+    press(Rml::Input::KI_ESCAPE);
+    CHECK(one("close"));
     h.ui.Update();
     h.ui.Render();
     CHECK(h.log.empty());
@@ -840,7 +954,7 @@ int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     const std::pair<const char*, void (*)()> tests[] = {
         {"json", TestJson},       {"welcome", TestWelcome}, {"login", TestLogin},     {"data", TestData},
-        {"new names", TestNewNames}, {"forms", TestForms},  {"submit", TestSubmit},   {"on top", TestOnTop},   {"roleplay", TestRoleplay},
+        {"new names", TestNewNames}, {"forms", TestForms},  {"submit", TestSubmit},   {"on top", TestOnTop},   {"roleplay", TestRoleplay}, {"economy", TestRoleplayEconomy},
         {"marks", TestMarks},
         {"windows", TestWindows}, {"files", TestFiles},
         {"fonts", TestFonts},     {"again", TestAgain},

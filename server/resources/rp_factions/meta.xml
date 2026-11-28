@@ -1,0 +1,13 @@
+<!-- Roleplay: factions and ranks. A character is in one faction at most; the highest rank leads it: invites, promotes,
+     demotes and removes. factions.lua says which there are; the first leader is put in place by the administration
+     (rp_admin: /ustawfrakcje). -->
+<meta autostart="false">
+    <include resource="rp_characters" />
+    <include resource="rp_chat" />
+    <setting name="inviteSeconds" value="60" />
+    <export function="getFaction" />
+    <export function="setFaction" />
+    <export function="factionList" />
+    <script src="factions.lua" />
+    <script src="main.lua" />
+</meta>

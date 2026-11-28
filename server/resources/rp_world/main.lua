@@ -30,6 +30,13 @@ dbQuery("SELECT minute FROM rp_clock WHERE id = 1", function(ok, rows)
     setMinute(rows[1] and rows[1].minute or start)
 end)
 
+-- for the administration: the clock stays this resource's (it goes when this resource stops)
+function setTime(hour, minute)
+    setMinute(hour * 60 + minute)
+    save()
+    return true
+end
+
 setTimer(save, 60000, 0)
 addEventHandler("onResourceStop", save)
 

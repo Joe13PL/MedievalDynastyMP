@@ -12,6 +12,9 @@
     <export function="getCharacterName" />
     <export function="getCharacterId" />
     <export function="respawn" />
+    <export function="findPlayer" />
+    <export function="keyOfName" />
+    <export function="setStart" />
     <script src="main.lua" />
     <file src="ui/characters.rml" />
 </meta>

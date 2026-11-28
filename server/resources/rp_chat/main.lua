@@ -5,6 +5,11 @@ local KEPT = 12            -- lines of the log
 local LONGEST = 200        -- characters of a message
 local FLOOD_SECONDS = 5    -- the setting floodMessages counts the messages of so many seconds
 
+-- Whoever listens may refuse what a player is about to say (a mute): cancelEvent(why). source: the player.
+addEvent("rp:chatMessage")
+-- /pomoc: whoever has commands of their own adds their lines with exports.rp_chat:notice (source: the player)
+addEvent("rp:help")
+
 local names = {}    -- player -> the character's name, for those who take part
 local logs = {}     -- player -> the lines of their log
 local sent = {}     -- player -> when the last messages were sent
@@ -57,6 +62,13 @@ local function tooFast(player)
     return false
 end
 
+-- whether the player may say something now; says why not
+local function allowed(player, kind, text)
+    local may, why = triggerEvent("rp:chatMessage", player, kind, text)
+    if not may then push(player, "system", why ~= "" and why or "Nie możesz teraz nic powiedzieć.") end
+    return may
+end
+
 local function handle(player, text)
     text = clean(text)
     if not text or not names[player] then return end
@@ -65,15 +77,22 @@ local function handle(player, text)
         if not executeCommand(player, text) then push(player, "system", "Nie ma takiej komendy. /pomoc") end
     elseif isPlayerDead(player) then
         push(player, "system", "Teraz twoja postać nic nie powie.")
-    else
+    elseif allowed(player, "say", text) then
         around(player, get("sayRange"), "say", names[player] .. " mówi: " .. text)
     end
 end
 
--- a line from another part of the gamemode (rp_inventory), for those who take part
-function notice(player, text)
+local KINDS = { system = true, faction = true, admin = true }
+
+-- a line from another part of the gamemode, for those who take part; kind: "system" (default), "faction" or "admin"
+function notice(player, text, kind)
     local shown = clean(text)
-    if shown and names[player] then push(player, "system", shown) end
+    if shown and names[player] then push(player, KINDS[kind] and kind or "system", shown) end
+end
+
+-- for another resource's way of talking (a faction's chat): false when somebody refuses it, having told the player
+function mayTalk(player, kind, text)
+    return names[player] ~= nil and allowed(player, kind, text)
 end
 
 local function open(player)
@@ -125,7 +144,7 @@ local function command(name, usage, with, inCharacter)
         if inCharacter and isPlayerDead(player) then return push(player, "system", "Teraz twoja postać nic nie zrobi.") end
         local text = table.concat({ ... }, " ")
         if text == "" then return push(player, "system", "Użycie: /" .. name .. " " .. usage) end
-        with(player, names[player], text)
+        if allowed(player, name, text) then with(player, names[player], text) end
     end)
 end
 
@@ -149,7 +168,9 @@ command("o", "tekst", function(_, name, text)
 end)
 
 addCommandHandler("pomoc", function(player)
+    if not names[player] then return end
     for _, line in ipairs(HELP) do push(player, "system", line) end
+    triggerEvent("rp:help", player)
 end)
 
 addCommandHandler("gracze", function(player)

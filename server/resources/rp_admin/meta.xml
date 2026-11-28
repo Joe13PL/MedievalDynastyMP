@@ -1,0 +1,17 @@
+<!-- Roleplay: the administration. Staff are accounts in the groups "moderator" and "admin" (the first admin is made in
+     the server's console: group <account> add admin). What each may do are permissions ("rp.admin.kick" ...), set
+     once for the two groups and then changed in the console or with /uprawnienie. Nobody acts on somebody of their own
+     level or above. F4 or /admin opens the panel; everything done is written into a log. -->
+<meta autostart="false">
+    <include resource="rp_characters" />
+    <include resource="rp_chat" />
+    <include resource="rp_needs" />
+    <include resource="rp_inventory" />
+    <include resource="rp_economy" />
+    <include resource="rp_factions" />
+    <include resource="rp_world" />
+    <setting name="modBanMinutes" value="10080" />  <!-- the longest ban a moderator gives (a week) -->
+    <script src="main.lua" />
+    <script src="panel.lua" />
+    <file src="ui/panel.rml" />
+</meta>

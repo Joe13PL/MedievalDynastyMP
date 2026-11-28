@@ -9,5 +9,9 @@
     <include resource="rp_chat" />        <!-- the chat and its commands -->
     <include resource="rp_inventory" />   <!-- what characters carry: food, water, giving and dropping things -->
     <include resource="rp_world" />       <!-- the world's time, named places, the well -->
+    <include resource="rp_factions" />    <!-- factions, ranks and their chat -->
+    <include resource="rp_economy" />     <!-- money: the bank, the merchant, trade between players -->
+    <include resource="rp_jobs" />        <!-- jobs: courier, messenger, woodcutting, standing watch -->
+    <include resource="rp_admin" />       <!-- the staff: panel, punishments, teleports, the log -->
     <script src="main.lua" />
 </meta>

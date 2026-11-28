@@ -1,0 +1,73 @@
+<rml>
+<head>
+    <title>Administracja</title>
+    <style>
+        body { width: 100%; height: 100%; font-size: 15dp; color: #e8dcc0; }
+        .window { position: absolute; left: 50%; top: 90dp; width: 900dp; margin-left: -472dp; padding: 20dp;
+                  background-color: #18120cf4; border: 2dp #a0503a; }
+        h1 { font-size: 23dp; margin-bottom: 6dp; }
+        h2 { font-size: 17dp; margin-bottom: 8dp; }
+        .message { height: 22dp; color: #f0b060; margin-bottom: 8dp; }
+        .columns { display: flex; margin-bottom: 14dp; }
+        .list { width: 520dp; height: 260dp; overflow: auto; background-color: #0f0c09a0; }
+        .row { display: flex; padding: 6dp 10dp; border-bottom: 1dp #4a3a22; }
+        .row:hover { background-color: #3a2c16; }
+        .row.selected { background-color: #6b4f24; }
+        .row .id { width: 40dp; }
+        .row .name { flex: 1; }
+        .row .state { color: #c8b890; }
+        .details { width: 360dp; margin-left: 20dp; }
+        input.text { padding: 4dp 8dp; margin-bottom: 8dp; background-color: #0f0c09; }
+        input.reason { width: 330dp; }
+        input.minutes { width: 90dp; }
+        .actions { margin-bottom: 8dp; }
+        button { padding: 6dp 12dp; margin-right: 6dp; background-color: #6b4f24; }
+        button:hover { background-color: #8a6d3b; }
+        .danger { background-color: #7a3324; }
+        .log { height: 150dp; overflow: auto; padding: 6dp 10dp; background-color: #0f0c09a0; font-size: 13dp;
+               color: #c8b890; margin-bottom: 12dp; }
+    </style>
+</head>
+<body data-model="server" data-cancel="close">
+    <div class="window">
+        <h1>Administracja</h1>
+        <div class="message">{{ message }}</div>
+        <div class="columns">
+            <div class="list">
+                <div data-for="p : players">
+                    <div class="row" data-attr-data-action="'select_' + p.id" data-class-selected="p.id == selected">
+                        <span class="id">{{ p.id }}</span>
+                        <span class="name">{{ p.name }}</span>
+                        <span class="state">{{ p.state }}</span>
+                    </div>
+                </div>
+            </div>
+            <div class="details" data-if="selected != ''">
+                <h2>{{ selectedName }}</h2>
+                <div class="actions">
+                    <button data-if="canTp" data-action="goto_">Idź do</button>
+                    <button data-if="canTp" data-action="bring">Sprowadź</button>
+                    <button data-if="canHeal" data-action="heal">Ulecz</button>
+                    <button data-if="canHeal" data-action="revive">Ożyw</button>
+                </div>
+                <div>Powód</div>
+                <input type="text" class="reason" name="reason" maxlength="100" />
+                <div>Minuty <input type="text" class="minutes" name="minutes" value="10" maxlength="7" /> (ban: 0 = na zawsze)</div>
+                <div class="actions">
+                    <button data-if="canMute" data-action="mute">Wycisz</button>
+                    <button data-if="canMute" data-action="unmute">Koniec wyciszenia</button>
+                </div>
+                <div class="actions">
+                    <button data-if="canKick" class="danger" data-action="kick">Wyrzuć</button>
+                    <button data-if="canBan" class="danger" data-action="ban">Banuj</button>
+                </div>
+            </div>
+        </div>
+        <h2 data-if="log.size > 0">Dziennik</h2>
+        <div class="log" data-if="log.size > 0">
+            <div data-for="entry : log">{{ entry.text }}</div>
+        </div>
+        <button data-action="close">Zamknij (Esc, F4)</button>
+    </div>
+</body>
+</rml>

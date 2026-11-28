@@ -1,0 +1,78 @@
+<rml>
+<head>
+    <title>Handel</title>
+    <style>
+        body { width: 100%; height: 100%; font-size: 15dp; color: #e8dcc0; }
+        .window { position: absolute; left: 50%; top: 100dp; width: 940dp; margin-left: -492dp; padding: 20dp;
+                  background-color: #1e1812f2; border: 2dp #8a6d3b; }
+        h1 { font-size: 23dp; margin-bottom: 6dp; }
+        h2 { font-size: 17dp; margin-bottom: 8dp; }
+        /* two lines high at all times: a button must not move away from the pointer when something is said */
+        .message { height: 40dp; color: #f0b060; margin-bottom: 6dp; }
+        .columns { display: flex; margin-bottom: 14dp; }
+        .column { width: 300dp; margin-right: 20dp; }
+        .list { height: 260dp; overflow: auto; background-color: #0f0c09a0; }
+        .row { display: flex; padding: 4dp 8dp; border-bottom: 1dp #4a3a22; }
+        .row .name { flex: 1; padding-top: 5dp; }
+        .empty { padding: 8dp; color: #c8b890; }
+        .state { margin-top: 8dp; color: #c8b890; }
+        input.text { width: 90dp; padding: 4dp 8dp; margin-left: 8dp; background-color: #0f0c09; }
+        .amountline { margin-bottom: 8dp; }
+        button { padding: 5dp 12dp; background-color: #6b4f24; }
+        button:hover { background-color: #8a6d3b; }
+        .buttons button { padding: 9dp 18dp; margin-right: 10dp; }
+        .accept { background-color: #4f6b24; }
+    </style>
+</head>
+<!-- Escape cancels the whole trade -->
+<body data-model="server" data-cancel="cancel">
+    <div class="window">
+        <h1>Handel: {{ partner }}</h1>
+        <div class="message">{{ message }}</div>
+        <div class="amountline">Ile sztuk dodać <input type="text" name="amount" value="1" maxlength="7" /></div>
+        <div class="columns">
+            <div class="column">
+                <h2>Twoje rzeczy</h2>
+                <div class="list">
+                    <div data-for="it : bag">
+                        <div class="row">
+                            <span class="name">{{ it.name }} × {{ it.amount }}</span>
+                            <button data-attr-data-action="'add_' + it.id">Dodaj</button>
+                        </div>
+                    </div>
+                    <div class="empty" data-if="bag.size == 0">Nic więcej nie masz.</div>
+                </div>
+            </div>
+            <div class="column">
+                <h2>Ty dajesz</h2>
+                <div class="list">
+                    <div data-for="mine : offer">
+                        <div class="row">
+                            <span class="name">{{ mine.name }} × {{ mine.amount }}</span>
+                            <button data-attr-data-action="'remove_' + mine.id">Zdejmij</button>
+                        </div>
+                    </div>
+                    <div class="empty" data-if="offer.size == 0">Nic.</div>
+                </div>
+                <div class="state">Ty: {{ myState }}</div>
+            </div>
+            <div class="column">
+                <h2>{{ partner }} daje</h2>
+                <div class="list">
+                    <div data-for="their : theirs">
+                        <div class="row"><span class="name">{{ their.name }} × {{ their.amount }}</span></div>
+                    </div>
+                    <div class="empty" data-if="theirs.size == 0">Nic.</div>
+                </div>
+                <div class="state">Druga strona: {{ theirState }}</div>
+            </div>
+        </div>
+        <div class="buttons">
+            <button data-if="!isReady" data-attr-data-action="'ready_' + version">Gotowe</button>
+            <button data-if="isReady" data-action="unready">Cofnij gotowość</button>
+            <button class="accept" data-if="canAccept" data-attr-data-action="'accept_' + version">Akceptuję wymianę</button>
+            <button data-action="cancel">Anuluj (Esc)</button>
+        </div>
+    </div>
+</body>
+</rml>

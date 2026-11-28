@@ -10,6 +10,8 @@
     <setting name="saveSeconds" value="30" />
     <export function="mealStatement" />
     <export function="ate" />
+    <export function="heal" />
+    <export function="revive" />
     <script src="main.lua" />
     <file src="ui/needs.rml" />
     <file src="ui/death.rml" />

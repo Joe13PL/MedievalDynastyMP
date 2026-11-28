@@ -1,0 +1,29 @@
+<!-- Roleplay: money. Cash is coins among a character's things; the bank keeps accounts for characters and factions;
+     the merchant sells and buys; two players trade with /handel. Every coin made or destroyed is written into the books
+     in the same transaction, so that all of it can be checked (/salda). -->
+<meta autostart="false">
+    <include resource="rp_characters" />
+    <include resource="rp_chat" />
+    <include resource="rp_inventory" />
+    <include resource="rp_factions" />
+    <!-- "x y z" of the bank and of the merchant; empty = none. z is where a character standing there is (/pozycja):
+         Valley's were measured in the game. -->
+    <setting name="bankValley" value="39100 12500 6870" />
+    <setting name="bankOxbow" value="" />
+    <setting name="bankBackwood" value="" />
+    <setting name="shopValley" value="39900 12400 6920" />
+    <setting name="shopOxbow" value="" />
+    <setting name="shopBackwood" value="" />
+    <setting name="tradeRange" value="400" />      <!-- in the game's units, centimetres -->
+    <setting name="tradeSeconds" value="300" />    <!-- how long a trade may take -->
+    <setting name="auditMinutes" value="10" />     <!-- how often the money is checked against the books; 0 = never -->
+    <export function="audit" />
+    <export function="grant" />
+    <script src="main.lua" />
+    <script src="bank.lua" />
+    <script src="shop.lua" />
+    <script src="trade.lua" />
+    <file src="ui/bank.rml" />
+    <file src="ui/shop.rml" />
+    <file src="ui/trade.rml" />
+</meta>

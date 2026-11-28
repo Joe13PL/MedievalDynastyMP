@@ -382,18 +382,23 @@ bool PlayerControl::Teleport(Unreal& unreal, const PlayerObjects& objects, float
                              bool turnView) {
     if (!objects.pawn || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(yaw)) return false;
     const Function description = unreal.Describe(unreal.FindFunction(objects.pawn, "K2_TeleportTo"));
-    Call call(description);
-    call.Set("DestLocation", Vector3{x, y, z});
-    call.Set("DestRotation", Rotator{0, yaw, 0});
-    if (!call.Valid() || !unreal.Invoke(objects.pawn, call) || !call.Get<bool>("ReturnValue")) {
-        log("player control: the teleport was refused (is the place inside something?)");
-        return false;
+    // The game refuses a place inside something, as where the ground lies higher than the place asked for: then a
+    // little higher is tried, and the character drops from there. The server allows that much (kPlaceSlack and more).
+    for (const float lift : {0.0f, 80.0f, 160.0f, 300.0f}) {
+        Call call(description);
+        call.Set("DestLocation", Vector3{x, y, z + lift});
+        call.Set("DestRotation", Rotator{0, yaw, 0});
+        if (!call.Valid() || !unreal.Invoke(objects.pawn, call)) break;
+        if (!call.Get<bool>("ReturnValue")) continue;
+        if (turnView) Look(unreal, objects, 0, yaw, log);  // the camera looks the way the character now faces
+        char text[160];
+        std::snprintf(text, sizeof(text), "player control: teleported to %.0f %.0f %.0f (%.0f higher than asked)", x, y,
+                      z + lift, lift);
+        log(text);
+        return true;
     }
-    if (turnView) Look(unreal, objects, 0, yaw, log);  // the camera looks the way the character now faces
-    char text[128];
-    std::snprintf(text, sizeof(text), "player control: teleported to %.0f %.0f %.0f", x, y, z);
-    log(text);
-    return true;
+    log("player control: the teleport was refused (is the place inside something?)");
+    return false;
 }
 
 }  // namespace mdmp::game
