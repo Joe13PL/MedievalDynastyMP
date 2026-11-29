@@ -43,14 +43,20 @@ adres kanału i listę serwerów można zmienić zwykłą aktualizacją.
 
 | Co | Gdzie |
 |---|---|
-| serwer gry | `/opt/mdmp-server`, usługa `mdmp-server`, konsola przez plik `/opt/mdmp-server/commands.fifo`; log `journalctl -u mdmp-server -f` |
-| kanał aktualizacji | `/opt/mdmp-update` (udostępniany jako `/mdmp/` przez istniejący serwer plików na TCP 7780) |
+| serwer gry | program i ustawienia w `/opt/mdmp-server` (`server.cfg`), usługa `mdmp-server` (UDP 7778), log `journalctl -u mdmp-server -f` |
+| bazy, klucz serwera, katalogi | `/var/lib/mdmp` (`data/`, `identity/`; usługa ma własnego, tymczasowego użytkownika) |
+| kanał aktualizacji | `/opt/mdmp-update`, udostępniany jako `/mdmp/` przez istniejący serwer plików na TCP 7780 (dowiązanie w jego folderze; osobny port wymagałby otwarcia go w panelu dostawcy) |
 
-Polecenie w konsoli serwera:
+Polecenie w konsoli serwera (odpowiedź widać w logu):
 
 ```
-ssh g3mp "echo status > /opt/mdmp-server/commands.fifo"
+ssh g3mp "echo status > /run/mdmp-server.console"
 ```
 
-Aktualizacja serwera: wgraj paczkę `server-linux`, zatrzymaj usługę, rozpakuj ją **na** `/opt/mdmp-server` (foldery
-`identity/` i `data/*.db` zostają, katalogi w `data/` się podmienią), uruchom usługę.
+**Pierwszy administrator:** zarejestruj konto w grze, a potem `group <konto> add admin` w konsoli serwera.
+
+**Aktualizacja serwera:** wgraj paczkę `server-linux-z-danymi-gry`, `systemctl stop mdmp-server`, rozpakuj ją na
+`/opt/mdmp-server` (zachowaj swój `server.cfg`), `systemctl start mdmp-server`. Katalogi z paczki kopiują się do
+`/var/lib/mdmp/data/` przy starcie; bazy zostają.
+
+**Kopii zapasowych bazy na VPS jeszcze nie ma** ([roadmapa](roadmap-alpha.md), P0).

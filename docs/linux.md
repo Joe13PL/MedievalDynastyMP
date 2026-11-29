@@ -4,9 +4,9 @@ Paczka `server-linux` to ten sam serwer i te same skrypty co na Windows, zbudowa
 (`tools\build_linux.bat`) dla **x86-64** i **glibc 2.29 lub nowszej** (np. Ubuntu 20.04, Debian 11 i nowsze). Poza
 podstawowymi bibliotekami systemu niczego nie potrzebuje.
 
-> **Uczciwie:** program się buduje i ma właściwy format, ale **nie był jeszcze uruchomiony na żadnym Linuksie**.
-> Testy automatyczne przeszły tylko na Windows. Zanim wpuścisz graczy, sprawdź go: połącz się launcherem albo botem
-> i zajrzyj do konsoli.
+> **Stan:** uruchomiony na Ubuntu 26.04 (VPS, 2026-11-29): wystartował z całym gamemode'em, bot połączył się przez
+> internet, pobrał pliki i dostał okno logowania. Testy automatyczne działają tylko na Windows, a rozgrywki prawdziwych
+> graczy na serwerze linuksowym jeszcze nie sprawdzono.
 
 **Tylko SQLite.** Połączenie z MariaDB nie jest wbudowane (biblioteki dla Linuksa tu nie było).
 

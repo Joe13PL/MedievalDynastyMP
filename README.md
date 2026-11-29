@@ -54,8 +54,8 @@ Wbudowany co-op gry **nie jest używany**.
 | Zbieranie i budowanie | w `rp`: zebrane drzewa, kamienie i rośliny znikają u wszystkich; budynki gry stawiane jej duchem, budowane po części za materiały, widoczne u wszystkich; teren ocenia gra stawiającego; w testach i w grze na jednym komputerze ([plan](docs/plan-v2.md#budowanie-w-grze-gotowe)) |
 | Synchronizacja czynności (praca, walka, siadanie), drzwi i reszty świata gry | brak |
 
-Nie sprawdzono: serwera pod Linuksem, połączeń przez internet, gry na dwóch komputerach i dużej liczby prawdziwych
-gier naraz.
+Serwer alpha działa na Linuksie (Ubuntu 26.04) i bot połączył się z nim przez internet. Nie sprawdzono: gry prawdziwych
+graczy przez internet, gry na dwóch komputerach i dużej liczby prawdziwych gier naraz.
 
 ## Budowanie
 

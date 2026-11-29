@@ -5,8 +5,8 @@ Od rozpakowanej paczki do własnego gamemode'u. **Wszystkie funkcje i zdarzenia:
 
 ## Czego potrzeba
 
-- Windows 10 albo 11, 64-bitowy, albo Linux x86-64 ([paczka `server-linux`](linux.md); **jeszcze nieuruchamiana na
-  żadnym Linuksie**). Serwer nie potrzebuje gry ani karty graficznej.
+- Windows 10 albo 11, 64-bitowy, albo Linux x86-64 ([paczka `server-linux`](linux.md), uruchomiona na Ubuntu 26.04).
+  Serwer nie potrzebuje gry ani karty graficznej.
 - Do grania i oglądania w grze: Medieval Dynasty ze Steama w [sprawdzonej wersji](game-versions.md).
 - Do pisania skryptów: dowolny edytor. Z [definicjami LuaLS](../sdk/README.md) podpowiada funkcje serwera.
 
