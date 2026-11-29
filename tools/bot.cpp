@@ -16,6 +16,9 @@
 //   use LABEL                 uses the place of the world with this label
 //   key NAME                  presses that key once (down and up)
 //   at X Y Z YAW              stands there from now on (with --stand 1; the server needs movement_check off or log)
+//   gather LAYER X Y Z        asks for a tree, plant or stone of the game's world (the rp gamemode's gathering)
+//   place X Y Z YAW           ends the placing the server asked for (setPlayerPlacing): the building goes there
+//   place cancel              ... or gives it up
 // --follow 1 walks a circle (--radius cm, default 250) around the first other player it sees, to be seen in the game
 // (the server needs movement_check off: it jumps there).
 // --gaits 1 (with --follow) takes turns every 8 s: stand (facing the player), walk, run, sprint, walk backwards.
@@ -85,8 +88,9 @@ int main(int argc, char** argv) {
     // --commands: lines of the file already done, the places the server has told of, and what waits for the chat's line
     size_t done = 0;
     uint32_t looked = 0;
-    std::map<std::string, uint32_t> places;
+    std::map<uint32_t, std::string> places;  // id -> label, those there now
     std::deque<std::string> chat;
+    std::string placing;  // the building the server asked to be placed
     const std::string kInput = "rp_chat:ui/input.rml";
     const auto run = [&](const std::string& line) {
         std::istringstream in(line);
@@ -105,8 +109,22 @@ int main(int argc, char** argv) {
         } else if (std::string one; what == "key" && (in >> one)) {
             client.Key(one, true);
             client.Key(one, false);
-        } else if (what == "use" && places.count(rest)) {
-            client.Interact(places[rest]);
+        } else if (std::string layer; what == "gather") {
+            float x = 0, y = 0, z = 0;
+            if (!(in >> layer >> x >> y >> z)) return;
+            client.UseResource(layer, x, y, z);
+        } else if (std::string first; what == "place" && !placing.empty() && (in >> first)) {
+            float y = 0, z = 0, yaw = 0;
+            if (first == "cancel") client.Placed(false, placing, 0, 0, 0, 0);
+            else if (in >> y >> z >> yaw) client.Placed(true, placing, std::strtof(first.c_str(), nullptr), y, z, yaw);
+            else return;
+        } else if (what == "use") {
+            const auto found = std::find_if(places.begin(), places.end(), [&](const auto& one) { return one.second == rest; });
+            if (found == places.end()) {
+                std::printf("cannot do: %s (no such place now)\n", line.c_str());
+                return;
+            }
+            client.Interact(found->first);
         } else if (what == "ui") {
             std::string doc, action, pair;
             in >> doc >> action;
@@ -180,9 +198,10 @@ int main(int argc, char** argv) {
                 break;
             }
             case Type::ObjectAdd:
-                places[e.object.label] = e.object.id;
+                places[e.object.id] = e.object.label;
                 std::printf("place %u: %s\n", e.object.id, e.object.label.c_str());
                 break;
+            case Type::ObjectRemove: places.erase(e.object.id); break;
             case Type::UiShow:
                 std::printf("UI show %s data=%s\n", e.doc.c_str(), e.data.c_str());
                 if (e.doc == kInput && !chat.empty()) {
@@ -232,6 +251,18 @@ int main(int argc, char** argv) {
                 break;
             }
             case Type::UiData: std::printf("UI data %s %s\n", e.doc.c_str(), e.data.c_str()); break;
+            case Type::Placing:
+                placing = e.placing;
+                std::printf("placing %s\n", placing.empty() ? "ended" : placing.c_str());
+                break;
+            case Type::Buildings:
+                for (const mdmp::Building& b : e.buildings) {
+                    if (e.buildingOp == mdmp::BuildingOp::Remove) std::printf("building %u gone\n", b.id);
+                    else
+                        std::printf("building %u %s at %.0f %.0f %.0f built %llu\n", b.id, b.row.c_str(), b.x, b.y, b.z,
+                                    static_cast<unsigned long long>(b.built));
+                }
+                break;
             case Type::UiHide: std::printf("UI hide %s\n", e.doc.c_str()); break;
             case Type::Snapshot:
                 seen = e.players.size() > seen ? e.players.size() : seen;
