@@ -3,7 +3,9 @@
 // through the console launcher beside it (mdmp_launcher.exe), whose lines it shows. It changes no file of the game.
 //
 // Beside the exe: launcher_ui\ (this window's files and the kit), servers.txt (the servers that come with this package,
-// one "host:port name" a line) and, once used, launcher.ini (the player's name, favourites and last servers).
+// one "host:port name" a line) and, once used, launcher.ini (the player's name, favourites and last servers). With
+// aktualizacje.txt (the feed's address) it keeps itself and the client up to date at every start (update.h): only
+// what the owner has signed; then it starts itself again.
 //
 //   --shot FILE.png [--tab servers|favorites|direct|data] [--wait SECONDS]   shows the window, saves a picture, ends
 #include "../client/ui/ui_dx12.h"  // first: it includes <windows.h> the way the renderer needs it
@@ -32,6 +34,8 @@
 #include "../client/ui/ui_runtime.h"
 #include "../client/ui/window_shot.h"
 #include "../shared/protocol.h"
+#include "update.h"
+#include "update_key.h"
 
 namespace fs = std::filesystem;
 
@@ -334,6 +338,64 @@ private:
     std::thread thread_;
 };
 
+// ---------------------------------------------------------------- the updates, on a thread of their own
+class Updater {
+public:
+    enum class State { Off, Checking, Downloading, Installed, Current, Failed };
+    ~Updater() {
+        if (thread_.joinable()) thread_.join();
+    }
+    void Start(const fs::path& home) {
+        const std::string feed = mdmp::update::FeedAddress(home);
+        if (feed.empty()) return;
+        Set(State::Checking, "");
+        thread_ = std::thread([this, home, feed] { Run(home, mdmp::update::HttpFetch(feed)); });
+    }
+    State Now(std::string* said, int* percent) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        *said = said_;
+        *percent = percent_;
+        return state_;
+    }
+    bool Busy() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return state_ == State::Checking || state_ == State::Downloading;
+    }
+
+private:
+    void Set(State state, const std::string& said) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        state_ = state;
+        said_ = said;
+    }
+    void Run(const fs::path& home, const mdmp::update::Fetch& fetch) {
+        std::string text, error;
+        mdmp::update::Release release;
+        if (!fetch("latest.txt", mdmp::update::kMaxReleaseText + 200, &text, &error))
+            return Set(State::Failed, "Nie można sprawdzić aktualizacji: " + error + ".");
+        if (!mdmp::update::Read(text, mdmp::update::PublicKey(), &release, &error))
+            return Set(State::Failed, "Aktualizacja odrzucona: " + error + ".");
+        const uint64_t installed = mdmp::update::InstalledBuild(home);
+        if (release.build < installed) return Set(State::Current, "");  // never back to an older one
+        const auto changed = mdmp::update::Changed(home, release);
+        if (changed.empty()) return Set(State::Current, release.version);
+        Set(State::Downloading, release.version);
+        const auto progress = [this](uint64_t done, uint64_t total) {
+            std::lock_guard<std::mutex> lock(mutex_);
+            percent_ = total ? static_cast<int>(done * 100 / total) : 100;
+        };
+        if (!mdmp::update::Install(home, release, changed, fetch, progress, &error))
+            return Set(State::Failed, "Aktualizacja do " + release.version + " się nie udała: " + error + ".");
+        Set(State::Installed, release.version);
+    }
+
+    std::mutex mutex_;
+    State state_ = State::Off;
+    std::string said_;
+    int percent_ = 0;
+    std::thread thread_;
+};
+
 // ---------------------------------------------------------------- the files servers left here
 fs::path CacheFolder() {
     const fs::path home = mdmp::ClientDirectory();
@@ -375,6 +437,10 @@ struct App {
     std::map<std::string, Status> statuses;
     std::unique_ptr<Asker> asker;
     Starter starter;
+    Updater updater;
+    Updater::State updating = Updater::State::Off;  // as last said
+    bool justUpdated = false;                        // started by an update: it does not start itself again
+    bool restart = false;
     std::deque<std::string> log;
     std::vector<std::string> rows;  // the addresses of the open tab, as the window shows them
     std::string typedName, directNote, cacheText;
@@ -475,8 +541,15 @@ struct App {
         out += ",\"serverAddress\":" + Json(address) + ",\"serverState\":" + Json(line) + ",\"serverGood\":" + Json(good);
         out += ",\"serverNote\":" + Json(note) + ",\"serverPlayers\":" + Json(players) + ",\"serverKey\":" + Json(key);
         out += ",\"favorite\":" + std::string(Json(Holds(kept.favorites, address)));
-        out += ",\"busy\":" + std::string(Json(starter.Busy()));
-        out += ",\"playLabel\":" + Json(std::string(starter.Busy() ? "Uruchamianie…" : "Graj"));
+        std::string said;
+        int percent = 0;
+        const Updater::State state = updater.Now(&said, &percent);
+        const std::string label = state == Updater::State::Downloading ? "Pobieram " + std::to_string(percent) + "%"
+                                  : state == Updater::State::Checking  ? "Sprawdzam…"
+                                  : starter.Busy()                     ? "Uruchamianie…"
+                                                                       : "Graj";
+        out += ",\"busy\":" + std::string(Json(starter.Busy() || updater.Busy()));
+        out += ",\"playLabel\":" + Json(label);
         out += ",\"directNote\":" + Json(directNote) + ",\"cacheText\":" + Json(cacheText);
         out += ",\"log\":[";
         for (size_t i = 0; i < log.size(); i++) out += std::string(i ? "," : "") + "{\"text\":" + Json(log[i]) + "}";
@@ -527,8 +600,26 @@ struct App {
         MeasureCache();
     }
 
+    // what the updater has come to, said once; after an update the launcher starts itself again
+    void FromUpdater() {
+        std::string said;
+        int percent = 0;
+        const Updater::State state = updater.Now(&said, &percent);
+        if (state == updating) return;
+        updating = state;
+        if (state == Updater::State::Downloading) Say("Jest nowa wersja " + said + ": pobieram…");
+        if (state == Updater::State::Failed) Say(said + " Możesz grać na tym, co jest.");
+        if (state == Updater::State::Current && !said.empty()) Say("Masz najnowszą wersję " + said + ".");
+        if (state == Updater::State::Installed) {
+            Say("Zaktualizowano do wersji " + said + ".");
+            if (justUpdated) return Say("Uruchom launcher jeszcze raz, żeby użyć nowych plików.");
+            restart = true;
+            running = false;
+        }
+    }
+
     void Play(const std::string& address) {
-        if (starter.Busy()) return;
+        if (starter.Busy() || updater.Busy()) return;
         if (address.empty()) return Say("Najpierw wybierz serwer.");
         const std::string name = Trimmed(typedName);
         if (!mdmp::IsPlayerName(name))
@@ -679,6 +770,7 @@ int Fail(const std::wstring& why) {
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     fs::path shot;
     std::string shotTab;
+    bool updated = false;
     int shotWait = 4;
     int argc = 0;
     if (wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc)) {
@@ -687,6 +779,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             if (key == L"--shot") shot = argv[i + 1];
             else if (key == L"--tab") shotTab = Utf8(argv[i + 1]);
             else if (key == L"--wait") shotWait = std::clamp(_wtoi(argv[i + 1]), 1, 60);
+            else if (key == L"--updated") updated = true;
         }
         LocalFree(argv);
     }
@@ -695,6 +788,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     GetModuleFileNameW(nullptr, self, 32768);
     auto app = std::make_unique<App>();
     app->home = fs::path(self).parent_path();
+    app->justUpdated = updated;
+    mdmp::update::CleanUp(app->home);
     const fs::path files = app->home / "launcher_ui";
 
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -757,6 +852,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     if (!fs::exists(app->home / "mdmp_launcher.exe") || !fs::exists(app->home / "mdmp_client.dll"))
         app->Say("Obok brakuje mdmp_launcher.exe albo mdmp_client.dll: rozpakuj całą paczkę.");
     else app->Say("Wybierz serwer, wpisz nick i naciśnij „Graj”. Grę uruchomi Steam.");
+    if (shot.empty()) app->updater.Start(app->home);
 
     app->shown = app->Data();
     if (!app->runtime.Show(kWindow, kWindowFile, true, app->shown, &error))
@@ -787,6 +883,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         app->typedName = app->FieldValue("input.nick");
         app->asker->Take(&app->statuses);
         app->FromStarter();
+        app->FromUpdater();
         app->Update();
         app->Frame();
         if (IsIconic(app->window)) Sleep(50);
@@ -809,5 +906,16 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     app->runtime.Stop();
     app->renderer.reset();
     DestroyWindow(app->window);
+    if (app->restart) {  // the new files, from the start
+        std::wstring command = Quoted(self) + L" --updated 1";
+        STARTUPINFOW startup{};
+        startup.cb = sizeof(startup);
+        PROCESS_INFORMATION process{};
+        if (CreateProcessW(self, command.data(), nullptr, nullptr, FALSE, 0, nullptr, app->home.c_str(), &startup,
+                           &process)) {
+            CloseHandle(process.hThread);
+            CloseHandle(process.hProcess);
+        }
+    }
     return exitCode;
 }

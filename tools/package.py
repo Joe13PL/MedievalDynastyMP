@@ -25,6 +25,7 @@ RELEASE = ROOT / "release"
 STAGE = RELEASE / "stage"
 STAGE_LINUX = RELEASE / "stage-linux"
 GAMEDATA = ROOT / "gamedata"
+RELEASE_CONFIG = ROOT / "tools" / "release.local.cfg"  # the owner's feed and servers, never committed
 # what may be in a server package's data folder: the catalogs and nothing else (never a database or a key)
 CATALOG = re.compile(r"data/(rp_inventory/items|rp_crafting/recipes|rp_skills/skills|rp_building/buildings|"
                      r"rp_world/seasons|rp_gathering/[a-z]+/(layers|cell_-?\d+_-?\d+))\.json|data/DANE-Z-GRY\.txt")
@@ -72,6 +73,31 @@ def add_catalogs(server):
     shutil.rmtree(server / "data", ignore_errors=True)
     subprocess.run([sys.executable, "-I", str(ROOT / "tools" / "make_items.py"), str(GAMEDATA), str(server)], check=True)
     (server / "data" / "DANE-Z-GRY.txt").write_text(NOTE, encoding="utf-8")
+
+
+def add_release_files(client):
+    """The launcher's release number (its commit's time, which only grows) and, from the owner's settings, where it
+    looks for updates and which servers it shows (docs/releasing.md)."""
+    when = subprocess.run(["git", "log", "-1", "--format=%ct"], cwd=ROOT, capture_output=True, text=True,
+                          check=True).stdout.strip()
+    (client / "update_state.txt").write_text(f"build {when}\n", encoding="utf-8")
+    (client / "aktualizacje.txt").unlink(missing_ok=True)
+    values = {}
+    if RELEASE_CONFIG.is_file():
+        for line in RELEASE_CONFIG.read_text(encoding="utf-8").splitlines():
+            if line.strip() and not line.startswith("#"):
+                name, _, value = line.strip().partition(" ")
+                values.setdefault(name, []).append(value.strip())
+    if values.get("update_url"):
+        (client / "aktualizacje.txt").write_text(
+            "# Skąd launcher bierze aktualizacje (tylko podpisane przez wydawcę). Bez tego pliku się nie aktualizuje.\n"
+            f"{values['update_url'][0]}\n", encoding="utf-8")
+    if values.get("server"):
+        (client / "servers.txt").write_text(
+            "# Serwery w zakładce „Serwery”: jeden w wierszu, adres:port i nazwa.\n" +
+            "".join(f"{one}\n" for one in values["server"]), encoding="utf-8")
+    print("the launcher updates from " + values["update_url"][0] if values.get("update_url") else
+          "the launcher does not update itself: no update_url in tools/release.local.cfg")
 
 
 def problems_of(name, folder, wanted, catalogs=False):
@@ -141,6 +167,7 @@ def main():
             shutil.rmtree(server / "data", ignore_errors=True)
         print("without the game's catalogs" + ("" if public else ": gamedata/ is not there (docs/gamemode.md)"))
     extra = CATALOGS_NEEDED if catalogs else []
+    add_release_files(STAGE / "client")
     found = []
     for name in NEEDED:
         server = name == "server"

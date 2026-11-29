@@ -1,6 +1,7 @@
 # Przewodnik twórcy serwera
 
-Od rozpakowanej paczki do własnego gamemode'u. Szczegóły są w [dokumentacji Lua](lua.md), o oknach w [RmlUi](ui.md).
+Od rozpakowanej paczki do własnego gamemode'u. **Wszystkie funkcje i zdarzenia:** [spis funkcji](lua-reference.md)
+(z tym, co dają zasoby gamemode'u `rp`). Jak to działa: [dokumentacja Lua](lua.md), o oknach: [RmlUi](ui.md).
 
 ## Czego potrzeba
 

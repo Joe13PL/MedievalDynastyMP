@@ -10,6 +10,9 @@ Wbudowany co-op gry **nie jest używany**.
   co i kiedy pokazać, i jakie dane dostaje dokument.
 - Transport: ENet, zawsze szyfrowany (DTLS 1.2, [opis](docs/security.md)).
 
+**Wersja 0.14.0-alpha.** Co dalej: [roadmapa](docs/roadmap-alpha.md). Dla twórców serwerów:
+[przewodnik](docs/creators.md) i [spis funkcji Lua](docs/lua-reference.md). Wydawanie wersji: [releasing.md](docs/releasing.md).
+
 ## Stan (2026-11-29)
 
 | Element | Stan |
@@ -22,6 +25,7 @@ Wbudowany co-op gry **nie jest używany**.
 | Pobieranie plików UI przez ENet, cache z sumami SHA-256 | działa w testach |
 | Sterowanie UI z serwera i zdarzenia od gracza | protokół działa w testach |
 | Launcher (konsolowy) | start przez Steam i ładowanie DLL sprawdzone z prawdziwą grą |
+| Launcher z oknem i aktualizacje | aktualizuje się sam z kanału, tylko wydaniami podpisanymi przez wydawcę ([releasing.md](docs/releasing.md)) |
 | DLL w grze | łączy się, pobiera pliki, czyta struktury gry (UE 4.27), blokuje funkcje potrzebne w multiplayerze i rysuje okna serwera |
 | Pozycja, kierunek i prędkość gracza z gry | sprawdzone w świecie gry (`Map_Persistent_Multi`, postać piesza); wierzchowiec **niesprawdzony** |
 | Widoczni inni gracze | postać pojawia się, porusza i znika; wygląd, nick i przedmiot w ręce ustala serwer (sprawdzone z botem, [M13](docs/roadmap.md#m13-wygląd-innych-graczy-nicki-przedmiot-w-ręce-2026-11-28)). Bez skryptu, który je poda, wygląd to kopia lokalnego gracza |

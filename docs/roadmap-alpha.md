@@ -1,0 +1,64 @@
+# Roadmapa po wydaniu alpha (od 0.14.0-alpha)
+
+Co dalej, w kolejności. Priorytet wynika z tego, co najbardziej przeszkodzi ludziom grającym w alphę. Terminów nie ma;
+rzeczy z „najpierw próba” mogą się okazać niemożliwe albo droższe, niż wyglądają. Historia dotychczasowych etapów:
+[plan-v2.md](plan-v2.md), pierwszy plan: [roadmap.md](roadmap.md).
+
+## Teraz, czyli stan alphy
+
+Jest: serwer dedykowany bez gry (Windows i Linux), launcher z automatycznymi podpisanymi aktualizacjami, konta,
+postacie, HUD, potrzeby, temperatura i pory roku, ekwipunek, rzemiosło, zbieranie, budowanie, umiejętności,
+ekonomia, frakcje, prace, administracja, Lua i RmlUi dla twórców ([spis funkcji](lua-reference.md)).
+
+Nie ma: walki, rolnictwa, zwierząt i NPC, zadań, mebli. Animacje innych graczy są proste.
+
+## P0 — pierwsze dni alphy (to może zepsuć granie)
+
+| # | Zadanie | Dlaczego | Jak sprawdzić |
+|---|---|---|---|
+| 1 | **Dwie i więcej prawdziwych gier naraz przez internet** | nigdy niesprawdzone; wszystko dotąd na jednym komputerze i z botami | 2–5 testerów na serwerze alpha: wchodzenie, widoczność, ruch przy opóźnieniach, handel, budowanie na oczach innych |
+| 2 | **Zgłaszanie błędów** | bez logów od graczy nie da się naprawiać | przycisk w launcherze „Zbierz logi” (client.log, wersje); kanał na zgłoszenia; zrzut awarii klienta |
+| 3 | **Kopie zapasowe bazy na VPS** | postacie i budynki graczy | codzienna kopia `data/*.db` (SQLite `.backup`), 14 dni, próba odtworzenia |
+| 4 | **Antywirusy i SmartScreen** | launcher ładuje DLL do gry, co antywirusy lubią blokować; niepodpisany exe | sprawdzić na czystym komputerze; rozważyć certyfikat podpisywania kodu; opisać w instrukcji |
+| 5 | **Stabilność serwera** | jeden proces dla wszystkich | automatyczny restart (jest w usłudze), log awarii, próba obciążenia botami na VPS |
+| 6 | **Drzwi w budynkach u wszystkich** | otwierają się tylko u tego, kto wchodzi: inni mogą widzieć gracza przechodzącego przez zamknięte | najpierw próba: stan drzwi na serwerze albo drzwi zawsze otwarte |
+| 7 | **Nowe wersje gry** | aktualizacja gry w Steam zablokuje klienta (sprawdzane są tylko znane wersje) | procedura: sprawdzić nową wersję, dopisać sumę, wydać aktualizację launcherem |
+
+## P1 — to, czego gracze będą chcieli od razu
+
+| # | Zadanie | Uwagi |
+|---|---|---|
+| 8 | **Meble i wyposażenie domów** (reszta N8) | ten sam sposób co budynki; skrzynie jako pojemniki serwera, łóżko jako miejsce odrodzenia |
+| 9 | **Warsztaty z postawionych budynków** | kuźnia gracza działa jako kuźnia w rzemiośle |
+| 10 | **Rolnictwo** (N9) | pola, uprawy, pory roku; wtedy budynki rolnicze wracają do punktów rolnictwa (`farmingTechnology farming`), tkanina do produkcji |
+| 11 | **Animacje czynności** | ścinanie, budowanie, siadanie widoczne u innych; bez tego świat wygląda martwo |
+| 12 | **Uprawnienia do budynków** | współwłaściciele, zamykanie, kto może rozbierać i budować; ulepszenia i naprawy |
+| 13 | **Oxbow i Backwood** | katalogi zbierania i miejsca gamemode'u na pozostałych mapach |
+| 14 | **Lista serwerów** | publiczny spis, żeby inni mogli stawiać serwery bez ręcznego dopisywania adresów |
+
+## P2 — pełniejsza rozgrywka
+
+| # | Zadanie | Ryzyko |
+|---|---|---|
+| 15 | **Walka między graczami** (N10) | trudne: serwer nie zna geometrii; uczciwość przy opóźnieniach; najpierw próba |
+| 16 | **Konie i wozy** | pozycja na wierzchowcu niesprawdzona |
+| 17 | **Kupcy, zadania, podatki, wieś i dynastia** (N11) | dużo pracy, mało ryzyka technicznego |
+| 18 | **Mocniejsza kontrola ruchu** | serwer nie wykrywa przechodzenia przez ściany; częściowo: budynki graczy jako przeszkody |
+| 19 | **HTTPS i osobny port kanału aktualizacji** | aktualizacje są podpisane, więc to kwestia prywatności i wygody, nie bezpieczeństwa instalacji |
+| 20 | **MariaDB na VPS** przy wielu graczach | gotowe w serwerze Windows; budowa Linux ma tylko SQLite |
+
+## P3 — największe niewiadome
+
+| # | Zadanie | Dlaczego trudne |
+|---|---|---|
+| 21 | **Zwierzęta dzikie i NPC** (N12) | ktoś musi liczyć ich sztuczną inteligencję; serwer nie ma gry. „Jedna z gier liczy NPC” łamie zasadę serwera |
+| 22 | **Polowanie, łowienie** | zależą od 15 i 21 |
+
+## Zasady na każdym etapie
+
+1. O wszystkim, co się liczy, decyduje serwer; wyjątki (jak teren przy stawianiu budynku) są zapisane i uzgodnione.
+2. **Wszystko ma działać od razu po rozpakowaniu**: nowe funkcje nie wymagają ręcznych kroków ani komend
+   administratora, a test sprawdza je z prawdziwymi danymi gry (testy ze sztucznymi katalogami nie wykryły, że
+   części budynków były za ciężkie do uniesienia).
+3. Przy niepewnych rzeczach najpierw próba techniczna z odpowiedzią „da się / nie da się”.
+4. Każde wydanie: testy, próba w grze, podpisana aktualizacja; zapisy gry dla jednego gracza zawsze bez zmian.

@@ -1,5 +1,7 @@
 # Lua i interfejs
 
+Krótki spis wszystkich funkcji i zdarzeń: [lua-reference.md](lua-reference.md). Tu: jak działają.
+
 Cały kod Lua działa na serwerze (Lua 5.5), w piaskownicy. Nazwy funkcji są w stylu MTA:SA.
 Od czego zacząć: [przewodnik twórcy](creators.md). Podpowiedzi w edytorze: [definicje LuaLS](../sdk/README.md).
 

@@ -16,6 +16,12 @@ pominąć loga firm, i potem je usuwa.
 
 Zamknij grę, jeśli działa, a potem uruchom **`mdmp_launcher_gui.exe`**:
 
+**Aktualizacje są automatyczne.** Przy starcie launcher sprawdza, czy jest nowa wersja, pobiera tylko zmienione pliki
+i uruchamia się ponownie. Przyjmuje wyłącznie wydania **podpisane przez wydawcę** (klucz wbudowany w launcher), nigdy
+starsze niż masz. Bez internetu albo gdy serwer aktualizacji nie odpowiada, możesz grać na tym, co masz. Twojego
+`launcher.ini` aktualizacja nie rusza. Rozpakuj paczkę do zwykłego folderu (nie do `Program Files`), żeby launcher
+mógł podmieniać pliki.
+
 1. Wybierz serwer. Zakładka **Serwery** pokazuje serwery z paczki (`servers.txt`), ulubione i ostatnio grane,
    z liczbą graczy i czasem odpowiedzi. Zielony znacznik: działa; czerwony: nie odpowiada; żółty: inna wersja albo
    inny klucz. Nowy adres wpisuje się w zakładce **Po adresie**.
