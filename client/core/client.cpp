@@ -376,6 +376,38 @@ void Client::Handle(const uint8_t* data, size_t size) {
         if (r.Done()) Push(std::move(e));
         break;
     }
+    case Msg::ResourceKinds: {
+        ClientEvent e{ClientEvent::Type::ResourceKinds};
+        const uint16_t count = r.U16();
+        if (count > kMaxResourceKinds) return;
+        for (uint16_t i = 0; i < count && r.Ok(); i++) {
+            ResourceKind kind;
+            kind.layer = r.Str(kMaxResourceLayer);
+            kind.prompt = CleanText(r.Str(kMaxResourcePrompt));
+            kind.reach = r.U16();
+            if (!r.Ok() || !IsResourceLayer(kind.layer) || kind.reach > kMaxResourceReach) return;
+            e.kinds.push_back(std::move(kind));
+        }
+        if (r.Done()) Push(std::move(e));
+        break;
+    }
+    case Msg::Resources: {
+        ClientEvent e{ClientEvent::Type::Resources};
+        const uint8_t op = r.U8();
+        const uint16_t count = r.U16();
+        if (op > static_cast<uint8_t>(ResourceOp::Restore) || count > kResourcesPerMessage) return;
+        e.resourceOp = static_cast<ResourceOp>(op);
+        for (uint16_t i = 0; i < count && r.Ok(); i++) {
+            ResourceRef thing;
+            thing.layer = r.Str(kMaxResourceLayer);
+            thing.x = static_cast<int32_t>(r.U32());
+            thing.y = static_cast<int32_t>(r.U32());
+            if (!r.Ok() || !IsResourceLayer(thing.layer)) return;
+            e.things.push_back(std::move(thing));
+        }
+        if (r.Done()) Push(std::move(e));
+        break;
+    }
     case Msg::Creator: {
         ClientEvent e{ClientEvent::Type::Creator};
         const uint8_t on = r.U8();
@@ -593,6 +625,14 @@ void Client::Interact(uint32_t object) {
     if (!joined_) return;
     Writer w(Msg::Interact);
     w.U32(object);
+    net::Send(peer_, net::kChanEvents, w.Data());
+}
+
+void Client::UseResource(const std::string& layer, float x, float y, float z) {
+    if (!joined_ || !IsResourceLayer(layer)) return;
+    Writer w(Msg::UseResource);
+    w.Str(layer);
+    for (const float v : {x, y, z}) w.F32(v);
     net::Send(peer_, net::kChanEvents, w.Data());
 }
 

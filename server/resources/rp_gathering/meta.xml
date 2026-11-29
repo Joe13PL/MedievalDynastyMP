@@ -1,0 +1,20 @@
+<!-- Roleplay: gathering. E on a tree, plant, stone or deposit the player looks at. The server knows what stands where
+     (data/rp_gathering/<map>/, the game's own world, made from the owner's copy of the game by tools/export_world.py
+     and tools/make_items.py, never shipped with the gamemode): a client only asks. The work takes its time; what it
+     gives, the tool's wear and the record that the thing is gone are one transaction. What was taken is out of every
+     player's world until it grows back. Without the world's catalog there is nothing to gather. -->
+<meta autostart="false">
+    <include resource="rp_characters" />
+    <include resource="rp_inventory" />
+    <include resource="rp_chat" />
+    <include resource="rp_ui" />
+    <setting name="season" value="summer" />   <!-- what the plants give now: spring, summer, autumn or winter (N7) -->
+    <setting name="pickSeconds" value="2" />   <!-- picking something up by hand -->
+    <setting name="fellSeconds" value="12" />  <!-- felling a tree, with an axe -->
+    <setting name="mineSeconds" value="6" />   <!-- a swing of the work at a deposit, with a pickaxe -->
+    <setting name="fellWear" value="10" />     <!-- how much a tree wears the axe -->
+    <setting name="mineWear" value="3" />      <!-- ... and a turn at a deposit the pickaxe -->
+    <setting name="reach" value="300" />       <!-- from how far, in centimetres -->
+    <setting name="moveAway" value="150" />    <!-- how far the character may step from where the work began -->
+    <script src="main.lua" />
+</meta>

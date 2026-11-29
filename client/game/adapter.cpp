@@ -142,8 +142,13 @@ void Adapter::Tick() {
     Correct(player, objects);
     Travel(player, objects, now);
     if (canSpawn_ && player.inWorld && !entry_.Left() && !entry_.Switching()) avatars_.Update(unreal_, objects, wanted, log_);
-    if (latched && player.inWorld && !entry_.Left() && !entry_.Switching()) ShowWorld(player, objects, wanted);
-    else HideMarks();
+    if (latched && player.inWorld && !entry_.Left() && !entry_.Switching()) {
+        Resources(objects);
+        ShowWorld(player, objects, wanted);
+    } else {
+        HideMarks();
+        if (!player.inWorld) resources_.Forget();  // what was done to a world goes with it
+    }
     const float turned = windows_.TakeTurn();
     if (latched && player.inWorld && !entry_.Left() && !entry_.Switching()) {
         creator_.Turn(turned);
@@ -153,8 +158,27 @@ void Adapter::Tick() {
     }
 }
 
+void Adapter::Resources(const PlayerObjects& objects) {
+    std::vector<ResourceKind> kinds;
+    std::set<ResourceRef> taken;
+    uint32_t revision;
+    {
+        std::lock_guard<std::mutex> lock(link_.mutex);
+        kinds = link_.resourceKinds;
+        revision = link_.takenRevision;
+        taken = link_.taken;
+    }
+    // nothing is looked for through a window of the server, or by the dead
+    resourceTarget_ = resources_.Tick(unreal_, objects, kinds, taken, revision, alive_ && !windows_.InputTaken(), log_);
+}
+
 void Adapter::HideMarks() {
     link_.useTarget = 0;
+    resourceTarget_ = {};
+    {
+        std::lock_guard<std::mutex> lock(link_.mutex);
+        link_.resourceTarget = {};
+    }
     if (!marksShown_ || marksData_ == NoMarks().data) return;
     marksData_ = NoMarks().data;
     windows_.SetData(kMarksDoc, marksData_);
@@ -193,7 +217,13 @@ void Adapter::ShowWorld(const LocalPlayer& player, const PlayerObjects& objects,
     // a window of the server over them: nothing to mark, nothing to use, no names
     const bool covered = windows_.InputTaken();
     const std::vector<NameTag> names = covered ? std::vector<NameTag>() : Names(player, objects, others);
-    if (marks.empty() && names.empty()) return HideMarks();
+    if (marks.empty() && names.empty() && !resourceTarget_.on) {
+        const WorldResources::Target none;
+        HideMarks();
+        std::lock_guard<std::mutex> lock(link_.mutex);
+        link_.resourceTarget = none;
+        return;
+    }
     if (!marksShown_) {
         marksShown_ = true;
         marksData_ = NoMarks().data;
@@ -205,8 +235,13 @@ void Adapter::ShowWorld(const LocalPlayer& player, const PlayerObjects& objects,
                          [&](float x, float y, float z, float* screenX, float* screenY) {
                              return control_.Project(unreal_, objects, x, y, z, screenX, screenY);
                          },
-                         names);
+                         names, resourceTarget_.on ? resourceTarget_.prompt : std::string());
     link_.useTarget = view.target;
+    {
+        std::lock_guard<std::mutex> lock(link_.mutex);
+        // a place of the server's comes before a thing of the game's world
+        link_.resourceTarget = !covered && !view.target && alive_ ? resourceTarget_ : WorldResources::Target();
+    }
     if (view.data == marksData_) return;
     marksData_ = view.data;
     windows_.SetData(kMarksDoc, marksData_);

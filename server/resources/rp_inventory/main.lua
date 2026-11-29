@@ -11,6 +11,8 @@ local playing = {}
 local piles = {}     -- the world's object -> { number, item, amount }: things lying on the ground
 local lying = 0      -- how many
 local nextPile       -- the number of the next one; nil until the database has said which are taken
+local coming = {}    -- number -> a pile another part of the gamemode is making in a transaction of its own
+local expected = 0   -- how many
 
 dbMigrate({
     "CREATE TABLE rp_inventory_kits(`character` INTEGER PRIMARY KEY, given INTEGER NOT NULL)",
@@ -463,6 +465,36 @@ dbQuery("SELECT id, x, y, z, dimension, item, amount FROM rp_ground WHERE map = 
             putDown(row.id, row.x, row.y, row.z, row.dimension, row.item, row.amount)
         end
     end)
+
+-- For the rest of the gamemode: a pile made in a transaction of theirs (a felled tree's logs). newPile makes its
+-- container and gives { number, operation, statement } for the transaction; afterwards pileDone(number, ok) shows it,
+-- or takes the empty container away. false: there is no room for one more.
+function newPile(x, y, z, dimension, item, amount)
+    if not nextPile or not ITEMS[item] or lying + expected >= (math.tointeger(tonumber(get("maxPiles"))) or 500) then
+        return false
+    end
+    local number = nextPile
+    nextPile = number + 1
+    expected = expected + 1
+    coming[number] = { x = x, y = y, z = z, dimension = dimension, item = item, amount = amount }
+    createContainer(pileKey(number), { slots = 4 })
+    return { number = number, operation = { "add", pileKey(number), item, amount },
+        statement = { "INSERT INTO rp_ground(id, map, x, y, z, dimension, item, amount) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+            { number, getServerMap(), x, y, z, dimension, item, amount } } }
+end
+
+function pileDone(number, ok)
+    local pile = coming[number]
+    if not pile then return false end
+    coming[number] = nil
+    expected = expected - 1
+    if ok then
+        putDown(number, pile.x, pile.y, pile.z, pile.dimension, pile.item, pile.amount)
+    else
+        inventoryTransaction({ { "destroy", pileKey(number) } })
+    end
+    return true
+end
 
 -- Out of the character's things, onto the ground where it stands: a container of its own, written down in the same
 -- transaction, so a thing is never in both places or in neither.

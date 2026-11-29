@@ -116,6 +116,9 @@ struct ServerHooks {
     std::function<void(PlayerId, const std::string& reason)> wasted;  // the character died (Kill)
     // The player uses a place of the world, and may: alive, in its dimension, near enough, not too often.
     std::function<void(PlayerId, uint32_t object, const std::string& owner)> interact;
+    // The player asks for a tree, plant or stone of the game's world, and may: alive, in the world's first dimension,
+    // near enough of it (the server knows no geometry: whether it is there is the script's to say), not too often.
+    std::function<void(PlayerId, const std::string& layer, float x, float y, float z, const std::string& owner)> resource;
     // The player came into a zone, or out of it (not told when the zone or the player goes away).
     std::function<void(PlayerId, uint32_t zone, const std::string& owner, bool entered)> zone;
     // Somebody asks to "login" or "register". False refuses it, with `reason` for the player. No password is handed out.
@@ -213,6 +216,15 @@ public:
     double ClockSeconds() const;  // from midnight, now
     double ClockRate() const { return clock_.Rate(); }
 
+    // ---- the game's resources (trees, plants, stones; shared/protocol.h) ----
+    // The owner's kinds, in place of the ones it had: which layers the players may use, and what their prompts say. A
+    // layer named by two owners is the later one's. False: a bad one, or more than the most all together.
+    bool SetResourceKinds(const std::string& owner, std::vector<ResourceKind> kinds);
+    // Takes a thing out of every player's world (and keeps it out for those who join), or puts it back. Only the owner
+    // that took it can put it back. False: not one that can be, too many out already, or not the owner's.
+    bool SetResourceTaken(const std::string& owner, const ResourceRef& thing, bool taken);
+    bool IsResourceTaken(const ResourceRef& thing) const { return taken_.count(thing) != 0; }
+
     // ---- the way into the world ----
     // Starts a new entry: the client is told to be at `place` (map empty = the server's). The player is spawned once the
     // client says it is there; until then, and for anything older, what it says about its movement is not heard. A dead
@@ -251,6 +263,12 @@ private:
     void UpdateWorld(uint32_t now);  // who is told of which places, who is in which zones
     void SendClock(Session& s, uint32_t now);
     void Interact(Session& s, uint32_t object, uint32_t now);
+    void UseResource(Session& s, const std::string& layer, float x, float y, float z, uint32_t now);
+    void RefuseUse(Session& s, const char* why, uint32_t now);
+    const ResourceKind* FindKind(const std::string& layer, std::string* owner) const;
+    void FlushResources(Session& s);  // the kinds when they changed, and once all that is out of the world
+    static void SendResources(ENetPeer* peer, ResourceOp op, const std::vector<ResourceRef>& things);
+    void ShareResource(ResourceOp op, const std::vector<ResourceRef>& things);  // with those who have the rest
     void SendFiles(uint32_t now);
     void FlushPolicy(Session& s);  // sends the client's rules when they changed
     void FlushKeys(Session& s);    // sends the keys wanted when they changed
@@ -280,6 +298,9 @@ private:
     PlayerId nextSerial_ = 1;
     uint32_t lastSnapshot_ = 0;
     core::World world_;
+    std::vector<std::pair<std::string, std::vector<ResourceKind>>> resourceKinds_;  // owner -> its kinds, oldest first
+    uint32_t kindsRevision_ = 1;
+    std::map<ResourceRef, std::string> taken_;  // what is out of the world -> the owner that took it
     core::Clock clock_;
     uint32_t lastWorld_ = 0;
 

@@ -668,6 +668,49 @@ int destroyWorldObject(lua_State* L) {
     return Bool(L, Self(L)->server.DestroyObject(Current(L)->name, id));
 }
 
+// setResourceKinds({ [layer] = { prompt = , reach = } }): the layers of the game's trees, plants and stones the players
+// may use (prompt: what theirs says; reach: from how far, cm, 300 by default), in place of this resource's before. They
+// are asked for with onPlayerUseResource, here. False: too many all together. They go when this resource stops.
+int setResourceKinds(lua_State* L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    std::vector<ResourceKind> kinds;
+    lua_pushnil(L);
+    while (lua_next(L, 1)) {
+        if (lua_type(L, -2) != LUA_TSTRING || !lua_istable(L, -1))
+            return luaL_argerror(L, 1, "layers (texts) with a table for each");
+        ResourceKind kind;
+        size_t length = 0;
+        const char* name = lua_tolstring(L, -2, &length);
+        kind.layer.assign(name, length);
+        if (!IsResourceLayer(kind.layer)) return luaL_argerror(L, 1, "a layer is 1 to 64 of a-z A-Z 0-9 _");
+        const int entry = lua_gettop(L);
+        OnlyNames(L, entry, {"prompt", "reach"});
+        kind.prompt = OptionText(L, entry, "prompt", kMaxResourcePrompt);
+        if (kind.prompt.empty()) return luaL_argerror(L, 1, "every kind has a prompt");
+        float reach = kind.reach;
+        if (OptionNumber(L, entry, "reach", &reach) && !(reach >= 1 && reach <= kMaxResourceReach))
+            return luaL_error(L, "'reach' is from 1 to %d", static_cast<int>(kMaxResourceReach));
+        kind.reach = static_cast<uint16_t>(reach);
+        kinds.push_back(std::move(kind));
+        if (kinds.size() > kMaxResourceKinds) return luaL_argerror(L, 1, "too many layers");
+        lua_pop(L, 1);
+    }
+    return Bool(L, Self(L)->server.SetResourceKinds(Current(L)->name, std::move(kinds)));
+}
+// setResourceTaken(layer, x, y [, taken = true]): takes that tree, plant or stone out of every player's world, or puts
+// it back (only what this resource took). False: not one that can be, too many out, or another resource's.
+int setResourceTaken(lua_State* L) {
+    ResourceRef thing;
+    thing.layer = Text(L, 1);
+    if (!IsResourceLayer(thing.layer)) return luaL_argerror(L, 1, "a layer is 1 to 64 of a-z A-Z 0-9 _");
+    const float x = CheckCoordinate(L, 2), y = CheckCoordinate(L, 3);
+    if (std::abs(x) > kMaxResourceCoordinate || std::abs(y) > kMaxResourceCoordinate) return Bool(L, false);
+    thing.x = static_cast<int32_t>(std::lround(x));
+    thing.y = static_cast<int32_t>(std::lround(y));
+    const bool taken = lua_isnoneornil(L, 4) || lua_toboolean(L, 4);
+    return Bool(L, Self(L)->server.SetResourceTaken(Current(L)->name, thing, taken));
+}
+
 // createZone(x, y, z, radius [, { dimension = }]) -> id; without a dimension it is in every one. Its comings and goings
 // (onPlayerEnterZone, onPlayerLeaveZone) are told to this resource.
 int createZone(lua_State* L) {
@@ -1081,6 +1124,7 @@ const luaL_Reg* LuaHost::Impl::Api() {
         MDMP_API(getPlayerNametag), MDMP_API(setPlayerHeldItem), MDMP_API(getPlayerHeldItem),
         // the world
         MDMP_API(createWorldObject), MDMP_API(destroyWorldObject), MDMP_API(createZone), MDMP_API(destroyZone),
+        MDMP_API(setResourceKinds), MDMP_API(setResourceTaken),
         MDMP_API(isPlayerInZone), MDMP_API(setPlayerDimension), MDMP_API(getPlayerDimension), MDMP_API(setWorldTime),
         MDMP_API(getWorldTime),
         // resources

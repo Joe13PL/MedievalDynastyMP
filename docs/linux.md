@@ -47,8 +47,8 @@ Potem `sudo systemctl enable --now mdmp`, a log: `journalctl -u mdmp -f`.
 ## Przedmioty i receptury z gry
 
 Katalog przedmiotów i receptur robi się z tabel czytanych z **działającej gry**, więc pierwszy krok jest na Windows
-([jak](gamemode.md#wszystkie-przedmioty-z-gry)). Potem albo skopiuj na serwer foldery `data/rp_inventory/` i
-`data/rp_crafting/`, albo skopiuj `gamedata/` i uruchom na Linuksie:
+([jak](gamemode.md#wszystkie-przedmioty-z-gry)). Potem albo skopiuj na serwer foldery `data/rp_inventory/`,
+`data/rp_crafting/` i `data/rp_gathering/`, albo skopiuj `gamedata/` i uruchom na Linuksie:
 
 ```
 python3 -I tools/make_items.py gamedata .

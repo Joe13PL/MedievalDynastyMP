@@ -22,6 +22,7 @@
 #include "marks.h"
 #include "player_control.h"
 #include "research_foliage.h"
+#include "resources.h"
 #include "unreal.h"
 
 namespace mdmp::game {
@@ -43,6 +44,13 @@ struct Link {
         double toldMs = 0;
     } time;                             // network -> game
     std::atomic<uint32_t> useTarget{0};  // game -> network: the place the interaction key is about now; 0 = none
+    // network -> game: the game's resources the player may use, and what is out of the world; the revision grows with
+    // every change of `taken`
+    std::vector<ResourceKind> resourceKinds;
+    std::set<ResourceRef> taken;
+    uint32_t takenRevision = 0;
+    // game -> network: the tree, plant or stone the key is about when no place is (guarded by `mutex`)
+    WorldResources::Target resourceTarget;
     std::vector<Rule> hooks;            // network -> game: hooks.cfg (research builds)
     bool hooksChanged = false;
 };
@@ -85,6 +93,9 @@ private:
     };
     std::map<uint16_t, Sight> sight_;
     void HideMarks();
+    WorldResources resources_;
+    WorldResources::Target resourceTarget_;
+    void Resources(const PlayerObjects& objects);
     bool alive_ = true;
     bool marksShown_ = false;
     std::string marksData_;

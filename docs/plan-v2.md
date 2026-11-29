@@ -151,7 +151,20 @@ warstw i 824 473 obiekty (w tym ukryte etapy po zebraniu). Każda warstwa ma naz
 3. **Klient:** wskazuje cel i tylko prosi; chowa i przywraca to, co każe serwer (przy wejściu cała lista zebranych,
    potem zmiany). Zebrane znika u wszystkich.
 
-**Jeszcze nie wiadomo:** jakie dane dają warstwy (nieodczytane), jak zrobić ciosy siekierą i klawisz zbierania
+**Zrobione (2026-11-29).** Protokół 11: `ResourceKinds`, `Resources`, `UseResource`; w Lua `setResourceKinds`,
+`setResourceTaken`, `onPlayerUseResource`. Klient: `client/game/resources.cpp` (siatka miejsc w `resource_index.h`,
+chowanie i przywracanie, podpowiedź `[E]`). `tools/export_world.py` czyta z gry świat (Valley: 61 warstw, 595 310
+obiektów) i dane warstw, `make_items.py` dzieli go na 235 kwadratów dla serwera. Gamemode: `rp_gathering` (ręką,
+drzewa siekierą z kłodami na ziemi, złoża kilofem, odrastanie według gry).
+
+Testy: 16 zestawów na SQLite (zbieranie na zmyślonym świecie: odmowy, narzędzia, kłody, spóźniony gracz, odrastanie,
+restart), Roleplay także na MariaDB, fuzzer klienta bez znalezisk. W grze: podpowiedź „Zbierz: Patyki”, sadzonka
+znikła, 3 patyki; „Zetnij: Świerk” siekierą, świerk znikł, gałęzie, pióra, kora i 3 kłody obok pnia, jedną
+podniosłem; po ponownym uruchomieniu gry świerk i sadzonka nadal znikły. W 54 warstwach klient odczytał 542 903
+miejsca w 31 ms. **Niesprawdzone w grze:** skała kilofem, odrastanie, druga gra naraz, Oxbow i Backwood.
+**Brakuje:** animacji i ciosów, padającego drzewa i pniaka, pór roku (N7).
+
+**Wcześniej nie wiadomo było:** jakie dane dają warstwy (nieodczytane), jak zrobić ciosy siekierą i klawisz zbierania
 (klawisze gry są zablokowane), padające drzewo i pniak (warstwy „Empty”, nieprzetestowane), Oxbow i Backwood,
 doczytywanie fragmentów mapy w trakcie gry (w Valley wszystko było wczytane od razu), druga gra.
 

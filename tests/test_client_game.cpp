@@ -1,6 +1,7 @@
 // The client's side of the game without the game: the way into a world and out of it (client/game/entry.h), the catalogue
 // of features (client/game/features.h), the queues between the network and the game thread (client/game/commands.h), the
-// keys the server hears about (client/game/keys.h) and the marks over places of the world (client/game/marks.h).
+// keys the server hears about (client/game/keys.h), the marks over places of the world (client/game/marks.h) and which
+// tree, plant or stone the player means by looking (client/game/resource_index.h).
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -15,6 +16,7 @@
 #include "../client/game/features.h"
 #include "../client/game/keys.h"
 #include "../client/game/marks.h"
+#include "../client/game/resource_index.h"
 #include "../shared/game_builds.h"
 
 using mdmp::SpawnPlace;
@@ -445,6 +447,57 @@ void TestGameBuilds() {
     }
 }
 
+void TestResources() {
+    using mdmp::game::ResourceGrid;
+    using mdmp::game::ResourceSpot;
+    ResourceGrid grid;
+    // layer 0: a tree with a trunk; 1: a plant; 2: a layer nobody may use
+    grid.Add({200, 10, -200, 0, 1});
+    grid.Add({120, -40, -170, 1, 7});
+    grid.Add({90, 0, -170, 2, 3});
+    grid.Add({-300, 0, -170, 1, 8});               // behind
+    grid.Add({150, 200, -170, 1, 9});              // beside
+    grid.Add({150, 0, -1000100, 1, 10});           // taken out by the game: not kept
+    grid.Add({2500, 0, -170, 0, 2});               // another cell, far
+    CHECK(grid.Size() == 6);
+    const auto reach = [](const ResourceSpot& s) { return s.layer == 2 ? 0.0f : 300.0f; };
+    const auto any = [](const ResourceSpot&) { return true; };
+    // looking straight ahead from 170 above the ground: the plant is nearer the line than the tree is, but further back
+    const ResourceSpot* hit = grid.Pick(0, 0, 0, 1, 0, 0, 300, reach, any);
+    CHECK(hit && hit->layer == 0 && hit->index == 1);  // 10 beside beats 40 beside
+    // looking down at the plant brings it nearer than the tree behind it
+    hit = grid.Pick(0, -40, 0, 0.62f, 0, -0.78f, 300, reach, any);
+    CHECK(hit && hit->layer == 1 && hit->index == 7);
+    // what cannot be meant is passed over, and what is no longer there
+    hit = grid.Pick(0, 0, 0, 1, 0, 0, 300, reach, [](const ResourceSpot& s) { return s.index != 1; });
+    CHECK(hit && hit->index == 7);
+    // turned round: only what is behind
+    hit = grid.Pick(0, 0, 0, -1, 0, 0, 400, [](const ResourceSpot&) { return 400.0f; }, any);
+    CHECK(hit && hit->index == 8);
+    CHECK(!grid.Pick(0, 0, 0, 0, 1, 0, 300, reach, any));  // nothing that way within a hand's width of the line
+    CHECK(!grid.Pick(0, 0, 900, 1, 0, 0, 300, reach, any));  // far below the camera
+    // reach is each kind's own
+    CHECK(!grid.Pick(2000, 0, 0, 1, 0, 0, 300, reach, any));
+    CHECK(grid.Pick(2000, 0, 0, 1, 0, 0, 600, [](const ResourceSpot&) { return 600.0f; }, any)->index == 2);
+    // all at one place, also across a cell's edge, within the centimetre's rounding
+    grid.Add({999.6f, 0, 0, 1, 20});
+    grid.Add({1000.4f, 0, 0, 2, 21});
+    int found = 0;
+    grid.At(1000, 0, [&](const ResourceSpot& s) { found += s.index == 20 || s.index == 21 ? 1 : 100; });
+    CHECK(found == 2);
+    grid.Clear();
+    CHECK(grid.Size() == 0 && !grid.Pick(0, 0, 0, 1, 0, 0, 300, reach, any));
+    // its prompt shows when no place of the server's is at hand, and only to the living
+    const mdmp::game::OnScreen nowhere = [](float, float, float, float*, float*) { return false; };
+    std::map<uint32_t, mdmp::game::Mark> places{{5, {5, 5000, 0, 0, 100, "Studnia", "Nabierz wody"}}};
+    auto view = mdmp::game::ViewMarks(places, 0, 0, 0, true, nowhere, {}, "Zbierz: Patyk");
+    CHECK(view.target == 0 && view.data.find("\"prompt\":\"Zbierz: Patyk\"") != std::string::npos);
+    view = mdmp::game::ViewMarks(places, 4950, 0, 0, true, nowhere, {}, "Zbierz: Patyk");
+    CHECK(view.target == 5 && view.data.find("\"prompt\":\"Nabierz wody\"") != std::string::npos);
+    view = mdmp::game::ViewMarks(places, 0, 0, 0, false, nowhere, {}, "Zbierz: Patyk");
+    CHECK(view.data.find("\"prompt\":\"\"") != std::string::npos);
+}
+
 int main() {
     TestGameBuilds();
     TestIntoTheWorld();
@@ -460,6 +513,7 @@ int main() {
     TestKeys();
     TestMarks();
     TestNameTags();
+    TestResources();
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

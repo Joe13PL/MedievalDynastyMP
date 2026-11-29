@@ -9,6 +9,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -64,6 +65,8 @@ struct Player {
     bool placed = false;  // a test has said where the character is (Move)
     int corrections = 0;
     std::map<uint32_t, mdmp::WorldPlace> places;  // of the world, as the client has been told of them
+    std::vector<mdmp::ResourceKind> kinds;        // of the game's resources it may use, as told last
+    std::set<mdmp::ResourceRef> gone;             // what is out of its world
     explicit Player(const std::string& name) : client(g_root / "clients" / name / "cache", g_root / "clients" / name / "known.txt") {}
     void Drain() {
         client.Poll(0);
@@ -82,6 +85,13 @@ struct Player {
             }
             if (e.type == Type::ObjectAdd) places[e.object.id] = e.object;
             if (e.type == Type::ObjectRemove) places.erase(e.object.id);
+            if (e.type == Type::ResourceKinds) kinds = e.kinds;
+            if (e.type == Type::Resources) {
+                if (e.resourceOp == mdmp::ResourceOp::Reset) gone.clear();
+                for (const mdmp::ResourceRef& thing : e.things)
+                    if (e.resourceOp == mdmp::ResourceOp::Restore) gone.erase(thing);
+                    else gone.insert(thing);
+            }
             if (e.type == Type::Correct) {  // and back where it was, as the game's character would be
                 corrections++;
                 at.x = e.place.x;

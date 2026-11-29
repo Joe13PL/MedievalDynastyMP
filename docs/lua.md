@@ -81,6 +81,7 @@ W zdarzeniach graczy zmienna `source` to gracz. `removeEventHandler(nazwa [, fun
 | `onPlayerWasted` | powód | postać umarła ([statystyki i śmierć](#statystyki-i-śmierć)) |
 | `onPlayerMoveViolation` | rodzaj, ile, ile wolno, czy będzie korekta | [sprawdzanie ruchu](#sprawdzanie-ruchu); `cancelEvent()` przepuszcza ruch |
 | `onPlayerInteract` | numer obiektu | gracz użył Twojego obiektu świata i **wolno mu było** ([świat](#świat-obiekty-strefy-wymiary-i-czas)) |
+| `onPlayerUseResource` | warstwa, x, y, z | gracz prosi o drzewo, roślinę lub kamień z Twojej listy, stojąc przy nim ([zasoby świata gry](#zasoby-świata-gry)) |
 | `onPlayerEnterZone`, `onPlayerLeaveZone` | numer strefy | wejście i wyjście z Twojej strefy |
 
 Restart zasobu odtwarza jego świat: okna i włączone przez niego funkcje gry znikają razem ze starą kopią, a nowa
@@ -301,6 +302,31 @@ strefy nie wywołują `onPlayerLeaveZone`.
 zostają z gry każdego gracza). Dopóki żaden skrypt nie ustawi czasu, każda gra ma swój.
 
 Obiekty, strefy i czas należą do zasobu i znikają razem z nim.
+
+## Zasoby świata gry
+
+Drzewa, krzaki, kamienie i grzyby, które gra ma w świecie, to **warstwy** (klasy gry, np.
+`BP_ResourceFoliage_Pine_c_C`); obiekt to warstwa i X, Y w centymetrach. Serwer nie zna ich położeń: to wiedza
+skryptu (gamemode `rp` ma [katalog ze świata gry](gamemode.md#zbieranie)).
+
+```lua
+setResourceKinds({ BP_ResourceFoliage_Pine_c_C = { prompt = "Zetnij: Świerk", reach = 300 } })
+
+addEventHandler("onPlayerUseResource", function(warstwa, x, y, z)
+    -- czy coś tam naprawdę stoi, i czy mu wolno: sprawdza skrypt
+    setResourceTaken(warstwa, math.floor(x + 0.5), math.floor(y + 0.5))
+end)
+```
+
+| Funkcja | Wynik |
+|---|---|
+| `setResourceKinds({ warstwa = { prompt, reach } })` | warstwy, o które gracze mogą prosić, z tym, co mówi podpowiedź (`[E] …`), i zasięgiem w cm (domyślnie 300, do 1000); zastępuje poprzednią listę tego zasobu. Do 128 warstw razem. `false`: za dużo |
+| `setResourceTaken(warstwa, x, y [, zabrany])` | `true` (domyślnie): znika u wszystkich graczy, także tych, którzy wejdą później; `false`: wraca. Cofnąć może tylko zasób, który zabrał. Do 100 000 naraz |
+
+Gra klienta pokazuje podpowiedź przy obiekcie, na który patrzy kamera, a po `E` tylko **prosi**. Zdarzenie przychodzi
+dopiero, gdy serwer sprawdzi: postać jest w świecie, żyje, jej ruch nie jest korygowany, jest w wymiarze 0, warstwa
+jest na liście, obiekt nie jest już zabrany, **w poziomie** nie dalej niż `reach` + 1 m od przyjętego położenia i nie
+więcej niż 7 m wyżej lub niżej, nie za często. Lista i zabrane obiekty należą do zasobu i znikają razem z nim.
 
 ## Sprawdzanie ruchu
 

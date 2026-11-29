@@ -21,6 +21,7 @@ constexpr uint32_t kReportMs = 1000;         // violations of one player are log
 constexpr uint32_t kWorldMs = 200;           // how often the places and zones of the world are looked at
 constexpr uint32_t kClockMs = 30000;         // how often a player is told the time again
 constexpr uint32_t kUseAgainMs = 500;        // the same place used again sooner does not count
+constexpr float kResourceHeight = 700;       // the most a thing of the game's world may be above or below a user
 constexpr uint32_t kRefusedLogMs = 60000;    // refused uses of one player are logged at most this often
 
 std::string AddressText(const ENetAddress& address) {
@@ -86,6 +87,9 @@ struct Server::Session {
     std::set<uint32_t> inZones;
     std::map<uint16_t, std::pair<PlayerId, uint32_t>> looksHeard;  // wire id -> whose look, which revision
     std::map<uint32_t, uint32_t> usedAt;  // object id -> when it was last used
+    std::map<ResourceRef, uint32_t> resourceUsedAt;  // the game's things asked for lately, and when
+    uint32_t kindsSent = 0;   // the revision of the kinds the client has; 0 = none yet
+    bool takenSent = false;   // it has all that is out of the world, and hears of every change
     uint32_t clockRevision = 0, clockSent = 0;
     uint32_t refusedUses = 0, refusedLoggedAt = 0;
     std::map<std::string, std::set<std::string>> keys;  // key -> the owners that want to hear it
@@ -567,6 +571,12 @@ void Server::HandleMessage(Session& s, Msg type, Reader& r) {
         if (r.Done()) Interact(s, object, now);
         break;
     }
+    case Msg::UseResource: {
+        const std::string layer = r.Str(kMaxResourceLayer);
+        const float x = r.F32(), y = r.F32(), z = r.F32();
+        if (r.Done()) UseResource(s, layer, x, y, z, now);
+        break;
+    }
     case Msg::Spawned: {
         const uint32_t epoch = r.U32();
         if (!r.Done() || !s.player.spawning || epoch != s.player.epoch) return;
@@ -724,6 +734,7 @@ void Server::Poll(uint32_t timeoutMs) {
     for (auto& kv : sessions_) {
         FlushPolicy(*kv.second);
         FlushKeys(*kv.second);
+        FlushResources(*kv.second);
     }
     FlushManifest();
     UpdateWorld(now);
@@ -896,16 +907,143 @@ void Server::UpdateWorld(uint32_t now) {
     ProcessKicks();
 }
 
+void Server::RefuseUse(Session& s, const char* why, uint32_t now) {
+    s.refusedUses++;
+    if (s.refusedLoggedAt && now - s.refusedLoggedAt < kRefusedLogMs) return;
+    s.refusedLoggedAt = now ? now : 1;
+    LogLine("[interact] " + s.player.name + ": refused (" + why + ")" +
+            (s.refusedUses > 1 ? ", " + std::to_string(s.refusedUses) + " refused since joining" : ""));
+}
+
+const ResourceKind* Server::FindKind(const std::string& layer, std::string* owner) const {
+    for (auto it = resourceKinds_.rbegin(); it != resourceKinds_.rend(); ++it)
+        for (const ResourceKind& kind : it->second)
+            if (kind.layer == layer) {
+                if (owner) *owner = it->first;
+                return &kind;
+            }
+    return nullptr;
+}
+
+bool Server::SetResourceKinds(const std::string& owner, std::vector<ResourceKind> kinds) {
+    for (const ResourceKind& kind : kinds)
+        if (!IsResourceLayer(kind.layer) || kind.prompt.empty() || kind.prompt.size() > kMaxResourcePrompt ||
+            CleanText(kind.prompt) != kind.prompt || !kind.reach || kind.reach > kMaxResourceReach)
+            return false;
+    size_t all = kinds.size();
+    for (const auto& [other, theirs] : resourceKinds_)
+        if (other != owner) all += theirs.size();
+    if (all > kMaxResourceKinds) return false;
+    const auto found = std::find_if(resourceKinds_.begin(), resourceKinds_.end(),
+                                    [&](const auto& one) { return one.first == owner; });
+    if (found == resourceKinds_.end() ? kinds.empty() : found->second == kinds) return true;  // nothing changes
+    if (found != resourceKinds_.end()) resourceKinds_.erase(found);
+    if (!kinds.empty()) resourceKinds_.emplace_back(owner, std::move(kinds));
+    kindsRevision_++;
+    return true;
+}
+
+bool Server::SetResourceTaken(const std::string& owner, const ResourceRef& thing, bool taken) {
+    if (!IsResourceLayer(thing.layer) || std::abs(static_cast<float>(thing.x)) > kMaxResourceCoordinate ||
+        std::abs(static_cast<float>(thing.y)) > kMaxResourceCoordinate)
+        return false;
+    const auto found = taken_.find(thing);
+    if (taken) {
+        if (found != taken_.end()) return found->second == owner;
+        if (taken_.size() >= kMaxTakenResources) return false;
+        taken_.emplace(thing, owner);
+        ShareResource(ResourceOp::Take, {thing});
+        return true;
+    }
+    if (found == taken_.end() || found->second != owner) return false;
+    taken_.erase(found);
+    ShareResource(ResourceOp::Restore, {thing});
+    return true;
+}
+
+void Server::SendResources(ENetPeer* peer, ResourceOp op, const std::vector<ResourceRef>& things) {
+    for (size_t from = 0; from < things.size() || (op == ResourceOp::Reset && !from); from += kResourcesPerMessage) {
+        const size_t count = std::min(kResourcesPerMessage, things.size() - std::min(from, things.size()));
+        Writer w(Msg::Resources);
+        // only the first message of a reset empties what the client has
+        w.U8(static_cast<uint8_t>(op == ResourceOp::Reset && from ? ResourceOp::Take : op));
+        w.U16(static_cast<uint16_t>(count));
+        for (size_t i = from; i < from + count; i++) {
+            w.Str(things[i].layer);
+            w.U32(static_cast<uint32_t>(things[i].x));
+            w.U32(static_cast<uint32_t>(things[i].y));
+        }
+        net::Send(peer, net::kChanEvents, w.Data());
+        if (things.empty()) break;
+    }
+}
+
+void Server::ShareResource(ResourceOp op, const std::vector<ResourceRef>& things) {
+    for (auto& kv : sessions_)
+        if (kv.second->takenSent) SendResources(kv.second->peer, op, things);
+}
+
+void Server::FlushResources(Session& s) {
+    if (s.kindsSent != kindsRevision_) {
+        std::vector<const ResourceKind*> merged;
+        std::set<std::string> named;
+        for (auto it = resourceKinds_.rbegin(); it != resourceKinds_.rend(); ++it)
+            for (const ResourceKind& kind : it->second)
+                if (named.insert(kind.layer).second) merged.push_back(&kind);
+        // somebody new is not told that there are none
+        if (!merged.empty() || s.kindsSent) {
+            Writer w(Msg::ResourceKinds);
+            w.U16(static_cast<uint16_t>(merged.size()));
+            for (const ResourceKind* kind : merged) {
+                w.Str(kind->layer);
+                w.Str(kind->prompt);
+                w.U16(kind->reach);
+            }
+            net::Send(s.peer, net::kChanEvents, w.Data());
+        }
+        s.kindsSent = kindsRevision_;
+    }
+    if (s.takenSent) return;
+    s.takenSent = true;
+    if (taken_.empty()) return;
+    std::vector<ResourceRef> all;
+    all.reserve(taken_.size());
+    for (const auto& [thing, owner] : taken_) all.push_back(thing);
+    SendResources(s.peer, ResourceOp::Reset, all);
+}
+
+void Server::UseResource(Session& s, const std::string& layer, float x, float y, float z, uint32_t now) {
+    const Player& p = s.player;
+    const auto refuse = [&](const char* why) { RefuseUse(s, why, now); };
+    if (!s.uses.Take(now)) return refuse("too often");
+    if (!p.spawned || p.dead || !p.hasPos) return refuse("not in the world, or dead");
+    if (p.correcting) return refuse("the movement is being corrected");
+    if (p.dimension != 0) return refuse("another dimension");
+    if (!IsResourceLayer(layer) || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
+        std::abs(x) > kMaxResourceCoordinate || std::abs(y) > kMaxResourceCoordinate)
+        return refuse("not a thing of the world");
+    std::string owner;
+    const ResourceKind* kind = FindKind(layer, &owner);
+    if (!kind) return refuse("not something to be used here");
+    const ResourceRef thing{layer, static_cast<int32_t>(std::lround(x)), static_cast<int32_t>(std::lround(y))};
+    if (taken_.count(thing)) {  // the client has not heard of it yet, or lost it: it hears of it again
+        SendResources(s.peer, ResourceOp::Take, {thing});
+        return refuse("already taken");
+    }
+    const float reach = kind->reach + core::kUseSlack;
+    const float dx = x - p.state.x, dy = y - p.state.y;
+    // the thing's place is at its foot, the character's at its middle, and ground rises: height is looked at loosely
+    if (dx * dx + dy * dy > reach * reach || std::abs(z - p.state.z) > kResourceHeight) return refuse("too far");
+    for (auto it = s.resourceUsedAt.begin(); it != s.resourceUsedAt.end();)
+        it = now - it->second >= kUseAgainMs ? s.resourceUsedAt.erase(it) : std::next(it);
+    if (!s.resourceUsedAt.emplace(thing, now).second) return refuse("again too soon");
+    if (hooks.resource) hooks.resource(p.serial, layer, x, y, z, owner);
+}
+
 // A client only asks. Whether the use is possible is decided here, by what the server knows; what it does, by a script.
 void Server::Interact(Session& s, uint32_t object, uint32_t now) {
     const Player& p = s.player;
-    const auto refuse = [&](const char* why) {
-        s.refusedUses++;
-        if (s.refusedLoggedAt && now - s.refusedLoggedAt < kRefusedLogMs) return;
-        s.refusedLoggedAt = now ? now : 1;
-        LogLine("[interact] " + p.name + ": refused (" + why + ")" +
-                (s.refusedUses > 1 ? ", " + std::to_string(s.refusedUses) + " refused since joining" : ""));
-    };
+    const auto refuse = [&](const char* why) { RefuseUse(s, why, now); };
     if (!s.uses.Take(now)) return refuse("too often");
     if (!p.spawned || p.dead || !p.hasPos) return refuse("not in the world, or dead");
     if (p.correcting) return refuse("the movement is being corrected");
@@ -1250,6 +1388,17 @@ bool Server::SetAssets(const std::string& owner, std::vector<std::pair<std::stri
 }
 
 void Server::RemoveOwner(const std::string& owner) {
+    SetResourceKinds(owner, {});
+    std::vector<ResourceRef> back;
+    for (auto it = taken_.begin(); it != taken_.end();) {
+        if (it->second == owner) {
+            back.push_back(it->first);
+            it = taken_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    if (!back.empty()) ShareResource(ResourceOp::Restore, back);
     world_.RemoveOwner(owner);
     clock_.RemoveOwner(owner);
     const std::string prefix = owner + ":";

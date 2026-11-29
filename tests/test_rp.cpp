@@ -1648,6 +1648,198 @@ void TestCrafting() {
     }
 }
 
+// ---- gathering (rp_gathering), in a made-up world ----
+const char* const kGatherItems = R"JSON({"format":1,"items":[
+{"id":"stick","row":"Stick","name":"Patyk","weight":100,"category":"crafting"},
+{"id":"rock","row":"Rock","name":"Kamień","weight":500,"category":"crafting"},
+{"id":"log","row":"Log","name":"Kłoda","weight":9000,"category":"crafting","model":true},
+{"id":"feather","row":"Feather","name":"Pióro","weight":10,"category":"crafting"},
+{"id":"morel","row":"Morel","name":"Smardz","weight":50,"category":"food","food":0.1},
+{"id":"stoneaxe","row":"StoneAxe","name":"Kamienna siekiera","weight":2000,"category":"tools","tool":"axe","wear":25},
+{"id":"stonepickaxe","row":"StonePickaxe","name":"Kamienny kilof","weight":2000,"category":"tools","tool":"pickaxe",
+ "wear":4,"broken":[["stick",1]]}]})JSON";
+const char* const kGatherLayers = R"JSON({"format":1,"cell":20000,"layers":[
+{"layer":"T_Stick_C","use":"pick","label":"Patyk","regrow":3,"forever":false,
+ "items":{"spring":[["stick",1,1]],"summer":[["stick",1,1]],"autumn":[],"winter":[]}},
+{"layer":"T_Morel_C","use":"pick","label":"Smardz","regrow":4,"forever":false,
+ "items":{"spring":[["morel",1,1]],"summer":[],"autumn":[],"winter":[]}},
+{"layer":"T_Pine_C","use":"fell","tool":"axe","label":"Świerk","regrow":7,"forever":false,
+ "branches":[["stick",5,5],["feather",-1,0],["nosuchthing",1,1]],"logs":[["log",2]]},
+{"layer":"T_Stone_C","use":"mine","tool":"pickaxe","label":"Skała","regrow":0,"forever":false,
+ "items":{"spring":[["rock",2,2]],"summer":[["rock",2,2]],"autumn":[["rock",2,2]],"winter":[["rock",2,2]]}}]})JSON";
+// two sticks, a morel and a pine and a stone near the start; one more stick in another square
+const char* const kGatherSquare = R"JSON({"format":1,"objects":{"0":[1100,0,-90,1300,50,-90],"1":[1200,0,-90],
+"2":[1500,0,-90],"3":[1900,0,-90]}})JSON";
+const char* const kGatherFar = R"JSON({"format":1,"objects":{"0":[25000,100,-90]}})JSON";
+
+bool Gone(const Player& p, const char* layer, int x, int y) { return p.gone.count({layer, x, y}) != 0; }
+const mdmp::ResourceKind* Kind(const Player& p, const std::string& layer) {
+    for (const auto& kind : p.kinds)
+        if (kind.layer == layer) return &kind;
+    return nullptr;
+}
+int64_t GatheredRows() {
+    mdmp::db::Database database;
+    std::string error;
+    if (!mdmp::testdb::OpenGame(database, (g_root / "data" / "game.db").string(), &error)) return -1;
+    const auto result = database.Run({"SELECT COUNT(*) FROM rp_gathered", {}});
+    return result.rows.empty() ? -1 : result.rows[0][0].integer;
+}
+
+void TestGathering() {
+    const std::string kZbych = "Zbych Głodny";
+    const fs::path items = g_root / "data" / "rp_inventory" / "items.json";
+    const fs::path world = g_root / "data" / "rp_gathering" / "valley";
+    fs::create_directories(items.parent_path());
+    fs::create_directories(world);
+    std::ofstream(items, std::ios::binary | std::ios::trunc) << kGatherItems;
+    std::ofstream(world / "layers.json", std::ios::binary | std::ios::trunc) << kGatherLayers;
+    std::ofstream(world / "cell_0_0.json", std::ios::binary | std::ios::trunc) << kGatherSquare;
+    std::ofstream(world / "cell_1_0.json", std::ios::binary | std::ios::trunc) << kGatherFar;
+    auto settings = Still();
+    settings["rp_inventory.starterKit"] = "stonepickaxe:1 coin:1";
+    settings["rp_inventory.daysPerSeason"] = "1";
+    settings["rp_gathering.fellSeconds"] = "5";
+    settings["rp_gathering.mineSeconds"] = "2";
+    {
+        World w("off", settings);
+        Player z("zbych");
+        z.Move(1000, 0, 0, 0);
+        CHECK(Count("the world's catalog of valley: 4 layers") == 1);
+        CHECK(Enter(w, z, "Zbych", "Zbyszek", "Zbych"));
+        CHECK(w.Until([&] { return z.kinds.size() == 3 && Carried(kZbych).count("stonepickaxe"); }));
+        // a plant out of its season is nobody's to pick
+        CHECK(Kind(z, "T_Stick_C") && Kind(z, "T_Stick_C")->prompt == "Zbierz: Patyk" && Kind(z, "T_Stick_C")->reach == 300);
+        CHECK(Kind(z, "T_Pine_C") && Kind(z, "T_Pine_C")->prompt == "Zetnij: Świerk");
+        CHECK(Kind(z, "T_Stone_C") && Kind(z, "T_Stone_C")->prompt == "Wydobywaj: Skała" && !Kind(z, "T_Morel_C"));
+        w.For(600);
+
+        // ---- what the platform refuses, and what the catalog does not know ----
+        z.client.UseResource("T_Morel_C", 1200, 0, -90);   // not offered
+        z.client.UseResource("T_Stick_C", 2000, 0, -90);   // too far
+        z.client.UseResource("T_Stick_C", 1100, 0, 900);   // too high above
+        z.client.UseResource("T_Stick_C", 1105, 0, -90);   // nothing stands there: a client's invention
+        w.For(600);
+        w.Advance(4000);
+        CHECK(!Carried(kZbych).count("stick") && z.gone.empty() && GatheredRows() == 0);
+        CHECK(Count("refused (") >= 1);
+
+        // ---- picking a stick up ----
+        z.client.UseResource("T_Stick_C", 1100, 0, -90);
+        CHECK(w.Until([&] { return z.Shows(kHud, "Zbierasz: Patyk (2 s)"); }));
+        w.For(300);
+        CHECK(!Carried(kZbych).count("stick"));  // the work takes its time
+        w.Advance(2500);
+        CHECK(w.Until([&] { return Gone(z, "T_Stick_C", 1100, 0) && z.Heard("Zebrano: 1 × Patyk."); }));
+        CHECK(Carried(kZbych)["stick"] == 1 && GatheredRows() == 1);
+        // once: asked again it only hears that it is gone
+        w.For(600);
+        z.client.UseResource("T_Stick_C", 1100, 0, -90);
+        w.For(300);
+        w.Advance(3000);
+        CHECK(Carried(kZbych)["stick"] == 1 && GatheredRows() == 1);
+
+        // ---- stepping away gives the work up ----
+        w.For(600);
+        z.client.UseResource("T_Stick_C", 1300, 50, -90);
+        CHECK(w.Until([&] { return z.Shows(kHud, "Zbierasz: Patyk"); }));
+        z.Move(1000, 400, 0, 0);
+        w.For(400);
+        w.Advance(3000);
+        CHECK(w.Until([&] { return z.Heard("Odchodzisz: praca przerwana."); }));
+        CHECK(Carried(kZbych)["stick"] == 1 && !Gone(z, "T_Stick_C", 1300, 50));
+
+        // ---- a tree takes an axe; its logs lie by it ----
+        z.Move(1400, 0, 0, 0);
+        w.For(600);
+        z.client.UseResource("T_Pine_C", 1500, 0, -90);
+        CHECK(w.Until([&] { return z.Heard("Potrzebujesz siekiery."); }));
+        w.server.ChangeGroup("Zbyszek", "admin", true);
+        w.For(500);
+        CHECK(Chat(w, z, "/daj " + std::to_string(w.Named("Zbych")->wireId) + " axe 1"));
+        CHECK(w.Until([&] { return Carried(kZbych).count("axe"); }));
+        w.For(600);
+        z.client.UseResource("T_Pine_C", 1500, 0, -90);
+        CHECK(w.Until([&] { return z.Shows(kHud, "Ścinasz: Świerk (5 s)"); }));
+        w.Advance(6000);
+        CHECK(w.Until([&] { return Gone(z, "T_Pine_C", 1500, 0); }));
+        CHECK(w.Until([&] { return z.Heard("Kłody (2) leżą obok pnia."); }));
+        CHECK(Carried(kZbych)["stick"] == 6 && !Carried(kZbych).count("wood"));
+        CHECK(StacksOf(kZbych, "axe") == "15x1 ");  // the tree wore it by 10 of its 25
+        CHECK(w.Until([&] { return AllMarked(z, "Drewno × 1").size() == 2; }));  // the logs are ours: "wood"
+        w.For(700);
+        z.client.Interact(AllMarked(z, "Drewno × 1")[0]);
+        CHECK(w.Until([&] { return Carried(kZbych)["wood"] == 1; }));
+
+        // ---- a deposit gives again and again, until the pickaxe breaks ----
+        z.Move(1800, 0, 0, 0);
+        w.For(600);
+        for (int turn = 1; turn <= 2; turn++) {
+            z.client.UseResource("T_Stone_C", 1900, 0, -90);
+            CHECK(w.Until([&] { return z.Shows(kHud, "Wydobywasz: Skała"); }));
+            w.Advance(3000);
+            CHECK(w.Until([&] { return Carried(kZbych)["rock"] == 2 * turn; }));
+            w.For(600);
+        }
+        CHECK(!Carried(kZbych).count("stonepickaxe") && Carried(kZbych)["stick"] == 7);  // broken: it left a stick
+        CHECK(!Gone(z, "T_Stone_C", 1900, 0));
+        z.client.UseResource("T_Stone_C", 1900, 0, -90);
+        CHECK(w.Until([&] { return z.Heard("Potrzebujesz kilofa."); }));
+
+        // ---- a stick in another square of the catalog ----
+        z.Move(24900, 100, 0, 0);
+        w.For(600);
+        z.client.UseResource("T_Stick_C", 25000, 100, -90);
+        CHECK(w.Until([&] { return z.Shows(kHud, "Zbierasz: Patyk"); }));
+        w.Advance(3000);
+        CHECK(w.Until([&] { return Gone(z, "T_Stick_C", 25000, 100); }));
+
+        // ---- who comes later finds the same world ----
+        Player late("pozny");
+        late.Move(1000, 0, 0, 0);
+        CHECK(Enter(w, late, "Pozny", "Spozniony", "Pozny"));
+        CHECK(w.Until([&] { return late.gone.size() == 3 && late.kinds.size() == 3; }));
+        CHECK(Gone(late, "T_Pine_C", 1500, 0) && Gone(late, "T_Stick_C", 1100, 0));
+        CHECK(w.lua->Errors() == 0);
+        w.Leave(late);
+        w.Leave(z);
+    }
+    // ---- after a restart what was taken is still gone, and grows back in its time ----
+    {
+        World w("off", settings);
+        Player z("zbych2");
+        z.Move(1000, 0, 0, 0);
+        CHECK(w.Join(z, "Zbych"));
+        CHECK(Account(w, z, "login", "Zbyszek"));
+        z.client.UiEvent(kCharacters, "pick1");
+        CHECK(w.Until([&] { return z.gone.size() == 3 && z.kinds.size() == 3; }));
+        std::string why;
+        CHECK(w.lua->SetSetting("rp_world.dayMinutes", "0.4", &why));
+        // sticks grow back in 3 seasons of a day, the pine in 7
+        for (int i = 0; i < 12 && z.gone.size() == 3; i++) w.Advance(10000);
+        CHECK(w.Until([&] { return z.gone.size() == 1; }));
+        CHECK(Gone(z, "T_Pine_C", 1500, 0) && GatheredRows() == 1);
+        for (int i = 0; i < 20 && !z.gone.empty(); i++) w.Advance(10000);
+        CHECK(w.Until([&] { return z.gone.empty() && GatheredRows() == 0; }));
+        CHECK(w.lua->SetSetting("rp_world.dayMinutes", "0", &why));
+        // another season, other prompts: the morel in spring
+        CHECK(w.lua->SetSetting("rp_gathering.season", "spring", &why));
+        CHECK(w.Until([&] { return Kind(z, "T_Morel_C") != nullptr; }));
+        CHECK(w.lua->Errors() == 0);
+    }
+    fs::remove(items);
+    fs::remove_all(world);
+    // ---- without the world's catalog there is nothing to gather ----
+    {
+        World w("off", Still());
+        Player p("bezswiata");
+        CHECK(Enter(w, p, "Pusty", "Pustelnik", "Pusty"));
+        w.For(500);
+        CHECK(p.kinds.empty() && p.gone.empty());
+        CHECK(w.lua->Errors() == 0);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -1675,7 +1867,8 @@ int main() {
                                                         {"how characters look", TestLooks},
                                                         {"builds of the game", TestGameBuilds},
                                                         {"the game's catalog", TestCatalog},
-                                                        {"crafting", TestCrafting}};
+                                                        {"crafting", TestCrafting},
+                                                        {"gathering", TestGathering}};
     for (const auto& [name, test] : tests) {
         std::printf("== %s\n", name);
         const size_t from = g_log.size();

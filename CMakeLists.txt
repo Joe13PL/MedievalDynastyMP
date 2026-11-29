@@ -164,7 +164,7 @@ endif()
 if(WIN32)
   add_library(mdmp_client SHARED client/dll/dllmain.cpp client/game/adapter.cpp client/game/entry.cpp client/game/unreal.cpp
               client/game/avatars.cpp client/game/game_data.cpp client/game/game_thread.cpp client/game/bp_hooks.cpp client/game/game_rules.cpp
-              client/game/player_control.cpp client/game/creator.cpp client/game/research_foliage.cpp)
+              client/game/player_control.cpp client/game/creator.cpp client/game/research_foliage.cpp client/game/resources.cpp)
   target_link_libraries(mdmp_client PRIVATE mdmp_client_core mdmp_game_display user32)
   # research only: the DLL reads hooks.cfg, which can call functions of the game
   option(MDMP_RESEARCH "The client reads hooks.cfg (never for a build that players get)" OFF)
@@ -265,7 +265,7 @@ else()
   install(FILES tools/make_items.py DESTINATION server/tools)  # the Linux package is the server's folder alone
 endif()
 # the tools that take the item catalog from the owner's copy of the game (docs/gamemode.md)
-install(FILES tools/export_data.py tools/ue_probe.py tools/make_items.py DESTINATION tools)
+install(FILES tools/export_data.py tools/export_world.py tools/ue_probe.py tools/make_items.py DESTINATION tools)
 install(DIRECTORY server/resources DESTINATION server)
 install(FILES third_party/enet/LICENSE DESTINATION server RENAME enet-LICENSE.txt)
 install(FILES third_party/mbedtls/LICENSE DESTINATION server RENAME mbedtls-LICENSE.txt)

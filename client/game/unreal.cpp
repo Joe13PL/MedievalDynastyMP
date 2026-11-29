@@ -262,7 +262,6 @@ std::vector<uintptr_t> Unreal::FindInstances(const std::string& className) {
     return found;
 }
 
-#ifdef MDMP_RESEARCH
 std::vector<uintptr_t> Unreal::FindSubclassInstances(const std::string& parent) {
     std::vector<uintptr_t> found;
     std::unordered_map<uintptr_t, bool> classes;  // class -> comes from the parent
@@ -275,7 +274,6 @@ std::vector<uintptr_t> Unreal::FindSubclassInstances(const std::string& parent) 
     });
     return found;
 }
-#endif
 
 Function Unreal::Describe(uintptr_t function) {
     Function f;

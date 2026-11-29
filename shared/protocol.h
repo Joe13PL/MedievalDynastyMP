@@ -12,6 +12,8 @@
 namespace mdmp {
 
 constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
+// 11: the world's resources (trees, plants, stones): what a client may use of them, what is taken out of its world, and
+//     its asking for one (ResourceKinds, Resources, UseResource).
 // 10: the game's character creator: its preview on a player's screen (Creator), and its choices in a look.
 // 9: how the others look: their appearance, name tag and what they hold (PlayerLook).
 // 8: the world: places a player sees marked and uses (ObjectAdd, ObjectRemove, Interact), and its clock (Clock).
@@ -20,8 +22,8 @@ constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
 // 5: the keys a server's scripts want to hear about (Keys, Key).
 // 4: the way in is the gamemode's (Policy, EnterWorld, Spawned), moves carry the entry they belong to, no chat.
 // 3: Welcome names the map. 2: every movement state carries the time its sender measured it.
-constexpr uint16_t kProtocolVersion = 10;
-constexpr const char* kClientVersion = "0.10.0";  // of this client (the DLL and the bot)
+constexpr uint16_t kProtocolVersion = 11;
+constexpr const char* kClientVersion = "0.11.0";  // of this client (the DLL and the bot)
 constexpr size_t kMaxVersion = 32;
 constexpr size_t kMaxMapName = 32;
 // The maps a server can choose, and their number in the game's own list (E_Map).
@@ -188,6 +190,7 @@ enum class Msg : uint8_t {
     Spawned,       // u32 epoch: the client is in the world as that EnterWorld asked
     Key,           // str key, u8 down: a key the server asked to hear about went down or up
     Interact,      // u32 object: the player wants to use that place of the world
+    UseResource,   // str layer, f32 x, y, z: the player wants to use that tree, plant or stone of the game's world
 
     // server -> client
     Welcome = 64,  // u16 id, u16 maxPlayers, str serverName
@@ -218,6 +221,49 @@ enum class Msg : uint8_t {
                    // when it changes while they are seen
     Creator,       // u8 on; when on: u8 camera (a number in kCreatorCameras), creator look (Writer::Creator): the
                    // game's character creator's preview on this player's screen, with these choices
+    ResourceKinds,  // u16 count, count * (str layer, str prompt, u16 reach): the layers of the game's resources the
+                    // player may use, what the prompt says of each, and from how far (cm); all others are left alone
+    Resources,      // u8 op (ResourceOp), u16 count, count * (str layer, i32 x, i32 y): trees, plants and stones taken
+                    // out of the player's world, or put back
+};
+
+// What a Resources message does with the player's set of things taken out of the world.
+enum class ResourceOp : uint8_t {
+    Reset = 0,    // these are all of them now: what was taken before comes back first (more may follow with Take)
+    Take = 1,     // these are taken out too
+    Restore = 2,  // these come back
+};
+
+// The game's resource layers are named by their classes in the game ("BP_ResourceFoliage_Pine_c_C"); a thing of one is
+// named by its layer and its place, x and y in centimetres (its height changes as it is taken out).
+constexpr size_t kMaxResourceLayer = 64;
+constexpr size_t kMaxResourcePrompt = 64;
+constexpr size_t kMaxResourceKinds = 128;
+constexpr size_t kResourcesPerMessage = 400;     // in one Resources message
+constexpr size_t kMaxTakenResources = 100000;    // the most things taken out of a server's world at once
+constexpr uint16_t kMaxResourceReach = 1000;     // cm
+constexpr float kMaxResourceCoordinate = 2.0e7f;  // cm: far beyond any map of the game
+inline bool IsResourceLayer(std::string_view name) {
+    if (name.empty() || name.size() > kMaxResourceLayer) return false;
+    for (const char c : name)
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_')) return false;
+    return true;
+}
+
+struct ResourceKind {
+    std::string layer, prompt;
+    uint16_t reach = 300;
+    bool operator==(const ResourceKind& o) const { return layer == o.layer && prompt == o.prompt && reach == o.reach; }
+};
+struct ResourceRef {
+    std::string layer;
+    int32_t x = 0, y = 0;
+    bool operator<(const ResourceRef& o) const {
+        if (x != o.x) return x < o.x;
+        if (y != o.y) return y < o.y;
+        return layer < o.layer;
+    }
+    bool operator==(const ResourceRef& o) const { return x == o.x && y == o.y && layer == o.layer; }
 };
 
 enum class RejectReason : uint8_t { BadVersion = 1, ServerFull, BadName, NameTaken, Kicked, Protocol, Refused };

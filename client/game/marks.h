@@ -104,8 +104,10 @@ inline std::string ViewTags(const std::vector<NameTag>& tags, float px, float py
 }
 
 // player: where the character is; usable: whether it may use anything now. screen: asked for each place that is drawn.
+// otherPrompt: what the key is about when no place of the server's is (a tree, plant or stone the player looks at).
 inline MarksView ViewMarks(const std::map<uint32_t, Mark>& marks, float px, float py, float pz, bool usable,
-                           const OnScreen& screen, const std::vector<NameTag>& tags = {}) {
+                           const OnScreen& screen, const std::vector<NameTag>& tags = {},
+                           const std::string& otherPrompt = {}) {
     std::vector<std::pair<float, const Mark*>> byDistance;
     byDistance.reserve(marks.size());
     for (const auto& [id, mark] : marks) {
@@ -139,7 +141,7 @@ inline MarksView ViewMarks(const std::map<uint32_t, Mark>& marks, float px, floa
                      "}" + (i ? "," : "");
     }
     view.target = target ? target->id : 0;
-    view.data += "],\"prompt\":" + JsonText(target ? target->prompt : std::string()) +
+    view.data += "],\"prompt\":" + JsonText(target ? target->prompt : usable ? otherPrompt : std::string()) +
                  ",\"tags\":" + ViewTags(tags, px, py, pz, screen) + "}";
     return view;
 }

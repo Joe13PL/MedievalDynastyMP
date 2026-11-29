@@ -36,7 +36,7 @@ struct WorldPlace {
 struct ClientEvent {
     enum class Type {
         Welcome, Rejected, Disconnected, PlayerJoined, PlayerLeft, Snapshot, AssetsReady, UiShow, UiHide, UiData, Policy,
-        EnterWorld, Keys, Correct, Life, ObjectAdd, ObjectRemove, Clock, Look, Creator, Error
+        EnterWorld, Keys, Correct, Life, ObjectAdd, ObjectRemove, Clock, Look, Creator, ResourceKinds, Resources, Error
     };
     Type type;
     uint16_t id = 0;        // Welcome (own id), PlayerJoined / PlayerLeft, Look (whose)
@@ -58,6 +58,9 @@ struct ClientEvent {
     bool creatorOn = false;             // Creator: the creator's preview is to be on the screen
     uint8_t camera = 0;                 // Creator: where it looks, a number in kCreatorCameras
     CreatorLook creator;                // Creator, when on
+    std::vector<ResourceKind> kinds;    // ResourceKinds: all of them now
+    ResourceOp resourceOp = ResourceOp::Reset;
+    std::vector<ResourceRef> things;    // Resources
 };
 
 struct ServerInfo {
@@ -111,6 +114,8 @@ public:
     void Key(const std::string& name, bool down);
     // the player wants to use a place of the world the server told of; the server decides
     void Interact(uint32_t object);
+    // asks for a tree, plant or stone of the game's world (it must be of a layer the server named)
+    void UseResource(const std::string& layer, float x, float y, float z);
 
     const assets::Manifest& Files() const { return manifest_; }
     // Where the content of a virtual path "<resource>/<file>" lies in the cache; empty when unknown or not downloaded yet.

@@ -1,4 +1,5 @@
-"""Makes the catalogs of the Roleplay gamemode from the game's own tables: its items and its crafting recipes.
+"""Makes the catalogs of the Roleplay gamemode from the game's own tables: its items, its crafting recipes and what can
+be gathered in its worlds.
 
 The catalogs are the game's content: they are for a server on the same owner's machine, in the server's data folder, and
 must not be committed or published. Export the game's tables first (python -I export_data.py gamedata, with the game
@@ -6,9 +7,11 @@ running), then:
 
     python -I make_items.py GAMEDATA_FOLDER SERVER_FOLDER
 
-writes SERVER_FOLDER/data/rp_inventory/items.json and SERVER_FOLDER/data/rp_crafting/recipes.json; restart the server
-(or those resources) to take them.
+writes SERVER_FOLDER/data/rp_inventory/items.json and SERVER_FOLDER/data/rp_crafting/recipes.json, and for every
+world exported into GAMEDATA_FOLDER (python -I export_world.py gamedata valley, with the game in that world)
+SERVER_FOLDER/data/rp_gathering/<map>/; restart the server (or those resources) to take them.
 """
+import glob
 import json
 import math
 import os
@@ -166,6 +169,56 @@ def recipes(recipe_rows, category_rows, items):
     return list(made.values()), categories
 
 
+CELL = 20000  # the side of a square of the world's catalog (cm): the server reads one when somebody gathers in it
+
+
+def gathering(world, items):
+    """The layers of an exported world with the platform's items, and its objects split into squares of CELL: for each,
+    {layer's number: [x, y, z, x, y, z, ...]}."""
+    ids = {item["row"]: item["id"] for item in items}
+
+    def given(entries):
+        return [[ids[row], least, most] for row, least, most in entries or [] if row in ids]
+
+    layers, cells = [], {}
+    for layer in world["layers"]:
+        entry = {"layer": layer["layer"], "use": layer["use"], "label": shown_name(layer.get("label")),
+                 "regrow": max(0, int(layer.get("regrow") or 0)), "forever": bool(layer.get("forever"))}
+        if layer.get("tool"):
+            entry["tool"] = layer["tool"]
+        if layer.get("items"):
+            entry["items"] = {season: given(found) for season, found in layer["items"].items()}
+        if layer["use"] == "fell":
+            entry["branches"] = given(layer.get("branches"))
+            entry["logs"] = [[ids[row], count] for row, count in layer.get("logs") or [] if row in ids and count > 0]
+        number = len(layers)
+        layers.append(entry)
+        for x, y, z in world["objects"].get(layer["layer"], []):
+            cell = cells.setdefault((math.floor(x / CELL), math.floor(y / CELL)), {})
+            cell.setdefault(str(number), []).extend((x, y, z))
+    return layers, cells
+
+
+def write_gathering(source, server, items):
+    for name in ("valley", "oxbow", "backwood"):
+        path = os.path.join(source, f"world_{name}.json")
+        if not os.path.isfile(path):
+            continue
+        with open(path, encoding="utf-8") as file:
+            world = json.load(file)
+        if world.get("format") != 1 or world.get("map") != name:
+            sys.exit(f"{path} is not an exported world of {name}")
+        layers, cells = gathering(world, items)
+        folder = os.path.join(server, "data", "rp_gathering", name)
+        for old in glob.glob(os.path.join(folder, "cell_*.json")):
+            os.remove(old)
+        for (cx, cy), cell in cells.items():
+            write(server, os.path.join("rp_gathering", name), f"cell_{cx}_{cy}.json", {"format": 1, "objects": cell})
+        write(server, os.path.join("rp_gathering", name), "layers.json", {"format": 1, "cell": CELL, "layers": layers})
+        total = sum(len(v) // 3 for cell in cells.values() for v in cell.values())
+        print(f"{name}: {len(layers)} layers, {total} objects in {len(cells)} squares -> {folder}")
+
+
 def read_rows(folder, table):
     with open(os.path.join(folder, table + ".json"), encoding="utf-8") as file:
         return json.load(file)["rows"]
@@ -198,6 +251,7 @@ def main():
     target = write(server, "rp_crafting", "recipes.json", {"format": 1, "recipes": made, "categories": categories})
     print(f"{len(made)} recipes in {len(categories)} categories ({sum(1 for r in made if 'tool' in r)} take a tool) "
           f"-> {target}")
+    write_gathering(source, server, items)
 
 
 if __name__ == "__main__":

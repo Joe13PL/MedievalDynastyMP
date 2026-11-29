@@ -21,6 +21,7 @@ source = nil
 ---| "onPlayerWasted"           # (reason) the character died
 ---| "onPlayerMoveViolation"    # (kind, moved, allowed, corrects) cancelEvent() lets the movement stand
 ---| "onPlayerInteract"         # (object) used an object of this resource, and was allowed to
+---| "onPlayerUseResource"      # (layer, x, y, z) asks for a tree, plant or stone of this resource's kinds, near it
 ---| "onPlayerEnterZone"        # (zone) came into a zone of this resource
 ---| "onPlayerLeaveZone"        # (zone) went out of a zone of this resource
 ---| "onPlayerAuthRequest"      # ("login"|"register", account) cancelEvent(why) refuses
@@ -355,6 +356,20 @@ function createZone(x, y, z, radius, options) end
 ---@param id integer
 ---@return boolean
 function destroyZone(id) end
+
+---The layers of the game's trees, plants and stones the players may use, in place of this resource's before. Their
+---asking comes as onPlayerUseResource; the platform checks that they are near, not what stands there.
+---@param kinds table<string, { prompt: string, reach?: integer }> layer -> what the prompt says, reach in cm (300)
+---@return boolean ok false: too many all together
+function setResourceKinds(kinds) end
+
+---Takes that tree, plant or stone out of every player's world, or puts it back (only what this resource took).
+---@param layer string the game's class of the layer
+---@param x number
+---@param y number
+---@param taken? boolean true by default
+---@return boolean
+function setResourceTaken(layer, x, y, taken) end
 
 ---@param player mdmp.Player
 ---@param zone integer

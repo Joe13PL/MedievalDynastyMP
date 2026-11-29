@@ -1,4 +1,4 @@
-# Protokół (wersja 10)
+# Protokół (wersja 11)
 
 Jedna paczka ENet = jedna wiadomość: `u8` typ i treść, little-endian. Definicje: [`shared/protocol.h`](../shared/protocol.h).
 Pod ENet wszystko idzie w DTLS 1.2 ([bezpieczeństwo](security.md)); największy datagram ENet ma 1200 bajtów.
@@ -99,9 +99,16 @@ którą mógłby je zmienić.
 | serwer: `ObjectRemove` | numer | wyszedł z zasięgu, zniknął, zmienił się wymiar, postać umarła albo nie ma jej w świecie |
 | klient: `Interact` | numer | prośba o użycie; serwer sprawdza ją [tak](lua.md#świat-obiekty-strefy-wymiary-i-czas) i dopiero wtedy mówi skryptowi |
 | serwer: `Clock` | czy czas należy do serwera, sekunda doby, sekundy gry na sekundę | po zmianie i co 30 s |
+| serwer: `ResourceKinds` | warstwy zasobów świata gry: nazwa, podpowiedź, zasięg | po wejściu i po zmianie; zawsze cała lista |
+| serwer: `Resources` | `0` od nowa, `1` zabierz, `2` przywróć; do 400 razy (warstwa, x, y) | cała lista zabranych po wejściu, potem zmiany |
+| klient: `UseResource` | warstwa, x, y, z | prośba o obiekt świata gry; serwer sprawdza ją [tak](lua.md#zasoby-świata-gry) |
 
 Serwer patrzy na obiekty i strefy co 200 ms. Gracz dostaje najwyżej 64 obiekty naraz (najbliższe); raz pokazany
 znika dopiero 10% za zasięgiem, żeby nie migał na granicy.
+
+Zabrane obiekty klient przesuwa 10 km pod świat (tak robi też gra; znika obraz i kolizja), a przywrócone stawia z
+powrotem. Którego obiektu dotyczy `E`, wybiera sam: patrzy po miejscach obiektów wymienionych warstw, wczytanych
+raz do siatki, i bierze ten przed kamerą. Miejsce serwera (obiekt z `ObjectAdd`) ma pierwszeństwo.
 
 Klient rysuje znaczniki nad miejscami (własne okno pod oknami serwera, położenie z rzutu kamery gry, o klatkę
 spóźnione przy szybkim obracaniu) i sam wybiera, którego miejsca dotyczy `E`: najbliższego w zasięgu. Klawisz `E`

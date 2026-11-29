@@ -3,7 +3,7 @@
 Przykład całego trybu gry, domyślny w `server.cfg` (`gamemode rp`). Wszystkie jego zasady są w Lua
 ([`server/resources/`](../server/resources)); serwer w C++ o nich nie wie. Teraz jest logowanie, postacie,
 powrót w to samo miejsce, HUD, czat, potrzeby i śmierć, ekwipunek, rzeczy na ziemi, studnia, nazwane miejsca,
-wspólny czas, [rzemiosło](#rzemiosło), frakcje, [pieniądze](#pieniądze) (bank, kupiec, [handel](#handel) między graczami), [prace](#prace)
+wspólny czas, [rzemiosło](#rzemiosło), [zbieranie](#zbieranie), frakcje, [pieniądze](#pieniądze) (bank, kupiec, [handel](#handel) między graczami), [prace](#prace)
 i [administracja](#administracja) ([plan](roadmap.md)).
 
 **Wymaga kont** (`accounts` w `server.cfg` nie może być `off`). Postacie są w bazie skryptów (`data/game.db`),
@@ -95,10 +95,13 @@ więc nie ma go w paczkach ani w repozytorium i nie wolno go rozpowszechniać.
 
 1. Uruchom grę i wczytaj dowolny świat (nazwy będą w języku gry).
 2. `python -I tools\export_data.py gamedata` czyta tabele z pamięci działającej gry (tylko czyta).
-3. `python -I tools\make_items.py gamedata server` zapisuje `server\data\rp_inventory\items.json` (przedmioty)
-   i `server\data\rp_crafting\recipes.json` ([receptury](#rzemiosło)).
-4. Uruchom serwer (albo `restart rp_inventory` i `restart rp_crafting`). W logu: `the game's item catalog: ... items`
-   i `the game's recipes: ...`.
+3. Do [zbierania](#zbieranie): wejdź w grze do świata mapy, którą ma serwer, i uruchom
+   `python -I tools\export_world.py gamedata valley` (albo `oxbow`, `backwood`).
+4. `python -I tools\make_items.py gamedata server` zapisuje `server\data\rp_inventory\items.json` (przedmioty),
+   `server\data\rp_crafting\recipes.json` ([receptury](#rzemiosło)) i `server\data\rp_gathering\<mapa>\`
+   (świat do [zbierania](#zbieranie)).
+5. Uruchom serwer (albo `restart rp_inventory`, `restart rp_crafting`, `restart rp_gathering`). W logu:
+   `the game's item catalog: ... items`, `the game's recipes: ...` i `the world's catalog of valley: ... layers`.
 
 Z katalogiem każdy przedmiot ma wagę, nazwę, opis i cenę z gry, a do tego, jak w singlu:
 
@@ -156,6 +159,31 @@ warsztatowy, ognisko, piec chlebowy i stół krawiecki. Rodzaje: `smithy` (stó�
 **Inaczej niż w singlu:** warsztat to znacznik w świecie, a nie mebel zbudowany przez gracza (budowanie to N8).
 Receptury zablokowane w singlu technologią są tu od razu dostępne, a za pracę nie ma doświadczenia (N7). Nie ma
 animacji pracy.
+
+## Zbieranie
+
+Gdy gracz patrzy na patyk, kamień, grzyb, zioło, krzak jagód, sadzonkę, drzewo albo skałę z bliska (do `reach`, 3 m),
+widzi „[E] Zbierz: *nazwa*”, „[E] Zetnij: *drzewo*” albo „[E] Wydobywaj: Skała”. Z
+[katalogiem świata z gry](#wszystkie-przedmioty-z-gry); bez niego nie ma czego zbierać.
+
+- **Ręką** (patyki, kamienie, grzyby, zioła, jagody, sadzonki): `pickSeconds` (2 s). Co i ile daje, według gry, dla
+  pory roku z ustawienia `season` (pory roku przyjdą z N7); czego w tej porze nie ma, tego nie da się zebrać.
+- **Drzewo:** trzeba **siekiery** (najpierw ta w ręce), `fellSeconds` (12 s); zużywa ją o `fellWear` (10). Gałęzie,
+  pióra, korę i sadzonki dostaje się od razu, a **kłody leżą obok pnia**, każda osobno (są ciężkie), do podniesienia
+  `E`.
+- **Skała (złoże):** **kilofem**, `mineSeconds` (6 s), kamień i wapień; złoże się nie kończy, kilof się zużywa
+  (`mineWear`).
+- Pracę przerywa odejście dalej niż `moveAway` (1,5 m) i śmierć. Wynik, zużycie narzędzia i zapis „zebrane” to
+  **jedna transakcja**; gdy po to samo sięgnie dwóch, dostaje jeden.
+- **Zebrane znika u wszystkich** (także po ponownym wejściu i restarcie serwera) i **odrasta** po tylu sezonach, ile
+  mówi gra (sezon = `daysPerSeason` dni świata z `rp_inventory`): patyki i kamienie po 3, jagody i zioła po 1,
+  grzyby po 4, drzewa po 7.
+
+**O tym, co gdzie stoi, wie serwer** (katalog świata): klient wskazuje cel i tylko prosi. Prośby o coś, czego tam nie
+ma, serwer nic nie robi. Ilości kłód i gałęzi są z gry; czasy i zużycie narzędzi to zasady gamemode'u.
+
+**Inaczej niż w singlu:** nie ma animacji, ciosów ani padającego drzewa, drzewo po prostu znika; nie ma pniaka (więc
+i kopania go łopatą), noszenia kłody na ramieniu ani doświadczenia.
 
 ## Świat
 
@@ -303,6 +331,7 @@ od `/`, do [`executeCommand`](lua.md#wejście-do-świata-i-zasady-klienta), wię
 | `rp_needs` | zdrowie, sytość, nawodnienie, śmierć i odrodzenie | `hungerMinutes`, `thirstMinutes`, `starveMinutes`, `regenMinutes`, `respawnSeconds`, `saveSeconds` |
 | `rp_inventory` | ekwipunek: jedzenie, picie, porcje, psucie się, narzędzia, przekazywanie, rzeczy na ziemi i w ręce; [katalog z gry](#wszystkie-przedmioty-z-gry) | `slots`, `capacity` (kg), `giveRange` (cm), `maxPiles`, `daysPerSeason`, `spoilSeconds`, `starterKit` (`przedmiot:ile ...`) |
 | `rp_crafting` | [rzemiosło](#rzemiosło): receptury z gry, pod ręką i w warsztatach | `workshopsValley` (`rodzaj x y z; ...`, tak samo dla `Oxbow`, `Backwood`), `workshopRange`, `handRange` (cm), `maxBatch` |
+| `rp_gathering` | [zbieranie](#zbieranie) tego, co rośnie i leży w świecie gry | `season`, `pickSeconds`, `fellSeconds`, `mineSeconds`, `fellWear`, `mineWear`, `reach`, `moveAway` (cm) |
 | `rp_world` | czas, nazwane miejsca, studnia | `dayMinutes`, `startHour`, `wellSeconds`, `wellValley` (`x y z`), `placeValley` (`x y z promień nazwa`) i tak samo dla `Oxbow`, `Backwood` |
 | `rp_factions` | frakcje i rangi | `inviteSeconds`; frakcje w `factions.lua` |
 | `rp_economy` | bank, kupiec, handel, księga | `bankValley`, `shopValley` (`x y z`, tak samo dla `Oxbow`, `Backwood`), `tradeRange` (cm), `tradeSeconds`, `auditMinutes`; ceny w `shop.lua` |
@@ -328,7 +357,8 @@ a w `rp:help` zasób dopisuje swoje komendy do `/pomoc`. `exports.rp_ui:setPlace
 `{ key, name, rank, rankName, leader }` albo `false`. `exports.rp_economy:audit(gracz)` sprawdza pieniądze,
 `exports.rp_economy:grant(gracz, ile, kto, opis)` dodaje monety (z wpisem do księgi). `exports.rp_inventory`:
 `describeItems()`, `ledgerStatement(...)`, `changed(gracz)` (odśwież po zmianie rzeczy: okno i rękę),
-`heldItem(gracz)` (przedmiot wzięty do ręki albo `false`), `stackState(stos)`, `stackWorth(stos)` (0 = zepsute),
+`heldItem(gracz)` (przedmiot wzięty do ręki albo `false`),
+`newPile(x, y, z, wymiar, przedmiot, ile)` i `pileDone(numer, ok)` (rzecz na ziemi robiona we własnej transakcji), `stackState(stos)`, `stackWorth(stos)` (0 = zepsute),
 `showInHand(gracz, przedmiot_gry | false)` (na chwilę coś w ręce, np. narzędzie pracy).
 `exports.rp_needs:heal(gracz)`, `revive(gracz)`; `exports.rp_world:setTime(godzina, minuta)`. Ekwipunek postaci to pojemnik
 `rp:character:<numer z getCharacterId>`: inne zasoby dają i zabierają rzeczy przez `inventoryTransaction`.

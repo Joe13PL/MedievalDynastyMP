@@ -114,10 +114,9 @@ public:
     std::vector<uintptr_t> NewObjects();
     // Every object whose class has this name (not the class default object), at most 64 of them; one pass over all objects.
     std::vector<uintptr_t> FindInstances(const std::string& className);
-#ifdef MDMP_RESEARCH
-    // Every object whose class is this one or comes from it (no class default objects); one pass over all objects.
+    // Every object whose class is this one or comes from it (no class default objects), at most 4096 of them; one pass
+    // over all objects.
     std::vector<uintptr_t> FindSubclassInstances(const std::string& parent);
-#endif
     Function Describe(uintptr_t function);
     uintptr_t FindFunction(uintptr_t object, const std::string& name);  // in the object's class and its parents; 0 = none
     // Calls a function by name with numbers as its input parameters, in their order, each written as the parameter's own

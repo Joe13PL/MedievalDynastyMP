@@ -13,7 +13,7 @@ bool IsBuiltInEvent(const std::string& name) {
                                           "onPlayerJoin",        "onPlayerReady",    "onPlayerSpawn",      "onPlayerQuit",
                                           "onPlayerUIEvent",     "onPlayerAuthRequest", "onPlayerRegister", "onPlayerLogin",
                                           "onPlayerAuthFailed",  "onPlayerLogout",   "onPlayerMoveViolation",
-                                          "onPlayerWasted",      "onPlayerInteract", "onPlayerEnterZone",
+                                          "onPlayerWasted",      "onPlayerInteract", "onPlayerUseResource", "onPlayerEnterZone",
                                           "onPlayerLeaveZone"};
     return std::any_of(std::begin(kEvents), std::end(kEvents), [&](const char* e) { return name == e; });
 }
@@ -280,6 +280,13 @@ void LuaHost::Impl::InstallServerHooks() {
     };
     server.hooks.interact = [owned](PlayerId id, uint32_t object, const std::string& owner) {
         owned(id, owner, object, "onPlayerInteract");
+    };
+    server.hooks.resource = [this](PlayerId id, const std::string& layer, float x, float y, float z, const std::string& owner) {
+        Resource* resource = Find(owner);
+        if (!resource || !resource->running) return;
+        lua_pushlstring(main, layer.data(), layer.size());
+        for (const float v : {x, y, z}) lua_pushnumber(main, v);
+        Fire(main, "onPlayerUseResource", id, 4, resource);
     };
     server.hooks.zone = [owned](PlayerId id, uint32_t zone, const std::string& owner, bool entered) {
         owned(id, owner, zone, entered ? "onPlayerEnterZone" : "onPlayerLeaveZone");

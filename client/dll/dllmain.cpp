@@ -411,6 +411,22 @@ void Session() {
                 tell(std::move(command));
                 break;
             }
+            case Type::ResourceKinds: {
+                log.Line("the server: " + std::to_string(e.kinds.size()) + " kinds of resources may be used");
+                std::lock_guard<std::mutex> lock(link.mutex);
+                link.resourceKinds = e.kinds;
+                break;
+            }
+            case Type::Resources: {
+                std::lock_guard<std::mutex> lock(link.mutex);
+                if (e.resourceOp == mdmp::ResourceOp::Reset) link.taken.clear();
+                for (const mdmp::ResourceRef& thing : e.things) {
+                    if (e.resourceOp == mdmp::ResourceOp::Restore) link.taken.erase(thing);
+                    else if (link.taken.size() < mdmp::kMaxTakenResources) link.taken.insert(thing);
+                }
+                link.takenRevision++;
+                break;
+            }
             case Type::ObjectAdd: {
                 const mdmp::WorldPlace& place = e.object;
                 std::lock_guard<std::mutex> lock(link.mutex);
@@ -464,7 +480,14 @@ void Session() {
             default: break;  // the windows' own went to the bridge
             }
         }
-        bridge.UseTarget(link.useTarget);
+        {
+            mdmp::game::WorldResources::Target resource;
+            {
+                std::lock_guard<std::mutex> lock(link.mutex);
+                resource = link.resourceTarget;
+            }
+            bridge.UseTarget(link.useTarget, resource);
+        }
         bridge.Send(client);
         for (const mdmp::game::Report& report : link.reports.TakeAll()) {
             if (client.Closed()) break;
@@ -494,6 +517,7 @@ void Session() {
                 link.remotes.clear();
                 link.looks.clear();
                 link.marks.clear();
+                link.resourceKinds.clear();  // what was taken out of the world stays out: the world is as it was left
                 link.time = {};
             }
             if (game.Latched())
