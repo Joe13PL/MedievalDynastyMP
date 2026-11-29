@@ -14,19 +14,30 @@ pominąć loga firm, i potem je usuwa.
 
 ## Granie
 
-Zamknij grę, jeśli działa, a potem:
+Zamknij grę, jeśli działa, a potem uruchom **`mdmp_launcher_gui.exe`**:
+
+1. Wybierz serwer. Zakładka **Serwery** pokazuje serwery z paczki (`servers.txt`), ulubione i ostatnio grane,
+   z liczbą graczy i czasem odpowiedzi. Zielony znacznik: działa; czerwony: nie odpowiada; żółty: inna wersja albo
+   inny klucz. Nowy adres wpisuje się w zakładce **Po adresie**.
+2. Wpisz **nick** i naciśnij **Graj**. Gra uruchomi się przez Steam, a w ramce na dole widać, co robi launcher.
+
+Zakładka **Dane** pokazuje i usuwa pliki okien pobrane z serwerów. Nick, ulubione i ostatnie serwery launcher
+zapisuje obok siebie w `launcher.ini`.
+
+Gra sama wejdzie na serwer, z pominięciem filmów. Logowanie i postać pokaże serwer.
+
+**Bez okna** (albo gdy okno nie działa) jest launcher w konsoli:
 
 ```
 mdmp_launcher.exe --server ADRES:PORT --name TwojNick
 ```
 
-Można też zapisać to w `launcher.cfg` obok launchera (`server=...` i `name=...`) i uruchamiać dwuklikiem. Gra sama
-wejdzie na serwer, z pominięciem filmów. Logowanie i postać pokaże serwer.
+Można też zapisać to w `launcher.cfg` obok launchera (`server=...` i `name=...`) i uruchamiać dwuklikiem.
 
 - **F10** chowa i przywraca okna serwera (awaryjne wyjście).
 - Po wejściu do świata multiplayera klient **zostaje w grze do jej zamknięcia**. Żeby grać solo albo połączyć się
   ponownie, zamknij grę i uruchom ją od nowa.
-- Pierwsze połączenie zapamiętuje klucz serwera. Jeśli klient później mówi, że to nie ten serwer, nie łącz się, dopóki
+- Pierwsze połączenie zapamiętuje klucz serwera (launcher z oknem mówi, czy klucz się zgadza). Jeśli klient później mówi, że to nie ten serwer, nie łącz się, dopóki
   właściciel nie potwierdzi, że go zmienił.
 - Log klienta: `%LOCALAPPDATA%\MDMP\client.log`.
 

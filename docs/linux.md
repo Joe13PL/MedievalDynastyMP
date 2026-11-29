@@ -1,0 +1,55 @@
+# Serwer pod Linuksem
+
+Paczka `server-linux` to ten sam serwer i te same skrypty co na Windows, zbudowane na Windows kompilatorem Zig
+(`tools\build_linux.bat`) dla **x86-64** i **glibc 2.29 lub nowszej** (np. Ubuntu 20.04, Debian 11 i nowsze). Poza
+podstawowymi bibliotekami systemu niczego nie potrzebuje.
+
+> **Uczciwie:** program się buduje i ma właściwy format, ale **nie był jeszcze uruchomiony na żadnym Linuksie**.
+> Testy automatyczne przeszły tylko na Windows. Zanim wpuścisz graczy, sprawdź go: połącz się launcherem albo botem
+> i zajrzyj do konsoli.
+
+**Tylko SQLite.** Połączenie z MariaDB nie jest wbudowane (biblioteki dla Linuksa tu nie było).
+
+## Uruchomienie
+
+```
+tar xzf MDMP-*-server-linux.tar.gz
+cd MDMP-server-linux
+./start.sh
+```
+
+Pierwszy start tworzy `identity/` (klucz serwera) i `data/` (konta i dane gry): zachowaj je przy aktualizacji,
+a `identity/server.key` trzymaj tylko u siebie. Ustawienia są w `server.cfg` ([przewodnik](creators.md)). Gracze
+łączą się po **UDP** na port z `server.cfg` (domyślnie 7777), więc otwórz go w zaporze, np. `sudo ufw allow 7777/udp`.
+
+## Jako usługa (systemd)
+
+Bez konsoli serwer uruchamia się z `--no-console`. Przykład `/etc/systemd/system/mdmp.service` (użytkownik `mdmp`,
+folder `/opt/mdmp`):
+
+```
+[Unit]
+Description=Medieval Dynasty Multiplayer
+After=network-online.target
+
+[Service]
+User=mdmp
+WorkingDirectory=/opt/mdmp
+ExecStart=/opt/mdmp/mdmp_server --config server.cfg --no-console
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Potem `sudo systemctl enable --now mdmp`, a log: `journalctl -u mdmp -f`.
+
+## Przedmioty i receptury z gry
+
+Katalog przedmiotów i receptur robi się z tabel czytanych z **działającej gry**, więc pierwszy krok jest na Windows
+([jak](gamemode.md#wszystkie-przedmioty-z-gry)). Potem albo skopiuj na serwer foldery `data/rp_inventory/` i
+`data/rp_crafting/`, albo skopiuj `gamedata/` i uruchom na Linuksie:
+
+```
+python3 -I tools/make_items.py gamedata .
+```

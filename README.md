@@ -65,12 +65,14 @@ MariaDB), serwer umie też [MariaDB](docs/database.md):
 
 - `dist\server\`: `mdmp_server.exe`, `server.cfg`, `resources\`; przy pierwszym starcie powstaje `identity\` (klucz serwera:
   zachowaj przy aktualizacji i nikomu nie udostępniaj `server.key`)
-- `dist\client\`: `mdmp_launcher.exe`, `mdmp_client.dll`
+- `dist\client\`: `mdmp_launcher_gui.exe` (okno z listą serwerów, w stylu `kit`), `mdmp_launcher.exe` (w konsoli,
+  uruchamia go też okno), `mdmp_client.dll`, `launcher_ui\`, `servers.txt`
 - `dist\tools\`: `mdmp_ui_preview.exe`, podgląd okien serwera bez gry ([jak](docs/ui.md#podgląd-bez-gry)), i
   `mdmp_bot.exe`, gracz bez gry
 
-**Paczki do rozdania** robi [`tools\package.bat`](tools/package.bat): buduje, testuje, instaluje do pustego folderu
-i pakuje do `release\*.zip` z sumami SHA-256. Z `dist\` niczego nie bierze, bo uruchamiane tam serwery i klienty
+**Paczki do rozdania** robi [`tools\package.bat`](tools/package.bat): buduje, testuje, instaluje do pustego folderu,
+buduje też [serwer dla Linuksa](docs/linux.md) (Zig, [`tools\build_linux.bat`](tools/build_linux.bat)) i pakuje do
+`release\` (`.zip` dla Windows, `.tar.gz` dla Linuksa) z sumami SHA-256. Z `dist\` niczego nie bierze, bo uruchamiane tam serwery i klienty
 zostawiają klucze, dane i ustawienia.
 
 **Fuzzing i obciążenie** (osobno od testów): `tools\fuzz.bat 3600` uruchamia wszystkie programy z

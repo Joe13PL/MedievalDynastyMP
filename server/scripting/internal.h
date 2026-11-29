@@ -115,11 +115,6 @@ void EncodeJson(lua_State* L, int index, std::string& out, size_t limit);
 // Pushes the value the text describes. False (and nothing pushed) with `error` when it is not JSON.
 bool DecodeJson(lua_State* L, const std::string& text, std::string* error);
 
-}  // namespace scripting
-
-struct LuaHost::Impl;
-
-namespace scripting {
 // ---- for the functions scripts call ----
 LuaHost::Impl* Self(lua_State* L);
 Resource* CurrentResource(lua_State* L);  // raises without one

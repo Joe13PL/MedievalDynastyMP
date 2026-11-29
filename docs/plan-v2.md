@@ -112,6 +112,20 @@ gdy brakuje na nią rzeczy; podpowiedź mówi, który to warsztat) i naprawę na
 **Niesprawdzone w grze:** zużycie narzędzia, porcje wody, pozostałe warsztaty i ich miejsca.
 **Brakuje:** blokad technologii i doświadczenia (N7), mebli-warsztatów budowanych przez graczy (N8), animacji pracy.
 
+## Launcher z oknem i paczki dla Windows i Linuksa
+
+**Zrobione** (poza kolejnością, na prośbę). `mdmp_launcher_gui.exe` wygląda jak okna w grze (arkusze `kit`, to samo
+RmlUi na DirectX 12) i ma ikonę właściciela projektu. Jak launcher G3MP: lista serwerów (z `servers.txt`, ulubione,
+ostatnie), połączenie po adresie, szczegóły z liczbą graczy i kluczem (ostrzega, gdy jest inny niż zapamiętany), nick,
+„Graj” i log; grę uruchamia przez konsolowy `mdmp_launcher.exe`. `tools\package.bat` robi `server-windows`,
+`client-windows`, `tools-windows` i `server-linux.tar.gz` ([Linux](linux.md): cross-build Zigiem, glibc 2.29+,
+tylko SQLite).
+
+Sprawdzone: 16 zestawów testów; z rozpakowanych paczek bot dołączył do serwera Windows, a „Graj” w launcherze
+uruchomiło grę aż do okna logowania; ostrzeżenie o innym kluczu. **Niesprawdzone:** serwer na Linuksie (tylko budowa
+i budowa pliku), ekran o innej skali, drugi komputer. **Brakuje** (G3MP to ma): samoaktualizacji klienta z adresu
+(wymaga hostingu i podpisywania plików).
+
 ## N6 i dalej: mechaniki z singla
 
 Dane gry (przedmioty, receptury, budynki, meble, kupcy, zadania: `gamedata/`, 311 tabel) są podstawą. Każdy etap

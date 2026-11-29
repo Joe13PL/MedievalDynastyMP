@@ -4,11 +4,13 @@ Od rozpakowanej paczki do własnego gamemode'u. Szczegóły są w [dokumentacji 
 
 ## Czego potrzeba
 
-- Windows 10 albo 11, 64-bitowy. Serwer nie potrzebuje gry ani karty graficznej. **Pod Linuksem nie był sprawdzany.**
+- Windows 10 albo 11, 64-bitowy, albo Linux x86-64 ([paczka `server-linux`](linux.md); **jeszcze nieuruchamiana na
+  żadnym Linuksie**). Serwer nie potrzebuje gry ani karty graficznej.
 - Do grania i oglądania w grze: Medieval Dynasty ze Steama w [sprawdzonej wersji](game-versions.md).
 - Do pisania skryptów: dowolny edytor. Z [definicjami LuaLS](../sdk/README.md) podpowiada funkcje serwera.
 
-Paczki: `server` (ten przewodnik), `client` (dla graczy) i `tools` (bot i podgląd okien).
+Paczki: `server-windows` i `server-linux` (ten przewodnik), `client-windows` (dla graczy, z launcherem) i
+`tools-windows` (bot i podgląd okien). Zanim rozdasz paczkę klienta, możesz wpisać swój serwer do jej `servers.txt`.
 
 ## 1. Uruchom serwer
 
@@ -17,6 +19,8 @@ W folderze paczki serwera:
 ```
 mdmp_server.exe
 ```
+
+(albo `start_server.bat`; pod Linuksem `./start.sh`, [szczegóły](linux.md))
 
 Pierwszy start tworzy `identity\` (klucz serwera) i `data\` (konta i dane gry). **Przy aktualizacji zachowaj oba
 foldery, a `server.key` trzymaj tylko u siebie:** po nim gracze rozpoznają Twój serwer. Konsola przyjmuje `help`,
@@ -41,7 +45,8 @@ Zamiast SQLite można użyć [MariaDB](database.md).
 
 ## 2. Dołącz
 
-Gracz (paczka `client`, [instrukcja dla gracza](#instrukcja-dla-gracza)):
+Gracz (paczka `client-windows`, [instrukcja dla gracza](#instrukcja-dla-gracza)) w `mdmp_launcher_gui.exe`
+wpisuje adres w zakładce „Po adresie”, albo w konsoli:
 
 ```
 mdmp_launcher.exe --server 127.0.0.1:7777 --name Ania

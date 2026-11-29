@@ -1,0 +1,4 @@
+# Serwery widoczne w launcherze w zakładce „Serwery”: jeden w wierszu, adres:port i nazwa.
+# Właściciel serwera może tu wpisać swój, zanim rozda paczkę klienta graczom. Gdy serwer odpowiada, launcher pokazuje
+# jego własną nazwę.
+127.0.0.1:7777 Serwer na tym komputerze

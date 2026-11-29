@@ -1,0 +1,151 @@
+<rml>
+<head>
+    <title>Medieval Dynasty Multiplayer</title>
+    <link type="text/rcss" href="../../rp_theme/kit/rcss/kuznia-ui.rcss" />
+    <link type="text/rcss" href="../../rp_theme/theme.rcss" />
+    <style>
+        body { font-size: 17dp; background-color: #120d09; }
+        .page { position: absolute; left: 0dp; top: 0dp; width: 1040dp; height: 716dp; box-sizing: border-box;
+                padding: 14dp 22dp; }
+        .top { display: flex; align-items: center; height: 100dp; }
+        .top img { width: 96dp; height: 96dp; }
+        .titles { flex: 1; margin-left: 18dp; }
+        .titles h1 { text-align: left; font-size: 30dp; margin-bottom: 2dp; }
+        .titles div { color: #c4ad86; }
+        .top .version { color: #8d7d64; font-size: 15dp; }
+        .tabs { margin: 10dp 0dp 8dp 0dp; }
+        .tabs button { margin-right: 6dp; padding: 0dp 18dp; }
+        .main { display: flex; height: 316dp; }
+        .left { width: 616dp; height: 316dp; }
+        .left .list { width: 616dp; height: 316dp; }
+        .row { align-items: center; }
+        .row .dot { width: 10dp; height: 10dp; margin-right: 10dp; background-color: #7c7366; }
+        .row .dot.on { background-color: #7fbf5a; }
+        .row .dot.off { background-color: #b8564a; }
+        .row .dot.wrong { background-color: #d9a441; }
+        .row .star { width: 18dp; color: #ffcf7a; }
+        .row .name { flex: 1; }
+        .row .players { width: 80dp; text-align: right; }
+        .row .time { width: 90dp; text-align: right; color: #c4ad86; }
+        .head { display: flex; padding: 2dp 16dp 6dp 16dp; color: #c4ad86; font-size: 14dp; }
+        .head .name { flex: 1; margin-left: 38dp; }
+        .head .players { width: 80dp; text-align: right; }
+        .head .time { width: 90dp; text-align: right; }
+        .left .list.short { height: 292dp; }
+        .address { display: flex; align-items: center; margin-bottom: 6dp; }
+        .address input.text { width: 300dp; margin: 0dp 8dp 0dp 0dp; }
+        .address button { margin-right: 6dp; }
+        .note { height: 22dp; color: #ffcf7a; font-size: 15dp; }
+        .direct .list { height: 202dp; }
+        .data { box-sizing: border-box; width: 616dp; height: 316dp; padding: 18dp 20dp; decorator: ninepatch(inset, inset-inner, 1.0); }
+        .data p { color: #d6c096; }
+        .data button { margin-top: 12dp; }
+        .details { box-sizing: border-box; width: 366dp; height: 316dp; margin-left: 14dp; padding: 14dp 18dp;
+                   decorator: ninepatch(inset, inset-inner, 1.0); }
+        .details h2 { margin-bottom: 4dp; }
+        .details .where { color: #c4ad86; margin-bottom: 8dp; }
+        .details .state { color: #ffb4a4; margin-bottom: 4dp; }
+        .details .state.good { color: #cdf0a6; }
+        .details .small-text { font-size: 15dp; color: #b9a78c; margin-bottom: 6dp; }
+        .details .key { font-size: 12dp; color: #8d7d64; margin-bottom: 8dp; word-break: break-all; }
+        .details button { margin-right: 6dp; }
+        .bottom { display: flex; align-items: center; margin-top: 14dp; height: 70dp; }
+        .bottom .who { width: 300dp; }
+        .bottom .who input.text { width: 300dp; margin-bottom: 0dp; }
+        .bottom .game { flex: 1; margin-left: 24dp; color: #b9a78c; font-size: 15dp; }
+        .bottom button.play { width: 260dp; height: 64dp; line-height: 62dp; font-size: 26dp; }
+        .log { box-sizing: border-box; height: 124dp; width: 996dp; margin-top: 10dp; padding: 8dp 14dp; overflow: auto;
+               decorator: ninepatch(inset, inset-inner, 1.0); font-size: 14dp; color: #bfae92; }
+    </style>
+</head>
+<body data-model="server">
+    <div class="page">
+        <div class="top">
+            <img src="logo.png" />
+            <div class="titles">
+                <h1>Medieval Dynasty Multiplayer</h1>
+                <div>Wybierz serwer i wejdź do świata.</div>
+            </div>
+            <div class="version">{{ version }}</div>
+        </div>
+        <div class="tabs">
+            <button class="small" data-action="tab_servers" data-class-chosen="tab == 'servers'">Serwery</button>
+            <button class="small" data-action="tab_favorites" data-class-chosen="tab == 'favorites'">Ulubione</button>
+            <button class="small" data-action="tab_direct" data-class-chosen="tab == 'direct'">Po adresie</button>
+            <button class="small" data-action="tab_data" data-class-chosen="tab == 'data'">Dane</button>
+            <button class="small" data-action="refresh">Odśwież</button>
+        </div>
+        <div class="main">
+            <div class="left" data-if="tab == 'servers' || tab == 'favorites'">
+                <div class="head"><span class="name">Serwer</span><span class="players">Gracze</span><span class="time">Odpowiedź</span></div>
+                <div class="list short">
+                    <!-- what a row says is on an element inside the repeated one: when the list gets shorter, RmlUi has
+                         then removed it before it would ask about an entry that is gone -->
+                    <div data-for="r : rows">
+                        <div class="row pick" data-attr-data-action="'row_' + r.i" data-class-selected="r.chosen">
+                            <span class="dot" data-class-on="r.state == 'on'" data-class-off="r.state == 'off'" data-class-wrong="r.state == 'wrong'"></span>
+                            <span class="star">{{ r.star ? '*' : '' }}</span>
+                            <span class="name">{{ r.name }}</span>
+                            <span class="players">{{ r.players }}</span>
+                            <span class="time">{{ r.time }}</span>
+                        </div>
+                    </div>
+                    <div class="empty" data-if="rows.size == 0">Nic tu nie ma. Dodaj serwer w zakładce „Po adresie”.</div>
+                </div>
+            </div>
+            <div class="left direct" data-if="tab == 'direct'">
+                <div class="soft">Adres serwera, np. 192.168.1.10:7777</div>
+                <div class="address" data-submit="direct">
+                    <input type="text" class="text" name="address" maxlength="110" />
+                    <button class="small accept" data-action="direct">Graj</button>
+                    <button class="small" data-action="direct_favorite">Do ulubionych</button>
+                </div>
+                <div class="note">{{ directNote }}</div>
+                <div class="soft">Ostatnio grane:</div>
+                <div class="list">
+                    <div data-for="r : rows">
+                        <div class="row pick" data-attr-data-action="'row_' + r.i" data-class-selected="r.chosen">
+                            <span class="dot" data-class-on="r.state == 'on'" data-class-off="r.state == 'off'" data-class-wrong="r.state == 'wrong'"></span>
+                            <span class="name">{{ r.name }}</span>
+                            <span class="players">{{ r.players }}</span>
+                            <span class="time">{{ r.time }}</span>
+                        </div>
+                    </div>
+                    <div class="empty" data-if="rows.size == 0">Jeszcze na żadnym.</div>
+                </div>
+            </div>
+            <div class="left" data-if="tab == 'data'">
+                <div class="data">
+                    <h2>Pliki z serwerów</h2>
+                    <p>{{ cacheText }}</p>
+                    <p>To okna i obrazki, które serwery przysyłają przy wejściu. Są sprawdzane sumami i pobierają się znowu, gdy są potrzebne. Twoich zapisów gry tu nie ma.</p>
+                    <button class="small danger" data-action="clear">Usuń pobrane pliki</button>
+                </div>
+            </div>
+            <div class="details">
+                <div data-if="!hasServer" class="soft">{{ serverState }}</div>
+                <div data-if="hasServer">
+                    <h2>{{ serverName }}</h2>
+                    <div class="where">{{ serverAddress }}</div>
+                    <div class="state" data-class-good="serverGood">{{ serverState }}</div>
+                    <div class="small-text">{{ serverPlayers }}</div>
+                    <div class="small-text">{{ serverNote }}</div>
+                    <div class="key" data-if="serverKey != ''">Klucz: {{ serverKey }}</div>
+                    <button class="small" data-action="favorite">{{ favorite ? 'Usuń z ulubionych' : 'Dodaj do ulubionych' }}</button>
+                </div>
+            </div>
+        </div>
+        <div class="bottom">
+            <div class="who" data-submit="play">
+                <label>Nick</label>
+                <input type="text" class="text nick" name="nick" maxlength="24" />
+            </div>
+            <div class="game">Gra uruchamia się przez Steam. Zapisy z gry dla jednego gracza są w multiplayerze zablokowane.</div>
+            <button class="play" data-class-disabled="busy" data-action="play">{{ playLabel }}</button>
+        </div>
+        <div class="log">
+            <div data-for="line : log"><div>{{ line.text }}</div></div>
+        </div>
+    </div>
+</body>
+</rml>

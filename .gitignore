@@ -1,5 +1,6 @@
 build/
 build-fuzz/
+build-linux/
 dist/
 release/
 # a server's private key, made at its first start

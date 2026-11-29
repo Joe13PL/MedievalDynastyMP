@@ -68,6 +68,8 @@ struct ServerInfo {
 
 // Asks a server who it is without joining (launcher). False = no answer in time.
 bool QueryServer(const std::string& host, uint16_t port, uint32_t timeoutMs, ServerInfo* info);
+// The key a client remembered of a server it joined (known_servers.txt); empty when it never joined it.
+std::string KnownServerKey(const std::filesystem::path& trustFile, const std::string& host, uint16_t port);
 
 class Client {
 public:

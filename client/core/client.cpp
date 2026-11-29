@@ -32,6 +32,13 @@ bool Resolve(const std::string& host, uint16_t port, ENetAddress* address) {
 }
 }  // namespace
 
+std::string KnownServerKey(const fs::path& trustFile, const std::string& host, uint16_t port) {
+    std::string server = host + ":" + std::to_string(port);
+    for (char& ch : server)
+        if (ch >= 'A' && ch <= 'Z') ch += 32;
+    return RememberedKey(trustFile, server);
+}
+
 bool QueryServer(const std::string& host, uint16_t port, uint32_t timeoutMs, ServerInfo* info) {
     if (enet_initialize() != 0) return false;
     bool answered = false;
