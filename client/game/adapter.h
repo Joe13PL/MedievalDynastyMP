@@ -21,6 +21,7 @@
 #include "game_ui.h"
 #include "marks.h"
 #include "player_control.h"
+#include "research_foliage.h"
 #include "unreal.h"
 
 namespace mdmp::game {
@@ -92,6 +93,9 @@ private:
     Avatars& avatars_;
     GameRules& rules_;
     PlayerControl& control_;
+#ifdef MDMP_RESEARCH
+    FoliageResearch foliage_;
+#endif
     FeatureSwitches& features_;
     GameUi& windows_;
     const bool canSpawn_;

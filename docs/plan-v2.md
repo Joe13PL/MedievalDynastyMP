@@ -126,6 +126,35 @@ uruchomiło grę aż do okna logowania; ostrzeżenie o innym kluczu. **Niesprawd
 i budowa pliku), ekran o innej skali, drugi komputer. **Brakuje** (G3MP to ma): samoaktualizacji klienta z adresu
 (wymaga hostingu i podpisywania plików).
 
+## N6. Zbieranie: próba techniczna
+
+**Wynik: da się.** (Valley, gra 2.7.0.5, jeden komputer; kod badawczy `client/game/research_foliage.cpp`, tylko
+w kliencie badawczym.)
+
+Drzewa, kamienie i rośliny to warstwy masowo rysowanych obiektów (`BP_MasterFoliage` i pochodne): w Valley 215
+warstw i 824 473 obiekty (w tym ukryte etapy po zebraniu). Każda warstwa ma nazwę (`ID`, np. `pine_c`,
+`mushroom_e`), a obiekty współrzędne świata.
+
+| Pytanie | Odpowiedź |
+|---|---|
+| Czy klient rozpozna obiekt, w który patrzy gracz? | Tak. Przeszukanie obiektów przed kamerą trwa 15 ms i działa także dla roślin bez kolizji. Drzewa trafia też strzał promieniem silnika: oba wskazały tę samą sosnę |
+| Czy każdy wskaże ten sam obiekt, także po restarcie? | Tak. Po restarcie gry 184 ze 185 grup warstw są identyczne, razem z kolejnością; jedyną różnicą był krzak, który gra sama schowała. Nazwa obiektu: rodzaj warstwy + X i Y w cm (przy 0,1% obiektów dwa stoją w tym samym punkcie: chować razem) |
+| Czy da się go schować i przywrócić? | Tak (`UpdateInstanceTransform`, 10 km pod ziemię, tak robi też gra). Sprawdzone na sadzonce i sośnie: znika obraz i kolizja (postać przeszła przez miejsce pnia), a przywrócone wraca na miejsce |
+
+**Projekt dalszej części** (serwer decyduje o wszystkim):
+
+1. **Katalog obiektów** robiony przez właściciela serwera z jego gry, jak katalog przedmiotów (treść gry, nie do
+   repozytorium): wszystkie obiekty (warstwa, X, Y, Z) i dane warstw (co dają, jakim narzędziem, po ilu sezonach
+   odrastają). Dzięki niemu serwer wie, że obiekt istnieje, i nie wierzy klientowi na słowo.
+2. **Serwer:** obiekt jest w katalogu, postać stoi przy nim (położenie przyjęte przez serwer), nie został zebrany,
+   ma potrzebne narzędzie; potem jedna transakcja: przedmioty i zapis „zebrane, odrośnie w dniu N”.
+3. **Klient:** wskazuje cel i tylko prosi; chowa i przywraca to, co każe serwer (przy wejściu cała lista zebranych,
+   potem zmiany). Zebrane znika u wszystkich.
+
+**Jeszcze nie wiadomo:** jakie dane dają warstwy (nieodczytane), jak zrobić ciosy siekierą i klawisz zbierania
+(klawisze gry są zablokowane), padające drzewo i pniak (warstwy „Empty”, nieprzetestowane), Oxbow i Backwood,
+doczytywanie fragmentów mapy w trakcie gry (w Valley wszystko było wczytane od razu), druga gra.
+
 ## N6 i dalej: mechaniki z singla
 
 Dane gry (przedmioty, receptury, budynki, meble, kupcy, zadania: `gamedata/`, 311 tabel) są podstawą. Każdy etap
@@ -134,7 +163,7 @@ kończy się próbą w grze.
 | Etap | Co | Jak po stronie serwera | Ocena |
 |---|---|---|---|
 | N5 | rzemiosło i warsztaty (receptury 1:1) | transakcje: składniki → produkt, czas po stronie serwera | realne |
-| N6 | zbieranie: drzewa, kamienie, rośliny | serwer pamięta, co ścięte i kiedy odrośnie; klient pokazuje i prosi | trudne: trzeba rozpoznawać obiekty świata |
+| N6 | zbieranie: drzewa, kamienie, rośliny | serwer pamięta, co ścięte i kiedy odrośnie; klient pokazuje i prosi | próba udana ([wyżej](#n6-zbieranie-próba-techniczna)) |
 | N7 | umiejętności i doświadczenie, potrzeby, temperatura, pory roku, pogoda | liczby i czas na serwerze | realne |
 | N8 | budowanie i meble | budynek jako obiekt serwera, stawiany u wszystkich | trudne: wstawianie do cudzej gry, kolizje |
 | N9 | rolnictwo i zwierzęta gospodarskie | wzrost i stan na serwerze | średnie / trudne |

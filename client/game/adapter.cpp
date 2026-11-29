@@ -215,6 +215,12 @@ void Adapter::ShowWorld(const LocalPlayer& player, const PlayerObjects& objects,
 // The character in a multiplayer world (client/game/player_control.h).
 void Adapter::ControlPlayer(const LocalPlayer& player, const PlayerObjects& objects) {
     for (const Rule& order : rules_.TakeOrders()) {  // research builds only: there are none otherwise
+#ifdef MDMP_RESEARCH
+        if (order.owner == "foliage" && player.inWorld) {
+            foliage_.Order(unreal_, objects, order.name, order.arguments, log_);
+            continue;
+        }
+#endif
         if (order.owner != "player" || !player.inWorld) {
             log_("order " + order.owner + "." + order.name + " refused: no character in the world");
             continue;

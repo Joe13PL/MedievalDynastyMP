@@ -17,6 +17,7 @@
 //                                hud
 //     set stats.Property 1       write a true/false or decimal-number property of one of those, once
 //     load /Game/Path/Blueprint  load that blueprint's class, once (to read its defaults with the tools)
+//     do foliage.pick 300    trees, rocks and plants (client/game/research_foliage.h): pick, hide, look
 //     do player.order 1 2 ...    an order for the character, once (client/game/player_control.h): teleport x y z yaw,
 //                                look pitch yaw, freeze 0|1,
 //                                mark x y z (a ring on that place on the screen; 0 0 0 takes it away),
