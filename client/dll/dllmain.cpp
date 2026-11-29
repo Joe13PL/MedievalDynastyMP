@@ -411,6 +411,24 @@ void Session() {
                 tell(std::move(command));
                 break;
             }
+            case Type::Buildings: {
+                std::lock_guard<std::mutex> lock(link.mutex);
+                if (e.buildingOp == mdmp::BuildingOp::Reset) link.buildings.clear();
+                for (const mdmp::Building& building : e.buildings) {
+                    if (e.buildingOp == mdmp::BuildingOp::Remove) link.buildings.erase(building.id);
+                    else if (link.buildings.size() < mdmp::kMaxBuildings) link.buildings[building.id] = building;
+                }
+                link.buildingsRevision++;
+                break;
+            }
+            case Type::Placing: {
+                log.Line(e.placing.empty() ? std::string("the server: nothing to place any more")
+                                           : "the server: place a " + e.placing);
+                mdmp::game::Command command{mdmp::game::Command::Kind::Placing};
+                command.row = e.placing;
+                tell(std::move(command));
+                break;
+            }
             case Type::ResourceKinds: {
                 log.Line("the server: " + std::to_string(e.kinds.size()) + " kinds of resources may be used");
                 std::lock_guard<std::mutex> lock(link.mutex);
@@ -492,11 +510,20 @@ void Session() {
             }
             bridge.UseTarget(link.useTarget, resource);
         }
+        bridge.SetPlacing(link.placing, [&link](const std::string& key) {
+            std::lock_guard<std::mutex> lock(link.mutex);
+            if (key == "r") link.placeKeys.turns++;
+            else if (key == "enter") link.placeKeys.confirm = true;
+            else link.placeKeys.cancel = true;
+        });
         bridge.Send(client);
         for (const mdmp::game::Report& report : link.reports.TakeAll()) {
             if (client.Closed()) break;
             if (report.kind == mdmp::game::Report::Kind::Arrived) {
                 client.Spawned(report.epoch);
+            } else if (report.kind == mdmp::game::Report::Kind::Placed) {
+                client.Placed(report.confirmed, report.row, report.place.x, report.place.y, report.place.z,
+                              report.place.yaw);
             } else if (report.kind == mdmp::game::Report::Kind::Corrected) {
                 client.Corrected(report.epoch);
             } else {

@@ -84,6 +84,9 @@ body { width: 100%; height: 100%; font-size: 15dp; color: #f4ecd8; font-effect: 
 .prompt { position: absolute; left: 50%; bottom: 120dp; width: 480dp; margin-left: -240dp; text-align: center;
           font-size: 19dp; }
 .key { color: #ffd070; font-weight: bold; }
+/* what the player is told while placing a building, over the prompt */
+.hint { position: absolute; left: 50%; bottom: 160dp; width: 720dp; margin-left: -360dp; text-align: center;
+        font-size: 19dp; color: #ffe7a8; }
 /* a name stands over its point, centred */
 .tag { position: absolute; left: -150dp; bottom: 0px; width: 300dp; text-align: center; font-size: 16dp; font-weight: bold; }
 </style>
@@ -101,6 +104,7 @@ body { width: 100%; height: 100%; font-size: 15dp; color: #f4ecd8; font-effect: 
   </div>
 </div>
 <div class="prompt" data-if="prompt != ''"><span class="key">[E]</span> {{ prompt }}</div>
+<div class="hint" data-if="hint != ''">{{ hint }}</div>
 </body>
 </rml>
 )RML";

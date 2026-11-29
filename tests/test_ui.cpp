@@ -705,6 +705,84 @@ void TestRoleplay() {
     press(Rml::Input::KI_ESCAPE);
     actions = h.Actions();
     CHECK(actions.size() == 1 && actions[0].action == "close");
+    CHECK(h.ui.Hide(learned));
+
+    // building: groups and buildings; what is chosen says what it takes, and may be placed when nothing is in the way
+    h.AddResource("rp_building");
+    const std::string build = "rp_building:ui/build.rml";
+    CHECK(h.Show(build, "rp_building/ui/build.rml",
+                 R"({"groups":[{"id":"houses","name":"Domy"},{"id":"farm","name":"Rolnictwo i zwierzęta"}],
+        "group":"houses","buildings":[{"id":"House1","name":"Dom prosty","ready":true},
+        {"id":"House2","name":"Dom średni","ready":false}],"selected":"","selectedName":"","technology":"","parts":0,
+        "materials":"","ground":"","missing":"","owned":0,"most":5,"message":"","nothing":""})"));
+    CHECK(h.Count(build, ".buildings .row") == 2 && h.Count(build, ".groups .row.selected") == 1 &&
+          h.Count(build, ".name.unready") == 1 && !h.Find(build, ".empty")->IsVisible(true));
+    CHECK(h.Click(".row[data-action=group_farm]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "group_farm");
+    CHECK(h.ui.SetData(build, R"j({"selected":"House1","selectedName":"Dom prosty","technology":"Budownictwo: 0 (masz 0)",
+        "parts":15,"materials":"Kamień 22, Drewno 62, Patyk 108, Słoma 82, Deska 12","ground":"8 × 8 m"})j", &error));
+    h.ui.Update();
+    CHECK(h.Click("button[data-action=place_House1]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "place_House1");
+    CHECK(h.ui.SetData(build, R"({"missing":"Masz już najwięcej budynków, ile można."})", &error));
+    h.ui.Update();
+    CHECK(!h.Find(build, "button.accept")->IsVisible(true));
+    press(Rml::Input::KI_ESCAPE);
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "close");
+    CHECK(h.ui.SetData(build, R"({"buildings":{},"groups":{},"selected":"",
+        "nothing":"Ten serwer nie ma budynków z gry."})", &error));
+    h.ui.Update();
+    CHECK(h.Count(build, ".buildings .row") == 0 && h.Find(build, ".empty")->IsVisible(true));
+    h.ui.Render();
+    CHECK(h.ui.Hide(build));
+
+    // a building site: its parts, the work, and taking it down only after being asked
+    const std::string site = "rp_building:ui/site.rml";
+    CHECK(h.Show(site, "rp_building/ui/site.rml", R"j({"title":"Dom prosty","owner":"Bogdan <b>x</b>","done":0,"all":3,
+        "parts":[{"id":"1","name":"Fundament i szkielet","needs":"Kamień 10/10  ·  Drewno 8/8","enough":true,
+        "ready":true},{"id":"2","name":"Ściana 1","needs":"Patyk 0/12","enough":false,"ready":false},
+        {"id":"3","name":"Dach 1","needs":"Słoma 8/8","enough":true,"ready":false}],"complete":false,"canDemolish":true,
+        "confirm":false,"working":false,"progress":"","message":""})j"));
+    // what waits for the skeleton, with its materials there, is not shown as lacking
+    CHECK(h.Count(site, "b") == 0 && h.Count(site, ".part") == 3 && h.Count(site, ".needs.lacking") == 1);
+    CHECK(!h.Find(site, ".done")->IsVisible(true) && !h.Find(site, ".warning")->IsVisible(true) &&
+          !h.Find(site, "button[data-action=stop]")->IsVisible(true));
+    CHECK(h.Click("button[data-action=build_1]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "build_1");
+    CHECK(h.Click("button[data-action=next]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "next");
+    CHECK(h.ui.SetData(site, R"({"working":true,"progress":"Budujesz: Fundament i szkielet, jeszcze 3 s."})", &error));
+    h.ui.Update();
+    CHECK(!h.Find(site, "button[data-action=next]")->IsVisible(true) &&
+          !h.Find(site, "button[data-action=build_1]")->IsVisible(true));
+    CHECK(h.Click("button[data-action=stop]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "stop");
+    CHECK(h.ui.SetData(site, R"({"working":false,"progress":""})", &error));
+    h.ui.Update();
+    CHECK(h.Click("button[data-action=demolish]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "demolish");
+    CHECK(h.ui.SetData(site, R"({"confirm":true})", &error));
+    h.ui.Update();
+    CHECK(h.Click("button[data-action=demolish_confirm]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "demolish_confirm");
+    CHECK(h.ui.SetData(site, R"({"parts":{},"complete":true,"done":3,"confirm":false,"canDemolish":false})", &error));
+    h.ui.Update();
+    CHECK(h.Count(site, ".part") == 0 && h.Find(site, ".done")->IsVisible(true) &&
+          !h.Find(site, "button[data-action=next]")->IsVisible(true) &&
+          !h.Find(site, "button[data-action=demolish]")->IsVisible(true));
+    h.ui.Render();
+    press(Rml::Input::KI_ESCAPE);
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "close");
+    CHECK(h.ui.Hide(site));
     CHECK(h.log.empty());
     if (!h.log.empty()) std::printf("%s", h.Logged().c_str());
 }

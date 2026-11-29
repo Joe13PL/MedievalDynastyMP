@@ -46,7 +46,7 @@ inline bool TagInRange(const NameTag& tag, float px, float py, float pz) {
 struct MarksView {
     uint32_t target = 0;  // the place the key is about; 0 = none
     // of the window: {"marks":[{"x":..,"y":..,"label":"..","near":..}],"prompt":"..",
-    //                 "tags":[{"x":..,"y":..,"text":"..","color":"#rrggbb"}]}
+    //                 "tags":[{"x":..,"y":..,"text":"..","color":"#rrggbb"}],"hint":".."}
     std::string data;
 };
 
@@ -67,7 +67,7 @@ inline std::string JsonText(const std::string& text) {
 }
 
 // A view with nothing in it.
-inline MarksView NoMarks() { return {0, "{\"marks\":[],\"prompt\":\"\",\"tags\":[]}"}; }
+inline MarksView NoMarks() { return {0, "{\"marks\":[],\"prompt\":\"\",\"tags\":[],\"hint\":\"\"}"}; }
 
 // Where something is on the screen, in whole pixels; false when it cannot be drawn.
 inline bool Pixel(const OnScreen& screen, float x, float y, float z, int* screenX, int* screenY) {
@@ -107,7 +107,7 @@ inline std::string ViewTags(const std::vector<NameTag>& tags, float px, float py
 // otherPrompt: what the key is about when no place of the server's is (a tree, plant or stone the player looks at).
 inline MarksView ViewMarks(const std::map<uint32_t, Mark>& marks, float px, float py, float pz, bool usable,
                            const OnScreen& screen, const std::vector<NameTag>& tags = {},
-                           const std::string& otherPrompt = {}) {
+                           const std::string& otherPrompt = {}, const std::string& hint = {}) {
     std::vector<std::pair<float, const Mark*>> byDistance;
     byDistance.reserve(marks.size());
     for (const auto& [id, mark] : marks) {
@@ -142,7 +142,7 @@ inline MarksView ViewMarks(const std::map<uint32_t, Mark>& marks, float px, floa
     }
     view.target = target ? target->id : 0;
     view.data += "],\"prompt\":" + JsonText(target ? target->prompt : usable ? otherPrompt : std::string()) +
-                 ",\"tags\":" + ViewTags(tags, px, py, pz, screen) + "}";
+                 ",\"tags\":" + ViewTags(tags, px, py, pz, screen) + ",\"hint\":" + JsonText(hint) + "}";
     return view;
 }
 

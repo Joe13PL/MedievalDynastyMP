@@ -119,6 +119,10 @@ struct ServerHooks {
     // The player asks for a tree, plant or stone of the game's world, and may: alive, in the world's first dimension,
     // near enough of it (the server knows no geometry: whether it is there is the script's to say), not too often.
     std::function<void(PlayerId, const std::string& layer, float x, float y, float z, const std::string& owner)> resource;
+    // the end of a placing the owner asked for: where the player wants the building, or (confirmed false, zeros) that it
+    // was given up
+    std::function<void(PlayerId, bool confirmed, const std::string& row, float x, float y, float z, float yaw,
+                       const std::string& owner)> placed;
     // The player came into a zone, or out of it (not told when the zone or the player goes away).
     std::function<void(PlayerId, uint32_t zone, const std::string& owner, bool entered)> zone;
     // Somebody asks to "login" or "register". False refuses it, with `reason` for the player. No password is handed out.
@@ -228,6 +232,15 @@ public:
     bool SetResourceTaken(const std::string& owner, const ResourceRef& thing, bool taken);
     bool IsResourceTaken(const ResourceRef& thing) const { return taken_.count(thing) != 0; }
 
+    // ---- buildings (shared/protocol.h; server/core/world.h). They go with their owner. ----
+    uint32_t CreateBuilding(const std::string& owner, const Building& building);  // 0: not one that can be, too many
+    bool SetBuildingBuilt(const std::string& owner, uint32_t id, uint64_t built);
+    bool DestroyBuilding(const std::string& owner, uint32_t id);
+    const Building* GetBuilding(uint32_t id) const { return buildings_.Find(id); }
+    // The player places a building of that row with the game's ghost (row empty: no longer). The answer comes to the
+    // owner through hooks.placed, once. False: no such player, or a row that is no name of the game's.
+    bool SetPlacing(PlayerId id, const std::string& owner, const std::string& row);
+
     // ---- the way into the world ----
     // Starts a new entry: the client is told to be at `place` (map empty = the server's). The player is spawned once the
     // client says it is there; until then, and for anything older, what it says about its movement is not heard. A dead
@@ -272,6 +285,11 @@ private:
     void FlushResources(Session& s);  // the kinds when they changed, and once all that is out of the world
     static void SendResources(ENetPeer* peer, ResourceOp op, const std::vector<ResourceRef>& things);
     void ShareResource(ResourceOp op, const std::vector<ResourceRef>& things);  // with those who have the rest
+    void Placed(Session& s, bool confirmed, const std::string& row, float x, float y, float z, float yaw, uint32_t now);
+    void EndPlacing(Session& s, bool tellClient);  // a placing that cannot go on: the owner hears it was given up
+    static void SendBuildings(ENetPeer* peer, BuildingOp op, const std::vector<Building>& buildings);
+    void ShareBuilding(BuildingOp op, const Building& building);  // with those who have the rest
+    void FlushBuildings(Session& s);                               // all of them, once
     void SendFiles(uint32_t now);
     void FlushPolicy(Session& s);  // sends the client's rules when they changed
     void FlushKeys(Session& s);    // sends the keys wanted when they changed
@@ -305,6 +323,7 @@ private:
     uint32_t kindsRevision_ = 1;
     std::map<ResourceRef, std::string> taken_;  // what is out of the world -> the owner that took it
     core::Clock clock_;
+    core::Buildings buildings_;
     uint32_t lastWorld_ = 0;
 
     // owner -> path -> content

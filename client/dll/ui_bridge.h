@@ -58,11 +58,21 @@ public:
         if ((useTarget_ || resource_.on) != before) Watch();
     }
 
+    // While the game places a building with its ghost, these keys are the placing's: R turns it, Enter puts it there,
+    // Backspace gives it up. `pressed` hears of them; they do not go to the server unless it asked for them too.
+    void SetPlacing(bool placing, std::function<void(const std::string& key)> pressed) {
+        if (placing == placing_) return;
+        placing_ = placing;
+        pressed_ = std::move(pressed);
+        Watch();
+    }
+
     // What was pressed and clicked since the last call. Neither the keys nor the values are logged: a window's values may
     // be a password.
     void Send(Client& client) {
         for (const auto& key : windows_.TakeKeys()) {
             if (client.Closed()) continue;
+            if (placing_ && key.down && IsPlaceKey(key.key) && pressed_) pressed_(key.key);
             if (key.down && key.key == kInteractKey && useTarget_) {
                 log_("use of the place " + std::to_string(useTarget_));
                 client.Interact(useTarget_);
@@ -94,13 +104,17 @@ public:
     }
 
 private:
+    static bool IsPlaceKey(const std::string& key) { return key == "r" || key == "enter" || key == "backspace"; }
     void Watch() {
         std::set<std::string> watched = serverKeys_;
+        if (placing_) watched.insert({"r", "enter", "backspace"});
         if (useTarget_ || resource_.on) watched.insert(kInteractKey);
         windows_.SetKeys(std::vector<std::string>(watched.begin(), watched.end()));
     }
 
     std::set<std::string> serverKeys_;
+    bool placing_ = false;
+    std::function<void(const std::string&)> pressed_;
     uint32_t useTarget_ = 0;
     game::WorldResources::Target resource_;
     game::GameUi& windows_;

@@ -17,5 +17,7 @@
     <setting name="mineWear" value="3" />      <!-- ... and a turn at a deposit the pickaxe -->
     <setting name="reach" value="300" />       <!-- from how far, in centimetres -->
     <setting name="moveAway" value="150" />    <!-- how far the character may step from where the work began -->
+    <export function="cover" />
+    <export function="uncover" />
     <script src="main.lua" />
 </meta>

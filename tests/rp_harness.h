@@ -67,6 +67,7 @@ struct Player {
     std::map<uint32_t, mdmp::WorldPlace> places;  // of the world, as the client has been told of them
     std::vector<mdmp::ResourceKind> kinds;        // of the game's resources it may use, as told last
     std::set<mdmp::ResourceRef> gone;             // what is out of its world
+    std::map<uint32_t, mdmp::Building> buildings;  // in its world, as told
     explicit Player(const std::string& name) : client(g_root / "clients" / name / "cache", g_root / "clients" / name / "known.txt") {}
     void Drain() {
         client.Poll(0);
@@ -86,6 +87,12 @@ struct Player {
             if (e.type == Type::ObjectAdd) places[e.object.id] = e.object;
             if (e.type == Type::ObjectRemove) places.erase(e.object.id);
             if (e.type == Type::ResourceKinds) kinds = e.kinds;
+            if (e.type == Type::Buildings) {
+                if (e.buildingOp == mdmp::BuildingOp::Reset) buildings.clear();
+                for (const mdmp::Building& one : e.buildings)
+                    if (e.buildingOp == mdmp::BuildingOp::Remove) buildings.erase(one.id);
+                    else buildings[one.id] = one;
+            }
             if (e.type == Type::Resources) {
                 if (e.resourceOp == mdmp::ResourceOp::Reset) gone.clear();
                 for (const mdmp::ResourceRef& thing : e.things)

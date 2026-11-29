@@ -72,6 +72,10 @@ void Adapter::TakeCommands() {
             creator_.Hide();
             marksShown_ = false;  // its windows are all gone
             break;
+        case Command::Kind::Placing:
+            placeRow_ = command.row;
+            placeRequest_++;
+            break;
         case Command::Kind::Creator:
             if (command.creatorOn) creator_.Show(command.creator, command.camera);
             else creator_.Hide();
@@ -144,10 +148,15 @@ void Adapter::Tick() {
     if (canSpawn_ && player.inWorld && !entry_.Left() && !entry_.Switching()) avatars_.Update(unreal_, objects, wanted, log_);
     if (latched && player.inWorld && !entry_.Left() && !entry_.Switching()) {
         Resources(objects);
+        Buildings(player, objects);
         ShowWorld(player, objects, wanted);
     } else {
         HideMarks();
-        if (!player.inWorld) resources_.Forget();  // what was done to a world goes with it
+        if (!player.inWorld) {
+            resources_.Forget();  // what was done to a world goes with it
+            worldBuildings_.Forget();
+            link_.placing = false;
+        }
     }
     const float turned = windows_.TakeTurn();
     if (latched && player.inWorld && !entry_.Left() && !entry_.Switching()) {
@@ -170,6 +179,34 @@ void Adapter::Resources(const PlayerObjects& objects) {
     }
     // nothing is looked for through a window of the server, or by the dead
     resourceTarget_ = resources_.Tick(unreal_, objects, kinds, taken, revision, alive_ && !windows_.InputTaken(), log_);
+}
+
+void Adapter::Buildings(const LocalPlayer& player, const PlayerObjects& objects) {
+    std::map<uint32_t, Building> wanted;
+    uint32_t revision;
+    PlaceKeys keys;
+    {
+        std::lock_guard<std::mutex> lock(link_.mutex);
+        wanted = link_.buildings;
+        revision = link_.buildingsRevision;
+        keys = std::exchange(link_.placeKeys, PlaceKeys{});
+    }
+    worldBuildings_.Tick(unreal_, objects, wanted, revision, log_);
+    // nothing is placed through a window of the server, or by the dead
+    if (windows_.InputTaken()) keys = PlaceKeys{};
+    if (auto answer = worldBuildings_.Place(unreal_, player, objects, alive_ ? placeRow_ : std::string(), placeRequest_,
+                                             keys, log_)) {
+        placeRow_.clear();
+        Report report{Report::Kind::Placed};
+        report.row = answer->row;
+        report.confirmed = answer->confirmed;
+        report.place.x = answer->x;
+        report.place.y = answer->y;
+        report.place.z = answer->z;
+        report.place.yaw = answer->yaw;
+        link_.reports.Push(std::move(report));
+    }
+    link_.placing = !worldBuildings_.Hint().empty();
 }
 
 void Adapter::HideMarks() {
@@ -217,7 +254,8 @@ void Adapter::ShowWorld(const LocalPlayer& player, const PlayerObjects& objects,
     // a window of the server over them: nothing to mark, nothing to use, no names
     const bool covered = windows_.InputTaken();
     const std::vector<NameTag> names = covered ? std::vector<NameTag>() : Names(player, objects, others);
-    if (marks.empty() && names.empty() && !resourceTarget_.on) {
+    const std::string hint = covered ? std::string() : worldBuildings_.Hint();
+    if (marks.empty() && names.empty() && !resourceTarget_.on && hint.empty()) {
         const WorldResources::Target none;
         HideMarks();
         std::lock_guard<std::mutex> lock(link_.mutex);
@@ -235,7 +273,7 @@ void Adapter::ShowWorld(const LocalPlayer& player, const PlayerObjects& objects,
                          [&](float x, float y, float z, float* screenX, float* screenY) {
                              return control_.Project(unreal_, objects, x, y, z, screenX, screenY);
                          },
-                         names, resourceTarget_.on ? resourceTarget_.prompt : std::string());
+                         names, resourceTarget_.on ? resourceTarget_.prompt : std::string(), hint);
     link_.useTarget = view.target;
     {
         std::lock_guard<std::mutex> lock(link_.mutex);

@@ -413,6 +413,39 @@ void Client::Handle(const uint8_t* data, size_t size) {
         if (r.Done()) Push(std::move(e));
         break;
     }
+    case Msg::Buildings: {
+        ClientEvent e{ClientEvent::Type::Buildings};
+        const uint8_t op = r.U8();
+        const uint16_t count = r.U16();
+        if (op > static_cast<uint8_t>(BuildingOp::Remove) || count > kBuildingsPerMessage) return;
+        e.buildingOp = static_cast<BuildingOp>(op);
+        for (uint16_t i = 0; i < count && r.Ok(); i++) {
+            Building b;
+            b.id = r.U32();
+            if (e.buildingOp != BuildingOp::Remove) {
+                b.row = r.Str(kMaxGameName);
+                b.x = r.F32();
+                b.y = r.F32();
+                b.z = r.F32();
+                b.yaw = r.F32();
+                const uint64_t low = r.U32();
+                b.built = low | (static_cast<uint64_t>(r.U32()) << 32);
+                if (!r.Ok() || !IsBuilding(b)) return;
+            }
+            e.buildings.push_back(std::move(b));
+        }
+        if (!r.Done()) return;
+        Push(std::move(e));
+        break;
+    }
+    case Msg::Placing: {
+        ClientEvent e{ClientEvent::Type::Placing};
+        const uint8_t on = r.U8();
+        e.placing = r.Str(kMaxGameName);
+        if (!r.Done() || on > 1 || (on != 0) != !e.placing.empty() || (on && !IsGameName(e.placing))) return;
+        Push(std::move(e));
+        break;
+    }
     case Msg::Creator: {
         ClientEvent e{ClientEvent::Type::Creator};
         const uint8_t on = r.U8();
@@ -638,6 +671,15 @@ void Client::UseResource(const std::string& layer, float x, float y, float z) {
     Writer w(Msg::UseResource);
     w.Str(layer);
     for (const float v : {x, y, z}) w.F32(v);
+    net::Send(peer_, net::kChanEvents, w.Data());
+}
+
+void Client::Placed(bool confirmed, const std::string& row, float x, float y, float z, float yaw) {
+    if (!joined_ || !IsGameName(row) || (confirmed && !IsBuildingPlace(x, y, z, yaw))) return;
+    Writer w(Msg::Placed);
+    w.U8(confirmed ? 1 : 0);
+    w.Str(row);
+    for (const float v : {x, y, z, yaw}) w.F32(confirmed ? v : 0.0f);
     net::Send(peer_, net::kChanEvents, w.Data());
 }
 

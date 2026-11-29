@@ -82,6 +82,8 @@ W zdarzeniach graczy zmienna `source` to gracz. `removeEventHandler(nazwa [, fun
 | `onPlayerMoveViolation` | rodzaj, ile, ile wolno, czy będzie korekta | [sprawdzanie ruchu](#sprawdzanie-ruchu); `cancelEvent()` przepuszcza ruch |
 | `onPlayerInteract` | numer obiektu | gracz użył Twojego obiektu świata i **wolno mu było** ([świat](#świat-obiekty-strefy-wymiary-i-czas)) |
 | `onPlayerUseResource` | warstwa, x, y, z | gracz prosi o drzewo, roślinę lub kamień z Twojej listy, stojąc przy nim ([zasoby świata gry](#zasoby-świata-gry)) |
+| `onPlayerPlace` | nazwa, x, y, z, obrót | gracz postawił duchem gry to, o co prosiłeś ([budynki](#budynki)) |
+| `onPlayerPlaceCancel` | nazwa | ... albo z tego zrezygnował (także gdy zginął) |
 | `onPlayerEnterZone`, `onPlayerLeaveZone` | numer strefy | wejście i wyjście z Twojej strefy |
 
 Restart zasobu odtwarza jego świat: okna i włączone przez niego funkcje gry znikają razem ze starą kopią, a nowa
@@ -148,7 +150,7 @@ end)
 
 To wszystko dzieje się w grze gracza, więc **nie zatrzyma oszusta**: o ekwipunku, NPC i świecie będzie decydował serwer
 (M9–M11). Zawsze zablokowane, bez nazwy na liście: zapis i wczytywanie, filmy i intro, zadania i samouczki, cheaty,
-tryb foto, ustawienia świata gry i „Odblokuj postać”.
+tryb foto, ustawienia świata gry, „Odblokuj postać” i koło gestów (`B`).
 
 **Czatu nie ma w rdzeniu.** Czat to okno gamemode'u: pokazuje wiadomości (`setUIData`), a to, co gracz wpisze
 (`onPlayerUIEvent`), rozsyła albo oddaje komendom przez `executeCommand`. Taki czat powstanie w przykładowym gamemode
@@ -333,6 +335,34 @@ Gra klienta pokazuje podpowiedź przy obiekcie, na który patrzy kamera, a po `E
 dopiero, gdy serwer sprawdzi: postać jest w świecie, żyje, jej ruch nie jest korygowany, jest w wymiarze 0, warstwa
 jest na liście, obiekt nie jest już zabrany, **w poziomie** nie dalej niż `reach` + 1 m od przyjętego położenia i nie
 więcej niż 7 m wyżej lub niżej, nie za często. Lista i zabrane obiekty należą do zasobu i znikają razem z nim.
+
+## Budynki
+
+Budynki to **budynki samej gry**: nazwa to wiersz jej tabeli budynków (`House1`, `Smithy1`, `Well` ...). Serwer
+pokazuje je wszystkim graczom z tym, co z nich zbudowano; co który kosztuje i kto może go stawiać, to sprawa skryptu
+(gamemode `rp` ma [budowanie](gamemode.md#budowanie)).
+
+```lua
+local numer = createBuilding("House1", x, y, z, obrot)     -- sam fundament; szósty argument: co już stoi
+setBuildingBuilt(numer, 1 | (2 << 0))                      -- szkielet i moduł w gnieździe 0
+setPlayerPlacing(gracz, "House1")                          -- gracz wybiera miejsce duchem gry
+
+addEventHandler("onPlayerPlace", function(nazwa, x, y, z, obrot)
+    -- duch gry pozwolił (teren, woda, przeszkody); resztę sprawdza skrypt: miejsce, inne budynki, materiały
+    createBuilding(nazwa, x, y, z, obrot)
+end)
+```
+
+| Funkcja | Wynik |
+|---|---|
+| `createBuilding(nazwa, x, y, z, obrót [, zbudowane])` | numer budynku w świecie albo `false` (do 2000 na serwerze). Numer żyje, dopóki działa zasób |
+| `setBuildingBuilt(numer, zbudowane)` | maska: bit 0 szkielet, bit `1 + s` moduł w gnieździe `s` (0–61). `false`: nie Twój |
+| `destroyBuilding(numer)` | usuwa Twój budynek |
+| `setPlayerPlacing(gracz, nazwa\|false)` | duch budynku u gracza: **R** obraca, **Enter** stawia (gdy duch jest zielony), **Backspace** anuluje; `false` kończy. Odpowiedź przychodzi raz, tylko do zasobu, który poprosił |
+
+`onPlayerPlace` przychodzi tylko na Twoją prośbę i tylko z miejsca blisko postaci
+([co sprawdza serwer](protocol.md#budynki)). Teren i przeszkody ocenił klient, więc nie traktuj tego jak dowodu:
+chronione miejsca i inne budynki sprawdź sam.
 
 ## Sprawdzanie ruchu
 

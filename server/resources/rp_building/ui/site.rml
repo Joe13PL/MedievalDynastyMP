@@ -1,0 +1,53 @@
+<rml>
+<head>
+    <title>Plac budowy</title>
+    <link type="text/rcss" href="../../rp_theme/kit/rcss/kuznia-ui.rcss" />
+    <link type="text/rcss" href="../../rp_theme/theme.rcss" />
+    <style>
+        body { font-size: 17dp; }
+        .window { top: 48dp; width: 720dp; margin-left: -386dp; }
+        .state { text-align: center; margin-bottom: 8dp; color: #ffd892; }
+        .parts { height: 330dp; margin-bottom: 10dp; }
+        .part { display: flex; align-items: center; }
+        .part .words { flex: 1; }
+        .part .words .needs { font-size: 15dp; color: #cdf0a6; }
+        .part .words .needs.lacking { color: #ffb4a4; }
+        .part button { margin-left: 8dp; }
+        .done { padding: 16dp; text-align: center; color: #cdf0a6; }
+        .progress { height: 26dp; color: #ffd892; text-align: center; margin-bottom: 6dp; }
+        .actions { text-align: center; margin-bottom: 10dp; }
+        .actions button { margin: 0 4dp; }
+        .warning { text-align: center; color: #ffb4a4; margin-bottom: 6dp; }
+    </style>
+</head>
+<body data-model="server" data-cancel="close">
+    <div class="window panel-sm frame">
+        <div class="window-header">{{ title }}</div>
+        <div class="state">Stawia: {{ owner }} — zbudowane {{ done }} z {{ all }}</div>
+        <div class="message fixed">{{ message }}</div>
+        <div class="list parts">
+            <div data-for="p : parts">
+                <div class="row part">
+                    <div class="words">
+                        <div>{{ p.name }}</div>
+                        <div class="needs" data-class-lacking="!p.enough">{{ p.needs }}</div>
+                    </div>
+                    <button class="small accept" data-if="p.ready && !working" data-attr-data-action="'build_' + p.id">Buduj</button>
+                </div>
+            </div>
+            <div class="done" data-if="complete">Budynek jest gotowy.</div>
+        </div>
+        <div class="progress">{{ progress }}</div>
+        <div class="actions">
+            <button class="small accept" data-if="!working && !complete" data-action="next">Buduj następną część</button>
+            <button class="small danger" data-if="working" data-action="stop">Przerwij</button>
+            <button class="small danger" data-if="canDemolish && !confirm" data-action="demolish">Rozbierz</button>
+        </div>
+        <div data-if="confirm">
+            <div class="warning">Rozebrać? Włożone materiały przepadną.</div>
+            <div class="actions"><button class="small danger" data-action="demolish_confirm">Tak, rozbierz</button></div>
+        </div>
+        <div class="buttons"><button class="close" data-action="close">Zamknij (Esc)</button></div>
+    </div>
+</body>
+</rml>

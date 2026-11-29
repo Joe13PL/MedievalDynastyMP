@@ -8,7 +8,8 @@ running), then:
     python -I make_items.py GAMEDATA_FOLDER SERVER_FOLDER
 
 writes SERVER_FOLDER/data/rp_inventory/items.json, SERVER_FOLDER/data/rp_crafting/recipes.json,
-SERVER_FOLDER/data/rp_skills/skills.json and SERVER_FOLDER/data/rp_world/seasons.json, and for every
+SERVER_FOLDER/data/rp_skills/skills.json, SERVER_FOLDER/data/rp_building/buildings.json and
+SERVER_FOLDER/data/rp_world/seasons.json, and for every
 world exported into GAMEDATA_FOLDER (python -I export_world.py gamedata valley, with the game in that world)
 SERVER_FOLDER/data/rp_gathering/<map>/; restart the server (or those resources) to take them.
 """
@@ -321,6 +322,101 @@ def write_skills(source, server):
     print(f"{len(made)} skills -> {target}")
 
 
+FOOTPRINT_MARGIN = 100  # cm added around the farthest module of a building: its walls and eaves
+FOOTPRINT_LEAST = 250   # ... and half its side at least: some have only roofs, set in their middle
+
+
+def module_kind(name):
+    for kind, word in (("door", "_Door"), ("window", "_Window"), ("gable", "_Wall_A_Roof"), ("attic", "Attic"),
+                       ("roof", "Roof"), ("wall", "Wall")):
+        if word in name:
+            return kind
+    return "other"
+
+
+def buildings(rows, tables, items):
+    """The buildings a player can place, as the game's: what technology each takes, how much ground it covers, and what
+    its skeleton (foundation and frame) and each of its modules take, in the walls the game puts on it first. Upgrades,
+    the buildings placed only on the game's own spots and those no technology unlocks are left out."""
+    ids = {item["row"]: item["id"] for item in items}
+
+    def chosen(socket):
+        """the module a socket holds at first: (its table, its row), or None"""
+        modules = socket.get("Modules") or []
+        if not modules:
+            return None
+        one = modules[max(0, min(int(socket.get("InitialModuleIndex") or 0), len(modules) - 1))]
+        return one.get("DataTable"), one.get("RowName")
+
+    def needs(module):
+        """what a module takes: [[item, count]], or None when it names an item there is not"""
+        if not module or module[0] not in tables:
+            return []
+        out = {}
+        for entry in (tables[module[0]].get(module[1]) or {}).get("BaseResources") or []:
+            row, count = (entry.get("Item") or {}).get("RowName"), int(entry.get("Count") or 0)
+            if count > 0:
+                if row not in ids:
+                    return None
+                out[ids[row]] = out.get(ids[row], 0) + count
+        return [[item, count] for item, count in out.items()]
+
+    made, skipped = [], 0
+    for row, data in rows.items():
+        technology = data.get("RequiredTechnology") or {}
+        kind = TECH_TYPES.get(technology.get("TechnologyType"))
+        if data.get("Level") or data.get("PlacementOnlySocket") or not kind:
+            continue
+        sockets = data.get("Modules") or []
+        skeleton, parts, spots = {}, [], []
+        base = (data.get("BaseModule") or [{}])[0]
+        frame = data.get("FrameModule") or {}
+        wrong = len(sockets) > 62 or not sockets
+        for socket in (base, frame):
+            found = needs(chosen(socket))
+            wrong = wrong or found is None
+            for item, count in found or []:
+                skeleton[item] = skeleton.get(item, 0) + count
+        for number, socket in enumerate(sockets):
+            module = chosen(socket)
+            found = needs(module)
+            wrong = wrong or found is None
+            if module:
+                parts.append({"socket": number, "kind": module_kind(module[1]), "needs": found or []})
+        for socket in [base, frame, *sockets]:
+            place = (socket.get("Transform") or {}).get("Translation") or {}
+            spots.append((abs(number_of(place.get("X"))), abs(number_of(place.get("Y")))))
+        if wrong or not parts:
+            skipped += 1
+            continue
+        # the modules lie turned by a quarter against the building: what is x of theirs is y of the building's
+        half = [max(FOOTPRINT_LEAST, int(max(y for _, y in spots)) + FOOTPRINT_MARGIN),
+                max(FOOTPRINT_LEAST, int(max(x for x, _ in spots)) + FOOTPRINT_MARGIN)]
+        made.append({"row": row, "tech": [kind, max(0, int(technology.get("TechnologyLevel") or 0))], "half": half,
+                     "skeleton": [[item, count] for item, count in skeleton.items()], "parts": parts})
+    return made, skipped
+
+
+def number_of(value):
+    return number(value, 100000)
+
+
+def write_buildings(source, server, items):
+    if not os.path.isfile(os.path.join(source, "DT_ListOfBuildings.json")):
+        return
+    rows = read_rows(source, "DT_ListOfBuildings")
+    wanted = {m.get("DataTable") for data in rows.values()
+              for socket in [*(data.get("BaseModule") or []), data.get("FrameModule") or {}, *(data.get("Modules") or [])]
+              for m in socket.get("Modules") or []}
+    tables = {}
+    for table in wanted:
+        if table and os.path.isfile(os.path.join(source, f"{table}.json")):
+            tables[table] = read_rows(source, table)
+    made, skipped = buildings(rows, tables, items)
+    target = write(server, "rp_building", "buildings.json", {"format": 1, "buildings": made})
+    print(f"{len(made)} buildings" + (f" ({skipped} could not be read)" if skipped else "") + f" -> {target}")
+
+
 def read_rows(folder, table):
     with open(os.path.join(folder, table + ".json"), encoding="utf-8") as file:
         return json.load(file)["rows"]
@@ -356,6 +452,7 @@ def main():
     write_gathering(source, server, items)
     write_seasons(source, server)
     write_skills(source, server)
+    write_buildings(source, server, items)
 
 
 if __name__ == "__main__":

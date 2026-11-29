@@ -369,7 +369,10 @@ void TestMarks() {
     auto view = mdmp::game::ViewMarks(marks, 0, 0, 0, true, screen);
     CHECK(view.target == 4);
     CHECK(view.data == "{\"marks\":[{\"x\":200,\"y\":100,\"label\":\"near\",\"near\":false},"
-                       "{\"x\":100,\"y\":100,\"label\":\"sign\",\"near\":false}],\"prompt\":\"Push\",\"tags\":[]}");
+                       "{\"x\":100,\"y\":100,\"label\":\"sign\",\"near\":false}],\"prompt\":\"Push\",\"tags\":[],\"hint\":\"\"}");
+    // what is told while placing a building goes with it, whatever may be used
+    CHECK(mdmp::game::ViewMarks({}, 0, 0, 0, false, screen, {}, "", "[Enter] Postaw").data ==
+          "{\"marks\":[],\"prompt\":\"\",\"tags\":[],\"hint\":\"[Enter] Postaw\"}");
     marks.erase(4);
     view = mdmp::game::ViewMarks(marks, 0, 0, 0, true, screen);
     CHECK(view.target == 1 && view.data.find("\"label\":\"near\",\"near\":true") != std::string::npos);
@@ -389,7 +392,7 @@ void TestMarks() {
     const std::string typed = R"(a"b\c)", escaped = R"("a\"b\\c")", control = R"("\u0001")";  // not inside CHECK
     CHECK(mdmp::game::JsonText(typed) == escaped && mdmp::game::JsonText(std::string(1, 1)) == control);
     CHECK(mdmp::game::NoMarks().target == 0 &&
-          mdmp::game::NoMarks().data == "{\"marks\":[],\"prompt\":\"\",\"tags\":[]}");
+          mdmp::game::NoMarks().data == "{\"marks\":[],\"prompt\":\"\",\"tags\":[],\"hint\":\"\"}");
 }
 
 void TestNameTags() {

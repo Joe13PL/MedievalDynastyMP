@@ -137,6 +137,62 @@ private:
     uint32_t nextId_ = 1, nextZone_ = 1;
 };
 
+// The buildings scripts put into the world. What may stand where, and what building them takes, is the scripts' business;
+// here they are kept, each with the resource that made it.
+class Buildings {
+public:
+    // 0 when it is none that can be, or there are too many.
+    uint32_t Add(const std::string& owner, Building building) {
+        if (all_.size() >= kMaxBuildings) return 0;
+        building.id = next_;
+        if (!IsBuilding(building)) return 0;
+        next_++;
+        all_.emplace(building.id, std::make_pair(owner, std::move(building)));
+        return next_ - 1;
+    }
+    // Only its owner's; nullptr when there is none, or what is built cannot be.
+    const Building* SetBuilt(const std::string& owner, uint32_t id, uint64_t built) {
+        const auto found = all_.find(id);
+        if (found == all_.end() || found->second.first != owner || built >= (1ull << 63)) return nullptr;
+        found->second.second.built = built;
+        return &found->second.second;
+    }
+    bool Remove(const std::string& owner, uint32_t id) {
+        const auto found = all_.find(id);
+        if (found == all_.end() || found->second.first != owner) return false;
+        all_.erase(found);
+        return true;
+    }
+    // the ids of all the owner's, which are gone with it
+    std::vector<uint32_t> RemoveOwner(const std::string& owner) {
+        std::vector<uint32_t> gone;
+        for (auto it = all_.begin(); it != all_.end();) {
+            if (it->second.first == owner) {
+                gone.push_back(it->first);
+                it = all_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        return gone;
+    }
+    std::vector<Building> All() const {
+        std::vector<Building> out;
+        out.reserve(all_.size());
+        for (const auto& [id, one] : all_) out.push_back(one.second);
+        return out;
+    }
+    const Building* Find(uint32_t id) const {
+        const auto found = all_.find(id);
+        return found == all_.end() ? nullptr : &found->second.second;
+    }
+    size_t Count() const { return all_.size(); }
+
+private:
+    std::map<uint32_t, std::pair<std::string, Building>> all_;  // id -> owner, building
+    uint32_t next_ = 1;                                         // never used twice
+};
+
 // The time of day in the world, in seconds from midnight. While nobody sets it, the clock is off and each player's game
 // keeps its own time.
 class Clock {

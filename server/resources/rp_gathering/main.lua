@@ -13,6 +13,8 @@ local squares = {}     -- "cx_cy" -> { number = { x, y, z, ... } } or false; rea
 local order = {}       -- the squares read, oldest first
 local taken = {}       -- "layer x y" -> { layer, x, y, regrow = the day it grows back on, 0 = never }
 local ready = false    -- what was taken before has been read
+local covered = {}     -- "layer x y" -> { layer, x, y, by = how many cover it }: under buildings
+local covers = {}      -- the coverer's name -> { "layer x y", ... }
 local working = {}     -- player -> { entry, x, y, z, left, from = { x, y, z }, writing }
 
 dbMigrate({
@@ -174,8 +176,71 @@ local function takeOut(layer, x, y, regrow)
 end
 
 local function putBack(thing)
-    taken[keyOfThing(thing.layer, thing.x, thing.y)] = nil
-    setResourceTaken(thing.layer, thing.x, thing.y, false)
+    local key = keyOfThing(thing.layer, thing.x, thing.y)
+    taken[key] = nil
+    if not covered[key] then setResourceTaken(thing.layer, thing.x, thing.y, false) end
+end
+
+-- ---- what is under something built ----
+local MOST_UNDER = 500   -- the things one covering may hide
+
+-- for the rest of the gamemode: what the coverer of that name hid comes out again, unless it was gathered
+function uncover(name)
+    local list = covers[name]
+    if not list then return end
+    covers[name] = nil
+    for _, key in ipairs(list) do
+        local thing = covered[key]
+        thing.by = thing.by - 1
+        if thing.by == 0 then
+            covered[key] = nil
+            if not taken[key] then setResourceTaken(thing.layer, thing.x, thing.y, false) end
+        end
+    end
+end
+
+-- for the rest of the gamemode: the trees, plants, stones and deposits of the catalog on that ground (the middle, half
+-- the sides before turning, the turn in degrees) are out of everybody's world and cannot be gathered, until
+-- uncover(name). It grows back to nothing under there either. How many they are.
+function cover(name, x, y, hx, hy, yaw)
+    if type(name) ~= "string" then return 0 end
+    uncover(name)
+    if not cellSize then return 0 end
+    for _, value in ipairs({ x, y, hx, hy, yaw }) do
+        if type(value) ~= "number" or value ~= value or math.abs(value) > 2.0e7 then return 0 end
+    end
+    if hx < 0 or hy < 0 or hx > 5000 or hy > 5000 then return 0 end
+    local turn = math.rad(yaw)
+    local c, s = math.cos(turn), math.sin(turn)
+    local wide, deep = math.abs(c) * hx + math.abs(s) * hy, math.abs(s) * hx + math.abs(c) * hy
+    local list = {}
+    for cx = math.floor((x - wide) / cellSize), math.floor((x + wide) / cellSize) do
+        for cy = math.floor((y - deep) / cellSize), math.floor((y + deep) / cellSize) do
+            local cell = square(cx * cellSize, cy * cellSize)
+            for layer, entry in pairs(cell and layers or {}) do
+                local places = cell[entry.number]
+                for i = 1, places and #places - 2 or 0, 3 do
+                    local px, py = places[i], places[i + 1]
+                    local a, b = (px - x) * c + (py - y) * s, -(px - x) * s + (py - y) * c
+                    if math.abs(a) <= hx and math.abs(b) <= hy and #list < MOST_UNDER then
+                        local key = keyOfThing(layer, px, py)
+                        local thing = covered[key]
+                        if not thing then
+                            thing = { layer = layer, x = px, y = py, by = 0 }
+                            covered[key] = thing
+                            if not setResourceTaken(layer, px, py) then
+                                print("too much of the world is gone to take more out of it")
+                            end
+                        end
+                        thing.by = thing.by + 1
+                        list[#list + 1] = key
+                    end
+                end
+            end
+        end
+    end
+    covers[name] = list
+    return #list
 end
 
 local function readTaken()
@@ -331,7 +396,8 @@ addEventHandler("onPlayerUseResource", function(layer, x, y, z)
     if not id then return end
     local px, py, pz = find(entry, x, y, z)
     if not px then return end            -- the catalog knows nothing there: a client's own invention
-    if taken[keyOfThing(layer, px, py)] then
+    local at = keyOfThing(layer, px, py)
+    if taken[at] or covered[at] then
         setResourceTaken(layer, px, py)
         return
     end
@@ -381,9 +447,9 @@ setTimer(function()
                                 job.writing = false
                                 if not ok then return finish(player, "Nie udało się.") end
                                 if not able(player) then return finish(player, "Praca przerwana.") end
-                                if taken[keyOfThing(job.entry.layer, job.x, job.y)] then
-                                    return finish(player, "Ktoś był szybszy.")
-                                end
+                                local at = keyOfThing(job.entry.layer, job.x, job.y)
+                                if taken[at] then return finish(player, "Ktoś był szybszy.") end
+                                if covered[at] then return finish(player, "Tu stoi już budynek.") end
                                 complete(player, job, stacks)
                             end)
                     end

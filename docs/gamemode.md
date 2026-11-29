@@ -3,7 +3,7 @@
 Przykład całego trybu gry, domyślny w `server.cfg` (`gamemode rp`). Wszystkie jego zasady są w Lua
 ([`server/resources/`](../server/resources)); serwer w C++ o nich nie wie. Teraz jest logowanie, postacie,
 powrót w to samo miejsce, HUD, czat, potrzeby i śmierć, ekwipunek, rzeczy na ziemi, studnia, nazwane miejsca,
-wspólny czas, [rzemiosło](#rzemiosło), [zbieranie](#zbieranie), frakcje, [pieniądze](#pieniądze) (bank, kupiec, [handel](#handel) między graczami), [prace](#prace)
+wspólny czas, [rzemiosło](#rzemiosło), [zbieranie](#zbieranie), [budowanie](#budowanie), frakcje, [pieniądze](#pieniądze) (bank, kupiec, [handel](#handel) między graczami), [prace](#prace)
 i [administracja](#administracja) ([plan](roadmap.md)).
 
 **Wymaga kont** (`accounts` w `server.cfg` nie może być `off`). Postacie są w bazie skryptów (`data/game.db`),
@@ -137,13 +137,14 @@ więc nie ma go w paczkach ani w repozytorium i nie wolno go rozpowszechniać.
    `python -I tools\export_world.py gamedata valley` (albo `oxbow`, `backwood`).
 4. `python -I tools\make_items.py gamedata server` zapisuje `server\data\rp_inventory\items.json` (przedmioty),
    `server\data\rp_crafting\recipes.json` ([receptury](#rzemiosło)), `server\data\rp_gathering\<mapa>\`
-   (świat do [zbierania](#zbieranie)) i `server\data\rp_world\seasons.json` ([pory roku i pogoda](#świat)).
-   Zapisuje też `server\data\rp_skills\skills.json` ([umiejętności](#umiejętności-i-technologie)). Po aktualizacji
+   (świat do [zbierania](#zbieranie)), `server\data\rp_building\buildings.json` ([budynki](#budowanie))
+   i `server\data\rp_world\seasons.json` ([pory roku i pogoda](#świat)). Zapisuje też `server\data\rp_skills\skills.json` ([umiejętności](#umiejętności-i-technologie)). Po aktualizacji
    MDMP z wersji bez doświadczenia i pogody zrób od nowa kroki 2–4: stare katalogi niczego nie uczą i niczego nie
    blokują, a ubrania z nich przed niczym nie chronią.
 5. Uruchom serwer (albo `restart rp_inventory`, `restart rp_skills`, `restart rp_crafting`, `restart rp_gathering`,
-   `restart rp_world`). W logu: `the game's item catalog: ... items`, `the game's recipes: ...`,
-   `the world's catalog of valley: ... layers`, `the game's skills: 6` i `the game's seasons: ... kinds of days`.
+   `restart rp_building`, `restart rp_world`). W logu: `the game's item catalog: ... items`, `the game's recipes: ...`,
+   `the world's catalog of valley: ... layers`, `the game's buildings: ...`, `the game's skills: 6`
+   i `the game's seasons: ... kinds of days`.
 
 Z katalogiem każdy przedmiot ma wagę, nazwę, opis i cenę z gry, a do tego, jak w singlu:
 
@@ -248,6 +249,31 @@ ma, serwer nic nie robi. Ilości kłód i gałęzi są z gry; czasy i zużycie n
 
 **Inaczej niż w singlu:** nie ma animacji, ciosów ani padającego drzewa, drzewo po prostu znika; nie ma pniaka (więc
 i kopania go łopatą) ani noszenia kłody na ramieniu.
+
+## Budowanie
+
+**B** otwiera listę budynków gry w grupach (domy, warsztaty, przetrwanie, magazyny, rolnictwo i zwierzęta), z tym, czego
+trzeba: technologii z gry (same punkty, bez schematu), materiałów razem i ile miejsca zajmuje. Z
+[katalogiem budynków z gry](#wszystkie-przedmioty-z-gry); bez niego nie ma czego budować.
+
+- **Miejsce** wybiera się **duchem budynku z samej gry**: pokazuje na zielono lub czerwono, czy teren pozwala (z powodem:
+  przeszkoda, zbyt nierówny teren, woda ...). **R** obraca, **Enter** stawia, **Backspace** anuluje (tak samo
+  ponowne **B**). Postawienie nic nie kosztuje: powstaje **plac budowy** (sam fundament).
+- **Serwer sprawdza** to, co wie: technologię, limit budynków postaci (`maxPerPlayer`, 5) i serwera, odstęp od innych
+  budynków (`spacing`, 1 m) i [chronione miejsca](#zasoby) (`protectValley`: start, bank, kupiec, studnia, warsztaty).
+  **Teren i przeszkody świata ocenia gra gracza**, bo serwer nie ma mapy ([dlaczego](protocol.md#budynki)).
+- **Drzewa, kamienie i rośliny** pod budynkiem znikają u wszystkich i nie da się ich zbierać, dopóki budynek stoi.
+- **Budowanie** po kawałku: **E** przy placu otwiera okno z częściami. Najpierw **fundament i szkielet**, potem ściany,
+  drzwi, okna, szczyty i dach, każda część z materiałami z gry, **młotkiem** (np. drewnianym, robionym ręcznie;
+  zużywa go o `hammerWear`) i czasem (`partSeconds`, 3 s). Trzeba stać przy budynku; odejście i śmierć przerywają.
+  Materiały, zużycie młotka, zapis części i punkty technologii (`techPerPart`, 2 za część) to **jedna transakcja**.
+- **Budować może każdy** (także pomagać innym), **rozebrać** tylko właściciel albo administracja (przycisk w oknie,
+  z potwierdzeniem, albo `/rozbierz`). Materiały z rozebranego przepadają.
+- Gotowe domy mają **drzwi z gry** (otwierają się po wejściu w nie).
+
+**Inaczej niż w singlu:** nie ma animacji uderzania młotkiem ani wnoszenia kłód; nie ma jeszcze mebli w środku,
+ulepszeń (wyższych poziomów), zmiany ścian, napraw, niszczenia ani własności z gry (warsztaty z postawionych
+budynków nie działają jako warsztaty rzemiosła: te są nadal w miejscach z `rp_crafting`).
 
 ## Świat
 
@@ -366,6 +392,7 @@ i komendy sprawdzają uprawnienia przy każdym użyciu. Każde działanie trafia
 | `/punktstartu` | nowe i odradzane postacie zaczynają tam, gdzie stoisz (na tej mapie, także po restarcie) |
 | `/czas godzina [minuta]`, `/ogloszenie tekst` | czas świata; wiadomość do wszystkich |
 | `/pora wiosna\|lato\|jesien\|zima` | przesuwa świat do pierwszego dnia tej pory roku (uprawnienie `admin.world`) |
+| `/rozbierz` | usuwa najbliższy budynek w promieniu 20 m (uprawnienie `admin.buildings`) |
 | `/dziennik`, `/salda` | ostatnie wpisy dziennika; sprawdzenie pieniędzy |
 
 ## Czat
@@ -407,6 +434,7 @@ od `/`, do [`executeCommand`](lua.md#wejście-do-świata-i-zasady-klienta), wię
 | `rp_skills` | [umiejętności i technologie](#umiejętności-i-technologie), okno `K`, kupione schematy | `rate` |
 | `rp_crafting` | [rzemiosło](#rzemiosło): receptury z gry, pod ręką i w warsztatach | `workshopsValley` (`rodzaj x y z; ...`, tak samo dla `Oxbow`, `Backwood`), `workshopRange`, `handRange` (cm), `maxBatch`, `locks` |
 | `rp_gathering` | [zbieranie](#zbieranie) tego, co rośnie i leży w świecie gry | `season`, `pickSeconds`, `fellSeconds`, `mineSeconds`, `fellWear`, `mineWear`, `reach`, `moveAway` (cm) |
+| `rp_building` | [budowanie](#budowanie): budynki gry, okno `B`, place budowy; nazwy i grupy w `names.lua` | `maxPerPlayer`, `maxPerServer`, `partSeconds`, `hammerWear`, `techPerPart`, `spacing` (cm), `buildReach` (cm, 500), `protectValley` (`x y promień; ...`, tak samo dla `Oxbow`, `Backwood`) |
 | `rp_world` | czas, [pory roku i pogoda](#świat), nazwane miejsca, studnia | `dayMinutes`, `startHour`, `wellSeconds`, `wellValley` (`x y z`), `placeValley` (`x y z promień nazwa`) i tak samo dla `Oxbow`, `Backwood` |
 | `rp_factions` | frakcje i rangi | `inviteSeconds`; frakcje w `factions.lua` |
 | `rp_economy` | bank, kupiec, handel, księga | `bankValley`, `shopValley` (`x y z`, tak samo dla `Oxbow`, `Backwood`), `tradeRange` (cm), `tradeSeconds`, `auditMinutes`; ceny w `shop.lua` |
@@ -438,6 +466,9 @@ a w `rp:help` zasób dopisuje swoje komendy do `/pomoc`. `exports.rp_ui:setPlace
 `exports.rp_needs:heal(gracz)`, `revive(gracz)`; `exports.rp_world:setTime(godzina, minuta)`,
 `getCalendar()` (`{ season, seasonName, day, year, worldDay, weather, rain }`), `setSeason("winter")`. Ekwipunek postaci to pojemnik
 `rp:character:<numer z getCharacterId>`: inne zasoby dają i zabierają rzeczy przez `inventoryTransaction`.
+`exports.rp_gathering:cover(nazwa, x, y, połowaX, połowaY, obrót)` chowa wszystko ze świata gry na tym prostokącie
+(i nie da się tego zbierać), `uncover(nazwa)` przywraca to, czego nikt nie zebrał;
+`exports.rp_building:demolishNear(gracz)` rozbiera najbliższy budynek.
 `exports.rp_needs:mealStatement(gracz, { hunger, thirst })` daje instrukcję do tej transakcji, a po niej
 `exports.rp_needs:ate(gracz, numer, posiłek)` nakarmi postać.
 

@@ -14,7 +14,7 @@ bool IsBuiltInEvent(const std::string& name) {
                                           "onPlayerUIEvent",     "onPlayerAuthRequest", "onPlayerRegister", "onPlayerLogin",
                                           "onPlayerAuthFailed",  "onPlayerLogout",   "onPlayerMoveViolation",
                                           "onPlayerWasted",      "onPlayerInteract", "onPlayerUseResource", "onPlayerEnterZone",
-                                          "onPlayerLeaveZone"};
+                                          "onPlayerLeaveZone",   "onPlayerPlace",    "onPlayerPlaceCancel"};
     return std::any_of(std::begin(kEvents), std::end(kEvents), [&](const char* e) { return name == e; });
 }
 
@@ -287,6 +287,15 @@ void LuaHost::Impl::InstallServerHooks() {
         lua_pushlstring(main, layer.data(), layer.size());
         for (const float v : {x, y, z}) lua_pushnumber(main, v);
         Fire(main, "onPlayerUseResource", id, 4, resource);
+    };
+    server.hooks.placed = [this](PlayerId id, bool confirmed, const std::string& row, float x, float y, float z, float yaw,
+                                 const std::string& owner) {
+        Resource* resource = Find(owner);
+        if (!resource || !resource->running) return;
+        lua_pushlstring(main, row.data(), row.size());
+        if (confirmed)
+            for (const float v : {x, y, z, yaw}) lua_pushnumber(main, v);
+        Fire(main, confirmed ? "onPlayerPlace" : "onPlayerPlaceCancel", id, confirmed ? 5 : 1, resource);
     };
     server.hooks.zone = [owned](PlayerId id, uint32_t zone, const std::string& owner, bool entered) {
         owned(id, owner, zone, entered ? "onPlayerEnterZone" : "onPlayerLeaveZone");

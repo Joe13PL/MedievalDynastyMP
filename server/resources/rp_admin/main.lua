@@ -409,6 +409,14 @@ function DO.announce(actor, text)
     return true, "Ogłoszono."
 end
 
+function DO.demolish(actor)
+    if not may(actor, "admin.buildings") then return false, NO end
+    local gone = exports.rp_building:demolishNear(actor)
+    if not gone then return false, "W promieniu 20 m nie ma budynku." end
+    record(actor, "demolish", gone)
+    return true, "Rozebrano: " .. gone .. "."
+end
+
 -- ---- commands ----
 local function done(player, _, text)
     if text then say(player, text) end
@@ -473,6 +481,7 @@ command("uprawnienie", function(actor, group, permission, how) return DO.permiss
 command("punktstartu", function(actor) return DO.startPoint(actor) end)
 command("czas", function(actor, hour, minute) return DO.time(actor, hour, minute) end)
 command("pora", function(actor, name) return DO.season(actor, name) end)
+command("rozbierz", function(actor) return DO.demolish(actor) end)
 command("ogloszenie", function(actor, ...) return DO.announce(actor, rest(...)) end)
 command("salda", function(actor)
     if not may(actor, "admin.log") then return false, NO end
@@ -501,6 +510,6 @@ addEventHandler("rp:help", function()
     exports.rp_chat:notice(source, "F4 /admin; /kick /ban /unban /bany /mute /unmute /tp /tphere /heal /ozyw " ..
         "/ogloszenie /dziennik /salda /pozycja", "admin")
     if level(source) == 2 then
-        exports.rp_chat:notice(source, "/banip /daj /przedmiot /ustawfrakcje /grupa /uprawnienie /punktstartu /czas", "admin")
+        exports.rp_chat:notice(source, "/banip /daj /przedmiot /ustawfrakcje /grupa /uprawnienie /punktstartu /czas /rozbierz", "admin")
     end
 end)

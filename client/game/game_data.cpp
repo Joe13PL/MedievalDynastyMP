@@ -58,9 +58,32 @@ bool GameData::Prepare(Unreal& unreal, std::string* why) {
     return false;
 }
 
+uintptr_t GameData::BuildingTable(Unreal& unreal) {
+    if (unreal.Alive(buildings_)) return buildings_.object;
+    uintptr_t table = Load(unreal, "/Game/Blueprints/DataTables/DT_ListOfBuildings");
+    if (!table || unreal.ClassName(table) != "DataTable")
+        for (const uintptr_t one : unreal.FindSubclassInstances("DataTable"))  // it lies elsewhere: found by its name
+            if (unreal.ObjectName(one) == "DT_ListOfBuildings") table = one;
+    if (!table || unreal.ClassName(table) != "DataTable") return 0;
+    buildings_ = unreal.Reference(table);
+    return table;
+}
+
+uintptr_t GameData::BuildingClass(Unreal& unreal, const std::string& name) {
+    if (!BuildingTable(unreal)) return 0;
+    Table table;
+    if (!OpenTable(unreal, "DT_ListOfBuildings", buildings_, &table)) return 0;
+    const uintptr_t row = Row(unreal, table, name);
+    const uintptr_t field = row ? unreal.FieldOf(table.rowStruct, "BuildingClass_") : 0;
+    const int32_t at = field ? unreal.FieldOffset(field) : -1;
+    if (at < 0 || unreal.FieldType(field) != "SoftClassProperty") return 0;
+    return LoadSoft(unreal, row + at, true);
+}
+
 void GameData::Forget() {
     modules_ = ObjectRef{};
     items_ = ObjectRef{};
+    buildings_ = ObjectRef{};
     grips_.clear();
 }
 

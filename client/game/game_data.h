@@ -28,6 +28,10 @@ struct Grip {
 class GameData {
 public:
     using Log = std::function<void(const std::string&)>;
+    // The game's table of buildings (DT_ListOfBuildings) and the class of one of its rows, loaded; 0 = there is none.
+    uintptr_t BuildingTable(Unreal& unreal);
+    uintptr_t BuildingClass(Unreal& unreal, const std::string& row);
+
     // The engine's loading functions. False, with why, when this game does not have them.
     bool Prepare(Unreal& unreal, std::string* why);
     // The skeletal meshes of a villager's modules, the one that carries the others first. Parts that the table does not
@@ -58,7 +62,7 @@ private:
 
     uintptr_t system_ = 0, strings_ = 0;  // Default__KismetSystemLibrary and Default__KismetStringLibrary
     Function loadAsset_, loadClass_, toName_;
-    ObjectRef modules_, items_;  // the two tables
+    ObjectRef modules_, items_, buildings_;  // the tables
     std::map<std::string, std::pair<bool, Grip>> grips_;  // item -> whether it can be held, and how
 };
 

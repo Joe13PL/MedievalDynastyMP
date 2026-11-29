@@ -1,0 +1,67 @@
+<rml>
+<head>
+    <title>Budowanie</title>
+    <link type="text/rcss" href="../../rp_theme/kit/rcss/kuznia-ui.rcss" />
+    <link type="text/rcss" href="../../rp_theme/theme.rcss" />
+    <style>
+        body { font-size: 17dp; }
+        .window { top: 60dp; width: 1040dp; margin-left: -546dp; }
+        .columns { display: flex; margin-bottom: 12dp; }
+        .columns .list { height: 430dp; }
+        .groups { width: 270dp; }
+        .buildings { width: 320dp; margin-left: 12dp; }
+        .row .name { flex: 1; }
+        .row .mark { width: 26dp; text-align: right; color: #cdf0a6; font-size: 24dp; line-height: 20dp; }
+        .row .unready { color: #9d8c72; }
+        .empty { padding: 10dp; }
+        .details { width: 380dp; margin-left: 18dp; }
+        .fact { margin-bottom: 8dp; }
+        .materials { margin-bottom: 12dp; color: #ffd892; }
+        .about { font-size: 15dp; color: #b9a78c; margin-bottom: 10dp; }
+        .about.lacking { color: #ffb4a4; }
+        .count { text-align: center; color: #b9a78c; font-size: 15dp; margin-bottom: 8dp; }
+    </style>
+</head>
+<!-- on the body, so that Escape closes it wherever the focus is -->
+<body data-model="server" data-cancel="close">
+    <div class="window panel-sm frame">
+        <div class="window-header">Budowanie</div>
+        <div class="message fixed">{{ message }}</div>
+        <div class="columns">
+            <div class="list groups">
+                <!-- what a row says is on an element inside the repeated one: when the list gets shorter, RmlUi has
+                     then removed it before it would ask about an entry that is gone -->
+                <div data-for="one : groups">
+                    <div class="row pick" data-attr-data-action="'group_' + one.id" data-class-selected="one.id == group">
+                        <span class="name">{{ one.name }}</span>
+                    </div>
+                </div>
+            </div>
+            <div class="list buildings">
+                <div data-for="b : buildings">
+                    <div class="row pick" data-attr-data-action="'select_' + b.id" data-class-selected="b.id == selected">
+                        <span class="name" data-class-unready="!b.ready">{{ b.name }}</span>
+                        <span class="mark">{{ b.ready ? '•' : '' }}</span>
+                    </div>
+                </div>
+                <div class="empty" data-if="nothing != ''">{{ nothing }}</div>
+            </div>
+            <div class="details">
+                <div class="soft" data-if="selected == ''">Wybierz budynek. • — możesz go teraz postawić. Materiały trzeba mieć dopiero przy budowaniu kolejnych części.</div>
+                <div data-if="selected != ''">
+                    <h2>{{ selectedName }}</h2>
+                    <div class="fact">Wymaga: {{ technology }}</div>
+                    <div class="fact">Zajmuje około {{ ground }}; części: {{ parts }} i szkielet.</div>
+                    <div class="fact">Razem materiałów:</div>
+                    <div class="materials">{{ materials }}</div>
+                    <div class="about">Miejsce wybierzesz duchem budynku: R obraca, Enter stawia plac budowy, Backspace anuluje. Potrzebny młotek.</div>
+                    <div class="about lacking" data-if="missing != ''">{{ missing }}</div>
+                    <button class="small accept" data-if="missing == ''" data-attr-data-action="'place_' + selected">Postaw</button>
+                </div>
+            </div>
+        </div>
+        <div class="count">Twoje budynki: {{ owned }} z {{ most }}</div>
+        <div class="buttons"><button class="close" data-action="close">Zamknij (Esc)</button></div>
+    </div>
+</body>
+</rml>

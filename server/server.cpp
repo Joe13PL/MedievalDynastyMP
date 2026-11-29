@@ -90,6 +90,8 @@ struct Server::Session {
     std::map<ResourceRef, uint32_t> resourceUsedAt;  // the game's things asked for lately, and when
     uint32_t kindsSent = 0;   // the revision of the kinds the client has; 0 = none yet
     bool takenSent = false;   // it has all that is out of the world, and hears of every change
+    bool buildingsSent = false;               // ... all the buildings
+    std::string placing, placingOwner;        // the row it places with the game's ghost, and who asked for it
     uint32_t clockRevision = 0, clockSent = 0;
     uint32_t refusedUses = 0, refusedLoggedAt = 0;
     std::map<std::string, std::set<std::string>> keys;  // key -> the owners that want to hear it
@@ -350,6 +352,9 @@ const Stat* Server::GetStat(PlayerId id, const std::string& name) const {
 bool Server::Kill(PlayerId id, const std::string& reason) {
     Session* s = Find(id);
     if (!s || s->player.dead || !(s->player.spawned || s->player.spawning)) return false;
+    EndPlacing(*s, true);  // the dead place nothing
+    s = Find(id);
+    if (!s || s->player.dead) return false;
     s->player.dead = true;
     s->player.hasPos = false;  // nobody sees it, and nothing it says about moving counts, until it is spawned again
     s->player.correcting = false;
@@ -365,6 +370,9 @@ bool Server::Spawn(PlayerId id, SpawnPlace place) {
     if (place.map.empty()) place.map = config_.map;
     if (!FindMap(place.map) || !IsFinitePlace(place)) return false;
     if (!place.hasPlace) place.x = place.y = place.z = place.yaw = 0;
+    EndPlacing(*s, true);  // a new entry: what was being placed is not any more
+    s = Find(id);
+    if (!s) return false;
     FlushPolicy(*s);   // the rules and the files of the world come before the way into it
     FlushManifest();
     Player& p = s->player;
@@ -577,6 +585,13 @@ void Server::HandleMessage(Session& s, Msg type, Reader& r) {
         if (r.Done()) UseResource(s, layer, x, y, z, now);
         break;
     }
+    case Msg::Placed: {
+        const uint8_t confirmed = r.U8();
+        const std::string row = r.Str(kMaxGameName);
+        const float x = r.F32(), y = r.F32(), z = r.F32(), yaw = r.F32();
+        if (r.Done() && confirmed <= 1) Placed(s, confirmed != 0, row, x, y, z, yaw, now);
+        break;
+    }
     case Msg::Spawned: {
         const uint32_t epoch = r.U32();
         if (!r.Done() || !s.player.spawning || epoch != s.player.epoch) return;
@@ -735,6 +750,7 @@ void Server::Poll(uint32_t timeoutMs) {
         FlushPolicy(*kv.second);
         FlushKeys(*kv.second);
         FlushResources(*kv.second);
+        FlushBuildings(*kv.second);
     }
     FlushManifest();
     UpdateWorld(now);
@@ -1015,6 +1031,123 @@ void Server::FlushResources(Session& s) {
     all.reserve(taken_.size());
     for (const auto& [thing, owner] : taken_) all.push_back(thing);
     SendResources(s.peer, ResourceOp::Reset, all);
+}
+
+void Server::SendBuildings(ENetPeer* peer, BuildingOp op, const std::vector<Building>& buildings) {
+    for (size_t from = 0; from < buildings.size() || (op == BuildingOp::Reset && !from); from += kBuildingsPerMessage) {
+        const size_t count = std::min(kBuildingsPerMessage, buildings.size() - std::min(from, buildings.size()));
+        Writer w(Msg::Buildings);
+        // only the first message of a reset empties what the client has
+        w.U8(static_cast<uint8_t>(op == BuildingOp::Reset && from ? BuildingOp::Set : op));
+        w.U16(static_cast<uint16_t>(count));
+        for (size_t i = from; i < from + count; i++) {
+            const Building& b = buildings[i];
+            w.U32(b.id);
+            if (op == BuildingOp::Remove) continue;
+            w.Str(b.row);
+            for (const float v : {b.x, b.y, b.z, b.yaw}) w.F32(v);
+            w.U32(static_cast<uint32_t>(b.built));
+            w.U32(static_cast<uint32_t>(b.built >> 32));
+        }
+        net::Send(peer, net::kChanEvents, w.Data());
+        if (buildings.empty()) break;
+    }
+}
+
+void Server::ShareBuilding(BuildingOp op, const Building& building) {
+    for (auto& kv : sessions_)
+        if (kv.second->buildingsSent) SendBuildings(kv.second->peer, op, {building});
+}
+
+void Server::FlushBuildings(Session& s) {
+    if (s.buildingsSent) return;
+    s.buildingsSent = true;
+    if (buildings_.Count()) SendBuildings(s.peer, BuildingOp::Reset, buildings_.All());
+}
+
+uint32_t Server::CreateBuilding(const std::string& owner, const Building& building) {
+    const uint32_t id = buildings_.Add(owner, building);
+    if (id) ShareBuilding(BuildingOp::Set, *buildings_.Find(id));
+    return id;
+}
+
+bool Server::SetBuildingBuilt(const std::string& owner, uint32_t id, uint64_t built) {
+    const Building* one = buildings_.Find(id);
+    const uint64_t before = one ? one->built : 0;
+    one = buildings_.SetBuilt(owner, id, built);
+    if (!one) return false;
+    if (one->built != before) ShareBuilding(BuildingOp::Set, *one);
+    return true;
+}
+
+bool Server::DestroyBuilding(const std::string& owner, uint32_t id) {
+    if (!buildings_.Remove(owner, id)) return false;
+    Building gone;
+    gone.id = id;
+    ShareBuilding(BuildingOp::Remove, gone);
+    return true;
+}
+
+namespace {
+std::vector<uint8_t> PlacingPacket(const std::string& row) {
+    Writer w(Msg::Placing);
+    w.U8(row.empty() ? 0 : 1);
+    w.Str(row);
+    return w.Data();
+}
+}  // namespace
+
+bool Server::SetPlacing(PlayerId id, const std::string& owner, const std::string& row) {
+    Session* s = Find(id);
+    if (!s || (!row.empty() && !IsGameName(row))) return false;
+    if (row.empty()) {  // the owner ends it: nothing comes back to it
+        if (s->placing.empty() || s->placingOwner != owner) return true;
+        s->placing.clear();
+        s->placingOwner.clear();
+    } else {
+        if (!s->placing.empty() && s->placingOwner != owner) EndPlacing(*s, false);
+        s = Find(id);
+        if (!s) return false;
+        s->placing = row;
+        s->placingOwner = owner;
+    }
+    return net::Send(s->peer, net::kChanEvents, PlacingPacket(row));
+}
+
+void Server::EndPlacing(Session& s, bool tellClient) {
+    if (s.placing.empty()) return;
+    const std::string row = std::exchange(s.placing, {}), owner = std::exchange(s.placingOwner, {});
+    if (tellClient) net::Send(s.peer, net::kChanEvents, PlacingPacket({}));
+    if (hooks.placed) hooks.placed(s.player.serial, false, row, 0, 0, 0, 0, owner);
+}
+
+// A client's game decides whether the ground and the world's things let a building stand there: the server has no map.
+// What it knows it checks here (it asked for this placing, the character is alive and near the place), and the scripts
+// check the rest (other buildings, protected places, what the character may build).
+void Server::Placed(Session& s, bool confirmed, const std::string& row, float x, float y, float z, float yaw,
+                    uint32_t now) {
+    if (s.placing.empty() || row != s.placing) return;  // not asked for, or ended meanwhile
+    const Player& p = s.player;
+    const auto refuse = [&](const char* why) {
+        RefuseUse(s, why, now);
+        EndPlacing(s, true);  // the client's ghost went with its answer: the placing is over, as one given up
+    };
+    if (confirmed) {
+        if (!s.uses.Take(now)) return refuse("too often");
+        if (!p.spawned || p.dead || !p.hasPos) return refuse("not in the world, or dead");
+        if (p.correcting) return refuse("the movement is being corrected");
+        if (p.dimension != 0) return refuse("another dimension");
+        if (!IsBuildingPlace(x, y, z, yaw)) return refuse("not a place");
+        const float dx = x - p.state.x, dy = y - p.state.y;
+        if (dx * dx + dy * dy > kMaxPlaceDistance * kMaxPlaceDistance || std::abs(z - p.state.z) > kMaxPlaceHeight)
+            return refuse("a building too far");
+    } else {
+        x = y = z = yaw = 0;
+    }
+    const std::string owner = s.placingOwner;
+    s.placing.clear();
+    s.placingOwner.clear();
+    if (hooks.placed) hooks.placed(p.serial, confirmed, row, x, y, z, yaw, owner);
 }
 
 void Server::UseResource(Session& s, const std::string& layer, float x, float y, float z, uint32_t now) {
@@ -1404,6 +1537,18 @@ void Server::RemoveOwner(const std::string& owner) {
         }
     }
     if (!back.empty()) ShareResource(ResourceOp::Restore, back);
+    for (const uint32_t id : buildings_.RemoveOwner(owner)) {
+        Building gone;
+        gone.id = id;
+        ShareBuilding(BuildingOp::Remove, gone);
+    }
+    for (auto& kv : sessions_) {  // its placings end without a word to it: it is going
+        Session& session = *kv.second;
+        if (session.placingOwner != owner) continue;
+        session.placing.clear();
+        session.placingOwner.clear();
+        net::Send(session.peer, net::kChanEvents, PlacingPacket({}));
+    }
     world_.RemoveOwner(owner);
     clock_.RemoveOwner(owner);
     const std::string prefix = owner + ":";

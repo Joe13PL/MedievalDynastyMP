@@ -249,34 +249,40 @@ serwera”**: serwer nie ma mapy w 3D, więc przerobiony klient mógłby postawi
 ale tylko blisko swojej postaci, poza domami innych i chronionymi miejscami, płacąc materiałami. Serwer zapisze, kto
 i gdzie postawił budynek, a administracja będzie mogła go usunąć.
 
-**Problemy do rozwiązania w dalszej części:**
+### Budowanie w grze: gotowe
 
-1. **Wysokość.** Rozwiązuje ją „duch” (gra sama dopasowuje budynek do terenu i odmawia na nierównym). Do sprawdzenia:
-   czy budynek postawiony w miejscu i z przesunięciem wysokości „ducha” (`BuildingParent`) stanie tak samo u
-   każdego. Serwer ograniczy wysokość względem postaci stawiającego.
-2. **Drzewa i rośliny** zostają w środku (świerk w domu, który dało się ściąć). Serwer zna miejsca rzeczy do zebrania,
-   więc może je chować na czas stania budynku (potrzebny obrys budynku). Ozdobnej trawy to nie usunie: do sprawdzenia
-   usuwanie roślin przez samą grę.
-3. **Drzwi są lokalne:** otwierają się tylko u tego, kto w nie wchodzi, więc u innych jego postać przeszłaby przez
-   zamknięte. Niesprawdzone.
-4. Przy ukrywaniu modułu drzwi trzeba **ukrywać, nie usuwać** (usunięte w próbie nie wróciły).
-5. Serwer nie zna geometrii: oszustwa z przechodzeniem przez ściany nie wykryje.
-6. Znaczniki gamemode'u (RmlUi) widać przez ściany.
+**Zrobione** ([jak działa](gamemode.md#budowanie), [protokół](protocol.md#budynki), [Lua](lua.md#budynki)):
+budynki są obiektami serwera (protokół 13), klient stawia je u wszystkich klasami gry i pokazuje tylko to, co
+zbudowane; miejsce wybiera się duchem gry; `rp_building` pilnuje technologii, limitów, odstępów, chronionych miejsc
+i materiałów, a każda część to jedna transakcja. Katalog 29 budynków (poziom 1) robi `tools\make_items.py`.
 
-**Proponowany projekt** (serwer decyduje o wszystkim poza terenem i kolizjami ze światem):
+Sprawdzone automatycznie: 16 zestawów testów; `test_rp` (1007 sprawdzeń, w tym budowanie ze sztucznym katalogiem:
+restart serwera, drugi gracz, śmierć w trakcie stawiania, chowanie rzeczy pod obróconym budynkiem, `/rozbierz`) na
+SQLite i na MariaDB; nowe okna w `test_ui`; fuzzing klienta i serwera po 2 minuty bez znalezisk.
 
-- **Protokół:** budynek ma numer, rodzaj (wiersz gry), poziom ścian, miejsce, obrót i listę wybudowanych modułów;
-  serwer przysyła klientom dodanie, zmianę i usunięcie, a przy wejściu całą listę.
-- **Lua:** `createBuilding`, `setBuildingModules`, `destroyBuilding` i zdarzenie prośby o postawienie.
-- **Gamemode `rp_building`:** wybór w oknie, „duch” gry za kamerą, zatwierdzenie tylko gdy gra pozwala (klient wysyła
-  miejsce, wysokość i obrót); serwer sprawdza odległość i wysokość względem postaci, nakładanie na inne budynki graczy,
-  chronione miejsca, limit, schemat i punkty budownictwa. Potem budowa moduł po module z materiałami z gry
-  (`BaseResources` modułu) w transakcjach, z doświadczeniem; rozbiórka. Zapis w bazie.
-- **Katalog** budynków z gry (rodzaje, moduły, materiały, obrysy), robiony przez właściciela serwera jak pozostałe.
-- Meble jako następny krok tym samym sposobem (niesprawdzone).
+Sprawdzone w grze (Valley, gra 2.7.0.5, jeden komputer, 2026-11-29), na domu prostym:
+- okno `B`; duch zielony na płaskiej polanie, czerwony z powodem „przeszkoda” na postawionym domu;
+- obrót `R` (15° na naciśnięcie, gra nie dokłada własnego), `Enter` przy czerwonym duchu nic nie robi, `Backspace`
+  anuluje; lewy przycisk myszy jest zablokowany, więc gra nie stawia nim własnego budynku;
+- po `Enter` fundament stanął tam, gdzie pokazywał go duch (gra przesunęła go o 7 cm do terenu);
+- po zbudowaniu pojawiały się szkielet, ściana z drzwiami, ściana z oknem i ściany; postać weszła przez drzwi;
+- po `restart rp_building` dom wrócił z tymi samymi częściami; po `/rozbierz` nie zostało nic (też drzwi);
+- zapisy gry dla jednego gracza bez zmian (SHA-256 przed i po).
 
-**Niesprawdzone:** dwie gry naraz, inne klasy budynków poza czterema (z „duchem” tylko dom 1), meble, Oxbow
-i Backwood, wiele budynków naraz (wydajność), postawienie budynku na postaci, budynek postawiony w miejscu „ducha”.
+Poprawione po próbie: klawisz `B` otwierał też koło gestów samej gry (teraz zablokowane na stałe); podpowiedź
+„[E] Buduj” pokazywała się z dalej, niż dało się budować; części czekające na szkielet wyglądały jak bez materiałów.
+
+**Niesprawdzone:** dwie gry naraz; w grze inne budynki niż dom prosty (w tej części), dokończony dom z dachem,
+chowanie drzew i kamieni pod budynkiem (tylko testy), rozbiórka przyciskiem w oknie, powrót domu po ponownym
+uruchomieniu gry, Oxbow i Backwood, wiele budynków naraz (wydajność), budynek postawiony na innej postaci.
+
+**Ograniczenia:**
+- **Drzwi są lokalne:** otwierają się tylko u tego, kto w nie wchodzi, więc u innych jego postać przeszłaby przez
+  zamknięte (niesprawdzone na dwóch grach).
+- Serwer nie zna geometrii: przechodzenia przez ściany nie wykryje, a teren ocenia gra gracza.
+- Ozdobna trawa i rośliny spoza katalogu zbierania mogą zostać wewnątrz. Znaczniki gamemode'u widać przez ściany.
+- Brak mebli, ulepszeń, zmiany ścian, napraw, niszczenia i własności z gry; postawione warsztaty nie działają jeszcze
+  jako warsztaty rzemiosła.
 
 ## N6 i dalej: mechaniki z singla
 
@@ -288,7 +294,7 @@ kończy się próbą w grze.
 | N5 | rzemiosło i warsztaty (receptury 1:1) | transakcje: składniki → produkt, czas po stronie serwera | realne |
 | N6 | zbieranie: drzewa, kamienie, rośliny | serwer pamięta, co ścięte i kiedy odrośnie; klient pokazuje i prosi | próba udana ([wyżej](#n6-zbieranie-próba-techniczna)) |
 | N7 | umiejętności i doświadczenie, potrzeby, temperatura, pory roku, pogoda | liczby i czas na serwerze | realne |
-| N8 | budowanie i meble | budynek jako obiekt serwera, stawiany u wszystkich | próba udana ([wyżej](#n8-budowanie-próba-techniczna)); trudne zostają teren, rośliny i drzwi |
+| N8 | budowanie i meble | budynek jako obiekt serwera, stawiany u wszystkich | budowanie **zrobione** ([wyżej](#budowanie-w-grze-gotowe)); meble nie, drzwi tylko lokalne |
 | N9 | rolnictwo i zwierzęta gospodarskie | wzrost i stan na serwerze | średnie / trudne |
 | N10 | walka między graczami | trafienia sprawdzane na serwerze | trudne: serwer nie zna geometrii; uczciwość przy lagu |
 | N11 | handel z kupcami, zadania, podatki, wieś i dynastia | Lua na danych gry | dużo pracy, mało ryzyka technicznego |

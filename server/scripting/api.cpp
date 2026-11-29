@@ -711,6 +711,57 @@ int setResourceTaken(lua_State* L) {
     return Bool(L, Self(L)->server.SetResourceTaken(Current(L)->name, thing, taken));
 }
 
+// ---- buildings ----
+uint64_t CheckBuilt(lua_State* L, int index) {
+    const lua_Integer built = luaL_optinteger(L, index, 0);
+    luaL_argcheck(L, built >= 0, index, "what is built: bit 0 the skeleton, bit 1 + s the module in socket s (0 to 61)");
+    return static_cast<uint64_t>(built);
+}
+// createBuilding(row, x, y, z, yaw [, built]) -> id | false: one of the game's buildings (a row of its table of
+// buildings) in every player's world, with what is built of it (nothing but its foundation without `built`). It goes
+// with this resource. False: too many on the server.
+int createBuilding(lua_State* L) {
+    Building building;
+    building.row = Text(L, 1);
+    luaL_argcheck(L, IsGameName(building.row), 1, "a row of the game's table of buildings");
+    building.x = CheckCoordinate(L, 2);
+    building.y = CheckCoordinate(L, 3);
+    building.z = CheckCoordinate(L, 4);
+    const double yaw = luaL_checknumber(L, 5);
+    luaL_argcheck(L, std::isfinite(yaw) && std::fabs(yaw) <= 3600, 5, "a turn in degrees");
+    building.yaw = static_cast<float>(yaw);
+    building.built = CheckBuilt(L, 6);
+    luaL_argcheck(L, IsBuildingPlace(building.x, building.y, building.z, building.yaw), 2, "a place on the map");
+    const uint32_t id = Self(L)->server.CreateBuilding(Current(L)->name, building);
+    if (!id) return Bool(L, false);
+    lua_pushinteger(L, id);
+    return 1;
+}
+// setBuildingBuilt(id, built): what is built of this resource's building now; false: not this resource's
+int setBuildingBuilt(lua_State* L) {
+    const uint32_t id = CheckWorldId(L, 1);
+    luaL_checkinteger(L, 2);
+    return Bool(L, Self(L)->server.SetBuildingBuilt(Current(L)->name, id, CheckBuilt(L, 2)));
+}
+// only this resource's
+int destroyBuilding(lua_State* L) {
+    const uint32_t id = CheckWorldId(L, 1);
+    return Bool(L, Self(L)->server.DestroyBuilding(Current(L)->name, id));
+}
+// setPlayerPlacing(player, row | false): the player places a building of that row with the game's own ghost, which
+// leads it over the ground and says whether it may stand there. The answer comes once, to this resource:
+// onPlayerPlace(row, x, y, z, yaw), or onPlayerPlaceCancel(row) when it is given up (also by dying). false: no longer.
+int setPlayerPlacing(lua_State* L) {
+    CheckPlayer(L, 1);
+    std::string row;
+    if (!lua_isboolean(L, 2) || lua_toboolean(L, 2)) {
+        row = Text(L, 2);
+        luaL_argcheck(L, IsGameName(row), 2, "a row of the game's table of buildings, or false");
+    }
+    const Player* p = CheckPlayer(L, 1);
+    return Bool(L, p && Self(L)->server.SetPlacing(p->serial, Current(L)->name, row));
+}
+
 // createZone(x, y, z, radius [, { dimension = }]) -> id; without a dimension it is in every one. Its comings and goings
 // (onPlayerEnterZone, onPlayerLeaveZone) are told to this resource.
 int createZone(lua_State* L) {
@@ -1156,6 +1207,7 @@ const luaL_Reg* LuaHost::Impl::Api() {
         // the world
         MDMP_API(createWorldObject), MDMP_API(destroyWorldObject), MDMP_API(createZone), MDMP_API(destroyZone),
         MDMP_API(setResourceKinds), MDMP_API(setResourceTaken),
+        MDMP_API(createBuilding), MDMP_API(setBuildingBuilt), MDMP_API(destroyBuilding), MDMP_API(setPlayerPlacing),
         MDMP_API(isPlayerInZone), MDMP_API(setPlayerDimension), MDMP_API(getPlayerDimension), MDMP_API(setWorldTime),
         MDMP_API(getWorldTime), MDMP_API(setWorldSeason), MDMP_API(getWorldSeason),
         // resources

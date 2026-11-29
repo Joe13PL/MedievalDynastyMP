@@ -24,6 +24,8 @@ source = nil
 ---| "onPlayerUseResource"      # (layer, x, y, z) asks for a tree, plant or stone of this resource's kinds, near it
 ---| "onPlayerEnterZone"        # (zone) came into a zone of this resource
 ---| "onPlayerLeaveZone"        # (zone) went out of a zone of this resource
+---| "onPlayerPlace"            # (row, x, y, z, yaw) placed with the game's ghost what setPlayerPlacing asked for
+---| "onPlayerPlaceCancel"      # (row) gave that placing up
 ---| "onPlayerAuthRequest"      # ("login"|"register", account) cancelEvent(why) refuses
 ---| "onPlayerRegister"         # (account)
 ---| "onPlayerLogin"            # (account)
@@ -384,6 +386,35 @@ function setResourceKinds(kinds) end
 ---@param taken? boolean true by default
 ---@return boolean
 function setResourceTaken(layer, x, y, taken) end
+
+---One of the game's buildings in every player's world, with what is built of it; it goes with this resource.
+---@param row string a row of the game's table of buildings ("House1")
+---@param x number
+---@param y number
+---@param z number
+---@param yaw number degrees
+---@param built? integer bit 0 the skeleton, bit 1 + s the module in socket s; 0: only the foundation
+---@return integer|false id false: too many on the server
+function createBuilding(row, x, y, z, yaw, built) end
+
+---What is built of this resource's building now.
+---@param id integer
+---@param built integer
+---@return boolean ok
+function setBuildingBuilt(id, built) end
+
+---Only this resource's.
+---@param id integer
+---@return boolean
+function destroyBuilding(id) end
+
+---The player places a building of that row with the game's own ghost. The answer comes once, to this resource:
+---onPlayerPlace(row, x, y, z, yaw), or onPlayerPlaceCancel(row) when given up (also by dying or a new spawn). The
+---player's game judges the ground and the world's things; the server only that the place is near the character.
+---@param player mdmp.Player
+---@param row string|false false: no longer
+---@return boolean
+function setPlayerPlacing(player, row) end
 
 ---@param player mdmp.Player
 ---@param zone integer

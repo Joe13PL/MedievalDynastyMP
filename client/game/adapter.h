@@ -13,6 +13,7 @@
 
 #include "../core/interpolation.h"
 #include "avatars.h"
+#include "buildings.h"
 #include "commands.h"
 #include "creator.h"
 #include "entry.h"
@@ -54,6 +55,11 @@ struct Link {
     uint32_t takenRevision = 0;
     // game -> network: the tree, plant or stone the key is about when no place is (guarded by `mutex`)
     WorldResources::Target resourceTarget;
+    // network -> game: the server's buildings (guarded by `mutex`); the revision grows with every change
+    std::map<uint32_t, Building> buildings;
+    uint32_t buildingsRevision = 0;
+    PlaceKeys placeKeys;                  // network -> game: pressed while placing (guarded by `mutex`)
+    std::atomic<bool> placing{false};     // game -> network: a ghost is being placed
     std::vector<Rule> hooks;            // network -> game: hooks.cfg (research builds)
     bool hooksChanged = false;
 };
@@ -96,6 +102,10 @@ private:
     };
     std::map<uint16_t, Sight> sight_;
     void HideMarks();
+    WorldBuildings worldBuildings_;
+    std::string placeRow_;  // what the server asks the player to place
+    uint32_t placeRequest_ = 0;
+    void Buildings(const LocalPlayer& player, const PlayerObjects& objects);
     WorldResources resources_;
     WorldResources::Target resourceTarget_;
     void Resources(const PlayerObjects& objects);

@@ -36,7 +36,7 @@ struct WorldPlace {
 struct ClientEvent {
     enum class Type {
         Welcome, Rejected, Disconnected, PlayerJoined, PlayerLeft, Snapshot, AssetsReady, UiShow, UiHide, UiData, Policy,
-        EnterWorld, Keys, Correct, Life, ObjectAdd, ObjectRemove, Clock, Look, Creator, ResourceKinds, Resources, Error
+        EnterWorld, Keys, Correct, Life, ObjectAdd, ObjectRemove, Clock, Look, Creator, ResourceKinds, Resources, Buildings, Placing, Error
     };
     Type type;
     uint16_t id = 0;        // Welcome (own id), PlayerJoined / PlayerLeft, Look (whose)
@@ -62,6 +62,9 @@ struct ClientEvent {
     std::vector<ResourceKind> kinds;    // ResourceKinds: all of them now
     ResourceOp resourceOp = ResourceOp::Reset;
     std::vector<ResourceRef> things;    // Resources
+    BuildingOp buildingOp = BuildingOp::Reset;
+    std::vector<Building> buildings;    // Buildings (a removed one: only its id)
+    std::string placing;                // Placing: the row the player is to place; empty: no longer
 };
 
 struct ServerInfo {
@@ -117,6 +120,8 @@ public:
     void Interact(uint32_t object);
     // asks for a tree, plant or stone of the game's world (it must be of a layer the server named)
     void UseResource(const std::string& layer, float x, float y, float z);
+    // the end of a Placing: where the player wants that building (confirmed), or that they gave it up
+    void Placed(bool confirmed, const std::string& row, float x, float y, float z, float yaw);
 
     const assets::Manifest& Files() const { return manifest_; }
     // Where the content of a virtual path "<resource>/<file>" lies in the cache; empty when unknown or not downloaded yet.

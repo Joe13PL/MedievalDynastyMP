@@ -22,6 +22,7 @@ struct Command {  // network -> game
         Life,        // the character died, or lives again
         ServerGone,  // there is no server any more
         Creator,     // the character creator's preview: on or off, with these choices
+        Placing,     // place a building of the row `row` with the game's ghost; empty: no longer
     };
     Kind kind;
     std::set<std::string> features{};
@@ -31,6 +32,7 @@ struct Command {  // network -> game
     bool creatorOn = false;
     uint8_t camera = 0;  // a number in kCreatorCameras
     CreatorLook creator{};
+    std::string row{};
 };
 
 struct Report {  // game -> network
@@ -38,9 +40,13 @@ struct Report {  // game -> network
         Arrived,    // in the world, as the entry with this number asked
         LeftWorld,  // the player took the game back to the main menu
         Corrected,  // the character was put back, as the correction with this number asked
+        Placed,     // the end of a placing: `row`, and where it is to stand (`confirmed`), or given up
     };
     Kind kind;
     uint32_t epoch = 0;
+    std::string row{};
+    bool confirmed = false;
+    SpawnPlace place{};
 };
 
 template <class T>

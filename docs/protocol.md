@@ -1,4 +1,4 @@
-# Protokół (wersja 12)
+# Protokół (wersja 13)
 
 Jedna paczka ENet = jedna wiadomość: `u8` typ i treść, little-endian. Definicje: [`shared/protocol.h`](../shared/protocol.h).
 Pod ENet wszystko idzie w DTLS 1.2 ([bezpieczeństwo](security.md)); największy datagram ENet ma 1200 bajtów.
@@ -115,6 +115,25 @@ spóźnione przy szybkim obracaniu) i sam wybiera, którego miejsca dotyczy `E`:
 słyszy tylko, gdy coś jest do użycia i żadne okno serwera nie przyjmuje pisania. Czas, porę roku i pogodę klient
 ustawia funkcjami zegara gry (`StopTimer`, `SetTimeAndWeather`: sama zmienia też śnieg i liście). `Clock` z porą spoza
 zakresu klient odrzuca w całości.
+
+## Budynki
+
+| Wiadomość | Treść | Uwagi |
+|---|---|---|
+| serwer: `Buildings` | `0` od nowa, `1` nowe lub zmienione, `2` usunięte; do 100 budynków: numer i (poza usuniętymi) nazwa z tabeli budynków gry, położenie, obrót, maska zbudowanego | cała lista po wejściu, potem zmiany; do 2000 na serwerze |
+| serwer: `Placing` | włączone, nazwa budynku (pusta przy wyłączeniu) | `setPlayerPlacing`; wyłącza też śmierć, nowe wejście do świata i odmowa serwera |
+| klient: `Placed` | potwierdzone, nazwa, x, y, z, obrót | koniec stawiania: duch gry pozwolił postawić albo gracz zrezygnował (same zera) |
+
+Maska: bit 0 to szkielet (belki na fundamencie), bit `1 + s` to moduł w gnieździe `s` (ściany, dach; do 61). Fundament
+stoi od początku. Klient stawia budynek klasą gry z jej wiersza i ukrywa (razem z kolizją i tym, co gra na modułach
+zawiesza, np. drzwiami) to, czego maska jeszcze nie ma.
+
+`Placed` serwer przyjmuje tylko na swoją prośbę `Placing` o tę samą nazwę. Potwierdzone sprawdza: postać jest
+w świecie, żyje, w wymiarze 0, jej ruch nie jest korygowany, miejsce jest do 30 m w poziomie i 15 m w pionie od niej,
+nie za często. Odmowa kończy stawianie jak rezygnacja. **Teren, wodę i przeszkody świata gry ocenia gra klienta**
+(serwer nie ma mapy), więc oszust mógłby postawić budynek w powietrzu, skale czy wodzie, ale tylko blisko swojej
+postaci. To jedyny wyjątek od zasady, że o wszystkim, co się liczy, decyduje serwer; resztę (technologia, limit, inne
+budynki, chronione miejsca, materiały) sprawdza gamemode po stronie serwera.
 
 ## Wygląd innych graczy
 
