@@ -2135,6 +2135,196 @@ void TestCalendar() {
     fs::remove(file);
 }
 
+// ---- the weather on the characters (rp_world, rp_needs) and what they wear (rp_inventory) ----
+const char* const kClothes = R"JSON({"format":1,"items":[
+{"id":"coat","row":"Coat","name":"Płaszcz","weight":2000,"category":"clothes","slot":"chest","cold":0.64,"heat":-0.2},
+{"id":"hat","row":"Hat","name":"Czapka","weight":300,"category":"clothes","slot":"head","cold":0.1},
+{"id":"shirt","row":"Shirt","name":"Koszula","weight":500,"category":"clothes","slot":"chest","cold":0.05,"heat":0.05},
+{"id":"quiver","row":"Quiver","name":"Kołczan","weight":500,"category":"clothes","slot":"ammo","cold":0.5}]})JSON";
+// spring 20 degrees, summer 35, autumn from 0 at night to 20 at noon, winter -10
+const char* const kWeatherSeasons = R"JSON({"format":1,"curves":{
+"Wiosna":[[0,293.15],[1,293.15]],"Lato":[[0,308.15],[1,308.15]],
+"Doba":[[0,273.15],[0.5,293.15],[1,273.15]],"Zima":[[0,263.15],[1,263.15]]},"seasons":[
+{"presets":[{"probability":1,"startYear":0,"temperature":"Wiosna"}]},
+{"presets":[{"probability":1,"startYear":0,"temperature":"Lato"}]},
+{"presets":[{"probability":1,"startYear":0,"temperature":"Doba"}]},
+{"presets":[{"probability":1,"startYear":0,"temperature":"Zima"}]}]})JSON";
+
+// a value of the needs window as it was last said
+std::string Needs(const Player& p, const std::string& name) {
+    for (size_t i = p.events.size(); i-- > 0;) {
+        const ClientEvent& e = p.events[i];
+        if (e.doc != kNeeds || (e.type != Type::UiShow && e.type != Type::UiData)) continue;
+        const std::string value = TopValue(e.data, name);
+        if (!value.empty()) return value;
+    }
+    return "(not said)";
+}
+bool Air(const Player& p, const std::string& degrees) { return Needs(p, "air") == "\"" + degrees + "\""; }
+bool Feels(const Player& p, const std::string& start) {
+    return Needs(p, "feel").rfind("\"" + start, 0) == 0 && (!start.empty() || Needs(p, "feel") == "\"\"");
+}
+
+int64_t WornRows(const std::string& character) {
+    mdmp::db::Database database;
+    std::string error;
+    if (!mdmp::testdb::OpenGame(database, (g_root / "data" / "game.db").string(), &error)) return -1;
+    const auto result = database.Run(
+        {"SELECT COUNT(*) FROM rp_worn w JOIN rp_characters r ON r.id = w.`character` WHERE r.name = ?",
+         {mdmp::db::Value::Of(character)}});
+    return result.rows.empty() ? -1 : result.rows[0][0].integer;
+}
+
+// chooses the item in the open inventory and asks for what its button asks ("wear", "unwear")
+void WithItem(World& w, Player& p, const std::string& what, const std::string& item) {
+    if (!p.Open(kBag)) Press(p, "i");
+    CHECK(w.Until([&] { return p.Open(kBag) && !RowId(p, "items", item).empty(); }));
+    const std::string id = RowId(p, "items", item);
+    Click(p, "select_" + id);
+    w.For(300);
+    Click(p, what + "_" + id);
+    w.For(400);
+}
+
+void TestTemperature() {
+    const std::string kZima = "Zimek Głodny";
+    const fs::path items = g_root / "data" / "rp_inventory" / "items.json";
+    const fs::path seasons = g_root / "data" / "rp_world" / "seasons.json";
+    fs::create_directories(items.parent_path());
+    fs::create_directories(seasons.parent_path());
+    std::ofstream(items, std::ios::binary | std::ios::trunc) << kClothes;
+    std::ofstream(seasons, std::ios::binary | std::ios::trunc) << kWeatherSeasons;
+    {
+        mdmp::db::Database database;  // from the first day again
+        std::string error;
+        if (mdmp::testdb::OpenGame(database, (g_root / "data" / "game.db").string(), &error))
+            database.Run({"DELETE FROM rp_days", {}});
+    }
+    auto settings = Still();
+    settings["rp_inventory.starterKit"] = "coat:1 hat:1 shirt:1 quiver:1";
+    settings["rp_world.dayMinutes"] = "0";
+    settings["rp_needs.hungerMinutes"] = "10";
+    settings["rp_needs.thirstMinutes"] = "10";
+    settings["rp_needs.starveMinutes"] = "0";
+    settings["rp_needs.regenMinutes"] = "0";
+    settings["rp_needs.exposureMinutes"] = "10";
+    settings["rp_needs.respawnSeconds"] = "600";
+    {
+        World w("off", settings);
+        Player z("zimek");
+        z.Move(1000, 0, 0, 0);
+        CHECK(Enter(w, z, "Zimek", "Zimowit", "Zimek"));
+        CHECK(w.Until([&] { return Air(z, "20°C") && Feels(z, "") && Carried(kZima).count("quiver"); }));
+        w.server.ChangeGroup("Zimowit", "admin", true);
+        w.For(600);
+        // ---- the air goes with the hour (autumn's day) ----
+        CHECK(Chat(w, z, "/pora jesien"));
+        CHECK(Chat(w, z, "/czas 12 0"));
+        CHECK(w.Until([&] { return Air(z, "20°C") && Feels(z, ""); }, 5000));
+        CHECK(Chat(w, z, "/czas 6 0"));
+        CHECK(w.Until([&] { return Air(z, "10°C") && Feels(z, "Zimno"); }, 5000));
+        CHECK(Needs(z, "harsh") == "false");
+        CHECK(Chat(w, z, "/czas 3 0"));
+        CHECK(w.Until([&] { return Air(z, "5°C"); }, 5000));
+
+        // ---- winter without clothes: health goes, and hunger falls twice as fast ----
+        CHECK(Chat(w, z, "/pora zima"));
+        CHECK(w.Until([&] { return Air(z, "-10°C") && Feels(z, "Marzniesz"); }, 5000));
+        CHECK(Needs(z, "harsh") == "true");
+        const int health = Latest(z, "health"), hunger = Latest(z, "hunger"), thirst = Latest(z, "thirst");
+        w.Advance(30000);
+        const int lost = health - Latest(z, "health"), eaten = hunger - Latest(z, "hunger"),
+                  drunk = thirst - Latest(z, "thirst");
+        CHECK(lost >= 4 && lost <= 7);
+        CHECK(eaten >= 9 && eaten <= 13 && drunk >= 4 && drunk <= 7);
+
+        // ---- what keeps from the cold ----
+        Press(z, "i");
+        CHECK(w.Until([&] { return z.Open(kBag) && !RowId(z, "items", "Płaszcz").empty(); }));
+        const std::string coat = RowId(z, "items", "Płaszcz");
+        Click(z, "select_" + coat);
+        CHECK(w.Until([&] { return z.Shows(kBag, "Chroni przed zimnem: 64, przed upałem: -20."); }));
+        // what is worn nowhere on the body cannot be put on
+        const std::string quiver = RowId(z, "items", "Kołczan");
+        Click(z, "wear_" + quiver);
+        w.For(400);
+        CHECK(WornRows(kZima) == 0);
+        WithItem(w, z, "wear", "Płaszcz");
+        CHECK(w.Until([&] { return Feels(z, "Zimno") && Needs(z, "harsh") == "false"; }));  // 9 degrees short
+        CHECK(z.Shows(kBag, "założone") && WornRows(kZima) == 1);
+        const int kept = Latest(z, "health");
+        w.Advance(15000);
+        CHECK(Latest(z, "health") == kept);
+        WithItem(w, z, "wear", "Czapka");
+        CHECK(WornRows(kZima) == 2 && Feels(z, "Zimno"));
+        // one thing at a place: the shirt takes the coat's
+        WithItem(w, z, "wear", "Koszula");
+        CHECK(w.Until([&] { return Feels(z, "Marzniesz"); }));
+        CHECK(WornRows(kZima) == 2);
+        WithItem(w, z, "wear", "Płaszcz");
+        CHECK(w.Until([&] { return Feels(z, "Zimno"); }));
+        WithItem(w, z, "unwear", "Czapka");
+        CHECK(WornRows(kZima) == 1);
+        WithItem(w, z, "wear", "Czapka");
+        // thrown away it is worn no more
+        Drop(w, z, "Płaszcz", "1");
+        CHECK(w.Until([&] { return Feels(z, "Marzniesz") && WornRows(kZima) == 1; }));
+        z.client.UiEvent(kBag, "close");
+        CHECK(w.Until([&] { return !z.Open(kBag) && Marked(z, "Płaszcz × 1") != 0; }));
+        w.For(700);
+        z.client.Interact(Marked(z, "Płaszcz × 1"));
+        CHECK(w.Until([&] { return Carried(kZima).count("coat"); }));
+        w.For(400);
+        CHECK(Feels(z, "Marzniesz") && WornRows(kZima) == 1);  // picked up is not put on
+        WithItem(w, z, "wear", "Płaszcz");
+        CHECK(w.Until([&] { return Feels(z, "Zimno"); }));
+
+        // ---- summer: warm clothes are hot ----
+        CHECK(Chat(w, z, "/pora lato"));
+        CHECK(w.Until([&] { return Air(z, "35°C") && Feels(z, "Gorąco"); }, 5000));
+        const int fed = Latest(z, "hunger"), watered = Latest(z, "thirst");
+        w.Advance(15000);
+        CHECK(fed - Latest(z, "hunger") <= 4 && watered - Latest(z, "thirst") >= 4);
+        std::string why;
+        CHECK(w.lua->SetSetting("rp_needs.severeDegrees", "5", &why));
+        CHECK(w.Until([&] { return Feels(z, "Upał") && Needs(z, "harsh") == "true"; }, 5000));
+        CHECK(w.lua->SetSetting("rp_needs.severeDegrees", "10", &why));
+        CHECK(w.lua->SetSetting("rp_needs.temperature", "false", &why));
+        CHECK(w.Until([&] { return Air(z, "") && Feels(z, ""); }, 5000));
+        CHECK(w.lua->SetSetting("rp_needs.temperature", "true", &why));
+        CHECK(w.Until([&] { return Feels(z, "Gorąco"); }, 5000));
+        w.For(6000);  // the needs are saved
+        CHECK(w.lua->Errors() == 0);
+    }
+    // ---- after a restart the clothes are still on ----
+    {
+        World w("off", settings);
+        Player z("zimek2");
+        z.Move(1000, 0, 0, 0);
+        CHECK(w.Join(z, "Zimek"));
+        CHECK(Account(w, z, "login", "Zimowit"));
+        CHECK(w.Until([&] { return z.Shows(kCharacters, kZima); }));
+        z.client.UiEvent(kCharacters, "pick1");
+        CHECK(w.Until([&] { return z.Open(kNeeds) && Air(z, "35°C") && Feels(z, "Gorąco"); }));
+        w.server.ChangeGroup("Zimowit", "admin", true);
+        w.For(600);
+        CHECK(Chat(w, z, "/pora zima"));
+        CHECK(w.Until([&] { return Air(z, "-10°C") && Feels(z, "Zimno"); }, 5000));
+        // ---- the cold kills who stands in it with nothing on ----
+        WithItem(w, z, "unwear", "Płaszcz");
+        CHECK(w.Until([&] { return Feels(z, "Marzniesz"); }));
+        z.client.UiEvent(kBag, "close");
+        std::string why;
+        CHECK(w.lua->SetSetting("rp_needs.exposureMinutes", "0.1", &why));
+        for (int i = 0; i < 10 && !z.Open(kDeath); i++) w.Advance(3000);
+        CHECK(w.Until([&] { return z.Open(kDeath); }));
+        CHECK(Count("[death] Zimek (zimno)") == 1);
+        CHECK(w.lua->Errors() == 0);
+    }
+    fs::remove(items);
+    fs::remove(seasons);
+}
+
 }  // namespace
 
 int main() {
@@ -2165,7 +2355,8 @@ int main() {
                                                         {"crafting", TestCrafting},
                                                         {"gathering", TestGathering},
                                                         {"the calendar", TestCalendar},
-                                                        {"skills", TestSkills}};
+                                                        {"skills", TestSkills},
+                                                        {"the temperature", TestTemperature}};
     for (const auto& [name, test] : tests) {
         std::printf("== %s\n", name);
         const size_t from = g_log.size();

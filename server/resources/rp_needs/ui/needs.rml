@@ -18,10 +18,15 @@
         .fill.hunger { decorator: image(bar-fill-food); }
         .fill.thirst { decorator: image(bar-fill-thirst); }
         .low { color: #ffb040; font-weight: bold; }
+        .weather { color: #d6c096; margin-bottom: 2dp; }
+        .feel { color: #ffd892; margin-bottom: 4dp; }
+        .feel.low { color: #ffb040; }
     </style>
 </head>
 <body data-model="server">
     <div class="needs tooltip">
+        <div class="weather" data-if="air != ''">Temperatura: {{ air }}</div>
+        <div class="feel" data-if="feel != ''" data-class-low="harsh">{{ feel }}</div>
         <div class="need">
             <div class="socket"><div class="icon heart"></div></div>
             <div class="gauges">

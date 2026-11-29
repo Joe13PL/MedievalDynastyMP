@@ -196,6 +196,19 @@ siekiera dała Produkcję 2,3 i 0,5 punktu, patyk Przetrwanie 2 i 0,3 punktu, st
 z doświadczeniem. **Założenie:** progi poziomów liczone od zera na każdy poziom. **Brakuje:** drzewek umiejętności
 (poziomy nic nie dają).
 
+## N7c. Temperatura i ubrania
+
+**Zrobione (2026-11-29).** Temperatura powietrza z krzywych gry (pora, rodzaj dnia, godzina), ubrania zakładane
+w ekwipunku (sześć miejsc, ochrona z gry), skutki w potrzebach i śmierć z zimna lub upału. Protokół bez zmian.
+Wzoru gry nie znamy: granice i skutki to reguła gamemode'u z ustawieniami. Mnożniki (32 i 5) dobrane na kompletach
+z gry tak, żeby ubrania zimowe wystarczały na zimę.
+
+Testy: 16 zestawów (temperatura z godziny, mróz i upał, zakładanie, zastępowanie, wyrzucenie, podniesienie, restart,
+wyłączenie, śmierć z zimna), Roleplay także na MariaDB. W grze (przy mnożnikach 25 i 10, przed ostatnią zmianą):
+zimą −3°C i „Marzniesz”, płaszcz i gambeson z prawdziwego katalogu („Zimno”), latem 32°C i „Gorąco”; przy okazji
+ścięty świerk dał 8 doświadczenia i 1 punkt budownictwa. **Niesprawdzone w grze:** nowe mnożniki, śmierć z zimna,
+dłuższa gra. **Brakuje:** ubrań na postaci, rozgrzewających potraw, deszczu, ogniska i schronienia.
+
 ## N6 i dalej: mechaniki z singla
 
 Dane gry (przedmioty, receptury, budynki, meble, kupcy, zadania: `gamedata/`, 311 tabel) są podstawą. Każdy etap

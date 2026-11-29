@@ -1,5 +1,5 @@
-<!-- Roleplay: health, hunger and thirst, death and coming back. All of it is the server's: a changed number in a
-     player's game changes nothing. Times in minutes; 0 = never. -->
+<!-- Roleplay: health, hunger and thirst, the weather on them, death and coming back. All of it is the server's: a
+     changed number in a player's game changes nothing. Times in minutes; 0 = never. -->
 <meta autostart="false">
     <include resource="rp_theme" />
     <include resource="rp_characters" />
@@ -9,10 +9,22 @@
     <setting name="regenMinutes" value="20" />     <!-- from nothing to full health while both needs are over a half -->
     <setting name="respawnSeconds" value="10" />   <!-- how long a dead character lies before it may come back -->
     <setting name="saveSeconds" value="30" />
+    <!-- the weather, in degrees Celsius: without clothes a character is well from comfortLow to comfortHigh; what is worn
+         moves them by its protection (the game's numbers) times these; more than severeDegrees out of it costs health,
+         from full to death in exposureMinutes. The world needs the game's seasons (data/rp_world/seasons.json). -->
+    <setting name="temperature" value="true" />
+    <setting name="comfortLow" value="15" />
+    <setting name="comfortHigh" value="28" />
+    <setting name="coldPerProtection" value="32" />
+    <setting name="heatPerProtection" value="5" />
+    <setting name="severeDegrees" value="10" />
+    <setting name="exposureMinutes" value="30" />
     <export function="mealStatement" />
     <export function="ate" />
     <export function="heal" />
     <export function="revive" />
+    <export function="setAirTemperature" />
+    <export function="setProtection" />
     <script src="main.lua" />
     <file src="ui/needs.rml" />
     <file src="ui/death.rml" />

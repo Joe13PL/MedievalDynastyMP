@@ -496,7 +496,8 @@ void TestRoleplay() {
     // the needs: bars as wide as the numbers, low ones marked
     const std::string needs = "rp_needs:ui/needs.rml";
     CHECK(h.ui.Hide(input));
-    CHECK(h.Show(needs, "rp_needs/ui/needs.rml", R"({"health":80,"hunger":20,"thirst":100})", false));
+    CHECK(h.Show(needs, "rp_needs/ui/needs.rml",
+                 R"({"health":80,"hunger":20,"thirst":100,"air":"","feel":"","harsh":false})", false));
     auto width = [&](const char* bar) {
         return h.Find(needs, bar)->GetBox().GetSize(Rml::BoxArea::Content).x;
     };
@@ -506,6 +507,12 @@ void TestRoleplay() {
     CHECK(h.ui.SetData(needs, R"({"health":10,"hunger":0})", &error));
     h.ui.Update();
     CHECK(h.Count(needs, ".name.low") == 2 && width(".fill.hunger") == 0);
+    // the weather: nothing of it until somebody says how warm the air is
+    CHECK(!h.Find(needs, ".weather")->IsVisible(true) && !h.Find(needs, ".feel")->IsVisible(true));
+    CHECK(h.ui.SetData(needs, R"({"air":"-10°C","feel":"Marzniesz: tracisz zdrowie.","harsh":true})", &error));
+    h.ui.Update();
+    CHECK(h.Text(needs, ".weather") == "Temperatura: -10°C" && h.Find(needs, ".feel")->IsVisible(true) &&
+          h.Count(needs, ".feel.low") == 1);
 
     // the death window: the button comes when the wait is over
     const std::string death = "rp_needs:ui/death.rml";
@@ -526,7 +533,8 @@ void TestRoleplay() {
         {"id":"12","name":"Moneta","amount":20,"weight":"0,1","state":""}],
         "categories":[{"id":"all","label":"Wszystko"},{"id":"food","label":"Jedzenie"}],"category":"all",
         "weight":"1,3","capacity":"30,0","used":2,"slots":20,"selected":"","selectedName":"","selectedAmount":0,"usable":false,
-        "selectedState":"","selectedAbout":"","holdable":false,"held":false,"inHand":"","people":{},"message":""})"));
+        "selectedState":"","selectedAbout":"","holdable":false,"held":false,"inHand":"","people":{},"message":"",
+        "wearable":false,"worn":false,"protection":""})"));
     auto seen = [&](const char* selector) {
         Rml::ElementList found;
         h.ui.Document(bag)->QuerySelectorAll(found, selector);
@@ -560,6 +568,20 @@ void TestRoleplay() {
     CHECK(h.ui.SetData(bag, R"({"selectedState":"świeżość 80%","selectedAbout":"Chleb z żyta."})", &error));
     h.ui.Update();
     CHECK(h.Text(bag, ".selectedstate") == "świeżość 80%" && h.Text(bag, ".about") == "Chleb z żyta.");
+    // clothes are put on and taken off, and say how they keep from the weather
+    CHECK(seen(".wear") == 0 && seen(".unwear") == 0 && seen(".protection") == 0);
+    CHECK(h.ui.SetData(bag, R"({"wearable":true,"protection":"Chroni przed zimnem: 60, przed upałem: -20."})", &error));
+    h.ui.Update();
+    CHECK(seen(".protection") == 1 && h.Click("button[data-action=wear_7]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "wear_7");
+    CHECK(h.ui.SetData(bag, R"({"wearable":false,"worn":true})", &error));
+    h.ui.Update();
+    CHECK(seen(".wear") == 0 && h.Click("button[data-action=unwear_7]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "unwear_7");
+    CHECK(h.ui.SetData(bag, R"({"worn":false,"protection":""})", &error));
+    h.ui.Update();
     // what can be held goes into the hand, and back
     CHECK(seen(".hands button") == 1 && seen(".inhand") == 0);
     CHECK(h.ui.SetData(bag, R"({"holdable":true})", &error));

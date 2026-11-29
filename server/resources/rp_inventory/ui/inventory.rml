@@ -11,6 +11,7 @@
         .categories button { margin-right: 4dp; padding: 0 10dp; }
         .row .state { width: 150dp; text-align: right; color: #c4ad86; font-size: 15dp; }
         .selectedstate { color: #ffd892; margin-bottom: 8dp; }
+        .protection { font-size: 15dp; color: #cdf0a6; margin-bottom: 8dp; }
         .about { font-size: 15dp; color: #b9a78c; margin-bottom: 10dp; max-height: 90dp; overflow: auto; }
         .totals { flex: 1; color: #d6c096; }
         .columns { display: flex; margin-bottom: 12dp; }
@@ -61,10 +62,13 @@
                 <h2>{{ selectedName }} × {{ selectedAmount }}</h2>
                 <div class="selectedstate" data-if="selectedState != ''">{{ selectedState }}</div>
                 <div class="about" data-if="selectedAbout != ''">{{ selectedAbout }}</div>
+                <div class="protection" data-if="protection != ''">{{ protection }}</div>
                 <div class="hands">
                     <button class="small use" data-if="usable" data-attr-data-action="'use_' + selected">Użyj</button>
                     <button class="small" data-if="holdable" data-attr-data-action="'hold_' + selected">Weź do ręki</button>
                     <button class="small" data-if="held" data-action="unhold">Schowaj</button>
+                    <button class="small wear" data-if="wearable" data-attr-data-action="'wear_' + selected">Załóż</button>
+                    <button class="small unwear" data-if="worn" data-attr-data-action="'unwear_' + selected">Zdejmij</button>
                 </div>
                 <div class="give">
                     <div class="field"><span>Ile</span><input type="text" name="amount" value="1" maxlength="7" /></div>

@@ -42,6 +42,9 @@ TOOLS = {"NewEnumerator0": None, "NewEnumerator1": "axe", "NewEnumerator2": "pic
          "NewEnumerator32": "fishingrod"}
 
 
+WORN = ("head", "hood", "chest", "gloves", "legs", "feet")  # the places on the body clothes are worn at
+
+
 def item_id(row):
     """The platform's name of a row of the game's table: 1 to 48 of a-z 0-9 _ . -"""
     return re.sub(r"_+", "_", re.sub(r"[^a-z0-9_.-]", "_", row.lower())).strip("_")[:48]
@@ -85,6 +88,12 @@ def catalog(rows):
         slot = SLOTS.get((data.get("OutfitSettings") or {}).get("EquipmentSlot"))
         if slot:
             item["slot"] = slot
+        if slot in WORN:
+            outfit = data.get("OutfitSettings") or {}
+            for key, field in (("cold", "ColdProtection"), ("heat", "HeatProtection")):
+                value = round(number(outfit.get(field), 10), 3)
+                if value:
+                    item[key] = value
         tool = TOOLS.get((data.get("ToolSettings") or {}).get("ToolType_Activity"))
         if tool:
             item["tool"] = tool

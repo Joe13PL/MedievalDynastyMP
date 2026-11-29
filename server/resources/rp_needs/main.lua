@@ -3,10 +3,15 @@
 -- while at the map's start, half fed. The numbers are the server's (setPlayerStat) and are saved with the character.
 -- Food and drink are rp_inventory's: what a meal gives is written in the same transaction that takes the food, so a
 -- meal is never half had, also when the server is killed.
+-- The weather: rp_world says how warm the air is, rp_inventory how what is worn keeps from cold and heat. Below what
+-- the character stands, hunger falls twice as fast; above it, thirst; far enough out, health goes. (The game's own
+-- formula is not known: this is the gamemode's rule, with settings.)
 local NEEDS, DEATH = "ui/needs.rml", "ui/death.rml"
 local NAMES = { "health", "hunger", "thirst" }
 
 local playing = {}   -- player -> { id, loaded, shown, wait, reason }
+local clothes = {}   -- player -> { cold, heat }: how what is worn keeps from them
+local air = false    -- how warm it is, in degrees Celsius; false: nobody says, and the weather does nothing
 
 dbMigrate({
     [[CREATE TABLE rp_needs(
@@ -23,18 +28,47 @@ local function value(player, name)
     return getPlayerStat(player, name) or 0
 end
 
+local function setting(name, least, most, otherwise)
+    local number = tonumber(get(name)) or otherwise
+    if number ~= number then return otherwise end
+    return math.max(least, math.min(most, number))
+end
+
+-- how the character stands the air: "freezing", "cold", "fine", "hot" or "scorching"; nil where the weather does
+-- nothing
+local function feeling(player)
+    local on = tostring(get("temperature"))
+    if not air or on == "false" or on == "0" then return nil end
+    local worn = clothes[player] or { cold = 0, heat = 0 }
+    local low = setting("comfortLow", -100, 100, 15) - setting("coldPerProtection", 0, 1000, 32) * worn.cold
+    local high = setting("comfortHigh", -100, 100, 28) + setting("heatPerProtection", 0, 1000, 5) * worn.heat
+    local severe = setting("severeDegrees", 0, 100, 10)
+    if air < low then return low - air > severe and "freezing" or "cold" end
+    if air > high then return air - high > severe and "scorching" or "hot" end
+    return "fine"
+end
+
+local FEELINGS = { freezing = "Marzniesz: tracisz zdrowie. Ubierz się cieplej.",
+    cold = "Zimno: szybciej głodniejesz.", fine = "", hot = "Gorąco: szybciej chce ci się pić.",
+    scorching = "Upał: tracisz zdrowie. Zdejmij ciepłe lub ciężkie rzeczy." }
+
 local function numbers(player)
+    local feels = feeling(player)
     return {
         health = math.ceil(value(player, "health")),
         hunger = math.ceil(value(player, "hunger")),
         thirst = math.ceil(value(player, "thirst")),
+        air = feels and math.floor(air + 0.5) .. "°C" or "",
+        feel = feels and FEELINGS[feels] or "",
+        harsh = feels == "freezing" or feels == "scorching",
     }
 end
 
 local function refresh(player, character)
     local now = numbers(player)
     local shown = character.shown
-    if shown and shown.health == now.health and shown.hunger == now.hunger and shown.thirst == now.thirst then return end
+    if shown and shown.health == now.health and shown.hunger == now.hunger and shown.thirst == now.thirst and
+        shown.air == now.air and shown.feel == now.feel then return end
     character.shown = now
     setUIData(player, NEEDS, now)
 end
@@ -98,6 +132,22 @@ local function start(player, id)
     end)
 end
 
+-- ---- the weather (for rp_world and rp_inventory) ----
+function setAirTemperature(celsius)
+    local number = tonumber(celsius)
+    air = number and number >= -100 and number <= 100 and number or false
+end
+
+function setProtection(player, cold, heat)
+    local function amount(given)
+        local number = tonumber(given) or 0
+        return number >= -100 and number <= 100 and number or 0
+    end
+    clothes[player] = { cold = amount(cold), heat = amount(heat) }
+    local character = playing[player]
+    if character and character.loaded and isElement(player) then refresh(player, character) end
+end
+
 -- ---- meals (for rp_inventory) ----
 -- The statement that writes down what a meal gives, for the transaction that takes the food: { sql, parameters }, or
 -- false while this character's needs are not there. meal = { hunger = ..., thirst = ..., health = ... }
@@ -141,20 +191,28 @@ local function perSecond(setting)
 end
 
 local function live(player, character)
-    local hunger = value(player, "hunger") - perSecond("hungerMinutes")
-    local thirst = value(player, "thirst") - perSecond("thirstMinutes")
+    local feels = feeling(player)
+    local chilled = feels == "cold" or feels == "freezing"
+    local heated = feels == "hot" or feels == "scorching"
+    local harsh = feels == "freezing" or feels == "scorching"
+    local hunger = value(player, "hunger") - perSecond("hungerMinutes") * (chilled and 2 or 1)
+    local thirst = value(player, "thirst") - perSecond("thirstMinutes") * (heated and 2 or 1)
     local health = value(player, "health")
     local empty = (hunger <= 0 and 1 or 0) + (thirst <= 0 and 1 or 0)
     if empty > 0 then
         health = health - empty * perSecond("starveMinutes")
-    elseif hunger > 50 and thirst > 50 then
+    elseif hunger > 50 and thirst > 50 and not harsh then
         health = health + perSecond("regenMinutes")
     end
+    if harsh then health = health - perSecond("exposureMinutes") end
     setPlayerStat(player, "hunger", hunger)
     setPlayerStat(player, "thirst", thirst)
     setPlayerStat(player, "health", health)
     refresh(player, character)
-    if value(player, "health") <= 0 then killPlayer(player, thirst <= 0 and "pragnienie" or "głód") end
+    if value(player, "health") <= 0 then
+        killPlayer(player, thirst <= 0 and "pragnienie" or hunger <= 0 and "głód" or
+            feels == "freezing" and "zimno" or feels == "scorching" and "upał" or "wycieńczenie")
+    end
 end
 
 setTimer(function()
@@ -217,7 +275,7 @@ end, math.max(5, math.min(600, math.tointeger(tonumber(get("saveSeconds"))) or 3
 addEventHandler("onPlayerQuit", function()
     local character = playing[source]
     if character then save(source, character) end
-    playing[source] = nil
+    playing[source], clothes[source] = nil, nil
 end)
 
 addEventHandler("onResourceStop", function()

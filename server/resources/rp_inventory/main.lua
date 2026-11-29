@@ -1,10 +1,13 @@
 -- What characters carry, and what lies on the ground. Each character and each pile is a container of the platform's
 -- items, and every change is a transaction: it happens whole or not at all, also when the same stack is asked for twice
 -- at once or the server is killed. The window only asks; who may do what is decided here, and whether the things are
--- there, inside the transaction.
+-- there, inside the transaction. Clothes are worn where they are, one at each place on the body: what is worn keeps
+-- from cold and heat (rp_needs), and is worn no more once it is not among the character's things.
 local WINDOW = "ui/inventory.rml"
+local WORN = { head = true, hood = true, chest = true, gloves = true, legs = true, feet = true }
 
--- player -> { id, key, open, selected, items = id -> stack, offered = id -> player, busy, message, holding, shownInHand }
+-- player -> { id, key, open, selected, items = id -> stack, offered = id -> player, busy, message, holding, shownInHand,
+--             worn = place on the body -> the stack's number }
 -- holding: the kind of item the player took into the hand; shownInHand: a model another part of the gamemode puts there
 -- for a while (a job's tool), over it
 local playing = {}
@@ -25,6 +28,8 @@ dbMigrate({
     [[CREATE TABLE rp_ledger(
         id INTEGER PRIMARY KEY, at INTEGER NOT NULL, kind TEXT NOT NULL, amount INTEGER NOT NULL,
         `character` INTEGER NOT NULL, note TEXT NOT NULL)]],
+    "CREATE TABLE rp_worn(`character` INTEGER NOT NULL, slot VARCHAR(16) NOT NULL, stack BIGINT NOT NULL, " ..
+        "PRIMARY KEY(`character`, slot))",
 })
 
 -- ---- for the rest of the gamemode ----
@@ -164,18 +169,58 @@ local function showHand(player, bag)
     setPlayerHeldItem(player, bag.shownInHand or (held and held.model) or false)
 end
 
--- what is held goes back when the character no longer has one: given, eaten, sold, traded or thrown away
+-- ---- what is worn ----
+-- the place on the body a stack is worn at, or nil
+local function placeOf(stack)
+    local known = stack and ITEMS[stack.item]
+    return known and WORN[known.slot] and known.slot or nil
+end
+
+local function isWorn(bag, stack)
+    local slot = placeOf(stack)
+    return slot ~= nil and bag.worn[slot] == stack.id
+end
+
+-- how what is worn keeps from cold and heat, told to rp_needs; stacks: what the character carries now
+local function protect(player, bag, stacks)
+    local cold, heat = 0, 0
+    for _, stack in ipairs(stacks) do
+        if isWorn(bag, stack) then
+            local known = ITEMS[stack.item]
+            cold, heat = cold + (known.cold or 0), heat + (known.heat or 0)
+        end
+    end
+    exports.rp_needs:setProtection(player, cold, heat)
+end
+
+local function forget(bag, slot)
+    bag.worn[slot] = nil
+    dbQuery("DELETE FROM rp_worn WHERE `character` = ? AND slot = ?", { bag.id, slot })
+end
+
+-- What is held goes back, and what is worn comes off, when the character no longer has it: given, eaten, sold, traded
+-- or thrown away.
 local function checkHand(player, bag)
     local item = bag.holding
-    if not item then return end
+    if not item and not next(bag.worn) then return end
     getContainerItems(bag.key, function(ok, stacks)
-        if not ok or playing[player] ~= bag or bag.holding ~= item then return end
+        if not ok or playing[player] ~= bag then return end
+        local there, found = {}, false
         for _, stack in ipairs(stacks) do
-            if stack.item == item then return end
+            if isWorn(bag, stack) then there[placeOf(stack)] = true end
+            if stack.item == item then found = true end
         end
-        bag.holding = nil
-        showHand(player, bag)
-        if bag.shown then setUIData(player, WINDOW, { inHand = "" }) end
+        local gone = {}
+        for slot in pairs(bag.worn) do
+            if not there[slot] then gone[#gone + 1] = slot end
+        end
+        for _, slot in ipairs(gone) do forget(bag, slot) end
+        if #gone > 0 then protect(player, bag, stacks) end
+        if item and bag.holding == item and not found then
+            bag.holding = nil
+            showHand(player, bag)
+            if bag.shown then setUIData(player, WINDOW, { inHand = "" }) end
+        end
     end)
 end
 
@@ -230,6 +275,10 @@ local function selection(bag)
         holdable = known ~= nil and known.model ~= nil and bag.holding ~= stack.item,
         held = stack ~= nil and bag.holding == stack.item,
         inHand = bag.holding and nameOf(bag.holding) or "",
+        wearable = placeOf(stack) ~= nil and not isWorn(bag, stack),
+        worn = stack ~= nil and isWorn(bag, stack),
+        protection = placeOf(stack) and ("Chroni przed zimnem: " .. math.floor((known.cold or 0) * 100 + 0.5) ..
+            ", przed upałem: " .. math.floor((known.heat or 0) * 100 + 0.5) .. ".") or "",
     }
 end
 
@@ -252,7 +301,9 @@ local function refresh(player, bag, checked)
             local known = ITEMS[stack.item]
             bag.items[id] = stack
             if bag.category == "all" or (known and known.category == bag.category) then
-                rows[#rows + 1] = { id = id, name = nameOf(stack.item), amount = stack.amount, state = stackState(stack),
+                local state = stackState(stack)
+                if isWorn(bag, stack) then state = state == "" and "założone" or "założone, " .. state end
+                rows[#rows + 1] = { id = id, name = nameOf(stack.item), amount = stack.amount, state = state,
                     weight = kilograms(known and known.weight * stack.amount or 0) }
             end
         end
@@ -289,6 +340,51 @@ end
 local function say(player, bag, message)
     bag.message = message
     if bag.shown then setUIData(player, WINDOW, { message = message }) end
+end
+
+-- this stack on that place of the body (what was there comes off), or nothing there; the stack must still be among
+-- the character's things
+local function wear(player, bag, slot, stack)
+    if bag.busy then return end
+    bag.busy = true
+    getContainerItems(bag.key, function(ok, stacks)
+        bag.busy = false
+        if not ok or playing[player] ~= bag or not isElement(player) or not able(player) then return end
+        local there = stack == nil
+        for _, one in ipairs(stacks) do
+            if stack and one.id == stack.id then there = true end
+        end
+        if not there then
+            say(player, bag, "Tego już nie masz.")
+            return refresh(player, bag)
+        end
+        if stack then
+            bag.worn[slot] = stack.id
+            dbQuery("INSERT INTO rp_worn(`character`, slot, stack) VALUES(?, ?, ?) " ..
+                "ON CONFLICT(`character`, slot) DO UPDATE SET stack = excluded.stack", { bag.id, slot, stack.id })
+        else
+            forget(bag, slot)
+        end
+        protect(player, bag, stacks)
+        bag.message = ""
+        refresh(player, bag)
+    end)
+end
+
+-- what the character wore when it was last here
+local function dress(player, bag)
+    dbQuery("SELECT slot, stack FROM rp_worn WHERE `character` = ?", { bag.id }, function(ok, rows)
+        if not ok then return print("cannot read what is worn: " .. rows) end
+        if playing[player] ~= bag or not isElement(player) then return end
+        for _, row in ipairs(rows) do
+            if WORN[row.slot] then bag.worn[row.slot] = row.stack end
+        end
+        getContainerItems(bag.key, function(read, stacks)
+            if not read or playing[player] ~= bag or not isElement(player) then return end
+            protect(player, bag, stacks)
+            checkHand(player, bag)   -- what is not there any more comes off
+        end)
+    end)
 end
 
 -- ---- using ----
@@ -620,6 +716,19 @@ addEventHandler("onPlayerUIEvent", function(file, action, values)
         showHand(source, bag)
         return refresh(source, bag)
     end
+    id = action:match("^wear_(%d+)$")
+    if id then
+        local stack = bag.items[id]
+        local slot = placeOf(stack)
+        if not slot or not able(source) then return end
+        return wear(source, bag, slot, stack)
+    end
+    id = action:match("^unwear_(%d+)$")
+    if id then
+        local stack = bag.items[id]
+        if not stack or not isWorn(bag, stack) or not able(source) then return end
+        return wear(source, bag, placeOf(stack), nil)
+    end
     id = action:match("^drop_(%d+)$")
     if id then return drop(source, bag, id, values.amount) end
     local what, whom = action:match("^give_(%d+)_(%d+)$")
@@ -686,7 +795,7 @@ end
 
 local function start(player, id)
     if not id or (playing[player] and playing[player].id == id) then return end
-    local bag = { id = id, key = "rp:character:" .. id, items = {}, offered = {}, category = "all" }
+    local bag = { id = id, key = "rp:character:" .. id, items = {}, offered = {}, category = "all", worn = {} }
     playing[player] = bag
     createContainer(bag.key, limits(), function(ok, why)
         if not ok then return print("cannot make an inventory: " .. why) end
@@ -694,6 +803,7 @@ local function start(player, id)
         bag.ready = true
         bindKey(player, "i", "down", toggle)
         starterKit(player, bag)
+        dress(player, bag)
     end)
 end
 

@@ -84,11 +84,38 @@ end
 
 local announceCalendar
 
+-- how warm the air is now, in degrees Celsius: the curve of the day's kind (kelvin over a day, 0 to 1), by the world's
+-- time; false without the game's seasons or a time
+function getTemperature()
+    if not days then return false end
+    local season = dateOf(days.day)
+    local preset = (presets[season] or {})[days.weather + 1]
+    local curve = preset and curves[preset.temperature]
+    local hour, minute = getWorldTime()
+    if not curve or not hour then return false end
+    local at = (hour * 60 + minute) / 1440
+    local before = curve[1]
+    for _, point in ipairs(curve) do
+        if point[1] >= at then
+            local span = point[1] - before[1]
+            local part = span > 0 and (at - before[1]) / span or 1
+            return before[2] + (point[2] - before[2]) * part - 273.15
+        end
+        before = point
+    end
+    return before[2] - 273.15
+end
+
+local function sayTemperature()
+    exports.rp_needs:setAirTemperature(getTemperature())
+end
+
 local function applyCalendar()
     if not days then return end
     local season, dayOfSeason, year = dateOf(days.day)
     setWorldSeason(SEASONS[season], math.max(0, math.min(15, days.weather)), dayOfSeason, year)
     announceCalendar()
+    sayTemperature()
 end
 
 -- -> { season = "spring".., day = of the season, year, worldDay, weather, rain }, or false before the days are read
@@ -216,6 +243,10 @@ end
 
 placeWell()
 namePlace()
+
+-- the air's warmth goes with the hour
+setTimer(sayTemperature, 2000, 0)
+addEventHandler("onResourceStop", function() exports.rp_needs:setAirTemperature(false) end)
 
 -- ---- the calendar on the HUD ----
 local function calendarText()

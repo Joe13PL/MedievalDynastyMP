@@ -68,6 +68,43 @@ Sytość i nawodnienie wracają z jedzeniem i wodą z [ekwipunku](#ekwipunek). J
 inni gracze, [kupiec](#pieniądze) i (wodę) [studnia](#świat). Czasy zmienia `setting rp_needs.hungerMinutes 240`
 itd.; 0 wyłącza.
 
+## Temperatura i ubrania
+
+Nad paskami widać **temperaturę powietrza** i, gdy trzeba, ostrzeżenie. Temperatura jest z gry: krzywa dla pory roku
+i rodzaju dnia, według godziny świata (latem ok. 22–35°C, wiosną 13–23°C, jesienią 10–20°C, zimą od −5 do 0°C).
+Potrzebne są [pory roku z gry](#wszystkie-przedmioty-z-gry) (`seasons.json`); bez nich pogoda nic nie robi.
+
+**Ubrania** zakłada się w [ekwipunku](#ekwipunek) („Załóż”, „Zdejmij”). Jest sześć miejsc: głowa, kaptur
+z kołnierzem, tułów, rękawice, nogi i buty; nowa rzecz zastępuje starą w tym samym miejscu. Szczegóły rzeczy pokazują,
+jak chroni **przed zimnem i przed upałem** (liczby gry razy 100). Założone zostaje w ekwipunku (zajmuje miejsce i waży),
+a oddane, wyrzucone albo sprzedane przestaje być założone. Serwer pamięta ubiór po wyjściu i restarcie.
+
+| Stan | Kiedy (bez ubrań) | Skutek |
+|---|---|---|
+| dobrze | 15–28°C | nic |
+| zimno | poniżej 15°C | sytość spada dwa razy szybciej |
+| marzniesz | ponad 10° poniżej granicy | do tego ubywa zdrowia (od pełnego w 30 minut); zdrowie nie wraca |
+| gorąco | powyżej 28°C | nawodnienie spada dwa razy szybciej |
+| upał | ponad 10° powyżej granicy | do tego ubywa zdrowia; zdrowie nie wraca |
+
+Ubranie przesuwa obie granice: dolna to 15 − 32 × ochrona przed zimnem, górna 28 + 5 × ochrona przed upałem (ciepłe
+rzeczy i zbroje mają ją ujemną). Po zsumowaniu najcieplejszych rzeczy z kategorii gry:
+
+| Komplet | Dolna granica | Górna granica |
+|---|---|---|
+| ubrania podstawowe (0,18 / 0,18) | ok. 9°C | ok. 29°C |
+| ubrania proste (0,42 / 0,05) | ok. 2°C | 28°C |
+| ubrania zimowe (0,63 / −0,20) | ok. −5°C: wystarczają na całą zimę | 27°C |
+| ubrania ciepłe (1,03 / −0,29) | ok. −18°C | ok. 27°C |
+| zbroja żelazna (0,11 / −0,92) | ok. 11°C | ok. 23°C: w letnie południe upał |
+
+**To reguła tego gamemode'u.** Wartości ochrony i temperatury są z gry, ale wzoru, którym singiel liczy odczuwanie
+i jego skutki, nie znamy. Wszystkie liczby są ustawieniami `rp_needs` (`comfortLow`, `comfortHigh`,
+`coldPerProtection`, `heatPerProtection`, `severeDegrees`, `exposureMinutes`); `temperature` = `false` wyłącza pogodę.
+
+**Czego jeszcze nie ma:** ubrań na postaci (ani u siebie, ani u innych nie zmieniają wyglądu), rozgrzewających
+i chłodzących potraw, deszczu moczącego ubranie, ogniska, które grzeje, i dachu nad głową.
+
 ## Ekwipunek
 
 `I` otwiera okno z tym, co postać niesie, jego wagą i liczbą miejsc (domyślnie 100 miejsc i 30 kg); **Esc** zamyka.
@@ -102,7 +139,8 @@ więc nie ma go w paczkach ani w repozytorium i nie wolno go rozpowszechniać.
    `server\data\rp_crafting\recipes.json` ([receptury](#rzemiosło)), `server\data\rp_gathering\<mapa>\`
    (świat do [zbierania](#zbieranie)) i `server\data\rp_world\seasons.json` ([pory roku i pogoda](#świat)).
    Zapisuje też `server\data\rp_skills\skills.json` ([umiejętności](#umiejętności-i-technologie)). Po aktualizacji
-   MDMP z wersji bez doświadczenia zrób od nowa kroki 2–4: stare katalogi niczego nie uczą i niczego nie blokują.
+   MDMP z wersji bez doświadczenia i pogody zrób od nowa kroki 2–4: stare katalogi niczego nie uczą i niczego nie
+   blokują, a ubrania z nich przed niczym nie chronią.
 5. Uruchom serwer (albo `restart rp_inventory`, `restart rp_skills`, `restart rp_crafting`, `restart rp_gathering`,
    `restart rp_world`). W logu: `the game's item catalog: ... items`, `the game's recipes: ...`,
    `the world's catalog of valley: ... layers`, `the game's skills: 6` i `the game's seasons: ... kinds of days`.
@@ -124,7 +162,7 @@ Z katalogiem każdy przedmiot ma wagę, nazwę, opis i cenę z gry, a do tego, j
 - Gdy gra ma przedmiot o nazwie zajętej przez gamemode (jej `torch` obok naszego `torch`, który jest jej prostą
   pochodnią), nazywa się on tu `game.torch`.
 
-Czego jeszcze nie ma: ubierania ubrań z ekwipunku, efektów mikstur i alkoholu, trucizny, trwałości samego bukłaka
+[Ubrania](#temperatura-i-ubrania) się zakłada. Czego jeszcze nie ma: efektów mikstur i alkoholu, trucizny, trwałości samego bukłaka
 z wodą i wiadra (liczą się porcje).
 
 O wszystkim decyduje serwer ([przedmioty](lua.md#przedmioty-i-pojemniki)): okno tylko prosi. Posiłek zapisuje się
@@ -227,7 +265,7 @@ i kopania go łopatą) ani noszenia kłody na ramieniu.
   prawdopodobieństwami i od tego roku, od którego gra je dopuszcza. Wynik jest zapisany, więc restart go nie zmienia,
   i taki sam u wszystkich. Bez `seasons.json` ([katalog z gry](#wszystkie-przedmioty-z-gry)) pory roku się zmieniają,
   ale każdy dzień jest tym pierwszym, bez deszczu.
-- Temperatura i jej wpływ na postać jeszcze nie działają (następna część N7).
+- **Temperatura:** zależy od pory, rodzaju dnia i godziny; działa na postacie ([ubrania](#temperatura-i-ubrania)).
 - **Nazwane miejsca:** na HUD widać „Okolica: …” (w Valley „Rozstaje” wokół startu).
 - Miejsca są w ustawieniach `rp_world` dla każdej mapy osobno; Oxbow i Backwood nie mają jeszcze żadnych.
 
@@ -364,7 +402,7 @@ od `/`, do [`executeCommand`](lua.md#wejście-do-świata-i-zasady-klienta), wię
 | `rp_auth` | okno logowania i rejestracji; haseł skrypt nie widzi | |
 | `rp_characters` | postacie, ich wygląd i nick, wejście do świata, zapis pozycji | `maxCharacters` (1–3), `saveSeconds` (5–600), `nametagRange` (cm), `startValley`, `startOxbow`, `startBackwood`; wygląd w `looks.lua` |
 | `rp_ui` | HUD | `title` |
-| `rp_needs` | zdrowie, sytość, nawodnienie, śmierć i odrodzenie | `hungerMinutes`, `thirstMinutes`, `starveMinutes`, `regenMinutes`, `respawnSeconds`, `saveSeconds` |
+| `rp_needs` | zdrowie, sytość, nawodnienie, [pogoda](#temperatura-i-ubrania), śmierć i odrodzenie | `hungerMinutes`, `thirstMinutes`, `starveMinutes`, `regenMinutes`, `respawnSeconds`, `saveSeconds`, `temperature`, `comfortLow`, `comfortHigh`, `coldPerProtection`, `heatPerProtection`, `severeDegrees`, `exposureMinutes` |
 | `rp_inventory` | ekwipunek: jedzenie, picie, porcje, psucie się, narzędzia, przekazywanie, rzeczy na ziemi i w ręce; [katalog z gry](#wszystkie-przedmioty-z-gry) | `slots`, `capacity` (kg), `giveRange` (cm), `maxPiles`, `daysPerSeason`, `spoilSeconds`, `starterKit` (`przedmiot:ile ...`) |
 | `rp_skills` | [umiejętności i technologie](#umiejętności-i-technologie), okno `K`, kupione schematy | `rate` |
 | `rp_crafting` | [rzemiosło](#rzemiosło): receptury z gry, pod ręką i w warsztatach | `workshopsValley` (`rodzaj x y z; ...`, tak samo dla `Oxbow`, `Backwood`), `workshopRange`, `handRange` (cm), `maxBatch`, `locks` |

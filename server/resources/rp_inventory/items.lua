@@ -10,7 +10,8 @@
 -- An item: { name, weight, stack, hunger, thirst, health, model, category, tool, about, price,
 --            wear = a new one's strength (it wears out in use), broken = { { item, amount } } it leaves behind,
 --            portions = how many times it can be used, exhausted = what is left then,
---            fresh = the part of its freshness lost in a season, expired = { { item, amount } } it goes off into }
+--            fresh = the part of its freshness lost in a season, expired = { { item, amount } } it goes off into,
+--            slot = where on the body it is worn, cold, heat = how it keeps from cold and from heat (the game's) }
 ITEMS = {
     bread = { name = "Chleb", weight = 400, stack = 10, hunger = 25, model = "RyeBread", game = "ryebread",
         category = "food" },
@@ -52,6 +53,11 @@ local function fromCatalog(entry, name)
         model = entry.model and entry.row or nil, about = entry.about, price = tonumber(entry.price),
         quest = entry.quest, dlc = entry.dlc,
     }
+    local function protection(value)
+        local amount = tonumber(value) or 0
+        return amount >= -10 and amount <= 10 and amount or 0
+    end
+    item.cold, item.heat = protection(entry.cold), protection(entry.heat)
     local function meal(value) return math.floor((tonumber(value) or 0) * 100 + 0.5) end
     -- what is poisonous is not eaten here: the game's poison is not worked out yet
     if (tonumber(entry.poison) or 0) <= 0 then

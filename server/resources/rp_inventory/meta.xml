@@ -2,7 +2,7 @@
      (others see it), giving things to someone nearby, dropping them on the ground, where E picks them up. The items are
      the server's, and every change is a transaction (docs/lua.md): nothing is lost or doubled. With the game's catalog
      (items.lua; docs/gamemode.md) there is every item of the game: food and drink, tools that wear out, portions and
-     things that go off. -->
+     things that go off, and clothes are worn: they keep from cold and heat (rp_needs). -->
 <meta autostart="false">
     <include resource="rp_theme" />
     <include resource="rp_characters" />
