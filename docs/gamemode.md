@@ -101,9 +101,11 @@ więc nie ma go w paczkach ani w repozytorium i nie wolno go rozpowszechniać.
 4. `python -I tools\make_items.py gamedata server` zapisuje `server\data\rp_inventory\items.json` (przedmioty),
    `server\data\rp_crafting\recipes.json` ([receptury](#rzemiosło)), `server\data\rp_gathering\<mapa>\`
    (świat do [zbierania](#zbieranie)) i `server\data\rp_world\seasons.json` ([pory roku i pogoda](#świat)).
-5. Uruchom serwer (albo `restart rp_inventory`, `restart rp_crafting`, `restart rp_gathering`, `restart rp_world`).
-   W logu: `the game's item catalog: ... items`, `the game's recipes: ...`, `the world's catalog of valley: ... layers`
-   i `the game's seasons: ... kinds of days`.
+   Zapisuje też `server\data\rp_skills\skills.json` ([umiejętności](#umiejętności-i-technologie)). Po aktualizacji
+   MDMP z wersji bez doświadczenia zrób od nowa kroki 2–4: stare katalogi niczego nie uczą i niczego nie blokują.
+5. Uruchom serwer (albo `restart rp_inventory`, `restart rp_skills`, `restart rp_crafting`, `restart rp_gathering`,
+   `restart rp_world`). W logu: `the game's item catalog: ... items`, `the game's recipes: ...`,
+   `the world's catalog of valley: ... layers`, `the game's skills: 6` i `the game's seasons: ... kinds of days`.
 
 Z katalogiem każdy przedmiot ma wagę, nazwę, opis i cenę z gry, a do tego, jak w singlu:
 
@@ -158,9 +160,30 @@ warsztatowy, ognisko, piec chlebowy i stół krawiecki. Rodzaje: `smithy` (stó�
 `tailoring`, `carpenter`, `woodworking`, `pottery`, `hunting`, `fishing`, `herbalist`, `brewing`, `juice`, `wine`,
 `well`.
 
+**Zablokowane receptury** to te, które gra blokuje technologią (np. większość ubrań). Są na liście z dopiskiem
+„(schemat)”. Żeby je wytwarzać, trzeba mieć tyle [punktów technologii](#umiejętności-i-technologie), ile mówi gra,
+i **kupić schemat** za jej cenę w monetach („Kup schemat”). Monety znikają i trafiają do księgi w tej samej
+transakcji, która zapisuje schemat. Kupiony zostaje przy postaci. Ustawienie `locks` = `false` wyłącza blokady.
+
 **Inaczej niż w singlu:** warsztat to znacznik w świecie, a nie mebel zbudowany przez gracza (budowanie to N8).
-Receptury zablokowane w singlu technologią są tu od razu dostępne, a za pracę nie ma doświadczenia (N7). Nie ma
-animacji pracy.
+Nie ma animacji pracy.
+
+## Umiejętności i technologie
+
+`K` pokazuje sześć **umiejętności** (Wydobycie, Łowiectwo, Rolnictwo, Dyplomacja, Przetrwanie, Produkcja) z poziomem
+i doświadczeniem oraz **punkty technologii** czterech rodzajów (Budownictwo, Przetrwanie, Rolnictwo, Produkcja).
+
+- **Za co:** za każdą wykonaną sztukę przy [rzemiośle](#rzemiosło) i za [zbieranie](#zbieranie), tyle, ile podaje gra
+  dla danej receptury i warstwy świata. Zbieranie ręką uczy Przetrwania (2), wydobycie i ścinanie Wydobycia (złoże 2,
+  drzewo 6–10 za całość: ścięcie, obrobienie i pocięcie naraz).
+- Nagroda zapisuje się **w tej samej transakcji** co to, co praca daje: bez przedmiotu nie ma doświadczenia.
+- **Poziomy:** progi i nazwy są z gry (`skills.json`; bez niego własne, po 100 więcej na poziom). Przyjęte założenie:
+  liczba z gry to doświadczenie potrzebne na ten jeden poziom, liczone od zera po poprzednim; w singlu nie zostało to
+  sprawdzone. O nowym poziomie mówi czat.
+- Ustawienie `rate` mnoży doświadczenie i punkty (np. 5 dla serwera, na którym ma iść szybciej).
+- **Poziomy na razie nic nie dają:** drzewek umiejętności z singla jeszcze nie ma. Łowiectwo, Rolnictwo
+  i Dyplomacja rosną tylko z nielicznych receptur, bo polowania, rolnictwa i rozmów jeszcze nie ma. Prace gamemode'u
+  (kurier, drwal, warta) nie uczą.
 
 ## Zbieranie
 
@@ -186,7 +209,7 @@ widzi „[E] Zbierz: *nazwa*”, „[E] Zetnij: *drzewo*” albo „[E] Wydobywa
 ma, serwer nic nie robi. Ilości kłód i gałęzi są z gry; czasy i zużycie narzędzi to zasady gamemode'u.
 
 **Inaczej niż w singlu:** nie ma animacji, ciosów ani padającego drzewa, drzewo po prostu znika; nie ma pniaka (więc
-i kopania go łopatą), noszenia kłody na ramieniu ani doświadczenia.
+i kopania go łopatą) ani noszenia kłody na ramieniu.
 
 ## Świat
 
@@ -343,7 +366,8 @@ od `/`, do [`executeCommand`](lua.md#wejście-do-świata-i-zasady-klienta), wię
 | `rp_ui` | HUD | `title` |
 | `rp_needs` | zdrowie, sytość, nawodnienie, śmierć i odrodzenie | `hungerMinutes`, `thirstMinutes`, `starveMinutes`, `regenMinutes`, `respawnSeconds`, `saveSeconds` |
 | `rp_inventory` | ekwipunek: jedzenie, picie, porcje, psucie się, narzędzia, przekazywanie, rzeczy na ziemi i w ręce; [katalog z gry](#wszystkie-przedmioty-z-gry) | `slots`, `capacity` (kg), `giveRange` (cm), `maxPiles`, `daysPerSeason`, `spoilSeconds`, `starterKit` (`przedmiot:ile ...`) |
-| `rp_crafting` | [rzemiosło](#rzemiosło): receptury z gry, pod ręką i w warsztatach | `workshopsValley` (`rodzaj x y z; ...`, tak samo dla `Oxbow`, `Backwood`), `workshopRange`, `handRange` (cm), `maxBatch` |
+| `rp_skills` | [umiejętności i technologie](#umiejętności-i-technologie), okno `K`, kupione schematy | `rate` |
+| `rp_crafting` | [rzemiosło](#rzemiosło): receptury z gry, pod ręką i w warsztatach | `workshopsValley` (`rodzaj x y z; ...`, tak samo dla `Oxbow`, `Backwood`), `workshopRange`, `handRange` (cm), `maxBatch`, `locks` |
 | `rp_gathering` | [zbieranie](#zbieranie) tego, co rośnie i leży w świecie gry | `season`, `pickSeconds`, `fellSeconds`, `mineSeconds`, `fellWear`, `mineWear`, `reach`, `moveAway` (cm) |
 | `rp_world` | czas, [pory roku i pogoda](#świat), nazwane miejsca, studnia | `dayMinutes`, `startHour`, `wellSeconds`, `wellValley` (`x y z`), `placeValley` (`x y z promień nazwa`) i tak samo dla `Oxbow`, `Backwood` |
 | `rp_factions` | frakcje i rangi | `inviteSeconds`; frakcje w `factions.lua` |

@@ -80,7 +80,9 @@ ITEMS = exports.rp_inventory:describeItems()
 local here = {}
 for name, item in pairs(ITEMS) do here[item.game or name] = name end
 
-RECIPES = {}      -- id -> { id, gives = { { item, amount } }, needs = { { item, amount } }, time, tool, toolCost }
+-- id -> { id, gives = { { item, amount } }, needs = { { item, amount } }, time, tool, toolCost,
+--         reward = what a piece teaches (rp_skills), locked = { technology, points, price } or nil }
+RECIPES = {}
 CATEGORIES = {}   -- id -> { id, name, recipes = { ids } }
 
 -- the stacks of a recipe's line in the gamemode's names, the same item once; nil when it names an item there is not
@@ -100,6 +102,15 @@ local function stacks(list)
     return out
 end
 
+-- what must be known and paid before the recipe can be made; the technology may be none
+local function lockOf(locked)
+    if type(locked) ~= "table" then return nil end
+    return { technology = type(locked.tech) == "string" and exports.rp_skills:technologyName(locked.tech) and
+            locked.tech or nil,
+        points = math.max(0, math.min(1000000, math.tointeger(locked.points) or 0)),
+        price = math.max(0, math.min(1000000000, math.tointeger(locked.price) or 0)) }
+end
+
 local function load()
     if not fileExists(FILE) then return end
     local text, why = fileRead(FILE)
@@ -108,7 +119,7 @@ local function load()
         type(data.categories) ~= "table" then
         return print("the recipes in " .. FILE .. " cannot be read: " .. tostring(why or "not a list of recipes"))
     end
-    local count, skipped = 0, 0
+    local count, skipped, old = 0, 0, false
     for _, entry in ipairs(data.recipes) do
         local id = type(entry) == "table" and entry.id
         if type(id) == "string" and id:match("^[a-z0-9_.%-]+$") and #id <= 48 and not RECIPES[id] then
@@ -117,7 +128,9 @@ local function load()
                 RECIPES[id] = { id = id, gives = gives, needs = needs,
                     time = math.max(1, math.min(3600, math.tointeger(entry.time) or 1)),
                     tool = type(entry.tool) == "string" and entry.tool or nil,
-                    toolCost = math.max(0, math.min(100000, math.tointeger(entry.toolCost) or 0)) }
+                    toolCost = math.max(0, math.min(100000, math.tointeger(entry.toolCost) or 0)),
+                    reward = { skill = entry.skill, technology = entry.tech }, locked = lockOf(entry.locked) }
+                old = old or entry.locked == true
                 count = count + 1
             else
                 skipped = skipped + 1
@@ -135,6 +148,10 @@ local function load()
                 CATEGORIES[id] = { id = id, name = CATEGORY_NAMES[id] or tostring(category.name or id), recipes = list }
             end
         end
+    end
+    if old then
+        print("the recipes are from an older version of tools/make_items.py: none of them is locked and no work " ..
+            "teaches anything; make the catalog again")
     end
     print("the game's recipes: " .. count .. (skipped > 0 and " (" .. skipped .. " name items there are not)" or ""))
 end

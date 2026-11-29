@@ -181,6 +181,21 @@ MariaDB (z dodaniem kolumny do istniejącej tabeli). W grze: lato z serwera i li
 eksport krzywych z działającej gry. **Niesprawdzone w grze:** deszcz i zmiana dnia sama z siebie, wiosna, druga gra
 naraz, Oxbow i Backwood. **Dalej w N7:** umiejętności i technologie (N7b), temperatura i ubrania (N7c).
 
+## N7b. Umiejętności i technologie
+
+**Zrobione (2026-11-29).** Nowy zasób `rp_skills` (okno `K`): 6 umiejętności i 4 rodzaje punktów technologii. Nagroda
+za sztukę z rzemiosła i za zbieranie jest z gry i zapisuje się w tej samej transakcji co przedmioty. Receptury, które
+gra blokuje (85 z 350), wymagają punktów i kupienia schematu (monety, z wpisem do księgi). `export_world.py` czyta
+pola doświadczenia warstw świata, `make_items.py` składa nagrody i robi `skills.json`. Protokół bez zmian: wszystko
+jest w skryptach.
+
+Testy: 16 zestawów (nagrody, poziom, odmowy, zakup raz mimo dwóch próśb, za mało monet, darmowy schemat, `/salda`,
+restart, `rate`, `locks`, stary katalog, doświadczenie za zbieranie), Roleplay także na MariaDB. W grze: okno `K`,
+siekiera dała Produkcję 2,3 i 0,5 punktu, patyk Przetrwanie 2 i 0,3 punktu, stół krawiecki pokazał blokadę
+(Produkcja 100, schemat 50 monet). **Niesprawdzone w grze:** zakup schematu, nowy poziom, ścinanie i wydobycie
+z doświadczeniem. **Założenie:** progi poziomów liczone od zera na każdy poziom. **Brakuje:** drzewek umiejętności
+(poziomy nic nie dają).
+
 ## N6 i dalej: mechaniki z singla
 
 Dane gry (przedmioty, receptury, budynki, meble, kupcy, zadania: `gamedata/`, 311 tabel) są podstawą. Każdy etap

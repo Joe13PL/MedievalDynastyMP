@@ -7,8 +7,8 @@ running), then:
 
     python -I make_items.py GAMEDATA_FOLDER SERVER_FOLDER
 
-writes SERVER_FOLDER/data/rp_inventory/items.json, SERVER_FOLDER/data/rp_crafting/recipes.json and
-SERVER_FOLDER/data/rp_world/seasons.json, and for every
+writes SERVER_FOLDER/data/rp_inventory/items.json, SERVER_FOLDER/data/rp_crafting/recipes.json,
+SERVER_FOLDER/data/rp_skills/skills.json and SERVER_FOLDER/data/rp_world/seasons.json, and for every
 world exported into GAMEDATA_FOLDER (python -I export_world.py gamedata valley, with the game in that world)
 SERVER_FOLDER/data/rp_gathering/<map>/; restart the server (or those resources) to take them.
 """
@@ -28,6 +28,11 @@ SLOTS = {"NewEnumerator0": None, "NewEnumerator2": "feet", "NewEnumerator5": "le
          "NewEnumerator8": "torch", "NewEnumerator9": "backpack", "NewEnumerator10": "pouch",
          "NewEnumerator11": "saddle", "NewEnumerator12": "horseshoes", "NewEnumerator13": "saddlebag",
          "NewEnumerator14": "shield", "NewEnumerator15": "dye"}
+# the experience work gives: E_Skills and E_TechnologyTypes
+SKILL_TYPES = {"NewEnumerator4": "extraction", "NewEnumerator2": "hunting", "NewEnumerator0": "farming",
+               "NewEnumerator3": "diplomacy", "NewEnumerator8": "survival", "NewEnumerator6": "crafting"}
+TECH_TYPES = {"NewEnumerator0": "building", "NewEnumerator1": "survival", "NewEnumerator2": "farming",
+              "NewEnumerator6": "crafting"}
 TOOLS = {"NewEnumerator0": None, "NewEnumerator1": "axe", "NewEnumerator2": "pickaxe", "NewEnumerator5": "knife",
          "NewEnumerator3": "hammer", "NewEnumerator9": "hoe", "NewEnumerator10": "scythe",
          "NewEnumerator11": "scissors", "NewEnumerator13": "basket", "NewEnumerator14": "blunt",
@@ -118,6 +123,39 @@ def catalog(rows):
     return out
 
 
+def reward(skills, technologies):
+    """What a work teaches: {"skill": [skill, experience], "tech": [[kind, points], ...]} from lists of the game's
+    (type, value) pairs; the values of the same kind are added up"""
+    out, summed = {}, {}
+    for kinds, pairs, into in ((SKILL_TYPES, skills, "skill"), (TECH_TYPES, technologies, "tech")):
+        found = {}
+        for kind, value in pairs:
+            value = number(value, 100000)
+            if kind in kinds and value > 0:
+                found[kinds[kind]] = found.get(kinds[kind], 0.0) + value
+        summed[into] = [[name, round(value, 2)] for name, value in found.items()]
+    if summed["skill"]:
+        out["skill"] = summed["skill"][0]
+    if summed["tech"]:
+        out["tech"] = summed["tech"]
+    return out
+
+
+def layer_reward(layer):
+    """What gathering from an exported layer teaches. One work here is all the game's blows at once: a plant is picked
+    (and with that destroyed), a deposit gives and stays, and a tree is felled, stripped and cut into its logs."""
+    of, stage = layer.get("experience") or {}, layer.get("stageExperience") or {}
+    skills = [(of.get("Skill"), of.get("ValueSkill"))]
+    technologies = [(of.get("Technology_OnItemsDrop"), of.get("ValueTechnology_OnItemsDrop"))]
+    if layer["use"] != "mine":
+        technologies.append((of.get("Technology_OnDestroy"), of.get("ValueTechnology_OnDestroy")))
+    if layer["use"] == "fell":
+        for part in ("1", "2"):
+            skills.append((stage.get("Skill"), stage.get("ValueSkillStage" + part)))
+            technologies.append((stage.get("Technology"), stage.get("ValueTechnologyStage" + part)))
+    return reward(skills, technologies)
+
+
 def shown_name(text):
     """a name of the game to show, or None: some categories have none, or something that is not a text"""
     if isinstance(text, str) and text.strip() and all(c.isprintable() and ord(c) < 0x2C00 for c in text):
@@ -155,8 +193,12 @@ def recipes(recipe_rows, category_rows, items):
         if tool:
             recipe["tool"] = tool
             recipe["toolCost"] = int(math.ceil(max(0.0, number(craft.get("ToolCost"), 100000))))
+        recipe.update(reward([(craft.get("SkillRewardType"), craft.get("SkillRewardValue"))],
+                             [(craft.get("TechnologyRewardType"), craft.get("TechnologyRewardValue"))]))
         if craft.get("IsLockedByTechnology"):
-            recipe["locked"] = True
+            recipe["locked"] = {"tech": TECH_TYPES.get(craft.get("TechnologyNeededType")),
+                                "points": max(0, int(craft.get("TechnologyNeededLevel") or 0)),
+                                "price": max(0, int(craft.get("TechnologySchemeCost") or 0))}
         made[row] = recipe
     categories = []
     for row, category in category_rows.items():
@@ -192,6 +234,7 @@ def gathering(world, items):
         if layer["use"] == "fell":
             entry["branches"] = given(layer.get("branches"))
             entry["logs"] = [[ids[row], count] for row, count in layer.get("logs") or [] if row in ids and count > 0]
+        entry.update(layer_reward(layer))
         number = len(layers)
         layers.append(entry)
         for x, y, z in world["objects"].get(layer["layer"], []):
@@ -209,6 +252,8 @@ def write_gathering(source, server, items):
             world = json.load(file)
         if world.get("format") != 1 or world.get("map") != name:
             sys.exit(f"{path} is not an exported world of {name}")
+        if not any(layer.get("experience") for layer in world["layers"]):
+            print(f"{name}: the world was exported by an older export_world.py: gathering there will teach nothing")
         layers, cells = gathering(world, items)
         folder = os.path.join(server, "data", "rp_gathering", name)
         for old in glob.glob(os.path.join(folder, "cell_*.json")):
@@ -253,6 +298,20 @@ def write_seasons(source, server):
     print(f"4 seasons with {sum(len(s['presets']) for s in made)} kinds of days and {len(curves)} temperature curves -> {target}")
 
 
+def write_skills(source, server):
+    if not os.path.isfile(os.path.join(source, "DT_Skills.json")):
+        return
+    made = []
+    for row, data in read_rows(source, "DT_Skills").items():
+        needed = [int(value) for value in data.get("ProgressNeededToLevel") or [] if value and value > 0]
+        needed = needed[:max(0, int(data.get("MaxLevel") or len(needed)))]
+        skill = SKILL_TYPES.get(data.get("SkillType"))
+        if skill and needed:
+            made.append({"id": skill, "name": shown_name(data.get("Name")) or row, "needed": needed})
+    target = write(server, "rp_skills", "skills.json", {"format": 1, "skills": made})
+    print(f"{len(made)} skills -> {target}")
+
+
 def read_rows(folder, table):
     with open(os.path.join(folder, table + ".json"), encoding="utf-8") as file:
         return json.load(file)["rows"]
@@ -287,6 +346,7 @@ def main():
           f"-> {target}")
     write_gathering(source, server, items)
     write_seasons(source, server)
+    write_skills(source, server)
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@
     <include resource="rp_characters" />
     <include resource="rp_inventory" />
     <include resource="rp_chat" />
+    <include resource="rp_skills" />
     <include resource="rp_ui" />
     <setting name="season" value="auto" />     <!-- what the plants give: the world's season, or one of the four -->
     <setting name="pickSeconds" value="2" />   <!-- picking something up by hand -->

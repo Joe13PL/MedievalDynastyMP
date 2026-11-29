@@ -1,0 +1,21 @@
+<!-- Roleplay: skills and technology, as in the game. Work gives experience in one of six skills and technology points of
+     four kinds; what a locked recipe asks for is a number of points, and then its scheme is bought (rp_crafting). All
+     of it is the server's: a reward is written in the same transaction as what the work made. The window (K) only shows
+     it. How much a work gives comes with the game's recipes and world (tools/make_items.py), and so do the skills' names
+     and thresholds (data/rp_skills/skills.json); without that file the gamemode's own are used. A skill's level gives
+     nothing yet: the game's skill trees are not here. -->
+<meta autostart="false">
+    <include resource="rp_theme" />
+    <include resource="rp_characters" />
+    <include resource="rp_chat" />
+    <setting name="rate" value="1" />   <!-- experience and technology points, times this (0 to 1000) -->
+    <export function="reward" />
+    <export function="rewarded" />
+    <export function="technology" />
+    <export function="technologyName" />
+    <export function="hasScheme" />
+    <export function="schemeStatement" />
+    <export function="schemeBought" />
+    <script src="main.lua" />
+    <file src="ui/skills.rml" />
+</meta>

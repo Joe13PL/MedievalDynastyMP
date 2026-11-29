@@ -13,6 +13,7 @@
         .row .name { flex: 1; }
         .row .mark { width: 26dp; text-align: right; color: #cdf0a6; font-size: 24dp; line-height: 20dp; }
         .row .unready { color: #9d8c72; }
+        .row .locked { color: #b9856a; }
         .empty { padding: 10dp; }
         .details { width: 380dp; margin-left: 18dp; }
         .gives { margin-bottom: 8dp; color: #ffd892; }
@@ -46,7 +47,7 @@
             <div class="list recipes">
                 <div data-for="r : recipes">
                     <div class="row pick" data-attr-data-action="'select_' + r.id" data-class-selected="r.id == selected">
-                        <span class="name" data-class-unready="!r.ready">{{ r.name }}</span>
+                        <span class="name" data-class-unready="!r.ready" data-class-locked="r.locked">{{ r.name }}{{ r.locked ? ' (schemat)' : '' }}</span>
                         <span class="mark">{{ r.ready ? '•' : '' }}</span>
                     </div>
                 </div>
@@ -69,7 +70,9 @@
                     <div class="about" data-if="tool != ''" data-class-lacking="toolMissing">Narzędzie: {{ tool }}</div>
                     <div class="about">Czas: {{ time }} s na sztukę.</div>
                     <div class="about lacking" data-if="missing != ''">{{ missing }}</div>
-                    <div class="field"><span>Sztuk</span><input type="text" name="amount" value="1" maxlength="4" />
+                    <div class="about lacking" data-if="locked">{{ lock }}</div>
+                    <button class="small accept" data-if="canBuy" data-attr-data-action="'buy_' + selected">Kup schemat</button>
+                    <div class="field" data-if="!locked"><span>Sztuk</span><input type="text" name="amount" value="1" maxlength="4" />
                         <button class="small accept" data-if="!working" data-attr-data-action="'craft_' + selected">Wytwarzaj</button>
                     </div>
                 </div>

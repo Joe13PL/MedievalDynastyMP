@@ -8,6 +8,7 @@
     <include resource="rp_characters" />
     <include resource="rp_inventory" />
     <include resource="rp_chat" />
+    <include resource="rp_skills" />
     <!-- the workshops that stand in the world: "kind x y z; kind x y z; ..." (the kinds: recipes.lua; z is where a
          character standing there is, /pozycja). Valley's few are by the places measured in the game. -->
     <setting name="workshopsValley" value="smithy 39900 11950 6790; campfire 39500 11850 6780; stove 40050 11300 6760; tailoring 39300 11250 6780" />
@@ -16,6 +17,7 @@
     <setting name="workshopRange" value="400" />   <!-- how far from a workshop its work goes on, in centimetres -->
     <setting name="handRange" value="300" />       <!-- ... and from where work by hand was begun -->
     <setting name="maxBatch" value="20" />         <!-- the most pieces asked for at once -->
+    <setting name="locks" value="true" />          <!-- the recipes the game locks need their scheme bought -->
     <script src="recipes.lua" />
     <script src="main.lua" />
     <file src="ui/crafting.rml" />

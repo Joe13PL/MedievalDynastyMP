@@ -1660,6 +1660,7 @@ const char* const kGatherItems = R"JSON({"format":1,"items":[
  "wear":4,"broken":[["stick",1]]}]})JSON";
 const char* const kGatherLayers = R"JSON({"format":1,"cell":20000,"layers":[
 {"layer":"T_Stick_C","use":"pick","label":"Patyk","regrow":3,"forever":false,
+ "skill":["survival",2],"tech":[["survival",0.1]],
  "items":{"spring":[["stick",1,1]],"summer":[["stick",1,1]],"autumn":[],"winter":[]}},
 {"layer":"T_Morel_C","use":"pick","label":"Smardz","regrow":4,"forever":false,
  "items":{"spring":[["morel",1,1]],"summer":[],"autumn":[],"winter":[]}},
@@ -1683,6 +1684,18 @@ int64_t GatheredRows() {
     std::string error;
     if (!mdmp::testdb::OpenGame(database, (g_root / "data" / "game.db").string(), &error)) return -1;
     const auto result = database.Run({"SELECT COUNT(*) FROM rp_gathered", {}});
+    return result.rows.empty() ? -1 : result.rows[0][0].integer;
+}
+
+// what rp_skills keeps for a character, in hundredths (a scheme: 1); -1: nothing
+int64_t Progress(const std::string& character, const char* kind, const std::string& name) {
+    mdmp::db::Database database;
+    std::string error;
+    if (!mdmp::testdb::OpenGame(database, (g_root / "data" / "game.db").string(), &error)) return -2;
+    const auto result = database.Run(
+        {"SELECT p.amount FROM rp_progress p JOIN rp_characters r ON r.id = p.`character` "
+         "WHERE r.name = ? AND p.kind = ? AND p.name = ?",
+         {mdmp::db::Value::Of(character), mdmp::db::Value::Of(std::string(kind)), mdmp::db::Value::Of(name)}});
     return result.rows.empty() ? -1 : result.rows[0][0].integer;
 }
 
@@ -1733,6 +1746,8 @@ void TestGathering() {
         w.Advance(2500);
         CHECK(w.Until([&] { return Gone(z, "T_Stick_C", 1100, 0) && z.Heard("Zebrano: 1 × Patyk."); }));
         CHECK(Carried(kZbych)["stick"] == 1 && GatheredRows() == 1);
+        // it taught what the catalog says, in the same transaction
+        CHECK(Progress(kZbych, "skill", "survival") == 200 && Progress(kZbych, "technology", "survival") == 10);
         // once: asked again it only hears that it is gone
         w.For(600);
         z.client.UseResource("T_Stick_C", 1100, 0, -90);
@@ -1839,6 +1854,207 @@ void TestGathering() {
         CHECK(p.kinds.empty() && p.gone.empty());
         CHECK(w.lua->Errors() == 0);
     }
+}
+
+// ---- skills and technology (rp_skills), with made-up recipes ----
+const char* const kSkillsCatalog = R"JSON({"format":1,"skills":[
+{"id":"crafting","name":"Rzemieślnictwo","needed":[10,20]},{"id":"nosuchskill","name":"Nic","needed":[1]},
+{"id":"hunting","name":"Łowy","needed":[-5]}]})JSON";
+const char* const kSkillRecipes = R"JSON({"format":1,"recipes":[
+{"id":"sticks","gives":[["stick",1]],"needs":[],"time":1,"skill":["crafting",6],"tech":[["crafting",2.5]]},
+{"id":"plank","gives":[["plank",1]],"needs":[["stick",1]],"time":1,"locked":{"tech":"crafting","points":5,"price":3}},
+{"id":"rolls","gives":[["rolls",1]],"needs":[],"time":1,"locked":{"tech":"building","points":0,"price":5}},
+{"id":"torch","gives":[["torch",1]],"needs":[],"time":1,"locked":{"points":0,"price":0}},
+{"id":"simpletorch","gives":[["simpletorch",1]],"needs":[],"time":1,"skill":["nosuchskill",5],
+ "tech":[["nosuch",1],["building",-3]]}],
+"categories":[{"id":"Handcrafts","recipes":["sticks","plank","rolls","torch","simpletorch"]}]})JSON";
+const char* const kOldRecipes = R"JSON({"format":1,"recipes":[
+{"id":"sticks","gives":[["stick",1]],"needs":[],"time":1,"locked":true}],
+"categories":[{"id":"Handcrafts","recipes":["sticks"]}]})JSON";
+
+const std::string kSkillsWindow = "rp_skills:ui/skills.rml";
+
+std::string Learned(const Player& p, const std::string& name) {
+    if (!p.Open(kSkillsWindow)) return "(closed)";
+    for (size_t i = p.events.size(); i-- > 0;) {
+        const ClientEvent& e = p.events[i];
+        if (e.doc != kSkillsWindow || (e.type != Type::UiShow && e.type != Type::UiData)) continue;
+        const std::string value = TopValue(e.data, name);
+        if (!value.empty()) return value;
+        if (e.type == Type::UiShow) break;
+    }
+    return "(not said)";
+}
+bool Says(const std::string& value, const std::string& part) { return value.find(part) != std::string::npos; }
+
+int64_t LedgerOf(const std::string& character, const char* kind) {
+    mdmp::db::Database database;
+    std::string error;
+    if (!mdmp::testdb::OpenGame(database, (g_root / "data" / "game.db").string(), &error)) return -1;
+    const auto result = database.Run(
+        {"SELECT COALESCE(SUM(l.amount), 0) FROM rp_ledger l JOIN rp_characters r ON r.id = l.`character` "
+         "WHERE r.name = ? AND l.kind = ?",
+         {mdmp::db::Value::Of(character), mdmp::db::Value::Of(std::string(kind))}});
+    return result.rows.empty() ? -1 : result.rows[0][0].integer;
+}
+
+// one piece made by hand, to its end
+void MakeOne(World& w, Player& p, const std::string& recipe) {
+    Craft(p, recipe, "1");
+    CHECK(w.Until([&] { return Crafting(p, "working") == "true"; }));
+    w.Advance(1500);
+    CHECK(w.Until([&] { return Crafting(p, "working") == "false"; }));
+    w.For(300);
+}
+
+void TestSkills() {
+    const std::string kUczen = "Uczeń Głodny";
+    const fs::path items = g_root / "data" / "rp_inventory" / "items.json";
+    const fs::path recipes = g_root / "data" / "rp_crafting" / "recipes.json";
+    const fs::path skills = g_root / "data" / "rp_skills" / "skills.json";
+    for (const fs::path& file : {items, recipes, skills}) fs::create_directories(file.parent_path());
+    std::ofstream(items, std::ios::binary | std::ios::trunc) << kCraftItems;
+    std::ofstream(recipes, std::ios::binary | std::ios::trunc) << kSkillRecipes;
+    std::ofstream(skills, std::ios::binary | std::ios::trunc) << kSkillsCatalog;
+    auto settings = Still();
+    settings["rp_inventory.starterKit"] = "coin:4";
+    {
+        World w("off", settings);
+        Player u("uczen");
+        u.Move(1000, 0, 0, 0);
+        CHECK(Count("the game's skills: 1") == 1);  // the unknown one and the nonsense are not taken
+        CHECK(Enter(w, u, "Uczeń", "Uczniak", "Uczeń"));
+        CHECK(w.Until([&] { return u.Wants("k") && u.Wants("c") && Carried(kUczen)["coin"] == 4; }));
+        CHECK(u.Heard("K pokazuje umiejętności."));
+        w.For(600);  // the server has taken the character's first position
+
+        // ---- nothing learned yet ----
+        Press(u, "k");
+        CHECK(w.Until([&] { return u.Open(kSkillsWindow); }));
+        CHECK(Says(Learned(u, "skills"), "Rzemieślnictwo") && Says(Learned(u, "skills"), "0 / 10"));
+        CHECK(Says(Learned(u, "skills"), "Łowiectwo") && !Says(Learned(u, "skills"), "Łowy"));
+        CHECK(Learned(u, "schemes") == "0");
+        u.client.UiEvent(kSkillsWindow, "close");
+        CHECK(w.Until([&] { return !u.Open(kSkillsWindow); }));
+
+        // ---- a locked recipe: not made, and its scheme takes technology ----
+        Press(u, "c");
+        CHECK(w.Until([&] { return u.Open(kCraft); }));
+        CHECK(Says(Crafting(u, "recipes"), "\"locked\":true"));
+        u.client.UiEvent(kCraft, "select_plank");
+        CHECK(w.Until([&] { return Crafting(u, "locked") == "true"; }));
+        CHECK(Crafting(u, "canBuy") == "false");
+        CHECK(Says(Crafting(u, "lock"), "Technologia Produkcja: 0 z 5 punktów. Schemat: 3 monet."));
+        u.client.UiEvent(kCraft, "buy_plank");
+        CHECK(w.Until([&] { return Message(u, "Za mało punktów technologii."); }));
+        Craft(u, "plank", "1");
+        CHECK(w.Until([&] { return Message(u, "Najpierw kup schemat."); }));
+        CHECK(Carried(kUczen)["coin"] == 4 && Progress(kUczen, "scheme", "plank") == -1);
+
+        // ---- work teaches; a level is said ----
+        std::fflush(stdout);
+        CHECK(Progress(kUczen, "skill", "crafting") == -1);
+        MakeOne(w, u, "sticks");
+        CHECK(Progress(kUczen, "skill", "crafting") == 600 && Progress(kUczen, "technology", "crafting") == 250);
+        CHECK(!u.Heard("Rzemieślnictwo: poziom 1."));
+        MakeOne(w, u, "sticks");
+        CHECK(Progress(kUczen, "skill", "crafting") == 1200 && Progress(kUczen, "technology", "crafting") == 500);
+        CHECK(w.Until([&] { return u.Heard("Rzemieślnictwo: poziom 1."); }));
+        // what names no skill and no kind of technology there is teaches nothing
+        MakeOne(w, u, "simpletorch");
+        CHECK(Progress(kUczen, "skill", "nosuchskill") == -1 && Progress(kUczen, "technology", "building") == -1);
+
+        // ---- the scheme: coins and record in one transaction, the books told ----
+        u.client.UiEvent(kCraft, "select_plank");
+        CHECK(w.Until([&] { return Crafting(u, "canBuy") == "true"; }));
+        CHECK(Says(Crafting(u, "lock"), "5 z 5 punktów"));
+        u.client.UiEvent(kCraft, "buy_plank");
+        u.client.UiEvent(kCraft, "buy_plank");  // asked twice at once: paid once
+        CHECK(w.Until([&] { return Message(u, "Schemat kupiony: Deska."); }));
+        w.For(500);
+        CHECK(Carried(kUczen)["coin"] == 1 && Progress(kUczen, "scheme", "plank") == 1);
+        CHECK(LedgerOf(kUczen, "scheme") == -3);
+        CHECK(w.Until([&] { return Crafting(u, "locked") == "false"; }));
+        u.client.UiEvent(kCraft, "buy_plank");
+        w.For(500);
+        CHECK(Carried(kUczen)["coin"] == 1);
+        MakeOne(w, u, "plank");
+        CHECK(Carried(kUczen)["plank"] == 1);
+        // too dear: nothing is paid and nothing written
+        u.client.UiEvent(kCraft, "select_rolls");
+        CHECK(w.Until([&] { return Crafting(u, "canBuy") == "true"; }));
+        u.client.UiEvent(kCraft, "buy_rolls");
+        CHECK(w.Until([&] { return Message(u, "Nie stać cię na ten schemat."); }));
+        CHECK(Carried(kUczen)["coin"] == 1 && Progress(kUczen, "scheme", "rolls") == -1);
+        // a scheme for nothing
+        u.client.UiEvent(kCraft, "select_torch");
+        CHECK(w.Until([&] { return Crafting(u, "selected") == "\"torch\""; }));
+        u.client.UiEvent(kCraft, "buy_torch");
+        CHECK(w.Until([&] { return Message(u, "Schemat kupiony"); }));
+        CHECK(Progress(kUczen, "scheme", "torch") == 1 && Carried(kUczen)["coin"] == 1);
+        u.client.UiEvent(kCraft, "close");
+        CHECK(w.Until([&] { return !u.Open(kCraft); }));
+
+        // ---- the window shows it ----
+        Press(u, "k");
+        CHECK(w.Until([&] { return u.Open(kSkillsWindow); }));
+        CHECK(Says(Learned(u, "skills"), "2 / 20") && Learned(u, "schemes") == "2");
+        CHECK(Says(Learned(u, "technologies"), "\"points\":\"5\""));
+        Press(u, "k");
+        CHECK(w.Until([&] { return !u.Open(kSkillsWindow); }));
+
+        // the money still agrees with the books
+        w.server.ChangeGroup("Uczniak", "admin", true);
+        w.For(500);
+        CHECK(Chat(w, u, "/salda"));
+        CHECK(w.Until([&] { return u.Heard("zgadza się."); }));
+        CHECK(w.lua->Errors() == 0);
+    }
+    // ---- after a restart: what was learned and bought stays; the rate; without locks ----
+    {
+        World w("off", settings);
+        Player u("uczen2");
+        u.Move(1000, 0, 0, 0);
+        CHECK(w.Join(u, "Uczeń"));
+        CHECK(Account(w, u, "login", "Uczniak"));
+        CHECK(w.Until([&] { return u.Shows(kCharacters, kUczen); }));
+        u.client.UiEvent(kCharacters, "pick1");
+        CHECK(w.Until([&] { return u.Wants("k") && u.Wants("c"); }));
+        w.For(600);
+        Press(u, "k");
+        CHECK(w.Until([&] { return u.Open(kSkillsWindow); }));
+        CHECK(Says(Learned(u, "skills"), "2 / 20") && Learned(u, "schemes") == "2");
+        u.client.UiEvent(kSkillsWindow, "close");
+        CHECK(w.Until([&] { return !u.Open(kSkillsWindow); }));
+        std::string why;
+        CHECK(w.lua->SetSetting("rp_skills.rate", "2", &why));
+        Press(u, "c");
+        CHECK(w.Until([&] { return u.Open(kCraft); }));
+        u.client.UiEvent(kCraft, "select_plank");
+        CHECK(w.Until([&] { return Crafting(u, "selected") == "\"plank\""; }));
+        CHECK(Crafting(u, "locked") == "false");
+        u.client.UiEvent(kCraft, "select_sticks");
+        MakeOne(w, u, "sticks");
+        CHECK(Progress(kUczen, "skill", "crafting") == 2400 && Progress(kUczen, "technology", "crafting") == 1000);
+        u.client.UiEvent(kCraft, "select_rolls");
+        CHECK(w.Until([&] { return Crafting(u, "locked") == "true"; }));
+        CHECK(w.lua->SetSetting("rp_crafting.locks", "false", &why));
+        u.client.UiEvent(kCraft, "select_rolls");
+        CHECK(w.Until([&] { return Crafting(u, "locked") == "false"; }));
+        MakeOne(w, u, "rolls");
+        CHECK(Carried(kUczen)["rolls"] == 1);
+        CHECK(w.lua->Errors() == 0);
+    }
+    // ---- a catalog of an older make_items.py: nothing locked, and said so ----
+    std::ofstream(recipes, std::ios::binary | std::ios::trunc) << kOldRecipes;
+    {
+        World w("off", settings);
+        CHECK(Count("the recipes are from an older version of tools/make_items.py") == 1);
+        CHECK(w.lua->Errors() == 0);
+    }
+    fs::remove(items);
+    fs::remove(recipes);
+    fs::remove(skills);
 }
 
 // ---- the calendar and the weather (rp_world), with made-up seasons ----
@@ -1948,7 +2164,8 @@ int main() {
                                                         {"the game's catalog", TestCatalog},
                                                         {"crafting", TestCrafting},
                                                         {"gathering", TestGathering},
-                                                        {"the calendar", TestCalendar}};
+                                                        {"the calendar", TestCalendar},
+                                                        {"skills", TestSkills}};
     for (const auto& [name, test] : tests) {
         std::printf("== %s\n", name);
         const size_t from = g_log.size();

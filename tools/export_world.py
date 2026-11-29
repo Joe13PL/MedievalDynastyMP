@@ -21,6 +21,12 @@ SEASONS = {"spring": "SpringItems", "summer": "SummerItems", "autumn": "AutumnIt
 # E_Tools by the internal names of its values, which are not their numbers (as the game shows them, 2.7.0.5)
 TOOLS = {"NewEnumerator0": None, "NewEnumerator1": "axe", "NewEnumerator2": "pickaxe", "NewEnumerator5": "knife",
          "NewEnumerator17": "shovel", "NewEnumerator9": "hoe", "NewEnumerator10": "scythe"}
+# the experience a layer gives, as its own fields say it (the values of the enums by their internal names): of the layer
+# itself, and of the two stages of what a felled tree falls into
+EXPERIENCE = ("Skill", "ValueSkill", "Technology_OnItemsDrop", "ValueTechnology_OnItemsDrop", "Technology_OnDestroy",
+              "ValueTechnology_OnDestroy")
+STAGE_EXPERIENCE = ("Skill", "ValueSkillStage1", "ValueSkillStage2", "Technology", "ValueTechnologyStage1",
+                    "ValueTechnologyStage2")
 HIDDEN_BELOW = -100000  # what the game has taken out of the world stands far under it
 
 
@@ -74,6 +80,15 @@ def stacks(entries):
     return out
 
 
+def experience(reader, obj, wanted):
+    out = {}
+    for name in wanted:
+        value = reader.get(obj, name)
+        if value is not None:
+            out[name] = round(value, 4) if isinstance(value, float) else value
+    return out
+
+
 def export(reader):
     u, g = reader.u, reader.g
     chains, components, defaults = {}, [], {}
@@ -100,7 +115,8 @@ def export(reader):
             label = reader.get(component, "InteractNameText")
             entry = {"layer": name, "label": label if label and not label.startswith("[") else None,
                      "tool": TOOLS.get(tool, tool), "regrow": int(reader.get(component, "NumberOfSeasonsToReset") or 0),
-                     "forever": bool(reader.get(component, "RemoveForever"))}
+                     "forever": bool(reader.get(component, "RemoveForever")),
+                     "experience": experience(reader, component, EXPERIENCE)}
             if any(given.values()):
                 entry["items"] = given
             if "BP_TimerResourceFoliage_C" in chain and entry.get("items"):
@@ -115,6 +131,7 @@ def export(reader):
                 if default:
                     entry["use"] = "fell"
                     entry["branches"] = stacks(reader.get(default, "Stage1_Items"))
+                    entry["stageExperience"] = experience(reader, default, STAGE_EXPERIENCE)
                     logs = {}
                     for piece in (reader.get(default, "Stage2_Items") or {}):
                         held = defaults.get(piece)

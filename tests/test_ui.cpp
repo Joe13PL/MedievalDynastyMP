@@ -374,7 +374,7 @@ void TestOnTop() {
 void TestRoleplay() {
     Harness h;
     for (const char* resource :
-         {"rp_auth", "rp_characters", "rp_ui", "rp_chat", "rp_needs", "rp_inventory", "rp_crafting"})
+         {"rp_auth", "rp_characters", "rp_ui", "rp_chat", "rp_needs", "rp_inventory", "rp_crafting", "rp_skills"})
         h.AddResource(resource);
     auto press = [&](Rml::Input::KeyIdentifier key) {
         if (Rml::Context* context = h.ui.InputContext()) {
@@ -604,12 +604,14 @@ void TestRoleplay() {
     CHECK(h.Show(craft, "rp_crafting/ui/crafting.rml",
                  R"({"title":"Stół warsztatowy","categories":[{"id":"WoodenTools","name":"Narzędzia drewniane"},
         {"id":"StoneTools","name":"Narzędzia kamienne"}],"category":"WoodenTools",
-        "recipes":[{"id":"plank","name":"Deska × 2","ready":true},{"id":"shovel_1.a-b","name":"Łopata <b>","ready":false}],
+        "recipes":[{"id":"plank","name":"Deska × 2","ready":true,"locked":false},
+        {"id":"shovel_1.a-b","name":"Łopata <b>","ready":false,"locked":true}],
         "selected":"","selectedName":"","gives":"","needs":{},"tool":"","toolMissing":false,"time":0,"missing":"",
+        "locked":false,"lock":"","canBuy":false,
         "working":false,"progress":"","message":"","nothing":"Nic tu nie można wytworzyć."})"));
     CHECK(h.Text(craft, ".window-header") == "Stół warsztatowy" && h.Count(craft, "b") == 0);
     CHECK(h.Count(craft, ".recipes .row") == 2 && h.Count(craft, ".categories .row.selected") == 1 &&
-          h.Count(craft, ".name.unready") == 1);
+          h.Count(craft, ".name.unready") == 1 && h.Count(craft, ".name.locked") == 1);
     CHECK(!h.Find(craft, ".needs")->IsVisible(true) && !h.Find(craft, "button.danger")->IsVisible(true));
     CHECK(h.Click(".row[data-action=category_StoneTools]"));
     actions = h.Actions();
@@ -635,10 +637,23 @@ void TestRoleplay() {
     CHECK(h.ui.SetData(craft, R"({"working":true,"progress":"Wytwarzasz: Deska × 2 — sztuka 1 z 5, jeszcze 4 s."})",
                        &error));
     h.ui.Update();
-    CHECK(!h.Find(craft, "button.accept")->IsVisible(true) && h.Find(craft, "button.danger")->IsVisible(true));
+    CHECK(!h.Find(craft, "button[data-action=craft_plank]")->IsVisible(true) &&
+          h.Find(craft, "button.danger")->IsVisible(true));
     CHECK(h.Click("button[data-action=stop]"));
     actions = h.Actions();
     CHECK(actions.size() == 1 && actions[0].action == "stop");
+    // a locked recipe: no number of pieces; its scheme can be bought once there are points enough
+    CHECK(h.ui.SetData(craft, R"({"working":false,"progress":"","missing":"","locked":true,"canBuy":false,
+        "lock":"Zablokowane. Technologia Produkcja: 3 z 750 punktów. Schemat: 500 monet."})",
+                       &error));
+    h.ui.Update();
+    CHECK(!h.Find(craft, "input.text")->IsVisible(true) &&
+          !h.Find(craft, "button[data-action=buy_plank]")->IsVisible(true));
+    CHECK(h.ui.SetData(craft, R"({"canBuy":true})", &error));
+    h.ui.Update();
+    CHECK(h.Click("button[data-action=buy_plank]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "buy_plank");
     press(Rml::Input::KI_ESCAPE);
     actions = h.Actions();
     CHECK(actions.size() == 1 && actions[0].action == "close");
@@ -648,6 +663,26 @@ void TestRoleplay() {
     CHECK(h.Count(craft, ".recipes .row") == 0 && h.Find(craft, ".empty")->IsVisible(true));
     h.ui.Update();
     h.ui.Render();
+    CHECK(h.ui.Hide(craft));
+
+    // the skills: six bars and the technology's points; Escape closes
+    const std::string learned = "rp_skills:ui/skills.rml";
+    CHECK(h.Show(learned, "rp_skills/ui/skills.rml", R"({"skills":[
+        {"name":"Wydobycie","level":0,"text":"12 / 100","part":0.12},
+        {"name":"Łowiectwo","level":10,"text":"najwyższy","part":1},
+        {"name":"Rolnictwo","level":0,"text":"0 / 100","part":0},
+        {"name":"Dyplomacja","level":0,"text":"0 / 100","part":0},
+        {"name":"Przetrwanie","level":1,"text":"2,5 / 250","part":0.01},
+        {"name":"Produkcja","level":0,"text":"0 / 100","part":0}],
+        "technologies":[{"name":"Budownictwo","points":"0,5"},{"name":"Przetrwanie","points":"3"},
+        {"name":"Rolnictwo","points":"0"},{"name":"Produkcja","points":"750"}],"schemes":2})"));
+    CHECK(h.Count(learned, ".skill") == 6 && h.Count(learned, "progress") == 6 && h.Count(learned, ".technology") == 4);
+    CHECK(h.Find(learned, "progress")->GetAttribute<Rml::String>("value", "") == "0.12");
+    h.ui.Update();
+    h.ui.Render();
+    press(Rml::Input::KI_ESCAPE);
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "close");
     CHECK(h.log.empty());
     if (!h.log.empty()) std::printf("%s", h.Logged().c_str());
 }

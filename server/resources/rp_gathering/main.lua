@@ -1,12 +1,13 @@
 -- Gathering. The platform has checked that the character is near what it asks for; here is checked that the thing is
 -- really there (the world's catalog), that nobody has taken it, and that the character has the tool. When the work's
 -- time is over, one transaction gives what comes of it, wears the tool and writes down that it is gone and until when;
--- the primary key of that record lets only one have it. What is gone is taken out of every player's world.
+-- the primary key of that record lets only one have it. The work teaches what the game says (rp_skills), in the same
+-- transaction. What is gone is taken out of every player's world.
 local MAP = getServerMap()
 local SEASONS = { spring = true, summer = true, autumn = true, winter = true }
 local CACHED_SQUARES = 48
 
-local layers = {}      -- layer -> { layer, use, tool, label, regrow, forever, items, branches, logs, number }
+local layers = {}      -- layer -> { layer, use, tool, label, regrow, forever, items, branches, logs, reward, number }
 local cellSize         -- of a square of the catalog; nil without one
 local squares = {}     -- "cx_cy" -> { number = { x, y, z, ... } } or false; read when first asked for
 local order = {}       -- the squares read, oldest first
@@ -93,7 +94,8 @@ local function load()
                     tool = type(entry.tool) == "string" and entry.tool or nil,
                     label = type(entry.label) == "string" and entry.label or nil,
                     regrow = math.tointeger(entry.regrow) or 0, forever = entry.forever == true,
-                    items = seasons, branches = given(entry.branches), logs = logs }
+                    items = seasons, branches = given(entry.branches), logs = logs,
+                    reward = { skill = entry.skill, technology = entry.tech } }
                 count = count + 1
             end
         end
@@ -296,9 +298,12 @@ local function complete(player, job, stacks)
     if #operations == 0 then
         return finish(player, "Nic tu teraz nie ma.")
     end
+    local taught = exports.rp_skills:reward(id, entry.reward)
+    for _, statement in ipairs(taught.statements) do statements[#statements + 1] = statement end
     job.writing = true
     inventoryTransaction(operations, statements, function(ok, why)
         for _, made in ipairs(piles) do exports.rp_inventory:pileDone(made, ok) end
+        if ok and isElement(player) then exports.rp_skills:rewarded(player, id, taught.parts) end
         if ok and regrow then takeOut(entry.layer, job.x, job.y, regrow) end
         if not ok and not WHY[why] and not why:find("rp_gathered", 1, true) then print("cannot gather: " .. why) end
         if working[player] == job then

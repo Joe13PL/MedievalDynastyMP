@@ -1,11 +1,12 @@
 -- Crafting. The window only asks for a recipe and a number of pieces. Here is decided whether the character may make
 -- it where it is, what of its things is used, and how long it takes; when the time of a piece is over, what it takes
 -- goes, the tool wears and what is made arrives in one transaction, which fails whole when anything of it is not so any
--- more. Spoiled ingredients and tools do not count.
+-- more. Spoiled ingredients and tools do not count. A piece teaches what the game says (rp_skills), in the same
+-- transaction; a recipe the game locks is made only by who has bought its scheme, which takes technology points.
 local WINDOW = "ui/crafting.rml"
 local MOST_OPERATIONS = 64   -- what a transaction takes
 
--- player -> { place, open, shown, category, selected, stacks, held, job, message }
+-- player -> { player, place, open, shown, category, selected, stacks, held, job, message, buying }
 -- place: HAND or { name, categories, x, y, z, dimension }
 -- job: { recipe, count, made, left = seconds of this piece, timer, x, y, z, dimension, range }
 local crafting = {}
@@ -135,6 +136,33 @@ local function operationsFor(recipe, key, stacks, held)
     return operations
 end
 
+-- ---- what is locked ----
+local function locks()
+    local value = tostring(get("locks"))
+    return value ~= "false" and value ~= "0"
+end
+
+-- what keeps the player from the recipe: its lock with the points the player has, or nil
+local function lockOf(player, recipe)
+    local lock = recipe.locked
+    if not lock or not locks() or exports.rp_skills:hasScheme(player, recipe.id) then return nil end
+    return { technology = lock.technology, points = lock.points, price = lock.price,
+        have = lock.technology and (exports.rp_skills:technology(player, lock.technology) or 0) or 0 }
+end
+
+local function enough(lock)
+    return not lock.technology or lock.have >= lock.points
+end
+
+local function lockText(lock)
+    local text = "Zablokowane."
+    if lock.technology and lock.points > 0 then
+        text = text .. " Technologia " .. exports.rp_skills:technologyName(lock.technology) .. ": " .. lock.have ..
+            " z " .. lock.points .. " punktów."
+    end
+    return text .. " Schemat: " .. lock.price .. " monet."
+end
+
 -- ---- the window ----
 -- the categories of a place that have recipes here
 local function categoriesOf(place)
@@ -154,7 +182,7 @@ end
 local function detail(state)
     local recipe = state.selected and RECIPES[state.selected]
     local out = { selected = recipe and recipe.id or "", selectedName = "", gives = "", needs = {}, tool = "",
-        toolMissing = false, time = 0, missing = "" }
+        toolMissing = false, time = 0, missing = "", locked = false, lock = "", canBuy = false }
     if not recipe then return out end
     out.selectedName, out.gives, out.time = titleOf(recipe), listed(recipe.gives), recipe.time
     for _, need in ipairs(recipe.needs) do
@@ -169,6 +197,10 @@ local function detail(state)
     end
     local operations, why = operationsFor(recipe, "", state.stacks, state.held)
     out.missing = operations and "" or why
+    local lock = lockOf(state.player, recipe)
+    if lock then
+        out.locked, out.lock, out.canBuy, out.missing = true, lockText(lock), enough(lock), ""
+    end
     return out
 end
 
@@ -185,8 +217,9 @@ local function windowData(state)
     local rows = {}
     for _, id in ipairs(current and current.recipes or {}) do
         local recipe = RECIPES[id]
-        rows[#rows + 1] = { id = id, name = titleOf(recipe),
-            ready = operationsFor(recipe, "", state.stacks, state.held) ~= nil }
+        local locked = lockOf(state.player, recipe) ~= nil
+        rows[#rows + 1] = { id = id, name = titleOf(recipe), locked = locked,
+            ready = not locked and operationsFor(recipe, "", state.stacks, state.held) ~= nil }
     end
     local data = detail(state)
     data.title, data.categories, data.category, data.recipes = state.place.name, categories, state.category or "", rows
@@ -274,11 +307,16 @@ function finishPiece(player, state, job)
     things(player, state, job, function(stacks, held)
         local operations, why = operationsFor(job.recipe, keyOf(player), stacks, held)
         if not operations then return stop(player, state, why) end
-        inventoryTransaction(operations, function(done, result)
+        local character = exports.rp_characters:getCharacterId(player)
+        local taught = exports.rp_skills:reward(character, job.recipe.reward)
+        inventoryTransaction(operations, taught.statements, function(done, result)
             if not done and not WHY[result] then print("cannot make " .. job.recipe.id .. ": " .. result) end
             if not isElement(player) then return end
             -- what the transaction did stays done, whatever happened while it was on its way
-            if done then exports.rp_inventory:changed(player) end
+            if done then
+                exports.rp_inventory:changed(player)
+                exports.rp_skills:rewarded(player, character, taught.parts)
+            end
             if crafting[player] ~= state then return end
             if done then job.made = job.made + 1 end
             if state.job == job then
@@ -312,13 +350,14 @@ end
 local function craft(player, state, id, typed)
     local recipe = RECIPES[id]
     if state.job or not recipe or not inPlace(state, id) or not able(player) then return end
+    if lockOf(player, recipe) then return say(player, state, "Najpierw kup schemat.") end
     local most = number("maxBatch", 1, 1000, 20)
     local count = math.tointeger(tonumber(typed))
     if not count or count < 1 or count > most then return say(player, state, "Podaj liczbę od 1 do " .. most .. ".") end
     local job = { recipe = recipe, count = count, made = 0 }
     if state.place == HAND then
         local x, y, z = getPlayerPosition(player)
-        if not x then return end
+        if not x then return say(player, state, "Jeszcze chwila: serwer nie wie, gdzie stoisz.") end
         job.x, job.y, job.z, job.dimension = x, y, z, getPlayerDimension(player)
         job.range = number("handRange", 50, 100000, 300)
     else
@@ -334,6 +373,41 @@ local function craft(player, state, id, typed)
     startPiece(player, state, job)
 end
 
+-- ---- buying a scheme ----
+-- the coins go and the scheme is written down in one transaction; the books learn that the coins are gone
+local function buy(player, state, id)
+    local recipe = RECIPES[id]
+    if state.buying or not recipe or not inPlace(state, id) or not able(player) then return end
+    local lock = lockOf(player, recipe)
+    if not lock then return end
+    if not enough(lock) then return say(player, state, "Za mało punktów technologii.") end
+    if state.place ~= HAND then
+        local spot = { x = state.place.x, y = state.place.y, z = state.place.z, dimension = state.place.dimension,
+            range = number("workshopRange", 50, 100000, 400) }
+        if not there(player, spot) then return say(player, state, "Za daleko od warsztatu.") end
+    end
+    local character = exports.rp_characters:getCharacterId(player)
+    local record = exports.rp_skills:schemeStatement(character, id)
+    local function done(ok, why)
+        state.buying = false
+        if not isElement(player) then return end
+        if ok then
+            exports.rp_skills:schemeBought(player, character, id)
+            exports.rp_inventory:changed(player)
+        elseif why ~= "not-enough" and why ~= "no-item" then
+            print("cannot buy the scheme of " .. id .. ": " .. tostring(why))
+        end
+        if crafting[player] ~= state then return end
+        say(player, state, ok and "Schemat kupiony: " .. titleOf(recipe) .. "." or
+            (why == "not-enough" or why == "no-item") and "Nie stać cię na ten schemat." or "Nie udało się.")
+        refresh(player, state)
+    end
+    state.buying = true
+    if lock.price <= 0 then return dbQuery(record[1], record[2], done) end
+    inventoryTransaction({ { "remove", keyOf(player), "coin", lock.price } },
+        { record, exports.rp_inventory:ledgerStatement("scheme", -lock.price, character, id) }, done)
+end
+
 -- ---- opening and closing ----
 -- why: what is said of work that goes on, which ends with the window
 local function close(player, state, why)
@@ -347,7 +421,7 @@ local function open(player, place)
     if not able(player) or not keyOf(player) then return end
     local state = crafting[player]
     if not state then
-        state = { stacks = {} }
+        state = { stacks = {}, player = player }
         crafting[player] = state
     end
     if state.open then return end
@@ -392,6 +466,8 @@ addEventHandler("onPlayerUIEvent", function(file, action, values)
     end
     id = action:match("^craft_([a-z0-9_.%-]+)$")
     if id then return craft(source, state, id, values.amount) end
+    id = action:match("^buy_([a-z0-9_.%-]+)$")
+    if id then return buy(source, state, id) end
 end)
 
 -- once a second: the time left, as the window shows it
