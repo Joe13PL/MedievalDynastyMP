@@ -1,12 +1,13 @@
-"""Makes the item catalog of the Roleplay gamemode from the game's own item table.
+"""Makes the catalogs of the Roleplay gamemode from the game's own tables: its items and its crafting recipes.
 
-The catalog is the game's content: it is for a server on the same owner's machine, in the server's data folder, and must
-not be committed or published. Export the game's tables first (python -I export_data.py gamedata, with the game
+The catalogs are the game's content: they are for a server on the same owner's machine, in the server's data folder, and
+must not be committed or published. Export the game's tables first (python -I export_data.py gamedata, with the game
 running), then:
 
     python -I make_items.py GAMEDATA_FOLDER SERVER_FOLDER
 
-writes SERVER_FOLDER/data/rp_inventory/items.json; restart the server (or the rp_inventory resource) to take it.
+writes SERVER_FOLDER/data/rp_inventory/items.json and SERVER_FOLDER/data/rp_crafting/recipes.json; restart the server
+(or those resources) to take them.
 """
 import json
 import math
@@ -113,25 +114,90 @@ def catalog(rows):
     return out
 
 
-def main():
-    if len(sys.argv) != 3:
-        sys.exit(__doc__)
-    source = os.path.join(sys.argv[1], "DT_ListOfItems.json")
-    with open(source, encoding="utf-8") as file:
-        rows = json.load(file)["rows"]
-    if not any((row.get("Settings") or {}).get("Name") for row in rows.values()):
-        sys.exit("the export has no names: export the tables again with this version of export_data.py")
-    items = catalog(rows)
-    folder = os.path.join(sys.argv[2], "data", "rp_inventory")
+def shown_name(text):
+    """a name of the game to show, or None: some categories have none, or something that is not a text"""
+    if isinstance(text, str) and text.strip() and all(c.isprintable() and ord(c) < 0x2C00 for c in text):
+        return text.strip()[:60]
+    return None
+
+
+def recipes(recipe_rows, category_rows, items):
+    """The crafting recipes and their categories, as the game's: what a recipe takes and gives, how long it takes (in
+    seconds), and the kind of tool the work wears and by how much. Only recipes of a category can be made."""
+    ids = {item["row"]: item["id"] for item in items}
+
+    def stacks(entries):
+        out = []
+        for entry in entries or []:
+            row = (entry.get("Item") or {}).get("RowName")
+            count = int(entry.get("Count") or 0)
+            if row not in ids or count < 1:
+                return None
+            out.append([ids[row], count])
+        return out
+
+    wanted = {handle.get("RowName") for category in category_rows.values() for handle in category.get("Recipes") or []}
+    made = {}
+    for row, data in recipe_rows.items():
+        if row not in wanted:
+            continue
+        craft = data.get("CraftingRecipe") or {}
+        gives, needs = stacks(data.get("Items")), stacks(craft.get("CraftingResources"))
+        if not gives or needs is None:
+            continue
+        recipe = {"id": item_id(row), "gives": gives, "needs": needs,
+                  "time": int(math.ceil(max(0.0, number(craft.get("TimeToCraft"), 3600))))}
+        tool = TOOLS.get(craft.get("ToolNeededForCrafting"))
+        if tool:
+            recipe["tool"] = tool
+            recipe["toolCost"] = int(math.ceil(max(0.0, number(craft.get("ToolCost"), 100000))))
+        if craft.get("IsLockedByTechnology"):
+            recipe["locked"] = True
+        made[row] = recipe
+    categories = []
+    for row, category in category_rows.items():
+        listed = [made[h["RowName"]]["id"] for h in category.get("Recipes") or [] if h.get("RowName") in made]
+        if listed:
+            entry = {"id": row, "recipes": listed}
+            name = shown_name(category.get("CategoryName"))
+            if name:
+                entry["name"] = name
+            categories.append(entry)
+    return list(made.values()), categories
+
+
+def read_rows(folder, table):
+    with open(os.path.join(folder, table + ".json"), encoding="utf-8") as file:
+        return json.load(file)["rows"]
+
+
+def write(server, resource, name, value):
+    folder = os.path.join(server, "data", resource)
     os.makedirs(folder, exist_ok=True)
-    target = os.path.join(folder, "items.json")
-    text = json.dumps({"format": 1, "items": items}, ensure_ascii=False, separators=(",", ":"))
+    target = os.path.join(folder, name)
+    text = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
     with open(target + ".new", "w", encoding="utf-8") as file:
         file.write(text)
     os.replace(target + ".new", target)
+    return f"{target} ({len(text.encode()) // 1024} KB)"
+
+
+def main():
+    if len(sys.argv) != 3:
+        sys.exit(__doc__)
+    source, server = sys.argv[1], sys.argv[2]
+    rows = read_rows(source, "DT_ListOfItems")
+    if not any((row.get("Settings") or {}).get("Name") for row in rows.values()):
+        sys.exit("the export has no names: export the tables again with this version of export_data.py")
+    items = catalog(rows)
+    target = write(server, "rp_inventory", "items.json", {"format": 1, "items": items})
     counted = {name: sum(1 for item in items if name in item) for name in ("wear", "portions", "fresh", "food", "water")}
     print(f"{len(items)} items ({counted['wear']} wear out, {counted['portions']} have portions, {counted['fresh']} go "
-          f"off) -> {target} ({len(text.encode()) // 1024} KB)")
+          f"off) -> {target}")
+    made, categories = recipes(read_rows(source, "DT_CraftingRecipes"), read_rows(source, "DT_CraftingCategories"), items)
+    target = write(server, "rp_crafting", "recipes.json", {"format": 1, "recipes": made, "categories": categories})
+    print(f"{len(made)} recipes in {len(categories)} categories ({sum(1 for r in made if 'tool' in r)} take a tool) "
+          f"-> {target}")
 
 
 if __name__ == "__main__":

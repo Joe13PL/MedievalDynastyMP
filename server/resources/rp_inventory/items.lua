@@ -90,14 +90,18 @@ local function loadCatalog()
             entries[entry.id] = entry
         end
     end
-    -- the catalog's items by the names of this gamemode: its own ones stand for some of the game's
-    local own = {}
+    -- the catalog's items by the names of this gamemode: its own ones stand for some of the game's. An item of the
+    -- game whose name one of those has already, standing for another (the game's torch beside "torch", which is its
+    -- simple one), is "game." and its name.
+    local own, taken = {}, {}
     for id, item in pairs(ITEMS) do
+        taken[id] = true
         if item.game then own[item.game] = id end
     end
     local function name(id)
         if own[id] then return own[id] end
-        return entries[id] and id or nil
+        if not entries[id] then return nil end
+        return taken[id] and "game." .. id or id
     end
     local count = 0
     for id, entry in pairs(entries) do
@@ -106,7 +110,8 @@ local function loadCatalog()
         if here == "coin" then
             ITEMS.coin.model = item.model    -- money stays the gamemode's own: it is counted, not weighed
         else
-            if own[id] then item.name, item.game = ITEMS[here].name, id end
+            if own[id] then item.name = ITEMS[here].name end
+            if here ~= id then item.game = id end   -- which of the game's it is
             ITEMS[here] = item
             count = count + 1
         end

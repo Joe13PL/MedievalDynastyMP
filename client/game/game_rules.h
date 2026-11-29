@@ -16,6 +16,7 @@
 //                                player's character, stats = its needs, inventory, controller, state = the player state,
 //                                hud
 //     set stats.Property 1       write a true/false or decimal-number property of one of those, once
+//     load /Game/Path/Blueprint  load that blueprint's class, once (to read its defaults with the tools)
 //     do player.order 1 2 ...    an order for the character, once (client/game/player_control.h): teleport x y z yaw,
 //                                look pitch yaw, freeze 0|1,
 //                                mark x y z (a ring on that place on the screen; 0 0 0 takes it away),
@@ -36,7 +37,7 @@
 namespace mdmp::game {
 
 struct Rule {
-    enum class Kind { Watch, Block, Hide, Invoke, Call, Skip, Set, Order };
+    enum class Kind { Watch, Block, Hide, Invoke, Call, Skip, Set, Order, Load };
     Kind kind;
     std::string owner, name;  // Class, function or widget; for a call: "gi" or "gm" and the function
     std::vector<int64_t> arguments{};

@@ -1367,6 +1367,287 @@ void TestCatalog() {
     fs::remove(catalog);
 }
 
+// ---- crafting (rp_crafting), with a made-up catalog and made-up recipes ----
+const char* const kCraftItems = R"JSON({"format":1,"items":[
+{"id":"log","row":"Log","name":"Kłoda","weight":2000,"category":"crafting"},
+{"id":"stick","row":"Stick","name":"Patyk","weight":100,"category":"crafting"},
+{"id":"rock","row":"Rock","name":"Kamień","weight":500,"category":"crafting"},
+{"id":"plank","row":"Plank","name":"Deska","weight":900,"category":"crafting"},
+{"id":"hammer","row":"Hammer","name":"Młotek","weight":800,"category":"tools","tool":"hammer","wear":5,
+ "broken":[["stick",1]]},
+{"id":"bucket","row":"Bucket","name":"Wiadro","weight":900,"category":"tools","tool":"bucket","wear":100},
+{"id":"bucketwithwater","row":"BucketWithWater","name":"Wiadro z wodą","weight":2000,"category":"food",
+ "water":0.1,"portions":3,"exhausted":"bucket"},
+{"id":"flour","row":"Flour","name":"Mąka","weight":100,"category":"crafting","fresh":1.0,"expired":[["rot",1]]},
+{"id":"rolls","row":"Rolls","name":"Bułki","weight":100,"category":"food","food":0.2,"fresh":1.0},
+{"id":"rot","row":"Rot","name":"Zgnilizna","weight":50,"category":"misc"},
+{"id":"simpletorch","row":"SimpleTorch","name":"Prosta pochodnia","weight":500,"category":"tools"},
+{"id":"torch","row":"Torch","name":"Wielka pochodnia","weight":800,"category":"tools"}]})JSON";
+const char* const kCraftRecipes = R"JSON({"format":1,"recipes":[
+{"id":"sticks","gives":[["stick",4]],"needs":[["rock",1]],"time":1},
+{"id":"plank","gives":[["plank",2]],"needs":[["log",1]],"time":2,"tool":"hammer","toolCost":3},
+{"id":"rolls","gives":[["rolls",3]],"needs":[["flour",2],["bucketwithwater",2]],"time":2},
+{"id":"ghost","gives":[["stick",1]],"needs":[["nothing_there",1]],"time":1},
+{"id":"loose","gives":[["stick",1]],"needs":[],"time":1},
+{"id":"simpletorch","gives":[["simpletorch",1]],"needs":[["stick",1]],"time":1},
+{"id":"torch","gives":[["torch",1]],"needs":[["stick",2]],"time":1}],
+"categories":[
+{"id":"Handcrafts","name":"Handcrafts","recipes":["sticks","ghost","simpletorch","torch"]},
+{"id":"WoodenTools","recipes":["plank"]},
+{"id":"Bread","name":"Bread","recipes":["rolls"]},
+{"id":"Odd","name":"Nowa kategoria","recipes":["loose"]}]})JSON";
+
+const std::string kCraft = "rp_crafting:ui/crafting.rml";
+
+std::string Crafting(const Player& p, const std::string& name) {
+    if (!p.Open(kCraft)) return "(closed)";
+    for (size_t i = p.events.size(); i-- > 0;) {
+        const ClientEvent& e = p.events[i];
+        if (e.doc != kCraft || (e.type != Type::UiShow && e.type != Type::UiData)) continue;
+        const std::string value = TopValue(e.data, name);
+        if (!value.empty()) return value;
+        if (e.type == Type::UiShow) break;
+    }
+    return "(not said)";
+}
+bool Message(const Player& p, const std::string& part) { return Crafting(p, "message").find(part) != std::string::npos; }
+
+// the uses of each stack of an item a character carries: "uses x amount", sorted
+std::string StacksOf(const std::string& character, const std::string& item) {
+    mdmp::db::Database database;
+    std::string error, out;
+    if (!mdmp::testdb::OpenGame(database, (g_root / "data" / "game.db").string(), &error)) return error;
+    const auto result = database.Run(
+        {"SELECT i.uses, i.amount FROM mdmp_items i JOIN mdmp_containers c ON c.id = i.container "
+         "JOIN rp_characters r ON c.`key` = 'rp:character:' || r.id WHERE r.name = ? AND i.item = ? "
+         "ORDER BY i.uses, i.amount",
+         {mdmp::db::Value::Of(character), mdmp::db::Value::Of(item)}});
+    for (const auto& row : result.rows)
+        out += std::to_string(row[0].integer) + "x" + std::to_string(row[1].integer) + " ";
+    return out;
+}
+
+void Craft(Player& p, const std::string& recipe, const std::string& amount) {
+    p.client.UiEvent(kCraft, "craft_" + recipe, {{"amount", amount}});
+}
+
+void TestCrafting() {
+    const std::string kRzemek = "Rzemek Głodny";
+    const fs::path items = g_root / "data" / "rp_inventory" / "items.json";
+    const fs::path recipes = g_root / "data" / "rp_crafting" / "recipes.json";
+    fs::create_directories(items.parent_path());
+    fs::create_directories(recipes.parent_path());
+    std::ofstream(items, std::ios::binary | std::ios::trunc) << kCraftItems;
+    std::ofstream(recipes, std::ios::binary | std::ios::trunc) << kCraftRecipes;
+    {
+        auto settings = Still();
+        // "wood" is the gamemode's own item for the game's "log": the recipes speak of the game's
+        settings["rp_inventory.starterKit"] = "wood:4 rock:3 hammer:1 flour:6 bucketwithwater:2 coin:1";
+        settings["rp_inventory.daysPerSeason"] = "1";
+        settings["rp_inventory.spoilSeconds"] = "3600";  // what goes off stays as it is while the test looks at it
+        settings["rp_crafting.workshopsValley"] = "smithy 9000 0 0; stove 11000 0 0; nonsense 1 2 3";
+        World w("off", settings);
+        Player r("rzemek");
+        r.Move(1000, 0, 0, 0);
+        CHECK(Count("the game's recipes: 6 (1 name items there are not)") == 1);
+        CHECK(Count("a workshop that is not understood: 'nonsense 1 2 3'") == 1);
+        CHECK(Enter(w, r, "Rzemek", "Rzemyk", "Rzemek"));
+        CHECK(w.Until([&] { return r.Wants("c") && Carried(kRzemek).count("wood") && Carried(kRzemek)["flour"] == 6; }));
+        CHECK(r.Heard("C otwiera rzemiosło pod ręką."));
+
+        // ---- by hand: only what is made by hand ----
+        Press(r, "c");
+        CHECK(w.Until([&] { return r.Open(kCraft); }));
+        CHECK(r.Last(Type::UiShow, kCraft)->modal);
+        CHECK(Crafting(r, "title") == "\"Rzemiosło pod ręką\"" && Crafting(r, "category") == "\"Handcrafts\"");
+        CHECK(Crafting(r, "categories").find("Rękodzieło") != std::string::npos);
+        CHECK(Crafting(r, "categories").find("Narzędzia drewniane") == std::string::npos);
+        CHECK(Crafting(r, "recipes").find("Patyk × 4") != std::string::npos);
+        CHECK(Crafting(r, "recipes").find("\"ready\":true") != std::string::npos);
+        // the game's two torches are two items: "torch" of the gamemode is its simple one
+        CHECK(Crafting(r, "recipes").find("\"name\":\"Pochodnia\"") != std::string::npos);
+        CHECK(Crafting(r, "recipes").find("Wielka pochodnia") != std::string::npos);
+        // what is made at a workshop cannot be asked for here
+        r.client.UiEvent(kCraft, "select_plank");
+        Craft(r, "plank", "1");
+        w.For(300);
+        w.Advance(4000);
+        CHECK(!Carried(kRzemek).count("plank") && Crafting(r, "working") == "false");
+        r.client.UiEvent(kCraft, "select_sticks");
+        CHECK(w.Until([&] { return Crafting(r, "selected") == "\"sticks\""; }));
+        CHECK(Crafting(r, "needs").find("\"have\":3") != std::string::npos);
+        CHECK(Crafting(r, "gives") == "\"4 × Patyk\"" && Crafting(r, "missing") == "\"\"");
+        for (const char* bad : {"0", "-1", "21", "2,5", "x", ""}) {
+            Craft(r, "sticks", bad);
+            CHECK(w.Until([&] { return Message(r, "Podaj liczbę od 1 do 20."); }));
+            r.client.UiEvent(kCraft, "select_sticks");  // clears what was said
+            CHECK(w.Until([&] { return Crafting(r, "message") == "\"\""; }));
+        }
+        CHECK(Carried(kRzemek)["rock"] == 3);
+        // two pieces: each takes its time, then is made on its own
+        Craft(r, "sticks", "2");
+        CHECK(w.Until([&] { return Crafting(r, "working") == "true"; }));
+        CHECK(Crafting(r, "progress").find("sztuka 1 z 2") != std::string::npos);
+        w.For(300);
+        CHECK(Carried(kRzemek)["rock"] == 3 && !Carried(kRzemek).count("stick"));  // nothing before the time is over
+        Craft(r, "sticks", "1");  // one work at a time
+        w.Advance(1500);
+        CHECK(w.Until([&] { return Carried(kRzemek)["stick"] == 4 && Carried(kRzemek)["rock"] == 2; }));
+        w.Advance(1500);
+        CHECK(w.Until([&] { return Message(r, "Gotowe: 8 × Patyk."); }));
+        CHECK(Carried(kRzemek)["stick"] == 8 && Carried(kRzemek)["rock"] == 1);
+        CHECK(Crafting(r, "working") == "false" && Crafting(r, "progress") == "\"\"");
+        w.Advance(3000);
+        CHECK(Carried(kRzemek)["stick"] == 8);  // the work asked for while one went on was not kept
+        // more than there is for: the pieces there is enough for are made, then it says what is lacking
+        Craft(r, "sticks", "5");
+        CHECK(w.Until([&] { return Crafting(r, "working") == "true"; }));
+        w.Advance(1500);
+        // said at once: no time is counted for a piece there is nothing for
+        CHECK(w.Until([&] { return Message(r, "Brakuje: Kamień."); }, 500));
+        CHECK(Crafting(r, "working") == "false");
+        CHECK(Carried(kRzemek)["stick"] == 12 && !Carried(kRzemek).count("rock"));
+        for (const char* made : {"simpletorch", "torch"}) {
+            Craft(r, made, "1");
+            CHECK(w.Until([&] { return Crafting(r, "working") == "true"; }));
+            w.Advance(1500);
+            CHECK(w.Until([&] { return Crafting(r, "working") == "false"; }));
+        }
+        CHECK(Carried(kRzemek)["torch"] == 1 && Carried(kRzemek)["game.torch"] == 1 && Carried(kRzemek)["stick"] == 9);
+        Craft(r, "sticks", "1");
+        w.For(300);
+        CHECK(Crafting(r, "working") == "false" && Message(r, "Brakuje: Kamień."));
+        r.client.UiEvent(kCraft, "close");
+        CHECK(w.Until([&] { return !r.Open(kCraft); }));
+
+        // ---- the workshop table: a tool that wears, and breaks ----
+        r.Move(9000, 0, 0, 0);
+        CHECK(w.Until([&] { return Marked(r, "Stół warsztatowy") != 0; }));
+        w.For(600);
+        r.client.Interact(Marked(r, "Stół warsztatowy"));
+        CHECK(w.Until([&] { return r.Open(kCraft); }));
+        CHECK(Crafting(r, "title") == "\"Stół warsztatowy\"" && Crafting(r, "category") == "\"WoodenTools\"");
+        r.client.UiEvent(kCraft, "select_plank");
+        CHECK(w.Until([&] { return Crafting(r, "selected") == "\"plank\""; }));
+        CHECK(Crafting(r, "tool") == "\"młotek (zużycie 3)\"" && Crafting(r, "toolMissing") == "false");
+        // closing the window gives the work up
+        Craft(r, "plank", "1");
+        CHECK(w.Until([&] { return Crafting(r, "working") == "true"; }));
+        r.client.UiEvent(kCraft, "close");
+        CHECK(w.Until([&] { return !r.Open(kCraft) && r.Heard("Przerywasz pracę."); }));
+        w.Advance(4000);
+        CHECK(!Carried(kRzemek).count("plank") && Carried(kRzemek)["wood"] == 4);
+        w.For(600);
+        r.client.Interact(Marked(r, "Stół warsztatowy"));
+        CHECK(w.Until([&] { return r.Open(kCraft); }));
+        r.client.UiEvent(kCraft, "select_plank");
+        // so does the button
+        Craft(r, "plank", "1");
+        CHECK(w.Until([&] { return Crafting(r, "working") == "true"; }));
+        r.client.UiEvent(kCraft, "stop");
+        CHECK(w.Until([&] { return Crafting(r, "working") == "false" && Message(r, "Przerywasz pracę."); }));
+        w.Advance(4000);
+        CHECK(!Carried(kRzemek).count("plank"));
+        // and going away: looked at when the time is over
+        Craft(r, "plank", "1");
+        CHECK(w.Until([&] { return Crafting(r, "working") == "true"; }));
+        r.Move(10000, 0, 0, 0);
+        w.For(600);
+        w.Advance(3000);
+        CHECK(w.Until([&] { return Message(r, "Za daleko: praca przerwana."); }));
+        CHECK(!Carried(kRzemek).count("plank") && Carried(kRzemek)["wood"] == 4);
+        // asked for from away it does not even begin
+        Craft(r, "plank", "1");
+        CHECK(w.Until([&] { return Message(r, "Za daleko od warsztatu."); }));
+        r.Move(9000, 0, 0, 0);
+        w.For(600);
+        // three pieces: the second wears the hammer out (it leaves a stick), so the third has no tool
+        Craft(r, "plank", "3");
+        CHECK(w.Until([&] { return Crafting(r, "working") == "true"; }));
+        w.Advance(2500);
+        CHECK(w.Until([&] { return Carried(kRzemek)["plank"] == 2; }));
+        CHECK(StacksOf(kRzemek, "hammer") == "2x1 ");
+        w.Advance(2500);
+        CHECK(w.Until([&] { return Message(r, "Potrzebne narzędzie: młotek."); }, 500));
+        CHECK(Carried(kRzemek)["plank"] == 4 && Carried(kRzemek)["wood"] == 2 && !Carried(kRzemek).count("hammer"));
+        CHECK(Carried(kRzemek)["stick"] == 10);
+        CHECK(w.Until([&] { return Crafting(r, "toolMissing") == "true"; }));
+        r.client.UiEvent(kCraft, "close");
+        CHECK(w.Until([&] { return !r.Open(kCraft); }));
+
+        // ---- the stove: portions of water, the begun ones first ----
+        r.Move(11000, 0, 0, 0);
+        CHECK(w.Until([&] { return Marked(r, "Piec chlebowy") != 0; }));
+        w.For(600);
+        r.client.Interact(Marked(r, "Piec chlebowy"));
+        CHECK(w.Until([&] { return r.Open(kCraft); }));
+        CHECK(Crafting(r, "categories").find("Chleby") != std::string::npos);
+        r.client.UiEvent(kCraft, "select_rolls");
+        CHECK(w.Until([&] { return Crafting(r, "selected") == "\"rolls\""; }));
+        CHECK(Crafting(r, "needs").find("\"portions\":true") != std::string::npos);
+        CHECK(StacksOf(kRzemek, "bucketwithwater") == "3x1 3x1 ");
+        Craft(r, "rolls", "1");
+        CHECK(w.Until([&] { return Crafting(r, "working") == "true"; }));
+        w.Advance(2500);
+        CHECK(w.Until([&] { return Message(r, "Gotowe: 3 × Bułki."); }));
+        CHECK(StacksOf(kRzemek, "bucketwithwater") == "1x1 3x1 " && Carried(kRzemek)["flour"] == 4);
+        CHECK(Carried(kRzemek)["rolls"] == 3 && !Carried(kRzemek).count("bucket"));
+        Craft(r, "rolls", "1");
+        CHECK(w.Until([&] { return Crafting(r, "working") == "true"; }));
+        w.Advance(2500);
+        CHECK(w.Until([&] { return Carried(kRzemek)["rolls"] == 6; }));
+        CHECK(StacksOf(kRzemek, "bucketwithwater") == "2x1 " && Carried(kRzemek)["bucket"] == 1);
+        CHECK(Carried(kRzemek)["flour"] == 2);
+
+        // ---- dying gives the work up ----
+        r.client.UiEvent(kCraft, "close");
+        CHECK(w.Until([&] { return !r.Open(kCraft); }));
+        w.For(600);
+        r.client.Interact(Marked(r, "Piec chlebowy"));
+        CHECK(w.Until([&] { return r.Open(kCraft); }));
+        r.client.UiEvent(kCraft, "select_rolls");
+        Craft(r, "rolls", "1");
+        CHECK(w.Until([&] { return Crafting(r, "working") == "true"; }));
+        CHECK(w.server.Kill(w.Named("Rzemek")->serial, "upadek"));
+        CHECK(w.Until([&] { return !r.Open(kCraft) && r.Open(kDeath) && r.Heard("Praca przerwana."); }));
+        w.Advance(4000);
+        CHECK(Carried(kRzemek)["rolls"] == 6 && Carried(kRzemek)["flour"] == 2);
+        r.client.UiEvent(kDeath, "respawn");
+        CHECK(w.Until([&] { return !r.Open(kDeath); }));
+
+        // ---- what has spoiled does not count ----
+        std::string why;
+        CHECK(w.lua->SetSetting("rp_world.dayMinutes", "0.4", &why));
+        w.Advance(30000);
+        CHECK(w.lua->SetSetting("rp_world.dayMinutes", "0", &why));
+        r.Move(11000, 0, 0, 0);
+        w.For(600);
+        CHECK(Carried(kRzemek)["flour"] == 2);  // still there, but spoiled
+        r.client.Interact(Marked(r, "Piec chlebowy"));
+        CHECK(w.Until([&] { return r.Open(kCraft); }));
+        r.client.UiEvent(kCraft, "select_rolls");
+        CHECK(w.Until([&] { return Crafting(r, "missing") == "\"Brakuje: Mąka.\""; }));
+        CHECK(Crafting(r, "needs").find("\"have\":0") != std::string::npos);
+        Craft(r, "rolls", "1");
+        w.For(300);
+        CHECK(Crafting(r, "working") == "false");
+        CHECK(w.lua->Errors() == 0);
+    }
+    fs::remove(items);
+    fs::remove(recipes);
+    // ---- without the game's recipes there is nothing to make ----
+    {
+        World w("off", Still());
+        Player p("bez");
+        CHECK(Enter(w, p, "Bez", "Bezreceptur", "Bez"));
+        CHECK(w.Until([&] { return p.Wants("c"); }));
+        Press(p, "c");
+        CHECK(w.Until([&] { return p.Open(kCraft); }));
+        CHECK(Crafting(p, "nothing") == "\"Ten serwer nie ma receptur z gry.\"" && Crafting(p, "recipes") == "{}");
+        CHECK(w.lua->Errors() == 0);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -1393,7 +1674,8 @@ int main() {
                                                         {"the world", TestWorld},
                                                         {"how characters look", TestLooks},
                                                         {"builds of the game", TestGameBuilds},
-                                                        {"the game's catalog", TestCatalog}};
+                                                        {"the game's catalog", TestCatalog},
+                                                        {"crafting", TestCrafting}};
     for (const auto& [name, test] : tests) {
         std::printf("== %s\n", name);
         const size_t from = g_log.size();

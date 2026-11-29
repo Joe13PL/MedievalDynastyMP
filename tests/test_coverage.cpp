@@ -45,7 +45,6 @@ const std::map<std::string, std::string> kNotByRp = {
     {"getPlayerFeatures", "rp_policy knows what it turned on"},
     {"getPlayerMovementLimits", "rp_policy sets the limits, and nothing asks for them"},
     {"getResourceName", "each resource of rp knows its own name"},
-    {"killTimer", "rp's timers repeat as long as their resource, or fire once"},
     {"logoutPlayer", "in rp leaving the account means leaving the server (rp_characters)"},
     {"removeCommandHandler", "rp's commands live as long as their resource"},
     {"removeEventHandler", "rp's handlers live as long as their resource"},

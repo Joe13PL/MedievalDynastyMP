@@ -12,6 +12,7 @@
     <include resource="rp_factions" />    <!-- factions, ranks and their chat -->
     <include resource="rp_economy" />     <!-- money: the bank, the merchant, trade between players -->
     <include resource="rp_jobs" />        <!-- jobs: courier, messenger, woodcutting, standing watch -->
+    <include resource="rp_crafting" />    <!-- crafting with the game's recipes: by hand and at workshops -->
     <include resource="rp_admin" />       <!-- the staff: panel, punishments, teleports, the log -->
     <script src="main.lua" />
 </meta>

@@ -33,14 +33,23 @@ function ledgerStatement(kind, amount, character, note)
         { os.time(), kind, amount, character or 0, note or "" } }
 end
 
--- name -> { name = as shown, weight = grams, stack = the most in one, category, price = the game's, if it says }
+-- name -> { name = as shown, weight = grams, stack = the most in one, category, price = the game's, if it says,
+--           game = the game's item it stands for (the gamemode's own ones), tool = what it works as, wear = a new one's
+--           strength, broken = what it leaves behind, portions, exhausted = what is left when they are gone }
 function describeItems()
     local out = {}
     for name, item in pairs(ITEMS) do
         out[name] = { name = item.name, weight = item.weight, stack = item.stack, category = item.category,
-            price = item.price }
+            price = item.price, game = item.game, tool = item.tool, wear = item.wear, broken = item.broken,
+            portions = item.portions, exhausted = item.exhausted }
     end
     return out
+end
+
+-- the item the player took into the hand, or false
+function heldItem(player)
+    local bag = playing[player]
+    return bag and bag.holding or false
 end
 
 -- ---- going off ----

@@ -373,7 +373,8 @@ void TestOnTop() {
 
 void TestRoleplay() {
     Harness h;
-    for (const char* resource : {"rp_auth", "rp_characters", "rp_ui", "rp_chat", "rp_needs", "rp_inventory"})
+    for (const char* resource :
+         {"rp_auth", "rp_characters", "rp_ui", "rp_chat", "rp_needs", "rp_inventory", "rp_crafting"})
         h.AddResource(resource);
     auto press = [&](Rml::Input::KeyIdentifier key) {
         if (Rml::Context* context = h.ui.InputContext()) {
@@ -591,6 +592,55 @@ void TestRoleplay() {
     CHECK(seen(".row") == 0 && seen(".empty") == 1 && seen(".details") == 0 &&
           h.Text(bag, ".message") == "Przekazano: 3 × Chleb.");
     CHECK(h.Find(bag, ".list")->GetAbsoluteOffset(Rml::BoxArea::Border).y == listTop);
+    CHECK(h.ui.Hide(bag));
+
+    // crafting: a category, a recipe, how many; while the work goes on it can be given up
+    const std::string craft = "rp_crafting:ui/crafting.rml";
+    CHECK(h.Show(craft, "rp_crafting/ui/crafting.rml",
+                 R"({"title":"Stół warsztatowy","categories":[{"id":"WoodenTools","name":"Narzędzia drewniane"},
+        {"id":"StoneTools","name":"Narzędzia kamienne"}],"category":"WoodenTools",
+        "recipes":[{"id":"plank","name":"Deska × 2","ready":true},{"id":"shovel_1.a-b","name":"Łopata <b>","ready":false}],
+        "selected":"","selectedName":"","gives":"","needs":{},"tool":"","toolMissing":false,"time":0,"missing":"",
+        "working":false,"progress":"","message":"","nothing":"Nic tu nie można wytworzyć."})"));
+    CHECK(h.Text(craft, ".window-header") == "Stół warsztatowy" && h.Count(craft, "b") == 0);
+    CHECK(h.Count(craft, ".recipes .row") == 2 && h.Count(craft, ".categories .row.selected") == 1 &&
+          h.Count(craft, ".name.unready") == 1);
+    CHECK(!h.Find(craft, ".needs")->IsVisible(true) && !h.Find(craft, "button.danger")->IsVisible(true));
+    CHECK(h.Click(".row[data-action=category_StoneTools]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "category_StoneTools");
+    CHECK(h.Click(".row[data-action=\"select_shovel_1.a-b\"]") || h.Click(".recipes .row.pick"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action.rfind("select_", 0) == 0);
+    CHECK(h.ui.SetData(craft, R"j({"selected":"plank","selectedName":"Deska × 2","gives":"2 × Deska",
+        "needs":[{"name":"Kłoda","need":1,"have":0,"enough":false,"portions":false},
+        {"name":"Wiadro z wodą","need":2,"have":3,"enough":true,"portions":true}],
+        "tool":"siekiera (zużycie 1)","toolMissing":true,"time":4,"missing":"Brakuje: Kłoda."})j",
+                       &error));
+    h.ui.Update();
+    CHECK(h.Find(craft, ".needs")->IsVisible(true) && h.Count(craft, ".need") == 2 &&
+          h.Count(craft, ".count.lacking") == 1 && h.Count(craft, ".about.lacking") >= 1);
+    CHECK(h.Click("input.text"));
+    press(Rml::Input::KI_END);
+    press(Rml::Input::KI_BACK);
+    h.Type("5");
+    CHECK(h.Click("button[data-action=craft_plank]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "craft_plank" && Value(actions[0], "amount") == "5");
+    CHECK(h.ui.SetData(craft, R"({"working":true,"progress":"Wytwarzasz: Deska × 2 — sztuka 1 z 5, jeszcze 4 s."})",
+                       &error));
+    h.ui.Update();
+    CHECK(!h.Find(craft, "button.accept")->IsVisible(true) && h.Find(craft, "button.danger")->IsVisible(true));
+    CHECK(h.Click("button[data-action=stop]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "stop");
+    press(Rml::Input::KI_ESCAPE);
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "close");
+    // the list gets shorter while one of its rows is chosen
+    CHECK(h.ui.SetData(craft, R"({"recipes":{},"categories":{},"selected":"","needs":{},"working":false})", &error));
+    h.ui.Update();
+    CHECK(h.Count(craft, ".recipes .row") == 0 && h.Find(craft, ".empty")->IsVisible(true));
     h.ui.Update();
     h.ui.Render();
     CHECK(h.log.empty());

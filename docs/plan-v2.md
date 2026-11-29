@@ -97,7 +97,22 @@ gospodarka i baza na MariaDB. W grze z prawdziwym katalogiem (stara baza przesz�
 zabiera uderzenie w singlu, nie jest ustalone (prace zużywają po 5). Rzeczy sprzed tej zmiany nie mają daty i się
 nie psują.
 
-## N5 i dalej: mechaniki z singla
+## N5. Rzemiosło
+
+**Zrobione.** `tools/make_items.py` robi też `rp_crafting/recipes.json`: 350 receptur w 67 kategoriach z tabel gry.
+Nowy zasób `rp_crafting`: `C` pod ręką, `E` w warsztacie; czas liczy serwer, każda sztuka to jedna transakcja
+(składniki, porcje, zużycie narzędzia, wynik). Które kategorie ma który z 25 rodzajów warsztatów, odczytane z klas
+warsztatów w działającej grze (klient badawczy dostał w tym celu w `hooks.cfg` polecenie `load`). Naprawiony błąd
+z N4: przedmiot gry o nazwie zajętej przez gamemode (`torch`) mógł wyprzeć jego własny i gubić recepturę.
+
+Testy: wszystkie 16 zestawów na SQLite (rzemiosło na zmyślonym katalogu i recepturach), Roleplay także na MariaDB.
+W grze z prawdziwymi recepturami: `C`, kategorie i polskie nazwy, dwie kamienne siekiery (składniki zeszły,
+siekiery są w ekwipunku), `/tp` do stołu warsztatowego i `E`. Dwie poprawki po tej próbie (czas sztuki nie rusza,
+gdy brakuje na nią rzeczy; podpowiedź mówi, który to warsztat) i naprawę nazw sprawdzają testy, w grze nie.
+**Niesprawdzone w grze:** zużycie narzędzia, porcje wody, pozostałe warsztaty i ich miejsca.
+**Brakuje:** blokad technologii i doświadczenia (N7), mebli-warsztatów budowanych przez graczy (N8), animacji pracy.
+
+## N6 i dalej: mechaniki z singla
 
 Dane gry (przedmioty, receptury, budynki, meble, kupcy, zadania: `gamedata/`, 311 tabel) są podstawą. Każdy etap
 kończy się próbą w grze.

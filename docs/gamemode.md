@@ -3,7 +3,7 @@
 Przykład całego trybu gry, domyślny w `server.cfg` (`gamemode rp`). Wszystkie jego zasady są w Lua
 ([`server/resources/`](../server/resources)); serwer w C++ o nich nie wie. Teraz jest logowanie, postacie,
 powrót w to samo miejsce, HUD, czat, potrzeby i śmierć, ekwipunek, rzeczy na ziemi, studnia, nazwane miejsca,
-wspólny czas, frakcje, [pieniądze](#pieniądze) (bank, kupiec, [handel](#handel) między graczami), [prace](#prace)
+wspólny czas, [rzemiosło](#rzemiosło), frakcje, [pieniądze](#pieniądze) (bank, kupiec, [handel](#handel) między graczami), [prace](#prace)
 i [administracja](#administracja) ([plan](roadmap.md)).
 
 **Wymaga kont** (`accounts` w `server.cfg` nie może być `off`). Postacie są w bazie skryptów (`data/game.db`),
@@ -95,8 +95,10 @@ więc nie ma go w paczkach ani w repozytorium i nie wolno go rozpowszechniać.
 
 1. Uruchom grę i wczytaj dowolny świat (nazwy będą w języku gry).
 2. `python -I tools\export_data.py gamedata` czyta tabele z pamięci działającej gry (tylko czyta).
-3. `python -I tools\make_items.py gamedata server` zapisuje `server\data\rp_inventory\items.json`.
-4. Uruchom serwer (albo `restart rp_inventory`). W logu: `the game's item catalog: ... items`.
+3. `python -I tools\make_items.py gamedata server` zapisuje `server\data\rp_inventory\items.json` (przedmioty)
+   i `server\data\rp_crafting\recipes.json` ([receptury](#rzemiosło)).
+4. Uruchom serwer (albo `restart rp_inventory` i `restart rp_crafting`). W logu: `the game's item catalog: ... items`
+   i `the game's recipes: ...`.
 
 Z katalogiem każdy przedmiot ma wagę, nazwę, opis i cenę z gry, a do tego, jak w singlu:
 
@@ -112,6 +114,8 @@ Z katalogiem każdy przedmiot ma wagę, nazwę, opis i cenę z gry, a do tego, j
   ustalone: te liczby to zasady gamemode'u.
 - Chleb, jabłko, drewno, pochodnia i siekiera gamemode'u zachowują swoje nazwy, a resztę biorą z gry. Okna pokazują
   stan, porcje i świeżość, a kupiec płaci za zużyte i nieświeże odpowiednio mniej.
+- Gdy gra ma przedmiot o nazwie zajętej przez gamemode (jej `torch` obok naszego `torch`, który jest jej prostą
+  pochodnią), nazywa się on tu `game.torch`.
 
 Czego jeszcze nie ma: ubierania ubrań z ekwipunku, efektów mikstur i alkoholu, trucizny, trwałości samego bukłaka
 z wodą i wiadra (liczą się porcje).
@@ -119,6 +123,39 @@ z wodą i wiadra (liczą się porcje).
 O wszystkim decyduje serwer ([przedmioty](lua.md#przedmioty-i-pojemniki)): okno tylko prosi. Posiłek zapisuje się
 w tej samej transakcji, która zabiera jedzenie, więc zabicie serwera w złej chwili nie zje chleba bez sytości.
 Sterta to osobny pojemnik zapisany w tej samej transakcji, która zabiera rzeczy z postaci.
+
+## Rzemiosło
+
+`C` otwiera **rzemiosło pod ręką** (w grze: Przetrwanie i Rękodzieło, np. kamienna siekiera). Resztę robi się
+w **warsztatach**: przy znaczniku „[E] Pracuj: *nazwa*”. Okno pokazuje kategorie, receptury (kropka: masz wszystko),
+składniki (ile masz i ile trzeba), narzędzie i czas. Podaje się liczbę sztuk (do `maxBatch`, 20).
+
+**Receptury są z gry** (z [katalogiem](#wszystkie-przedmioty-z-gry); bez niego nie ma czego wytwarzać): składniki,
+wynik, czas na sztukę, rodzaj narzędzia i ile jego trwałości zabiera sztuka. Które kategorie ma który warsztat, też
+jest z gry (odczytane z ustawień jej warsztatów, wersja 2.7.0.5; `workshops` w `recipes.lua`).
+
+**Wszystko liczy serwer.** Klient tylko prosi o recepturę i liczbę sztuk. Serwer sprawdza, czy to receptura tego
+miejsca, czy postać żyje i jest przy warsztacie, i czy ma to, czego trzeba. Potem odmierza czas. Każda sztuka to
+osobna **transakcja** po upływie jej czasu: składniki znikają, narzędzie się zużywa i powstaje wynik, albo nic się
+nie dzieje (np. gdy się nie mieści). Czas następnej sztuki rusza tylko wtedy, gdy jest na nią wszystko.
+
+- Zepsute składniki i narzędzia się nie liczą. Zwykle idą najpierw najstarsze.
+- Składnik z porcjami (woda w wiadrze) schodzi porcjami, najpierw z napoczętego. Po ostatniej zostaje puste naczynie.
+  **Założenie:** „1” w recepturze gry to tu jedna porcja; jak liczy to singiel, nie jest potwierdzone.
+- Narzędzie: najpierw to w ręce, potem najbardziej zużyte. Zepsute zostawia to, co mówi gra.
+- Pracę przerywa „Przerwij”, zamknięcie okna, śmierć i odejście: od warsztatu dalej niż `workshopRange` (4 m), a przy
+  pracy pod ręką dalej niż `handRange` (3 m) od miejsca, gdzie się zaczęła (sprawdzane, gdy mija czas sztuki).
+
+**Warsztaty stawia właściciel serwera** w ustawieniu `workshopsValley` (`workshopsOxbow`, `workshopsBackwood`):
+`rodzaj x y z; ...`, gdzie `x y z` pokazuje `/pozycja`. W Valley domyślnie stoją cztery przy starcie: stół
+warsztatowy, ognisko, piec chlebowy i stół krawiecki. Rodzaje: `smithy` (stół warsztatowy), `anvil`, `forge`,
+`campfire`, `cauldron`, `stove`, `salting`, `drying`, `quern`, `millstone`, `threshing`, `barn`, `spinning`, `loom`,
+`tailoring`, `carpenter`, `woodworking`, `pottery`, `hunting`, `fishing`, `herbalist`, `brewing`, `juice`, `wine`,
+`well`.
+
+**Inaczej niż w singlu:** warsztat to znacznik w świecie, a nie mebel zbudowany przez gracza (budowanie to N8).
+Receptury zablokowane w singlu technologią są tu od razu dostępne, a za pracę nie ma doświadczenia (N7). Nie ma
+animacji pracy.
 
 ## Świat
 
@@ -265,6 +302,7 @@ od `/`, do [`executeCommand`](lua.md#wejście-do-świata-i-zasady-klienta), wię
 | `rp_ui` | HUD | `title` |
 | `rp_needs` | zdrowie, sytość, nawodnienie, śmierć i odrodzenie | `hungerMinutes`, `thirstMinutes`, `starveMinutes`, `regenMinutes`, `respawnSeconds`, `saveSeconds` |
 | `rp_inventory` | ekwipunek: jedzenie, picie, porcje, psucie się, narzędzia, przekazywanie, rzeczy na ziemi i w ręce; [katalog z gry](#wszystkie-przedmioty-z-gry) | `slots`, `capacity` (kg), `giveRange` (cm), `maxPiles`, `daysPerSeason`, `spoilSeconds`, `starterKit` (`przedmiot:ile ...`) |
+| `rp_crafting` | [rzemiosło](#rzemiosło): receptury z gry, pod ręką i w warsztatach | `workshopsValley` (`rodzaj x y z; ...`, tak samo dla `Oxbow`, `Backwood`), `workshopRange`, `handRange` (cm), `maxBatch` |
 | `rp_world` | czas, nazwane miejsca, studnia | `dayMinutes`, `startHour`, `wellSeconds`, `wellValley` (`x y z`), `placeValley` (`x y z promień nazwa`) i tak samo dla `Oxbow`, `Backwood` |
 | `rp_factions` | frakcje i rangi | `inviteSeconds`; frakcje w `factions.lua` |
 | `rp_economy` | bank, kupiec, handel, księga | `bankValley`, `shopValley` (`x y z`, tak samo dla `Oxbow`, `Backwood`), `tradeRange` (cm), `tradeSeconds`, `auditMinutes`; ceny w `shop.lua` |
@@ -290,6 +328,7 @@ a w `rp:help` zasób dopisuje swoje komendy do `/pomoc`. `exports.rp_ui:setPlace
 `{ key, name, rank, rankName, leader }` albo `false`. `exports.rp_economy:audit(gracz)` sprawdza pieniądze,
 `exports.rp_economy:grant(gracz, ile, kto, opis)` dodaje monety (z wpisem do księgi). `exports.rp_inventory`:
 `describeItems()`, `ledgerStatement(...)`, `changed(gracz)` (odśwież po zmianie rzeczy: okno i rękę),
+`heldItem(gracz)` (przedmiot wzięty do ręki albo `false`), `stackState(stos)`, `stackWorth(stos)` (0 = zepsute),
 `showInHand(gracz, przedmiot_gry | false)` (na chwilę coś w ręce, np. narzędzie pracy).
 `exports.rp_needs:heal(gracz)`, `revive(gracz)`; `exports.rp_world:setTime(godzina, minuta)`. Ekwipunek postaci to pojemnik
 `rp:character:<numer z getCharacterId>`: inne zasoby dają i zabierają rzeczy przez `inventoryTransaction`.

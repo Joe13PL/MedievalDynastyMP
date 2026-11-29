@@ -1,0 +1,83 @@
+<rml>
+<head>
+    <title>Rzemiosło</title>
+    <link type="text/rcss" href="../../rp_theme/kit/rcss/kuznia-ui.rcss" />
+    <link type="text/rcss" href="../../rp_theme/theme.rcss" />
+    <style>
+        body { font-size: 17dp; }
+        .window { top: 60dp; width: 1040dp; margin-left: -546dp; }
+        .columns { display: flex; margin-bottom: 12dp; }
+        .columns .list { height: 430dp; }
+        .categories { width: 240dp; }
+        .recipes { width: 350dp; margin-left: 12dp; }
+        .row .name { flex: 1; }
+        .row .mark { width: 26dp; text-align: right; color: #cdf0a6; font-size: 24dp; line-height: 20dp; }
+        .row .unready { color: #9d8c72; }
+        .empty { padding: 10dp; }
+        .details { width: 380dp; margin-left: 18dp; }
+        .gives { margin-bottom: 8dp; color: #ffd892; }
+        .needs { margin-bottom: 8dp; max-height: 170dp; overflow: auto; }
+        .need { display: flex; padding: 2dp 0dp; }
+        .need .name { flex: 1; }
+        .need .count { width: 110dp; text-align: right; color: #cdf0a6; }
+        .need .count.lacking { color: #ffb4a4; }
+        .about { font-size: 15dp; color: #b9a78c; margin-bottom: 4dp; }
+        .about.lacking { color: #ffb4a4; }
+        .field { margin-top: 8dp; }
+        .field input.text { width: 70dp; }
+        .progress { height: 44dp; color: #ffd892; margin-bottom: 4dp; }
+    </style>
+</head>
+<!-- on the body, so that Escape closes it wherever the focus is -->
+<body data-model="server" data-cancel="close">
+    <div class="window panel-sm frame">
+        <div class="window-header">{{ title }}</div>
+        <div class="message fixed">{{ message }}</div>
+        <div class="columns">
+            <div class="list categories">
+                <!-- what a row says is on an element inside the repeated one: when the list gets shorter, RmlUi has
+                     then removed it before it would ask about an entry that is gone -->
+                <div data-for="one : categories">
+                    <div class="row pick" data-attr-data-action="'category_' + one.id" data-class-selected="one.id == category">
+                        <span class="name">{{ one.name }}</span>
+                    </div>
+                </div>
+            </div>
+            <div class="list recipes">
+                <div data-for="r : recipes">
+                    <div class="row pick" data-attr-data-action="'select_' + r.id" data-class-selected="r.id == selected">
+                        <span class="name" data-class-unready="!r.ready">{{ r.name }}</span>
+                        <span class="mark">{{ r.ready ? '•' : '' }}</span>
+                    </div>
+                </div>
+                <div class="empty" data-if="recipes.size == 0">{{ nothing }}</div>
+            </div>
+            <div class="details">
+                <div class="soft" data-if="selected == ''">Wybierz, co chcesz wytworzyć. • — masz wszystko, czego trzeba.</div>
+                <div data-if="selected != ''">
+                    <h2>{{ selectedName }}</h2>
+                    <div class="gives">Powstaje: {{ gives }}</div>
+                    <div class="needs">
+                        <div data-for="n : needs">
+                            <div class="need">
+                                <span class="name">{{ n.name }}{{ n.portions ? ' (porcje)' : '' }}</span>
+                                <span class="count" data-class-lacking="!n.enough">{{ n.have }} / {{ n.need }}</span>
+                            </div>
+                        </div>
+                        <div class="soft" data-if="needs.size == 0">Nie trzeba składników.</div>
+                    </div>
+                    <div class="about" data-if="tool != ''" data-class-lacking="toolMissing">Narzędzie: {{ tool }}</div>
+                    <div class="about">Czas: {{ time }} s na sztukę.</div>
+                    <div class="about lacking" data-if="missing != ''">{{ missing }}</div>
+                    <div class="field"><span>Sztuk</span><input type="text" name="amount" value="1" maxlength="4" />
+                        <button class="small accept" data-if="!working" data-attr-data-action="'craft_' + selected">Wytwarzaj</button>
+                    </div>
+                </div>
+                <div class="progress">{{ progress }}</div>
+                <button class="small danger" data-if="working" data-action="stop">Przerwij</button>
+            </div>
+        </div>
+        <div class="buttons"><button class="close" data-action="close">Zamknij (Esc)</button></div>
+    </div>
+</body>
+</rml>

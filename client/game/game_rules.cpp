@@ -1,4 +1,7 @@
 #include "game_rules.h"
+#ifdef MDMP_RESEARCH
+#include "game_data.h"
+#endif
 
 #include <windows.h>
 
@@ -107,6 +110,10 @@ std::vector<Rule> ParseRules(const std::string& text) {
         std::istringstream in(line);
         std::string verb, target;
         if (!(in >> verb >> target) || verb[0] == '#') continue;
+        if (verb == "load") {
+            rules.push_back({Rule::Kind::Load, target, "class"});
+            continue;
+        }
         const size_t dot = target.find('.');
         if (dot == std::string::npos || !dot || dot + 1 == target.size()) continue;
         Rule rule{Rule::Kind::Watch, target.substr(0, dot), target.substr(dot + 1)};
@@ -274,7 +281,8 @@ void GameRules::Apply(Unreal& unreal, uintptr_t world, const Log& log, bool agai
         for (const auto* list : {&builtIn_, &extra_})
             for (const Rule& rule : *list)
                 if (rule.kind == Rule::Kind::Invoke || rule.kind == Rule::Kind::Call || rule.kind == Rule::Kind::Set ||
-                    rule.kind == Rule::Kind::Order || named.insert(rule.owner + "." + rule.name).second)
+                    rule.kind == Rule::Kind::Order || rule.kind == Rule::Kind::Load ||
+                    named.insert(rule.owner + "." + rule.name).second)
                     active_.push_back(rule);
         done_.assign(active_.size(), false);
         missingLogged_ = -1;
@@ -361,6 +369,13 @@ void GameRules::Apply(Unreal& unreal, uintptr_t world, const Log& log, bool agai
     for (const Rule& rule : active_) {
         if (rule.kind == Rule::Kind::Order) {
             orders_.push_back(rule);
+            continue;
+        }
+        if (rule.kind == Rule::Kind::Load) {
+            GameData data;
+            std::string problem;
+            const bool loaded = data.Prepare(unreal, &problem) && data.LoadClass(unreal, rule.owner) != 0;
+            log("load " + rule.owner + (loaded ? ": loaded" : " FAILED " + problem));
             continue;
         }
         if (rule.kind != Rule::Kind::Call && rule.kind != Rule::Kind::Set) continue;

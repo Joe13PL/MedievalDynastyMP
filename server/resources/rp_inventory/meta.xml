@@ -21,6 +21,7 @@
     <export function="stackWorth" />
     <export function="wearTool" />
     <export function="drawWater" />
+    <export function="heldItem" />
     <export function="ledgerStatement" />
     <export function="changed" />
     <export function="showInHand" />
