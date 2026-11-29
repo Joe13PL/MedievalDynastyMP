@@ -9,6 +9,9 @@ pominąć loga firm, i potem je usuwa.
 - Zrób kopię zapisów z gry dla jednego gracza (`%LOCALAPPDATA%\Medieval_Dynasty\Saved\SaveGames`). W multiplayerze
   klient blokuje zapis i wczytywanie, ale kopia nie zaszkodzi.
 - Rozpakuj całą paczkę klienta do jednego folderu.
+- Program nie ma płatnego certyfikatu wydawcy, więc przy pierwszym uruchomieniu Windows może pokazać „System Windows
+  ochronił ten komputer” (SmartScreen): „Więcej informacji” → „Uruchom mimo to”. Rób tak tylko z paczką ze źródła,
+  któremu ufasz.
 - Antywirus może zgłosić ładowanie DLL do gry: tak właśnie działa ten klient. Uruchamiaj tylko paczki z miejsca,
   któremu ufasz, i porównaj sumę SHA-256 paczki z podaną przy pobieraniu.
 
@@ -46,6 +49,13 @@ Można też zapisać to w `launcher.cfg` obok launchera (`server=...` i `name=..
 - Pierwsze połączenie zapamiętuje klucz serwera (launcher z oknem mówi, czy klucz się zgadza). Jeśli klient później mówi, że to nie ten serwer, nie łącz się, dopóki
   właściciel nie potwierdzi, że go zmienił.
 - Log klienta: `%LOCALAPPDATA%\MDMP\client.log`.
+
+## Zgłaszanie błędów
+
+Po błędzie, **zanim uruchomisz grę ponownie** (nowy start nadpisuje log), otwórz launcher, zakładkę **Dane** i naciśnij
+**Zbierz logi**. Na pulpicie powstanie `MDMP-zgloszenie-….zip` z logiem klienta, dziennikiem launchera, wersjami
+i datami ostatnich awarii gry. Nie ma w nim haseł, wpisanego tekstu ani zapisów gry, a nazwa użytkownika Windows
+w ścieżkach jest zamaskowana. Dołącz go do zgłoszenia i napisz, co się stało.
 
 ## Wersja gry
 

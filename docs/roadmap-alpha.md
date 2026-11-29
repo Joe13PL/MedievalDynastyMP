@@ -17,9 +17,9 @@ Nie ma: walki, rolnictwa, zwierząt i NPC, zadań, mebli. Animacje innych graczy
 | # | Zadanie | Dlaczego | Jak sprawdzić |
 |---|---|---|---|
 | 1 | **Dwie i więcej prawdziwych gier naraz przez internet** | nigdy niesprawdzone; wszystko dotąd na jednym komputerze i z botami | 2–5 testerów na serwerze alpha: wchodzenie, widoczność, ruch przy opóźnieniach, handel, budowanie na oczach innych |
-| 2 | **Zgłaszanie błędów** | bez logów od graczy nie da się naprawiać | przycisk w launcherze „Zbierz logi” (client.log, wersje); kanał na zgłoszenia; zrzut awarii klienta |
-| 3 | **Kopie zapasowe bazy na VPS** | postacie i budynki graczy | codzienna kopia `data/*.db` (SQLite `.backup`), 14 dni, próba odtworzenia |
-| 4 | **Antywirusy i SmartScreen** | launcher ładuje DLL do gry, co antywirusy lubią blokować; niepodpisany exe | sprawdzić na czystym komputerze; rozważyć certyfikat podpisywania kodu; opisać w instrukcji |
+| 2 | **Zgłaszanie błędów** | bez logów od graczy nie da się naprawiać | **jest** przycisk „Zbierz logi” w launcherze; jeszcze: kanał na zgłoszenia, zrzut awarii klienta |
+| 3 | **Kopie zapasowe bazy na VPS** | postacie i budynki graczy | skrypt i próba odtworzenia **gotowe** ([releasing.md](releasing.md#kopie-zapasowe)); włączenie na VPS; kopie poza VPS |
+| 4 | **Antywirusy i SmartScreen** | launcher ładuje DLL do gry, co antywirusy lubią blokować; niepodpisany exe | Windows Defender nie zgłosił nic w plikach 0.14.0-alpha (skan lokalny, 2026-11-29); opisane w instrukcji gracza. Jeszcze: czysty komputer i SmartScreen; certyfikat podpisywania kodu |
 | 5 | **Stabilność serwera** | jeden proces dla wszystkich | automatyczny restart (jest w usłudze), log awarii, próba obciążenia botami na VPS |
 | 6 | **Drzwi w budynkach u wszystkich** | otwierają się tylko u tego, kto wchodzi: inni mogą widzieć gracza przechodzącego przez zamknięte | najpierw próba: stan drzwi na serwerze albo drzwi zawsze otwarte |
 | 7 | **Nowe wersje gry** | aktualizacja gry w Steam zablokuje klienta (sprawdzane są tylko znane wersje) | procedura: sprawdzić nową wersję, dopisać sumę, wydać aktualizację launcherem |

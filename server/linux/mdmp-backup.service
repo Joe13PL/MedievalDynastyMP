@@ -1,0 +1,12 @@
+[Unit]
+Description=Backup of the MDMP server's databases and key
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/mdmp-server/linux/mdmp-backup.py --state /var/lib/mdmp --to /var/backups/mdmp --keep 14
+# reads the server's state, writes only the backups
+ProtectSystem=strict
+ReadWritePaths=/var/backups /var/lib/private/mdmp
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes

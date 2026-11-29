@@ -59,4 +59,21 @@ ssh g3mp "echo status > /run/mdmp-server.console"
 `/opt/mdmp-server` (zachowaj swój `server.cfg`), `systemctl start mdmp-server`. Katalogi z paczki kopiują się do
 `/var/lib/mdmp/data/` przy starcie; bazy zostają.
 
-**Kopii zapasowych bazy na VPS jeszcze nie ma** ([roadmapa](roadmap-alpha.md), P0).
+### Kopie zapasowe
+
+[`mdmp-backup.py`](../server/linux/mdmp-backup.py) (w paczce `server-linux` w `linux/`) kopiuje bazy SQLite mechanizmem
+kopii „na żywo” (serwer działa dalej) razem z kluczem serwera, sprawdza każdą kopię i trzyma 14 ostatnich w
+`/var/backups/mdmp` (dostęp tylko dla roota, bo w środku jest klucz). Włączenie codziennej kopii (ok. 4:15):
+
+```
+cp /opt/mdmp-server/linux/mdmp-backup.service /opt/mdmp-server/linux/mdmp-backup.timer /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now mdmp-backup.timer && systemctl start mdmp-backup.service
+journalctl -u mdmp-backup -n 3
+```
+
+Sprawdzenie najnowszej: `python3 /opt/mdmp-server/linux/mdmp-backup.py --to /var/backups/mdmp --check`.
+
+Odtworzenie: `systemctl stop mdmp-server`, przenieś `/var/lib/private/mdmp` na bok, potem
+`python3 /opt/mdmp-server/linux/mdmp-backup.py --to /var/backups/mdmp --restore PLIK --state /var/lib/private/mdmp` i
+`systemctl start mdmp-server` (katalogi z gry usługa skopiuje przy starcie). Kopie leżą na tym samym VPS: przy jego
+awarii przepadają razem z nim, więc co jakiś czas pobierz jedną na swój komputer.

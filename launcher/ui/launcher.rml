@@ -37,9 +37,11 @@
         .address button { margin-right: 6dp; }
         .note { height: 22dp; color: #ffcf7a; font-size: 15dp; }
         .direct .list { height: 202dp; }
-        .data { box-sizing: border-box; width: 616dp; height: 316dp; padding: 18dp 20dp; decorator: ninepatch(inset, inset-inner, 1.0); }
-        .data p { color: #d6c096; }
-        .data button { margin-top: 12dp; }
+        .data { box-sizing: border-box; width: 616dp; height: 316dp; padding: 12dp 20dp; decorator: ninepatch(inset, inset-inner, 1.0); }
+        .data p { color: #d6c096; margin-bottom: 4dp; }
+        .data h2 { margin-bottom: 4dp; }
+        .data button { margin-top: 2dp; }
+        .data .report { margin-top: 10dp; }
         .details { box-sizing: border-box; width: 366dp; height: 316dp; margin-left: 14dp; padding: 14dp 18dp;
                    decorator: ninepatch(inset, inset-inner, 1.0); }
         .details h2 { margin-bottom: 4dp; }
@@ -120,6 +122,9 @@
                     <p>{{ cacheText }}</p>
                     <p>To okna i obrazki, które serwery przysyłają przy wejściu. Są sprawdzane sumami i pobierają się znowu, gdy są potrzebne. Twoich zapisów gry tu nie ma.</p>
                     <button class="small danger" data-action="clear">Usuń pobrane pliki</button>
+                    <h2 class="report">Zgłaszanie błędów</h2>
+                    <p>Po błędzie, zanim uruchomisz grę ponownie, zbierz logi: zip trafi na pulpit. Dołącz go do zgłoszenia i napisz, co się stało.</p>
+                    <button class="small" data-action="logs">Zbierz logi</button>
                 </div>
             </div>
             <div class="details">

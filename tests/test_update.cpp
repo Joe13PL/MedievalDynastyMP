@@ -8,6 +8,7 @@
 #include <map>
 #include <string>
 
+#include "../launcher/report.h"
 #include "../launcher/update.h"
 #include "../shared/sha256.h"
 
@@ -162,6 +163,25 @@ void TestFeedAddress(const fs::path& root) {
     }
 }
 
+void TestReport(const fs::path& root) {
+    namespace report = mdmp::report;
+    const std::string profile = "C:\\Users\\Jan Kowalski";
+    CHECK(report::Redacted("log c:\\users\\jan kowalski\\AppData and C:/Users/Jan Kowalski/x "
+                           "{\"p\":\"C:\\\\Users\\\\Jan Kowalski\\\\y\"}",
+                           profile) ==
+          "log %USERPROFILE%\\AppData and %USERPROFILE%/x {\"p\":\"%USERPROFILE%\\\\y\"}");
+    CHECK(report::Redacted("nothing here", profile) == "nothing here" && report::Redacted("x C: y", "C:") == "x C: y");
+    Write(root / "long.log", std::string(100, 'a') + "END");
+    CHECK(report::Tail(root / "long.log", 5) == "aaEND" && report::Tail(root / "no.log", 5).empty());
+    std::string error;
+    const fs::path zip = root / "report.zip";
+    CHECK(report::WriteZip(zip, {{"info.txt", "MDMP"}, {"client.log", "line\n"}}, &error));
+    const std::string bytes = Read(zip);
+    CHECK(bytes.starts_with("PK\x03\x04") && bytes.find("info.txtMDMP") != std::string::npos &&
+          bytes.find("client.logline\n") != std::string::npos && bytes.find("PK\x05\x06") == bytes.size() - 22);
+    CHECK(!report::WriteZip(zip, {{"x", "y"}}, &error));  // never over a file
+}
+
 }  // namespace
 
 int main() {
@@ -174,6 +194,7 @@ int main() {
     TestSigning();
     TestInstalling(root);
     TestFeedAddress(root);
+    TestReport(root);
     fs::remove_all(root, ec);
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     return g_failures ? 1 : 0;

@@ -7,13 +7,15 @@
 // aktualizacje.txt (the feed's address) it keeps itself and the client up to date at every start (update.h): only
 // what the owner has signed; then it starts itself again.
 //
-//   --shot FILE.png [--tab servers|favorites|direct|data] [--wait SECONDS]   shows the window, saves a picture, ends
+//   --shot FILE.png [--tab servers|favorites|direct|data] [--wait SECONDS] [--act ACTION]
+//       shows the window, does a button's action if asked (for checking), saves a picture, ends
 #include "../client/ui/ui_dx12.h"  // first: it includes <windows.h> the way the renderer needs it
 
 #include <RmlUi/Core.h>
 #include <RmlUi/Core/ElementDocument.h>
 #include <RmlUi_Platform_Win32.h>
 #include <shellapi.h>
+#include <shlobj.h>
 
 #include <algorithm>
 #include <atomic>
@@ -34,6 +36,7 @@
 #include "../client/ui/ui_runtime.h"
 #include "../client/ui/window_shot.h"
 #include "../shared/protocol.h"
+#include "report.h"
 #include "update.h"
 #include "update_key.h"
 
@@ -440,6 +443,7 @@ struct App {
     Updater updater;
     Updater::State updating = Updater::State::Off;  // as last said
     bool justUpdated = false;                        // started by an update: it does not start itself again
+    bool checking = false;                           // --shot: nothing opens beside the window
     bool restart = false;
     std::deque<std::string> log;
     std::vector<std::string> rows;  // the addresses of the open tab, as the window shows them
@@ -585,6 +589,70 @@ struct App {
                           : "Żaden serwer nie zostawił tu plików.";
     }
 
+    // a zip on the desktop that a player can send with a bug report (report.h)
+    void CollectLogs() {
+        wchar_t* known = nullptr;
+        if (FAILED(SHGetKnownFolderPath(FOLDERID_Desktop, 0, nullptr, &known))) return Say("Nie można znaleźć pulpitu.");
+        const fs::path desktop = known;
+        CoTaskMemFree(known);
+        std::string profile;
+        wchar_t buffer[32768];
+        if (const DWORD n = GetEnvironmentVariableW(L"USERPROFILE", buffer, 32768); n && n < 32768) profile = Utf8(buffer);
+        SYSTEMTIME t;
+        GetLocalTime(&t);
+        char stamp[32];
+        std::snprintf(stamp, sizeof(stamp), "%04u%02u%02u-%02u%02u%02u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute,
+                      t.wSecond);
+        std::string said;
+        for (const std::string& line : log) said += line + "\r\n";
+        std::string info = std::string("MDMP ") + mdmp::kClientVersion + ", protokol " +
+                           std::to_string(mdmp::kProtocolVersion) + ", wydanie " +
+                           std::to_string(mdmp::update::InstalledBuild(home)) + "\r\nWybrany serwer: " + kept.selected +
+                           "\r\nWindows, kompilacja: ";
+        wchar_t windows[64]{};
+        DWORD size = sizeof(windows);
+        if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"CurrentBuildNumber",
+                         RRF_RT_REG_SZ, nullptr, windows, &size) == ERROR_SUCCESS)
+            info += Utf8(windows);
+        // whether the game itself crashed lately: only the names and times of its reports, never what is in them
+        info += "\r\nAwarie gry (ostatnie raporty):\r\n";
+        if (const DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", buffer, 32768); n && n < 32768) {
+            std::error_code ec;
+            std::vector<fs::path> crashes;
+            for (fs::directory_iterator it(fs::path(buffer) / L"Medieval_Dynasty" / L"Saved" / L"Crashes", ec);
+                 !ec && it != fs::directory_iterator(); it.increment(ec))
+                crashes.push_back(it->path());
+            std::sort(crashes.begin(), crashes.end(), [](const fs::path& a, const fs::path& b) {
+                std::error_code one, two;
+                return fs::last_write_time(a, one) > fs::last_write_time(b, two);
+            });
+            for (size_t i = 0; i < crashes.size() && i < 5; i++) {
+                WIN32_FILE_ATTRIBUTE_DATA data{};
+                SYSTEMTIME utc{}, local{};
+                if (!GetFileAttributesExW(crashes[i].c_str(), GetFileExInfoStandard, &data) ||
+                    !FileTimeToSystemTime(&data.ftLastWriteTime, &utc) ||
+                    !SystemTimeToTzSpecificLocalTime(nullptr, &utc, &local))
+                    continue;
+                char when[32];
+                std::snprintf(when, sizeof(when), "%04u-%02u-%02u %02u:%02u", local.wYear, local.wMonth, local.wDay,
+                              local.wHour, local.wMinute);
+                info += std::string("  ") + when + "\r\n";
+            }
+        }
+        std::vector<std::pair<std::string, std::string>> files{{"info.txt", info}, {"launcher.log", said}};
+        const std::string client = mdmp::report::Tail(mdmp::ClientDirectory() / "client.log", mdmp::report::kMaxLog);
+        files.push_back({"client.log", client.empty() ? "(klient nie zostawil logu)\r\n" : client});
+        for (auto& [name, content] : files) content = mdmp::report::Redacted(content, profile);
+        const fs::path made = desktop / (std::string("MDMP-zgloszenie-") + stamp + ".zip");
+        std::string error;
+        if (!mdmp::report::WriteZip(made, files, &error)) return Say("Nie można zapisać zgłoszenia: " + error);
+        Say("Na pulpicie: " + Utf8(made.filename().wstring()) +
+            ". Są w nim log klienta, ten dziennik i wersje (bez haseł i zapisów gry). Wyślij go razem z opisem błędu.");
+        if (checking) return;
+        const std::wstring select = L"/select," + Quoted(made.wstring());
+        ShellExecuteW(window, L"open", L"explorer.exe", select.c_str(), nullptr, SW_SHOWNORMAL);
+    }
+
     void ClearCache() {
         const fs::path cache = CacheFolder();
         // only ever the client's own folder of downloaded files
@@ -663,6 +731,7 @@ struct App {
         if (what == "play") return Play(kept.selected);
         if (what == "refresh") return asker->Now();
         if (what == "clear") return ClearCache();
+        if (what == "logs") return CollectLogs();
         if (what == "direct" || what == "direct_favorite") {
             const std::string address = Address(typedAddress);
             if (address.empty()) {
@@ -769,7 +838,7 @@ int Fail(const std::wstring& why) {
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     fs::path shot;
-    std::string shotTab;
+    std::string shotTab, shotAct;
     bool updated = false;
     int shotWait = 4;
     int argc = 0;
@@ -780,6 +849,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             else if (key == L"--tab") shotTab = Utf8(argv[i + 1]);
             else if (key == L"--wait") shotWait = std::clamp(_wtoi(argv[i + 1]), 1, 60);
             else if (key == L"--updated") updated = true;
+            else if (key == L"--act") shotAct = Utf8(argv[i + 1]);
         }
         LocalFree(argv);
     }
@@ -789,6 +859,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     auto app = std::make_unique<App>();
     app->home = fs::path(self).parent_path();
     app->justUpdated = updated;
+    app->checking = !shot.empty();
     mdmp::update::CleanUp(app->home);
     const fs::path files = app->home / "launcher_ui";
 
@@ -887,6 +958,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         app->Update();
         app->Frame();
         if (IsIconic(app->window)) Sleep(50);
+        if (!shot.empty() && !shotAct.empty() && std::chrono::steady_clock::now() - started > std::chrono::seconds(1)) {
+            app->Act({kWindow, shotAct, {}});
+            shotAct.clear();
+        }
         if (!shot.empty() && std::chrono::steady_clock::now() - started > std::chrono::seconds(shotWait)) {
             app->Frame();
             app->Frame();

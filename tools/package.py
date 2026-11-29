@@ -39,7 +39,7 @@ To treść gry: jest dla Twoich serwerów. Nie udostępniaj jej publicznie.
 """
 # in the Linux package: what is run, and the texts that get Linux's line ends
 PROGRAMS = {"mdmp_server", "start.sh"}
-TEXTS = (".lua", ".xml", ".rml", ".rcss", ".cfg", ".md", ".sh", ".py", ".txt")
+TEXTS = (".lua", ".xml", ".rml", ".rcss", ".cfg", ".md", ".sh", ".py", ".txt", ".service", ".timer")
 
 NEVER_NAMES = {"identity", "data", "known_servers.txt", "session.cfg", "hooks.cfg", "launcher.cfg", "launcher.ini",
                "database.cfg", "server.key", "server.crt", "cache"}
@@ -63,7 +63,8 @@ NEEDED = {
               "rmlui-containers-LICENSE.txt", "rmlui-directx-LICENSE.txt", "freetype-LICENSE.txt", "freetype-FTL.txt",
               "freetype-NOTICE.txt"],
 }
-NEEDED_LINUX = ["mdmp_server", "start.sh", "tools/make_items.py", *SERVER_FILES]
+NEEDED_LINUX = ["mdmp_server", "start.sh", "tools/make_items.py", "linux/mdmp-backup.py",
+                "linux/mdmp-backup.service", "linux/mdmp-backup.timer", *SERVER_FILES]
 # the Connector/C of MariaDB is LGPL 2.1: it goes out only with the text of that licence beside it
 MARIADB_LICENCE = "mariadb-connector-LGPL-2.1.txt"
 

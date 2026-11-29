@@ -176,7 +176,7 @@ if(WIN32)
   target_link_libraries(mdmp_launcher PRIVATE mdmp_client_core shell32 user32)
   # the same with a window, in the look of the player's kit; it starts the game through the one above
   # the launcher's own signed updates, and the owner's tool that signs them (not in any package)
-  add_library(mdmp_update STATIC launcher/update.cpp)
+  add_library(mdmp_update STATIC launcher/update.cpp launcher/report.cpp)
   target_link_libraries(mdmp_update PUBLIC bcrypt winhttp)
   add_executable(mdmp_update_tool tools/update_tool.cpp)
   target_link_libraries(mdmp_update_tool PRIVATE mdmp_update)
@@ -277,6 +277,8 @@ if(WIN32)
 else()
   install(PROGRAMS server/start.sh DESTINATION server)
   install(FILES tools/make_items.py DESTINATION server/tools)  # the Linux package is the server's folder alone
+  install(FILES server/linux/mdmp-backup.py server/linux/mdmp-backup.service server/linux/mdmp-backup.timer
+          DESTINATION server/linux)
 endif()
 # the tools that take the item catalog from the owner's copy of the game (docs/gamemode.md)
 install(FILES tools/export_data.py tools/export_world.py tools/ue_probe.py tools/make_items.py DESTINATION tools)
