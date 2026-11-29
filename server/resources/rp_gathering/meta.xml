@@ -8,7 +8,7 @@
     <include resource="rp_inventory" />
     <include resource="rp_chat" />
     <include resource="rp_ui" />
-    <setting name="season" value="summer" />   <!-- what the plants give now: spring, summer, autumn or winter (N7) -->
+    <setting name="season" value="auto" />     <!-- what the plants give: the world's season, or one of the four -->
     <setting name="pickSeconds" value="2" />   <!-- picking something up by hand -->
     <setting name="fellSeconds" value="12" />  <!-- felling a tree, with an axe -->
     <setting name="mineSeconds" value="6" />   <!-- a swing of the work at a deposit, with a pickaxe -->

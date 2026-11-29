@@ -782,6 +782,37 @@ int getWorldTime(lua_State* L) {
     return 3;
 }
 
+// setWorldSeason(season [, weather [, day [, year]]]): the calendar of everybody's world: "spring", "summer", "autumn"
+// or "winter", the weather as one of the season's day presets in the game (0 = a clear sky), the day of the season and
+// the year (from 1). setWorldSeason(false) gives the players' games theirs back. It goes with this resource.
+int setWorldSeason(lua_State* L) {
+    Calendar date;
+    if (!lua_isboolean(L, 1) || lua_toboolean(L, 1)) {
+        const std::string name = Text(L, 1);
+        for (uint8_t i = 0; i < 4; i++)
+            if (name == kSeasons[i]) date.season = i;
+        luaL_argcheck(L, date.season != kNoSeason, 1, "spring, summer, autumn, winter or false");
+        const lua_Integer weather = luaL_optinteger(L, 2, 0), day = luaL_optinteger(L, 3, 1), year = luaL_optinteger(L, 4, 1);
+        luaL_argcheck(L, weather >= 0 && weather <= kMaxWeather, 2, "a weather from 0 to 15");
+        luaL_argcheck(L, day >= 1 && day <= kMaxCalendarDay, 3, "a day from 1 to 1000");
+        luaL_argcheck(L, year >= 1 && year <= kMaxYear, 4, "a year from 1 to 10000");
+        date.weather = static_cast<uint8_t>(weather);
+        date.day = static_cast<uint16_t>(day);
+        date.year = static_cast<uint16_t>(year);
+    }
+    return Bool(L, Self(L)->server.SetCalendar(Current(L)->name, date));
+}
+// -> season, weather, day, year; false while no script has set the season
+int getWorldSeason(lua_State* L) {
+    const Calendar& date = Self(L)->server.Date();
+    if (date.season == kNoSeason) return Bool(L, false);
+    lua_pushstring(L, kSeasons[date.season]);
+    lua_pushinteger(L, date.weather);
+    lua_pushinteger(L, date.day);
+    lua_pushinteger(L, date.year);
+    return 4;
+}
+
 // ---- the movement check (server/core/movement.h) ----
 
 const char* const kModes[] = {"off", "log", "enforce"};  // as core::MoveMode
@@ -1126,7 +1157,7 @@ const luaL_Reg* LuaHost::Impl::Api() {
         MDMP_API(createWorldObject), MDMP_API(destroyWorldObject), MDMP_API(createZone), MDMP_API(destroyZone),
         MDMP_API(setResourceKinds), MDMP_API(setResourceTaken),
         MDMP_API(isPlayerInZone), MDMP_API(setPlayerDimension), MDMP_API(getPlayerDimension), MDMP_API(setWorldTime),
-        MDMP_API(getWorldTime),
+        MDMP_API(getWorldTime), MDMP_API(setWorldSeason), MDMP_API(getWorldSeason),
         // resources
         MDMP_API(getResourceName), MDMP_API(call), MDMP_API(get), MDMP_API(set),
         // data

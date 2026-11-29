@@ -5,6 +5,7 @@ local shown = {}
 local places = {}   -- player -> the name of the place they are in
 local tasks = {}    -- player -> what they are doing (a job)
 local clock = ""    -- the time as it was last shown
+local calendar = ""  -- the season and the day, as the world says them (setCalendar)
 
 local function time()
     local hour, minute = getWorldTime()
@@ -14,7 +15,7 @@ end
 local function show(player, name)
     shown[player] = true
     showUI(player, WINDOW, { modal = false, data = { title = tostring(get("title")), name = name, online = #getPlayers(),
-        time = time(), place = places[player] or "", task = tasks[player] or "" } })
+        time = time(), place = places[player] or "", task = tasks[player] or "", calendar = calendar } })
 end
 
 -- for a resource that names places: "" where there is no name
@@ -29,6 +30,14 @@ function setTask(player, text)
     if tasks[player] == text then return end
     tasks[player] = text
     if shown[player] then setUIData(player, WINDOW, { task = text or "" }) end
+end
+
+-- for the world: the season and the day, for everybody; "" for nothing
+function setCalendar(text)
+    text = tostring(text or "")
+    if calendar == text then return end
+    calendar = text
+    for player in pairs(shown) do setUIData(player, WINDOW, { calendar = text }) end
 end
 
 setTimer(function()

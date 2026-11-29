@@ -1,11 +1,14 @@
-<!-- Roleplay: the world's time (kept across restarts), named places and the well. The positions are the maps' own;
-     a map without one has no well and no places here. -->
+<!-- Roleplay: the world's time (kept across restarts), its calendar and weather (the game's seasons: spring, summer,
+     autumn and winter, of rp_inventory's daysPerSeason days; each day's weather chosen as likely as in the game), named
+     places and the well. The positions are the maps' own; a map without one has no well and no places here. -->
 <meta autostart="false">
     <include resource="rp_characters" />
     <include resource="rp_chat" />
     <include resource="rp_inventory" />
     <include resource="rp_ui" />
     <export function="setTime" />
+    <export function="getCalendar" />
+    <export function="setSeason" />
     <setting name="dayMinutes" value="48" />     <!-- real minutes a whole day takes; 0 = time stands -->
     <setting name="startHour" value="8" />       <!-- the time of a new world -->
     <setting name="wellSeconds" value="5" />     <!-- between two portions of water from the well -->

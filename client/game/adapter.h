@@ -22,6 +22,7 @@
 #include "marks.h"
 #include "player_control.h"
 #include "research_foliage.h"
+#include "research_season.h"
 #include "resources.h"
 #include "unreal.h"
 
@@ -42,6 +43,7 @@ struct Link {
         bool on = false;
         double seconds = 0, rate = 0;  // the time of day when it was told, and how it goes on
         double toldMs = 0;
+        Calendar date;                 // the season, weather, day and year; season kNoSeason: the game's own
     } time;                             // network -> game
     std::atomic<uint32_t> useTarget{0};  // game -> network: the place the interaction key is about now; 0 = none
     // network -> game: the game's resources the player may use, and what is out of the world; the revision grows with

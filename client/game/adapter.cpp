@@ -213,7 +213,7 @@ void Adapter::ShowWorld(const LocalPlayer& player, const PlayerObjects& objects,
     }
     double seconds = 0;
     if (time.on) seconds = std::fmod(time.seconds + (NowMs() - time.toldMs) / 1000.0 * time.rate, 86400.0);
-    control_.KeepTime(unreal_, time.on, seconds, log_);
+    control_.KeepTime(unreal_, time.on, seconds, time.date, log_);
     // a window of the server over them: nothing to mark, nothing to use, no names
     const bool covered = windows_.InputTaken();
     const std::vector<NameTag> names = covered ? std::vector<NameTag>() : Names(player, objects, others);
@@ -251,6 +251,10 @@ void Adapter::ShowWorld(const LocalPlayer& player, const PlayerObjects& objects,
 void Adapter::ControlPlayer(const LocalPlayer& player, const PlayerObjects& objects) {
     for (const Rule& order : rules_.TakeOrders()) {  // research builds only: there are none otherwise
 #ifdef MDMP_RESEARCH
+        if (order.owner == "season" && player.inWorld) {
+            SeasonOrder(unreal_, order.name, order.arguments, log_);
+            continue;
+        }
         if (order.owner == "foliage" && player.inWorld) {
             foliage_.Order(unreal_, objects, order.name, order.arguments, log_);
             continue;

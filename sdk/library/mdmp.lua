@@ -357,6 +357,20 @@ function createZone(x, y, z, radius, options) end
 ---@return boolean
 function destroyZone(id) end
 
+---The calendar of everybody's world; false gives the players' games theirs back. It goes with this resource.
+---@param season "spring"|"summer"|"autumn"|"winter"|false
+---@param weather? integer one of the season's day presets in the game, 0 (a clear sky) by default
+---@param day? integer of the season, from 1
+---@param year? integer from 1
+---@return boolean
+function setWorldSeason(season, weather, day, year) end
+
+---@return "spring"|"summer"|"autumn"|"winter"|false season false while no script has set it
+---@return integer? weather
+---@return integer? day of the season
+---@return integer? year
+function getWorldSeason() end
+
 ---The layers of the game's trees, plants and stones the players may use, in place of this resource's before. Their
 ---asking comes as onPlayerUseResource; the platform checks that they are near, not what stands there.
 ---@param kinds table<string, { prompt: string, reach?: integer }> layer -> what the prompt says, reach in cm (300)

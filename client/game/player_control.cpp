@@ -273,8 +273,9 @@ struct GameTime {
 }  // namespace
 
 // BP_TimeManager_C keeps the game's time: StopTimer and StartTimer hold it and let it go, SetTimeAndWeather sets the time
-// and the sky with it. Only the time of day is the server's; the day, season and year stay the game's.
-void PlayerControl::KeepTime(Unreal& unreal, bool on, double seconds, const Log& log) {
+// and the sky with it, the season too (the leaves, the snow, the temperature: seen in the game, docs/plan-v2.md, N7).
+// The time of day is the server's, and its calendar when it says one; else the day, season and year stay the game's.
+void PlayerControl::KeepTime(Unreal& unreal, bool on, double seconds, const Calendar& date, const Log& log) {
     const uint64_t now = GetTickCount64();
     if (now < nextTimeCheck_) return;
     nextTimeCheck_ = now + kCheckEveryMs;
@@ -303,13 +304,24 @@ void PlayerControl::KeepTime(Unreal& unreal, bool on, double seconds, const Log&
     GameTime time{};
     const int32_t offset = unreal.PropertyOffset(keeper, "Time");
     if (offset < 0 || !unreal.Read(keeper + offset, &time, sizeof(time))) return Problem("the game's time cannot be read", log);
-    if (time.hour == minute / 60 && time.minute == minute % 60 && timeShown_ == minute) return;
+    const bool dated = date.season != kNoSeason;
+    // the game counts days from 0 within the season
+    if (time.hour == minute / 60 && time.minute == minute % 60 && timeShown_ == minute &&
+        (!dated || (date == dateShown_ && time.season == date.season)))
+        return;
     time.hour = minute / 60;
     time.minute = minute % 60;
     time.second = 0;
     int32_t variation = 0;  // of the day's weather: the game's own
     if (const int32_t at = unreal.PropertyOffset(keeper, "StartWeatherVariation"); at >= 0)
         unreal.Read(keeper + at, &variation, sizeof(variation));
+    if (dated) {
+        time.season = date.season;
+        time.day = date.day - 1;
+        time.year = date.year;
+        variation = date.weather;
+        if (!(date == dateShown_)) log("player control: the server's season in the game: " + std::string(kSeasons[date.season]));
+    }
     if (!CallOn(unreal, keeper, "SetTimeAndWeather",
                 [&](Call& c) { c.Set("Time", time).Set("DayVariation", variation); }, log))
         return;
@@ -319,6 +331,7 @@ void PlayerControl::KeepTime(Unreal& unreal, bool on, double seconds, const Log&
         log(text);
     }
     timeShown_ = minute;
+    dateShown_ = date;
 }
 
 bool PlayerControl::Project(Unreal& unreal, const PlayerObjects& objects, float x, float y, float z, float* screenX,

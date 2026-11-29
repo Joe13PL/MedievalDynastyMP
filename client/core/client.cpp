@@ -317,7 +317,12 @@ void Client::Handle(const uint8_t* data, size_t size) {
         e.clockOn = r.U8() != 0;
         e.seconds = r.F32();
         e.rate = r.F32();
-        if (r.Done() && e.seconds >= 0 && e.seconds < 86400 && e.rate >= 0 && e.rate <= 3600) Push(std::move(e));
+        e.calendar.season = r.U8();
+        e.calendar.weather = r.U8();
+        e.calendar.day = r.U16();
+        e.calendar.year = r.U16();
+        if (r.Done() && e.seconds >= 0 && e.seconds < 86400 && e.rate >= 0 && e.rate <= 3600 && IsCalendar(e.calendar))
+            Push(std::move(e));
         break;
     }
     case Msg::Correct: {

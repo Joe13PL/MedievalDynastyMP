@@ -837,7 +837,7 @@ double Server::ClockSeconds() const { return clock_.At(enet_time_get()); }
 void Server::SendClock(Session& s, uint32_t now) {
     if (s.clockRevision == clock_.Revision() && (!clock_.On() || now - s.clockSent < kClockMs)) return;
     // a clock that was never set is not news to somebody new
-    const bool news = clock_.On() || s.clockRevision != 0;
+    const bool news = clock_.On() || clock_.Date().season != kNoSeason || s.clockRevision != 0;
     s.clockRevision = clock_.Revision();
     s.clockSent = now;
     if (!news) return;
@@ -845,6 +845,11 @@ void Server::SendClock(Session& s, uint32_t now) {
     w.U8(clock_.On() ? 1 : 0);
     w.F32(static_cast<float>(clock_.At(now)));
     w.F32(static_cast<float>(clock_.Rate()));
+    const Calendar& date = clock_.Date();
+    w.U8(date.season);
+    w.U8(date.weather);
+    w.U16(date.day);
+    w.U16(date.year);
     net::Send(s.peer, net::kChanEvents, w.Data());
 }
 

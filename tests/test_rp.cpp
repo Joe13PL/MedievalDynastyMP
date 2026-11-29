@@ -1701,6 +1701,7 @@ void TestGathering() {
     settings["rp_inventory.daysPerSeason"] = "1";
     settings["rp_gathering.fellSeconds"] = "5";
     settings["rp_gathering.mineSeconds"] = "2";
+    settings["rp_gathering.season"] = "summer";
     {
         World w("off", settings);
         Player z("zbych");
@@ -1840,6 +1841,84 @@ void TestGathering() {
     }
 }
 
+// ---- the calendar and the weather (rp_world), with made-up seasons ----
+// spring: only its second kind in the first year (the first has no chance, the third comes from the second year);
+// winter: only its first
+const char* const kSeasonsCatalog = R"JSON({"format":1,"curves":{"T":[[0,270.15],[0.5,280.15],[1,270.15]]},"seasons":[
+{"presets":[{"probability":0,"startYear":0,"temperature":"T"},{"probability":5,"startYear":0,"rain":true,"temperature":"T"},
+            {"probability":1000,"startYear":1,"temperature":"T"}]},
+{"presets":[{"probability":1,"startYear":0,"temperature":"T"}]},
+{"presets":[{"probability":1,"startYear":0,"temperature":"T"}]},
+{"presets":[{"probability":3,"startYear":0,"temperature":"T"}]}]})JSON";
+
+// the calendar the client was told of last; season kNoSeason when never
+mdmp::Calendar Told(const Player& p) {
+    const ClientEvent* e = p.Last(Type::Clock);
+    return e ? e->calendar : mdmp::Calendar{};
+}
+
+// whether any message the HUD was ever given holds this (later ones may speak only of other things)
+bool HudEver(const Player& p, const std::string& part) {
+    for (const ClientEvent& e : p.events)
+        if (e.doc == kHud && e.data.find(part) != std::string::npos) return true;
+    return false;
+}
+
+void TestCalendar() {
+    const fs::path file = g_root / "data" / "rp_world" / "seasons.json";
+    fs::create_directories(file.parent_path());
+    std::ofstream(file, std::ios::binary | std::ios::trunc) << kSeasonsCatalog;
+    {  // the world's days from the first again: the tests before have let some go by
+        mdmp::db::Database database;
+        std::string error;
+        if (mdmp::testdb::OpenGame(database, (g_root / "data" / "game.db").string(), &error))
+            database.Run({"DELETE FROM rp_days", {}});
+    }
+    auto settings = Still();
+    settings["rp_inventory.daysPerSeason"] = "2";
+    settings["rp_world.dayMinutes"] = "0";
+    {
+        World w("off", settings);
+        Player k("kalendarz");
+        CHECK(Count("the game's seasons: 6 kinds of days") == 1);
+        CHECK(Enter(w, k, "Kalina", "Kalinka", "Kalina"));
+        CHECK(w.Until([&] { return Told(k).season == 0; }));
+        CHECK(Told(k).day == 1 && Told(k).year == 1 && Told(k).weather == 1);  // the only one likely in year 1
+        CHECK(w.Until([&] { return HudEver(k, "Wiosna, dzień 1 · rok 1 · deszcz"); }));
+        // days go by: two to a season (a day is 24 s here)
+        std::string why;
+        CHECK(w.lua->SetSetting("rp_world.dayMinutes", "0.4", &why));
+        for (int i = 0; i < 12 && Told(k).season == 0; i++) w.Advance(5000);
+        CHECK(w.Until([&] { return Told(k).season == 1; }));
+        CHECK(Told(k).day == 1 && Told(k).weather == 0);
+        CHECK(w.lua->SetSetting("rp_world.dayMinutes", "0", &why));
+        CHECK(w.Until([&] { return HudEver(k, "Lato, dzień 1 · rok 1"); }));
+        // the staff turns the season: to the first day of winter, then spring of the next year
+        w.server.ChangeGroup("Kalinka", "admin", true);
+        w.For(500);
+        CHECK(Chat(w, k, "/pora zima"));
+        CHECK(w.Until([&] { return Told(k).season == 3; }));
+        CHECK(Told(k).day == 1 && Told(k).year == 1 && Told(k).weather == 0);
+        CHECK(Chat(w, k, "/pora wiosna"));
+        CHECK(w.Until([&] { return Told(k).season == 0 && Told(k).year == 2; }));
+        CHECK(Told(k).weather >= 1 && Told(k).weather <= 2);  // the second year's kinds too, the first never
+        CHECK(Chat(w, k, "/pora srodazima"));
+        CHECK(w.Until([&] { return k.Heard("Użycie: /pora"); }));
+        CHECK(w.lua->Errors() == 0);
+    }
+    // ---- after a restart: the same day, and the same weather ----
+    {
+        World w("off", settings);
+        Player k("kalendarz2");
+        CHECK(w.Join(k, "Kalina"));
+        CHECK(w.Until([&] { return Told(k).season == 0 && Told(k).year == 2; }));
+        const int weather = Told(k).weather;
+        CHECK(weather >= 1 && weather <= 2 && Told(k).day == 1);
+        CHECK(w.lua->Errors() == 0);
+    }
+    fs::remove(file);
+}
+
 }  // namespace
 
 int main() {
@@ -1868,7 +1947,8 @@ int main() {
                                                         {"builds of the game", TestGameBuilds},
                                                         {"the game's catalog", TestCatalog},
                                                         {"crafting", TestCrafting},
-                                                        {"gathering", TestGathering}};
+                                                        {"gathering", TestGathering},
+                                                        {"the calendar", TestCalendar}};
     for (const auto& [name, test] : tests) {
         std::printf("== %s\n", name);
         const size_t from = g_log.size();

@@ -390,6 +390,17 @@ function DO.time(actor, hour, minute)
     return true, "Czas ustawiony."
 end
 
+local SEASONS = { wiosna = "spring", lato = "summer", jesien = "autumn", ["jesień"] = "autumn", zima = "winter" }
+
+function DO.season(actor, name)
+    if not may(actor, "admin.world") then return false, NO end
+    local season = SEASONS[tostring(name or ""):lower()]
+    if not season then return false, "Użycie: /pora wiosna|lato|jesien|zima" end
+    if not exports.rp_world:setSeason(season) then return false, "Świat jeszcze nie ma swoich dni." end
+    record(actor, "season", season)
+    return true, "Pora roku ustawiona: pierwszy dzień."
+end
+
 function DO.announce(actor, text)
     if not may(actor, "admin.announce") then return false, NO end
     if text == "" then return false, "Użycie: /ogloszenie tekst" end
@@ -461,6 +472,7 @@ command("grupa", function(actor, account, how, group) return DO.group(actor, acc
 command("uprawnienie", function(actor, group, permission, how) return DO.permission(actor, group, permission, how) end)
 command("punktstartu", function(actor) return DO.startPoint(actor) end)
 command("czas", function(actor, hour, minute) return DO.time(actor, hour, minute) end)
+command("pora", function(actor, name) return DO.season(actor, name) end)
 command("ogloszenie", function(actor, ...) return DO.announce(actor, rest(...)) end)
 command("salda", function(actor)
     if not may(actor, "admin.log") then return false, NO end

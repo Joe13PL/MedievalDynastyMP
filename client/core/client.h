@@ -53,6 +53,7 @@ struct ClientEvent {
     WorldPlace object;      // ObjectAdd; ObjectRemove: only its id
     bool clockOn = false;   // Clock
     float seconds = 0, rate = 0;  // Clock: the time of day now, game seconds in a real one
+    Calendar calendar;            // Clock
     std::vector<RemoteState> players;  // Snapshot
     PlayerLook look;                    // Look
     bool creatorOn = false;             // Creator: the creator's preview is to be on the screen

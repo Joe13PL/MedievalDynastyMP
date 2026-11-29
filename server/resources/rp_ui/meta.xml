@@ -5,6 +5,7 @@
     <setting name="title" value="Roleplay" />
     <export function="setPlace" />
     <export function="setTask" />
+    <export function="setCalendar" />
     <script src="main.lua" />
     <file src="ui/hud.rml" />
 </meta>

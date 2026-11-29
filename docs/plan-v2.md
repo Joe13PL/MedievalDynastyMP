@@ -168,6 +168,19 @@ miejsca w 31 ms. **Niesprawdzone w grze:** skała kilofem, odrastanie, druga gra
 (klawisze gry są zablokowane), padające drzewo i pniak (warstwy „Empty”, nieprzetestowane), Oxbow i Backwood,
 doczytywanie fragmentów mapy w trakcie gry (w Valley wszystko było wczytane od razu), druga gra.
 
+## N7. Pory roku i pogoda (część N7a)
+
+**Zrobione (2026-11-29).** Protokół 12: `Clock` niesie kalendarz. W Lua `setWorldSeason`, `getWorldSeason`. Klient
+ustawia go w grze jedną jej funkcją (`SetTimeAndWeather`); w próbie sama dała śnieg, jesienne liście i grzyby.
+`rp_world` liczy pory (`daysPerSeason` dni każda) i lata, co dzień losuje rodzaj dnia jak gra i zapisuje go;
+`export_data.py` czyta też krzywe temperatury, a `make_items.py` robi `seasons.json`. `/pora` dla administracji,
+linia kalendarza na HUD, zbieranie idzie za porą świata.
+
+Testy: 16 zestawów (kalendarz na zmyślonych porach: losowanie, zmiana pory, `/pora`, restart), Roleplay także na
+MariaDB (z dodaniem kolumny do istniejącej tabeli). W grze: lato z serwera i linia na HUD, `/pora zima` dała śnieg;
+eksport krzywych z działającej gry. **Niesprawdzone w grze:** deszcz i zmiana dnia sama z siebie, wiosna, druga gra
+naraz, Oxbow i Backwood. **Dalej w N7:** umiejętności i technologie (N7b), temperatura i ubrania (N7c).
+
 ## N6 i dalej: mechaniki z singla
 
 Dane gry (przedmioty, receptury, budynki, meble, kupcy, zadania: `gamedata/`, 311 tabel) są podstawą. Każdy etap

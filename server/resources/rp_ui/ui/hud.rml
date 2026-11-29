@@ -19,6 +19,7 @@
         <div class="name">{{ name }}</div>
         <div>Graczy: {{ online }}</div>
         <div class="time" data-if="time != ''">Godzina: {{ time }}</div>
+        <div class="calendar" data-if="calendar != ''">{{ calendar }}</div>
         <div class="place" data-if="place != ''">Okolica: {{ place }}</div>
         <div class="task" data-if="task != ''">{{ task }}</div>
         <div class="hint">T — czat · I — ekwipunek · E — użyj</div>

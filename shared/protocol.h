@@ -12,6 +12,7 @@
 namespace mdmp {
 
 constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
+// 12: the world's calendar with its clock: the season, the day's weather, the day and the year (Clock).
 // 11: the world's resources (trees, plants, stones): what a client may use of them, what is taken out of its world, and
 //     its asking for one (ResourceKinds, Resources, UseResource).
 // 10: the game's character creator: its preview on a player's screen (Creator), and its choices in a look.
@@ -22,8 +23,8 @@ constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
 // 5: the keys a server's scripts want to hear about (Keys, Key).
 // 4: the way in is the gamemode's (Policy, EnterWorld, Spawned), moves carry the entry they belong to, no chat.
 // 3: Welcome names the map. 2: every movement state carries the time its sender measured it.
-constexpr uint16_t kProtocolVersion = 11;
-constexpr const char* kClientVersion = "0.11.0";  // of this client (the DLL and the bot)
+constexpr uint16_t kProtocolVersion = 12;
+constexpr const char* kClientVersion = "0.12.0";  // of this client (the DLL and the bot)
 constexpr size_t kMaxVersion = 32;
 constexpr size_t kMaxMapName = 32;
 // The maps a server can choose, and their number in the game's own list (E_Map).
@@ -216,7 +217,8 @@ enum class Msg : uint8_t {
                    // world to show, also again with new words
     ObjectRemove,  // u32 id
     Clock,         // u8 on, f32 secondsOfDay, f32 rate (game seconds in a real one): the world's time now; off: the
-                   // player's game keeps its own
+                   // player's game keeps its own. Then the calendar: u8 season (kNoSeason: the player's game keeps its
+                   // own), u8 weather, u16 day (of the season, from 1), u16 year (from 1)
     PlayerLook,    // u16 id, look (Writer::Look): how that player looks now; sent when they are first seen, and again
                    // when it changes while they are seen
     Creator,       // u8 on; when on: u8 camera (a number in kCreatorCameras), creator look (Writer::Creator): the
@@ -226,6 +228,23 @@ enum class Msg : uint8_t {
     Resources,      // u8 op (ResourceOp), u16 count, count * (str layer, i32 x, i32 y): trees, plants and stones taken
                     // out of the player's world, or put back
 };
+
+// The world's calendar, as the game counts it: seasons from spring, the weather of the day as one of the season's day
+// presets in the game, the day within the season and the year.
+constexpr const char* kSeasons[] = {"spring", "summer", "autumn", "winter"};
+constexpr uint8_t kNoSeason = 255;
+constexpr uint8_t kMaxWeather = 15;
+constexpr uint16_t kMaxCalendarDay = 1000, kMaxYear = 10000;
+struct Calendar {
+    uint8_t season = kNoSeason, weather = 0;
+    uint16_t day = 1, year = 1;
+    bool operator==(const Calendar& o) const { return season == o.season && weather == o.weather && day == o.day && year == o.year; }
+};
+inline bool IsCalendar(const Calendar& c) {
+    if (c.season == kNoSeason) return true;
+    return c.season < 4 && c.weather <= kMaxWeather && c.day >= 1 && c.day <= kMaxCalendarDay && c.year >= 1 &&
+           c.year <= kMaxYear;
+}
 
 // What a Resources message does with the player's set of things taken out of the world.
 enum class ResourceOp : uint8_t {

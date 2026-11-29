@@ -45,9 +45,10 @@ public:
     // Whether nothing of the world stands between the camera and the place (a line the game traces; avatars, which have
     // no collision, never do). True when it cannot be asked.
     bool Sees(Unreal& unreal, const PlayerObjects& objects, float x, float y, float z);
-    // The world's time of day, as the server says it (on: whether it does; seconds from midnight). While it does, the
-    // game's own time stands and is set to the server's; when it stops saying, the game's time goes on again.
-    void KeepTime(Unreal& unreal, bool on, double seconds, const Log& log);
+    // The world's time of day, as the server says it (on: whether it does; seconds from midnight), and its calendar
+    // (season kNoSeason: the game's own). While it does, the game's own time stands and is set to the server's; when it
+    // stops saying, the game's time goes on again.
+    void KeepTime(Unreal& unreal, bool on, double seconds, const Calendar& date, const Log& log);
     // Turns the view (degrees).
     bool Look(Unreal& unreal, const PlayerObjects& objects, float pitch, float yaw, const Log& log);
     void Freeze(bool frozen) { frozen_ = frozen; }
@@ -83,6 +84,7 @@ private:
     uint64_t nextTimeCheck_ = 0, nextTimeSearch_ = 0;
     bool timeStopped_ = false;  // the game's own time is held while the server's is set
     int timeShown_ = -1;        // the minute of the day set last
+    Calendar dateShown_;        // ... and the calendar
     const FeatureSwitches& features_;
     bool frozen_ = false;
     bool sprintStopped_ = false;  // the sprint that ran when the block came has been ended

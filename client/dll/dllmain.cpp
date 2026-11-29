@@ -445,7 +445,11 @@ void Session() {
                               e.seconds, e.rate);
                 std::lock_guard<std::mutex> lock(link.mutex);
                 if (e.clockOn != link.time.on || static_cast<double>(e.rate) != link.time.rate) log.Line(text);
-                link.time = {e.clockOn, e.seconds, e.rate, mdmp::NowMs()};
+                if (!(e.calendar == link.time.date) && e.calendar.season != mdmp::kNoSeason)
+                    log.Line(std::string("the server's calendar: ") + mdmp::kSeasons[e.calendar.season] + ", day " +
+                             std::to_string(e.calendar.day) + " of year " + std::to_string(e.calendar.year) + ", weather " +
+                             std::to_string(e.calendar.weather));
+                link.time = {e.clockOn, e.seconds, e.rate, mdmp::NowMs(), e.calendar};
                 break;
             }
             case Type::Rejected: log.Line("rejected: " + e.text); break;

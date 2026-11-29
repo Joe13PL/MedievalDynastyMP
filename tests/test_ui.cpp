@@ -452,8 +452,13 @@ void TestRoleplay() {
     // the HUD and the chat take no input; the log starts empty and shows what it is given as text
     const std::string hud = "rp_ui:ui/hud.rml";
     CHECK(h.Show(hud, "rp_ui/ui/hud.rml",
-                 R"({"title":"Roleplay","name":"Jan Kowalski","online":2,"time":"08:15","place":"","task":""})", false));
-    CHECK(h.Text(hud, ".time") == "Godzina: 08:15" && !h.Find(hud, ".place")->IsVisible(true));
+                 R"({"title":"Roleplay","name":"Jan Kowalski","online":2,"time":"08:15","place":"","task":"","calendar":""})",
+                 false));
+    CHECK(h.Text(hud, ".time") == "Godzina: 08:15" && !h.Find(hud, ".place")->IsVisible(true) &&
+          !h.Find(hud, ".calendar")->IsVisible(true));
+    CHECK(h.ui.SetData(hud, R"({"calendar":"Zima, dzień 1 · rok 1"})", &error));
+    h.ui.Update();
+    CHECK(h.Find(hud, ".calendar")->IsVisible(true) && h.Text(hud, ".calendar") == "Zima, dzień 1 · rok 1");
     {
         std::string why;
         CHECK(h.ui.SetData(hud, R"({"place":"Rozstaje"})", &why));

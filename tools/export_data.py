@@ -191,6 +191,34 @@ class Exporter:
         return {"rowStruct": self.u.object_name(structure), "rows": rows}
 
 
+def curves(exporter, unreal):
+    """The weather's curves the loaded game has (UCurveFloat "C_..."): name -> [[time, value], ...], as the seasons'
+    day presets name them. A curve's keys are in its FloatCurve (an FRichCurve)."""
+    g, out = unreal.g, {}
+    for obj in unreal.objects():
+        name = unreal.object_name(obj)
+        if not name.startswith("C_") or unreal.object_name(unreal.class_of(obj)) != "CurveFloat":
+            continue
+        found, walk = None, unreal.class_of(obj)
+        while walk and not found:
+            found = next((f for f in exporter.fields(walk) if f[0] == "FloatCurve"), None)
+            walk = g.ptr(walk + 0x40)
+        if not found:
+            continue
+        structure = g.ptr(found[4] + SUB)
+        keys = None
+        while structure and not keys:
+            keys = next((f for f in exporter.fields(structure) if f[0] == "Keys"), None)
+            structure = g.ptr(structure + 0x40)
+        if not keys:
+            continue
+        values = exporter.value(keys[1], obj + found[2] + keys[2], keys[3], keys[4], 0) or []
+        points = [[k.get("Time"), k.get("Value")] for k in values if k.get("Time") is not None]
+        if points:
+            out[name] = points
+    return out
+
+
 def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
@@ -217,6 +245,10 @@ def main():
         columns = list(next(iter(table["rows"].values()), {}).keys())
         index.append({"table": name, "file": file_name + ".json", "rows": len(table["rows"]), "rowStruct": table["rowStruct"],
                       "columns": columns})
+    found = curves(exporter, unreal)
+    with open(os.path.join(target, "_curves.json"), "w", encoding="utf-8") as out:
+        json.dump(found, out, indent=1)
+    print(f"{len(found)} curves -> _curves.json")
     index.sort(key=lambda t: -t["rows"])
     with open(os.path.join(target, "_index.json"), "w", encoding="utf-8") as out:
         json.dump(index, out, ensure_ascii=False, indent=1)

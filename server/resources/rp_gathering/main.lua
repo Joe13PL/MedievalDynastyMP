@@ -25,9 +25,11 @@ local function number(name, least, most, otherwise)
     return math.max(least, math.min(most, math.tointeger(tonumber(get(name))) or otherwise))
 end
 
+-- the setting, or "auto": the world's own (rp_world), summer where there is none
 local function season()
     local named = tostring(get("season"))
-    return SEASONS[named] and named or "summer"
+    if SEASONS[named] then return named end
+    return getWorldSeason() or "summer"
 end
 
 local function tell(player, text)
@@ -404,6 +406,15 @@ end)
 
 load()
 if cellSize then
+    local said = season()
     sayKinds()
     readTaken()
+    -- a new season: other plants may be gathered
+    setTimer(function()
+        local now = season()
+        if now ~= said then
+            said = now
+            sayKinds()
+        end
+    end, 2000, 0)
 end

@@ -94,14 +94,16 @@ przedmioty gry** dostaje z katalogu, który właściciel serwera robi ze **swoje
 więc nie ma go w paczkach ani w repozytorium i nie wolno go rozpowszechniać.
 
 1. Uruchom grę i wczytaj dowolny świat (nazwy będą w języku gry).
-2. `python -I tools\export_data.py gamedata` czyta tabele z pamięci działającej gry (tylko czyta).
+2. `python -I tools\export_data.py gamedata` czyta tabele i krzywe temperatury (`_curves.json`) z pamięci działającej
+   gry (tylko czyta).
 3. Do [zbierania](#zbieranie): wejdź w grze do świata mapy, którą ma serwer, i uruchom
    `python -I tools\export_world.py gamedata valley` (albo `oxbow`, `backwood`).
 4. `python -I tools\make_items.py gamedata server` zapisuje `server\data\rp_inventory\items.json` (przedmioty),
-   `server\data\rp_crafting\recipes.json` ([receptury](#rzemiosło)) i `server\data\rp_gathering\<mapa>\`
-   (świat do [zbierania](#zbieranie)).
-5. Uruchom serwer (albo `restart rp_inventory`, `restart rp_crafting`, `restart rp_gathering`). W logu:
-   `the game's item catalog: ... items`, `the game's recipes: ...` i `the world's catalog of valley: ... layers`.
+   `server\data\rp_crafting\recipes.json` ([receptury](#rzemiosło)), `server\data\rp_gathering\<mapa>\`
+   (świat do [zbierania](#zbieranie)) i `server\data\rp_world\seasons.json` ([pory roku i pogoda](#świat)).
+5. Uruchom serwer (albo `restart rp_inventory`, `restart rp_crafting`, `restart rp_gathering`, `restart rp_world`).
+   W logu: `the game's item catalog: ... items`, `the game's recipes: ...`, `the world's catalog of valley: ... layers`
+   i `the game's seasons: ... kinds of days`.
 
 Z katalogiem każdy przedmiot ma wagę, nazwę, opis i cenę z gry, a do tego, jak w singlu:
 
@@ -167,7 +169,8 @@ widzi „[E] Zbierz: *nazwa*”, „[E] Zetnij: *drzewo*” albo „[E] Wydobywa
 [katalogiem świata z gry](#wszystkie-przedmioty-z-gry); bez niego nie ma czego zbierać.
 
 - **Ręką** (patyki, kamienie, grzyby, zioła, jagody, sadzonki): `pickSeconds` (2 s). Co i ile daje, według gry, dla
-  pory roku z ustawienia `season` (pory roku przyjdą z N7); czego w tej porze nie ma, tego nie da się zebrać.
+  [pory roku świata](#świat); czego w tej porze nie ma, tego nie da się zebrać. Ustawienie `season` (`auto`) pozwala
+  to przypiąć do jednej pory (`spring`, `summer`, `autumn`, `winter`).
 - **Drzewo:** trzeba **siekiery** (najpierw ta w ręce), `fellSeconds` (12 s); zużywa ją o `fellWear` (10). Gałęzie,
   pióra, korę i sadzonki dostaje się od razu, a **kłody leżą obok pnia**, każda osobno (są ciężkie), do podniesienia
   `E`.
@@ -192,7 +195,16 @@ i kopania go łopatą), noszenia kłody na ramieniu ani doświadczenia.
   zatrzymaniu.
 - **Studnia** (w Valley kilka kroków od startu): „[E] Nabierz wody” napełnia bukłak albo wiadro (z
   [katalogiem z gry](#wszystkie-przedmioty-z-gry)), a bez nich daje porcję wody, co `wellSeconds` sekund.
-- **Dni:** serwer liczy dni świata, kiedy działa; od nich zależy świeżość jedzenia.
+- **Dni:** serwer liczy dni świata, kiedy działa; od nich zależy świeżość jedzenia, odrastanie i kalendarz.
+- **Pory roku:** wiosna, lato, jesień i zima, każda po `daysPerSeason` dni (ustawienie `rp_inventory`, domyślnie 3),
+  potem następny rok. Gra każdego gracza pokazuje porę świata (śnieg, jesienne liście, grzyby), a HUD np.
+  „Jesień, dzień 2 · rok 1 · deszcz”. Pora roku zmienia też to, co daje [zbieranie](#zbieranie). Administracja
+  przestawia ją komendą `/pora` (do pierwszego dnia najbliższej takiej pory).
+- **Pogoda:** co dzień serwer losuje rodzaj dnia z tych, które gra ma dla tej pory (10 na porę), z jej
+  prawdopodobieństwami i od tego roku, od którego gra je dopuszcza. Wynik jest zapisany, więc restart go nie zmienia,
+  i taki sam u wszystkich. Bez `seasons.json` ([katalog z gry](#wszystkie-przedmioty-z-gry)) pory roku się zmieniają,
+  ale każdy dzień jest tym pierwszym, bez deszczu.
+- Temperatura i jej wpływ na postać jeszcze nie działają (następna część N7).
 - **Nazwane miejsca:** na HUD widać „Okolica: …” (w Valley „Rozstaje” wokół startu).
 - Miejsca są w ustawieniach `rp_world` dla każdej mapy osobno; Oxbow i Backwood nie mają jeszcze żadnych.
 
@@ -292,6 +304,7 @@ i komendy sprawdzają uprawnienia przy każdym użyciu. Każde działanie trafia
 | `/grupa konto dodaj\|usun grupa`, `/uprawnienie grupa [nazwa dodaj\|usun]` | grupy i uprawnienia |
 | `/punktstartu` | nowe i odradzane postacie zaczynają tam, gdzie stoisz (na tej mapie, także po restarcie) |
 | `/czas godzina [minuta]`, `/ogloszenie tekst` | czas świata; wiadomość do wszystkich |
+| `/pora wiosna\|lato\|jesien\|zima` | przesuwa świat do pierwszego dnia tej pory roku (uprawnienie `admin.world`) |
 | `/dziennik`, `/salda` | ostatnie wpisy dziennika; sprawdzenie pieniędzy |
 
 ## Czat
@@ -332,7 +345,7 @@ od `/`, do [`executeCommand`](lua.md#wejście-do-świata-i-zasady-klienta), wię
 | `rp_inventory` | ekwipunek: jedzenie, picie, porcje, psucie się, narzędzia, przekazywanie, rzeczy na ziemi i w ręce; [katalog z gry](#wszystkie-przedmioty-z-gry) | `slots`, `capacity` (kg), `giveRange` (cm), `maxPiles`, `daysPerSeason`, `spoilSeconds`, `starterKit` (`przedmiot:ile ...`) |
 | `rp_crafting` | [rzemiosło](#rzemiosło): receptury z gry, pod ręką i w warsztatach | `workshopsValley` (`rodzaj x y z; ...`, tak samo dla `Oxbow`, `Backwood`), `workshopRange`, `handRange` (cm), `maxBatch` |
 | `rp_gathering` | [zbieranie](#zbieranie) tego, co rośnie i leży w świecie gry | `season`, `pickSeconds`, `fellSeconds`, `mineSeconds`, `fellWear`, `mineWear`, `reach`, `moveAway` (cm) |
-| `rp_world` | czas, nazwane miejsca, studnia | `dayMinutes`, `startHour`, `wellSeconds`, `wellValley` (`x y z`), `placeValley` (`x y z promień nazwa`) i tak samo dla `Oxbow`, `Backwood` |
+| `rp_world` | czas, [pory roku i pogoda](#świat), nazwane miejsca, studnia | `dayMinutes`, `startHour`, `wellSeconds`, `wellValley` (`x y z`), `placeValley` (`x y z promień nazwa`) i tak samo dla `Oxbow`, `Backwood` |
 | `rp_factions` | frakcje i rangi | `inviteSeconds`; frakcje w `factions.lua` |
 | `rp_economy` | bank, kupiec, handel, księga | `bankValley`, `shopValley` (`x y z`, tak samo dla `Oxbow`, `Backwood`), `tradeRange` (cm), `tradeSeconds`, `auditMinutes`; ceny w `shop.lua` |
 | `rp_jobs` | prace (zużywają narzędzia: `woodWear`, `watchWear`) | `boardValley`, `heraldValley`, `woodyardValley`, `watchValley` (`x y z`), `stopsValley` (`x y z nazwa; ...`), `courierPay`, `courierSeconds`, `messengerPay`, `messengerSeconds`, `woodSeconds`, `woodYield`, `watchSeconds`, `watchPay`, `watchFaction`, `cooldownSeconds` |
@@ -360,7 +373,8 @@ a w `rp:help` zasób dopisuje swoje komendy do `/pomoc`. `exports.rp_ui:setPlace
 `heldItem(gracz)` (przedmiot wzięty do ręki albo `false`),
 `newPile(x, y, z, wymiar, przedmiot, ile)` i `pileDone(numer, ok)` (rzecz na ziemi robiona we własnej transakcji), `stackState(stos)`, `stackWorth(stos)` (0 = zepsute),
 `showInHand(gracz, przedmiot_gry | false)` (na chwilę coś w ręce, np. narzędzie pracy).
-`exports.rp_needs:heal(gracz)`, `revive(gracz)`; `exports.rp_world:setTime(godzina, minuta)`. Ekwipunek postaci to pojemnik
+`exports.rp_needs:heal(gracz)`, `revive(gracz)`; `exports.rp_world:setTime(godzina, minuta)`,
+`getCalendar()` (`{ season, seasonName, day, year, worldDay, weather, rain }`), `setSeason("winter")`. Ekwipunek postaci to pojemnik
 `rp:character:<numer z getCharacterId>`: inne zasoby dają i zabierają rzeczy przez `inventoryTransaction`.
 `exports.rp_needs:mealStatement(gracz, { hunger, thirst })` daje instrukcję do tej transakcji, a po niej
 `exports.rp_needs:ate(gracz, numer, posiłek)` nakarmi postać.

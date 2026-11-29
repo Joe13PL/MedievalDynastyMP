@@ -1,4 +1,4 @@
-# Protokół (wersja 11)
+# Protokół (wersja 12)
 
 Jedna paczka ENet = jedna wiadomość: `u8` typ i treść, little-endian. Definicje: [`shared/protocol.h`](../shared/protocol.h).
 Pod ENet wszystko idzie w DTLS 1.2 ([bezpieczeństwo](security.md)); największy datagram ENet ma 1200 bajtów.
@@ -98,7 +98,7 @@ którą mógłby je zmienić.
 | serwer: `ObjectAdd` | numer, położenie, zasięg użycia, napis, podpowiedź | gdy obiekt wchodzi w zasięg pokazywania; pusta podpowiedź = nie do użycia |
 | serwer: `ObjectRemove` | numer | wyszedł z zasięgu, zniknął, zmienił się wymiar, postać umarła albo nie ma jej w świecie |
 | klient: `Interact` | numer | prośba o użycie; serwer sprawdza ją [tak](lua.md#świat-obiekty-strefy-wymiary-i-czas) i dopiero wtedy mówi skryptowi |
-| serwer: `Clock` | czy czas należy do serwera, sekunda doby, sekundy gry na sekundę | po zmianie i co 30 s |
+| serwer: `Clock` | czy czas należy do serwera, sekunda doby, sekundy gry na sekundę; pora roku (`u8`: 0–3 od wiosny, 255 = kalendarz gry), rodzaj dnia (`u8`, 0–15), dzień pory (`u16`) i rok (`u16`) | po zmianie i co 30 s |
 | serwer: `ResourceKinds` | warstwy zasobów świata gry: nazwa, podpowiedź, zasięg | po wejściu i po zmianie; zawsze cała lista |
 | serwer: `Resources` | `0` od nowa, `1` zabierz, `2` przywróć; do 400 razy (warstwa, x, y) | cała lista zabranych po wejściu, potem zmiany |
 | klient: `UseResource` | warstwa, x, y, z | prośba o obiekt świata gry; serwer sprawdza ją [tak](lua.md#zasoby-świata-gry) |
@@ -112,8 +112,9 @@ raz do siatki, i bierze ten przed kamerą. Miejsce serwera (obiekt z `ObjectAdd`
 
 Klient rysuje znaczniki nad miejscami (własne okno pod oknami serwera, położenie z rzutu kamery gry, o klatkę
 spóźnione przy szybkim obracaniu) i sam wybiera, którego miejsca dotyczy `E`: najbliższego w zasięgu. Klawisz `E`
-słyszy tylko, gdy coś jest do użycia i żadne okno serwera nie przyjmuje pisania. Czas klient ustawia funkcjami
-zegara gry (`StopTimer`, `SetTimeAndWeather`).
+słyszy tylko, gdy coś jest do użycia i żadne okno serwera nie przyjmuje pisania. Czas, porę roku i pogodę klient
+ustawia funkcjami zegara gry (`StopTimer`, `SetTimeAndWeather`: sama zmienia też śnieg i liście). `Clock` z porą spoza
+zakresu klient odrzuca w całości.
 
 ## Wygląd innych graczy
 

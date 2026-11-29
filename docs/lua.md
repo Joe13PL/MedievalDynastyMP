@@ -280,6 +280,12 @@ setPlayerDimension(gracz, 3)    -- widzi i dosięga tylko tego, co w wymiarze 3
 | `setPlayerDimension(gracz, 0–65535)`, `getPlayerDimension(gracz)` | |
 | `setWorldTime(godzina, minuta [, minuty_na_dobę])` | 0 = czas stoi, od 0,4; bez trzeciego: tempo zostaje (na początku stoi) |
 | `getWorldTime()` | `godzina, minuta, minuty_na_dobę` albo `false`, gdy nikt nie ustawił czasu |
+| `setWorldSeason(pora [, pogoda [, dzień [, rok]]])` | `"spring"`, `"summer"`, `"autumn"` albo `"winter"`; pogoda to numer rodzaju dnia tej pory w grze (0–15, domyślnie 0, bez deszczu); dzień pory 1–1000 i rok 1–10000 (domyślnie 1). `setWorldSeason(false)` oddaje grze jej własny kalendarz |
+| `getWorldSeason()` | `pora, pogoda, dzień, rok` albo `false`, gdy nikt jej nie ustawił |
+
+**Kalendarz.** Serwer sam go nie liczy: dni, pory i pogoda to zasady gamemode'u (w Roleplay robi to `rp_world`). Gra
+każdego gracza pokazuje podaną porę i rodzaj dnia (śnieg, liście, chmury, deszcz). Kalendarz znika razem z zasobem,
+który go ustawił.
 
 **Obiekty.** Gracz dowiaduje się o obiektach swojego wymiaru w zasięgu `showRange` (do 64 najbliższych) i widzi nad
 nimi znacznik z `label`. Przy obiekcie z `prompt`, w zasięgu `useRange`, widzi „[E] *prompt*”. Po `E` klient tylko
@@ -555,7 +561,7 @@ Każdy uruchomiony zasób może banować i zmieniać grupy. Instaluj tylko zasob
 | `setPlayerMovementLimits`, `getPlayerMovementLimits` | [sprawdzanie ruchu](#sprawdzanie-ruchu) |
 | `setPlayerStat`, `getPlayerStat`, `killPlayer`, `isPlayerDead` | [statystyki i śmierć](#statystyki-i-śmierć) |
 | `defineItem`, `setItemStamp`, `getItemStamp`, `createContainer`, `getContainerItems`, `countItems`, `inventoryTransaction` | [przedmioty](#przedmioty-i-pojemniki) |
-| `createWorldObject`, `destroyWorldObject`, `createZone`, `destroyZone`, `isPlayerInZone`, `setPlayerDimension`, `getPlayerDimension`, `setWorldTime`, `getWorldTime` | [świat](#świat-obiekty-strefy-wymiary-i-czas) |
+| `createWorldObject`, `destroyWorldObject`, `createZone`, `destroyZone`, `isPlayerInZone`, `setPlayerDimension`, `getPlayerDimension`, `setWorldTime`, `getWorldTime`, `setWorldSeason`, `getWorldSeason` | [świat](#świat-obiekty-strefy-wymiary-i-czas) |
 | `hideUI(g, plik)` | |
 | `setUIData(g, plik, tabela)` | tylko dla pokazanego dokumentu |
 | `getResourceName()` | |

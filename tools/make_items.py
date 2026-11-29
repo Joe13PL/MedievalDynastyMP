@@ -1,5 +1,5 @@
-"""Makes the catalogs of the Roleplay gamemode from the game's own tables: its items, its crafting recipes and what can
-be gathered in its worlds.
+"""Makes the catalogs of the Roleplay gamemode from the game's own tables: its items, its crafting recipes, its seasons
+and what can be gathered in its worlds.
 
 The catalogs are the game's content: they are for a server on the same owner's machine, in the server's data folder, and
 must not be committed or published. Export the game's tables first (python -I export_data.py gamedata, with the game
@@ -7,7 +7,8 @@ running), then:
 
     python -I make_items.py GAMEDATA_FOLDER SERVER_FOLDER
 
-writes SERVER_FOLDER/data/rp_inventory/items.json and SERVER_FOLDER/data/rp_crafting/recipes.json, and for every
+writes SERVER_FOLDER/data/rp_inventory/items.json, SERVER_FOLDER/data/rp_crafting/recipes.json and
+SERVER_FOLDER/data/rp_world/seasons.json, and for every
 world exported into GAMEDATA_FOLDER (python -I export_world.py gamedata valley, with the game in that world)
 SERVER_FOLDER/data/rp_gathering/<map>/; restart the server (or those resources) to take them.
 """
@@ -219,6 +220,39 @@ def write_gathering(source, server, items):
         print(f"{name}: {len(layers)} layers, {total} objects in {len(cells)} squares -> {folder}")
 
 
+def seasons(rows, found_curves):
+    """The game's four seasons with their day presets (the weather a day can have, and how likely, from which year), and
+    the curve of each one's temperature over a day (time 0 to 1, in kelvin)."""
+    out, wanted = [], set()
+    for number in ("0", "1", "2", "3"):
+        presets = []
+        for preset in (rows.get(number) or {}).get("DayPresets") or []:
+            temperature = str(preset.get("Temperature") or "")
+            wanted.add(temperature)
+            presets.append({"probability": max(0, int(preset.get("Probability") or 0)),
+                            "startYear": max(0, int(preset.get("StartYear") or 0)),
+                            "rain": "Rain" in str(preset.get("CloudDensity") or ""), "temperature": temperature})
+        out.append({"presets": presets[:16]})
+    curves = {name: [[round(float(t), 4), round(float(v), 2)] for t, v in points]
+              for name, points in found_curves.items() if name in wanted}
+    return out, curves
+
+
+def write_seasons(source, server):
+    if not os.path.isfile(os.path.join(source, "DT_ListOfSeasons.json")):
+        return
+    curves_file = os.path.join(source, "_curves.json")
+    found = {}
+    if os.path.isfile(curves_file):
+        with open(curves_file, encoding="utf-8") as file:
+            found = json.load(file)
+    else:
+        print("no _curves.json (export the tables again with this version of export_data.py): no temperatures")
+    made, curves = seasons(read_rows(source, "DT_ListOfSeasons"), found)
+    target = write(server, "rp_world", "seasons.json", {"format": 1, "seasons": made, "curves": curves})
+    print(f"4 seasons with {sum(len(s['presets']) for s in made)} kinds of days and {len(curves)} temperature curves -> {target}")
+
+
 def read_rows(folder, table):
     with open(os.path.join(folder, table + ".json"), encoding="utf-8") as file:
         return json.load(file)["rows"]
@@ -252,6 +286,7 @@ def main():
     print(f"{len(made)} recipes in {len(categories)} categories ({sum(1 for r in made if 'tool' in r)} take a tool) "
           f"-> {target}")
     write_gathering(source, server, items)
+    write_seasons(source, server)
 
 
 if __name__ == "__main__":

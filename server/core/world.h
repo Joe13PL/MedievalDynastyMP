@@ -154,7 +154,22 @@ public:
         revision_++;
         return true;
     }
+    // The calendar goes on beside the time: its own owner (which may be the same). kNoSeason takes it away.
+    bool SetCalendar(const std::string& owner, const Calendar& calendar) {
+        if (!IsCalendar(calendar)) return false;
+        calendarOwner_ = calendar.season == kNoSeason ? std::string() : owner;
+        if (calendar == calendar_) return true;
+        calendar_ = calendar;
+        revision_++;
+        return true;
+    }
+    const Calendar& Date() const { return calendar_; }
     void RemoveOwner(const std::string& owner) {
+        if (!calendarOwner_.empty() && calendarOwner_ == owner) {
+            calendarOwner_.clear();
+            calendar_ = {};
+            revision_++;
+        }
         if (!on_ || owner_ != owner) return;
         on_ = false;
         revision_++;
@@ -172,6 +187,8 @@ private:
     bool on_ = false;
     double seconds_ = 0, rate_ = 0;
     uint32_t at_ = 0, revision_ = 1;
+    Calendar calendar_;
+    std::string calendarOwner_;
 };
 
 }  // namespace mdmp::core

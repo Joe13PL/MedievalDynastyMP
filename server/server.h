@@ -213,6 +213,9 @@ public:
     // The world's time of day. rate: game seconds in a real second, 0 = time stands. The clock goes with its owner.
     bool SetClock(const std::string& owner, double seconds, double rate);
     bool ClockOn() const { return clock_.On(); }
+    // The world's calendar (shared/protocol.h); kNoSeason gives the players' games theirs back. It goes with its owner.
+    bool SetCalendar(const std::string& owner, const Calendar& calendar) { return clock_.SetCalendar(owner, calendar); }
+    const Calendar& Date() const { return clock_.Date(); }
     double ClockSeconds() const;  // from midnight, now
     double ClockRate() const { return clock_.Rate(); }
 
