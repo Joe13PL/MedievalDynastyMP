@@ -137,7 +137,8 @@ def main():
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()
         sums.append(f"{digest}  {archive.name}")
         print(f"{archive.name}: {archive.stat().st_size / 1024 / 1024:.1f} MB")
-    (RELEASE / "SHA256SUMS.txt").write_text("\n".join(sums) + "\n", encoding="utf-8")
+    # Linux's line ends, so that "sha256sum -c" reads it there too
+    (RELEASE / "SHA256SUMS.txt").write_bytes(("\n".join(sums) + "\n").encode("utf-8"))
     print("\n".join(sums))
     return 0
 
