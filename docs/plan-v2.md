@@ -216,7 +216,7 @@ dłuższa gra. **Brakuje:** ubrań na postaci, rozgrzewających potraw, deszczu,
 
 | Pytanie | Odpowiedź |
 |---|---|
-| Czy klient postawi budynek w działającej grze? | Tak, tak jak gra stawia domy swoich wiosek (118 w Valley): tworzy aktora klasy budynku i przed jego wejściem do świata ustawia `BuildAtTheBeginning`, `Ghost` = nie, właściciela 0, `IgnoreFoliageRemoval`, `Destroyable` = nie. Gra sama składa podstawę, szkielet i moduły. Utworzenie trwa do ok. 15 ms (przy wczytanej klasie; w Valley 27 klas budynków było wczytanych od razu). Sprawdzone: dom 1 z wikliny i z kamienia, kuźnia, studnia |
+| Czy klient postawi budynek w działającej grze? | Tak, tak jak gra stawia domy swoich wiosek (118 w Valley): tworzy aktora klasy budynku i przed jego wejściem do świata ustawia `BuildAtTheBeginning`, `Ghost` = nie, właściciela 0 (w grze to gracz), `IgnoreFoliageRemoval`, `Destroyable` = nie. Gra sama składa podstawę, szkielet i moduły. Utworzenie trwa do ok. 15 ms (przy wczytanej klasie; w Valley 27 klas budynków było wczytanych od razu). Sprawdzone: dom 1 z wikliny i z kamienia, kuźnia, studnia |
 | Warianty? | `OverrideInitialModulesLevel`: 0 wiklina i strzecha, 2 kamień i gont (widziane); wiersz tabeli budynku wynika z klasy |
 | Kolizje i drzwi? | Ściany zatrzymują postać. **Drzwi dodaje sama gra** (osobny aktor `BP_FurnitureActivity_Door_*` na module ramy); są fizyczne: otwierają się od wejścia w nie, w obie strony, i zamykają za postacią |
 | Czy gra zaczyna nim zarządzać? | Nie. Listy budynków gry (`BP_DataManager.ListOfBuildings`) mają dalej tylko 118 budynków wiosek; nasz nie ma ID ani mieszkańców, więc nie ma podatków ani wsi |
@@ -225,11 +225,35 @@ dłuższa gra. **Brakuje:** ubrań na postaci, rozgrzewających potraw, deszczu,
 | Usunięcie? | Najpierw to, co wisi na modułach (drzwi), potem `K2_DestroyActor`; po sprzątaniu pamięci nie zostaje nic. Sama funkcja gry `DestroyBuilding` zostawia drzwi stojące w powietrzu |
 | Czy każdy zobaczy to samo? | Ten sam wiersz i poziom dały te same moduły i te same drzwi (3 domy, 2 uruchomienia gry). **Na dwóch komputerach niesprawdzone** |
 
+### „Duch”: stawianie jak w singlu
+
+**Wynik: działa tryb stawiania samej gry** (ten sam komputer, 2026-11-29).
+
+- Jedno wywołanie `BP_PlayerBuildingComponent.SpawnBuildingGhost` (wiersz z `DT_ListOfBuildings`) i dalej gra
+  **sama** prowadzi „ducha” za kamerą (8,5 m przed postacią), dopasowuje go do terenu, koloruje i ustawia
+  `Placeable` oraz powód (`BuildingWarningType`).
+- Początkowo był czerwony wszędzie z powodem **limit budynków**: gra liczy limit jako `BuildingLimit` odblokowanego
+  etapu wsi (`BP_VillageManager`) razy `GS_GameState.BuildingLimitMultiplier`, a w świecie multiplayera to 0 × 1.
+  Po ustawieniu `BuildingLimit` (etap odblokowany i obecny) na 1000 w pamięci gry „duch” w 0,2 s zrobił się
+  **zielony**. Prawdziwy limit ma pilnować serwer.
+- Widziane powody odmowy: **przeszkoda** (np. droga na polanie) i **zbyt nierówny teren** (zbocze); na płaskiej polanie
+  i w jednym płaskim miejscu na zboczu było zielono. Gra ma też m.in. wodę, jaskinię, strefę zakazaną i poza mapą
+  (niewidziane).
+- Obrót: pole `BuildingRotation` (+90° zadziałało). Koniec: `DestroyBuildingGhostServer` i
+  `SetInBuildingMode(false)`; duch znika, tryb budowania się wyłącza. Klawisze budowania gry są zablokowane, więc
+  obrót, zatwierdzenie i anulowanie obsłuży nasz klient.
+
+**Ustalony podział (propozycja właściciela projektu, 2026-11-29):** o terenie i kolizjach ze światem decyduje klient
+kontrolą samej gry, a serwer sprawdza wszystko, co zna sam. To **świadomy wyjątek od zasady „100% po stronie
+serwera”**: serwer nie ma mapy w 3D, więc przerobiony klient mógłby postawić dom w powietrzu, w skale albo w wodzie,
+ale tylko blisko swojej postaci, poza domami innych i chronionymi miejscami, płacąc materiałami. Serwer zapisze, kto
+i gdzie postawił budynek, a administracja będzie mogła go usunąć.
+
 **Problemy do rozwiązania w dalszej części:**
 
-1. **Wysokość.** Budynek staje na podanej wysokości. Na pochyłości wchodzi w ziemię (w próbie zasypał drzwi) albo
-   wisi. Wysokość musi wskazać klient przy stawianiu; serwer nie zna terenu, więc może ją tylko ograniczyć względem
-   postaci stawiającego.
+1. **Wysokość.** Rozwiązuje ją „duch” (gra sama dopasowuje budynek do terenu i odmawia na nierównym). Do sprawdzenia:
+   czy budynek postawiony w miejscu i z przesunięciem wysokości „ducha” (`BuildingParent`) stanie tak samo u
+   każdego. Serwer ograniczy wysokość względem postaci stawiającego.
 2. **Drzewa i rośliny** zostają w środku (świerk w domu, który dało się ściąć). Serwer zna miejsca rzeczy do zebrania,
    więc może je chować na czas stania budynku (potrzebny obrys budynku). Ozdobnej trawy to nie usunie: do sprawdzenia
    usuwanie roślin przez samą grę.
@@ -239,19 +263,20 @@ dłuższa gra. **Brakuje:** ubrań na postaci, rozgrzewających potraw, deszczu,
 5. Serwer nie zna geometrii: oszustwa z przechodzeniem przez ściany nie wykryje.
 6. Znaczniki gamemode'u (RmlUi) widać przez ściany.
 
-**Proponowany projekt** (jak zwykle serwer decyduje o wszystkim):
+**Proponowany projekt** (serwer decyduje o wszystkim poza terenem i kolizjami ze światem):
 
 - **Protokół:** budynek ma numer, rodzaj (wiersz gry), poziom ścian, miejsce, obrót i listę wybudowanych modułów;
   serwer przysyła klientom dodanie, zmianę i usunięcie, a przy wejściu całą listę.
 - **Lua:** `createBuilding`, `setBuildingModules`, `destroyBuilding` i zdarzenie prośby o postawienie.
-- **Gamemode `rp_building`:** wybór w oknie, „duch” za kamerą, zatwierdzenie; serwer sprawdza odległość, strefy,
-  odstęp od innych budynków, schemat i punkty budownictwa. Potem budowa moduł po module z materiałami z gry
+- **Gamemode `rp_building`:** wybór w oknie, „duch” gry za kamerą, zatwierdzenie tylko gdy gra pozwala (klient wysyła
+  miejsce, wysokość i obrót); serwer sprawdza odległość i wysokość względem postaci, nakładanie na inne budynki graczy,
+  chronione miejsca, limit, schemat i punkty budownictwa. Potem budowa moduł po module z materiałami z gry
   (`BaseResources` modułu) w transakcjach, z doświadczeniem; rozbiórka. Zapis w bazie.
 - **Katalog** budynków z gry (rodzaje, moduły, materiały, obrysy), robiony przez właściciela serwera jak pozostałe.
 - Meble jako następny krok tym samym sposobem (niesprawdzone).
 
-**Niesprawdzone:** dwie gry naraz, inne klasy budynków poza czterema, meble, Oxbow i Backwood, wiele budynków naraz
-(wydajność), postawienie budynku na postaci, „duch” poruszany za kamerą.
+**Niesprawdzone:** dwie gry naraz, inne klasy budynków poza czterema (z „duchem” tylko dom 1), meble, Oxbow
+i Backwood, wiele budynków naraz (wydajność), postawienie budynku na postaci, budynek postawiony w miejscu „ducha”.
 
 ## N6 i dalej: mechaniki z singla
 

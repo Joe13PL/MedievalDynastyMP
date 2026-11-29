@@ -12,6 +12,12 @@ namespace {
 const char* const kBuildings[] = {"BP_Building_House_1", "BP_Building_House_2", "BP_Building_Smithy",
                                   "BP_Building_Well",    "BP_Building_Woodshed", "BP_Building_FoodStorage"};
 const char* const kFolder = "/Game/Blueprints/Buildings/Buildings/";
+// what the game says keeps a ghost from being placed (E_BuildingWarningType, by its values)
+const char* const kWarnings[] = {"none",          "restricted area", "obstacle",      "on terrain",  "on water",
+                                 "too uneven",    "in a cave",       "cost",          "size limit",  "too short",
+                                 "upgrade",       "beyond the map",  "trap limit",    "building limit",
+                                 "pillar limit",  "village sign limit"};
+const char* const kRows[] = {"House1", "House2", "Smithy1", "Well", "Woodshed1", "FoodStorage1"};  // of DT_ListOfBuildings
 constexpr uint8_t kAlwaysSpawn = 1;  // ESpawnActorCollisionHandlingMethod::AlwaysSpawn
 constexpr float kFeet = 90.0f;       // from the middle of a standing character down to the ground
 
@@ -98,12 +104,13 @@ void BuildingResearch::Spawn(Unreal& unreal, const LocalPlayer& player, const Pl
     if (!unreal.Invoke(statics_, begin)) return log("building: BeginDeferredActorSpawnFromClass was refused or failed");
     const uintptr_t actor = begin.Get<uintptr_t>("ReturnValue");
     if (!actor) return log("building: the game did not create an actor");
-    // as the game's own villages' buildings are set up: built from the start, no ghost, its trees left alone, nobody's
+    // as the game's own villages' buildings are set up: built from the start, no ghost, its trees left alone. Ownership 0
+    // is the player's (what the game's own ghost has); a building made this way is still in none of the game's lists
     const bool set = (ghost || (unreal.SetBool(actor, "BuildAtTheBeginning", true) &&
                                 unreal.SetBool(actor, "Ghost", false))) &&
                      unreal.SetBool(actor, "IgnoreFoliageRemoval", true) && unreal.SetBool(actor, "Destroyable", false);
-    const uint8_t nobody = 0;
-    if (const int32_t at = unreal.PropertyOffset(actor, "Ownership"); at >= 0) unreal.Write(actor + at, &nobody, 1);
+    const uint8_t players = 0;
+    if (const int32_t at = unreal.PropertyOffset(actor, "Ownership"); at >= 0) unreal.Write(actor + at, &players, 1);
     if (const int32_t at = unreal.PropertyOffset(actor, "OverrideInitialModulesLevel"); at >= 0)
         unreal.Write(actor + at, &level, 4);
     if (!set) log("building: not every setting could be written");
@@ -223,6 +230,138 @@ void BuildingResearch::Remove(Unreal& unreal, bool byTheGame, const Log& log) {
     if (done) spawned_.pop_back();
 }
 
+uintptr_t BuildingResearch::Ghost(Unreal& unreal, const PlayerObjects& objects) {
+    const uintptr_t component = objects.pawn ? unreal.Member(objects.pawn, "BP_PlayerBuildingComponent") : 0;
+    return component ? unreal.Member(component, "Ghost_Building") : 0;
+}
+
+void BuildingResearch::Place(Unreal& unreal, const PlayerObjects& objects, int which, const Log& log) {
+    const uintptr_t component = objects.pawn ? unreal.Member(objects.pawn, "BP_PlayerBuildingComponent") : 0;
+    if (!component) return log("building: the character has no building component");
+    uintptr_t table = 0;
+    for (const uintptr_t one : unreal.FindSubclassInstances("DataTable"))
+        if (unreal.ObjectName(one) == "DT_ListOfBuildings") table = one;
+    const uint64_t row = data_.MakeName(unreal, kRows[which]);
+    if (!table || !row) return log("building: the game's table of buildings is not here");
+    struct RowHandle {  // FDataTableRowHandle
+        uintptr_t table;
+        uint64_t row;
+    };
+    const Function spawn = unreal.Describe(unreal.FindFunction(component, "SpawnBuildingGhost"));
+    Call call(spawn);
+    call.Set("BuildingType", RowHandle{table, row}).Set("OverrideHousePreset", -1);
+    const bool done = call.Valid() && unreal.Invoke(component, call);
+    bool mode = false;
+    unreal.GetBool(objects.pawn, "InBuildingMode", &mode);
+    const uintptr_t ghost = Ghost(unreal, objects);
+    log(Text("building: SpawnBuildingGhost %s %s; in building mode %d, ghost %s", kRows[which],
+             done ? "done" : "refused", mode, ghost ? unreal.ClassName(ghost).c_str() : "none"));
+    placing_ = ghost != 0;
+    saidGhost_.clear();
+}
+
+void BuildingResearch::Tick(Unreal& unreal, const LocalPlayer& player, const PlayerObjects& objects, const Log& log) {
+    if (!placing_) return;
+    const uint64_t now = GetTickCount64();
+    if (now - watched_ < 200) return;
+    watched_ = now;
+    const uintptr_t ghost = Ghost(unreal, objects);
+    if (!ghost) {
+        placing_ = false;
+        return log("building: the ghost is gone");
+    }
+    const uintptr_t root = unreal.Member(ghost, "RootComponent");
+    float place[3]{}, turn[3]{};
+    if (const int32_t at = root ? unreal.PropertyOffset(root, "RelativeLocation") : -1; at >= 0)
+        unreal.Read(root + at, place, sizeof(place));
+    if (const int32_t at = root ? unreal.PropertyOffset(root, "RelativeRotation") : -1; at >= 0)
+        unreal.Read(root + at, turn, sizeof(turn));
+    const float dx = place[0] - player.x, dy = place[1] - player.y;
+    // rounded, so that only a change is said
+    uint8_t warning = 0;
+    if (const int32_t at = unreal.PropertyOffset(ghost, "BuildingWarningType"); at >= 0) unreal.Read(ghost + at, &warning, 1);
+    const std::string text = Text("placeable=%d (%s) at %.0f %.0f %.0f yaw %.0f, %.1f m from the character, %.0f cm above its feet",
+                                  Flag(unreal, ghost, "Placeable"),
+                                  warning < std::size(kWarnings) ? kWarnings[warning] : "?", std::round(place[0] / 20) * 20,
+                                  std::round(place[1] / 20) * 20, std::round(place[2] / 10) * 10,
+                                  std::round(turn[1] / 5) * 5, std::round(std::sqrt(dx * dx + dy * dy) / 50) / 2,
+                                  std::round((place[2] - (player.z - kFeet)) / 20) * 20);
+    if (text == saidGhost_ || now - said_ < 600) return;
+    saidGhost_ = text;
+    said_ = now;
+    log("building ghost: " + text);
+}
+
+void BuildingResearch::Check(Unreal& unreal, const PlayerObjects& objects, const Log& log) {
+    const uintptr_t ghost = Ghost(unreal, objects);
+    if (!ghost) return log("building: there is no ghost");
+    const Function basement = unreal.Describe(unreal.FindFunction(ghost, "CheckBasementPlaceability"));
+    Call ground(basement);
+    if (basement.object && unreal.Invoke(ghost, ground))
+        log(Text("building: CheckBasementPlaceability possible=%d min=%.1f", ground.Get<bool>("PlacementPossible"),
+                 ground.Get<float>("Min")));
+    else
+        log("building: CheckBasementPlaceability refused");
+    const Function obstruction = unreal.Describe(unreal.FindFunction(ghost, "CheckObstruction"));
+    Call things(obstruction);
+    if (obstruction.object && unreal.Invoke(ghost, things))
+        log(Text("building: CheckObstruction can be placed=%d", things.Get<bool>("CanBePlaced?")));
+    else
+        log("building: CheckObstruction refused");
+}
+
+void BuildingResearch::Update(Unreal& unreal, const PlayerObjects& objects, bool whole, const Log& log) {
+    const uintptr_t ghost = Ghost(unreal, objects);
+    if (!ghost) return log("building: there is no ghost");
+    const int before = Flag(unreal, ghost, "Placeable");
+    const char* function = whole ? "UpdateGhost" : "UpdatePlacement";
+    const Function description = unreal.Describe(unreal.FindFunction(ghost, function));
+    Call call(description);
+    if (whole)
+        call.Set("CheckPlacement", true);
+    else
+        call.Set("DeltaTime", 0.016f);
+    const bool done = call.Valid() && unreal.Invoke(ghost, call);
+    log(Text("building: %s %s; placeable %d -> %d", function, done ? "done" : "refused", before,
+             Flag(unreal, ghost, "Placeable")));
+}
+
+void BuildingResearch::Limit(Unreal& unreal, int limit, const Log& log) {
+    const auto managers = unreal.FindInstances("BP_VillageManager_C");
+    if (managers.empty()) return log("building: there is no village manager");
+    const uintptr_t manager = managers.front();
+    for (const char* stage : {"UnlockedVillageStage", "CurrentVillageStage"}) {
+        const uintptr_t field = unreal.FieldOf(unreal.Pointer(manager + 0x10), stage);  // 0x10: UObject's class
+        const uintptr_t structure = field ? unreal.FieldStruct(field) : 0;
+        const uintptr_t inner = structure ? unreal.FieldOf(structure, "BuildingLimit") : 0;
+        if (!inner || unreal.FieldSize(inner) != 4) {
+            log(std::string("building: ") + stage + " has no BuildingLimit");
+            continue;
+        }
+        const uintptr_t at = manager + unreal.FieldOffset(field) + unreal.FieldOffset(inner);
+        int32_t before = -1;
+        unreal.Read(at, &before, 4);
+        const bool written = unreal.Write(at, &limit, 4);
+        log(Text("building: %s.BuildingLimit %d -> %d %s", stage, before, limit, written ? "written" : "not written"));
+    }
+}
+
+void BuildingResearch::Stop(Unreal& unreal, const PlayerObjects& objects, const Log& log) {
+    const Function destroy = unreal.Describe(unreal.FindFunction(objects.pawn, "DestroyBuildingGhostServer"));
+    Call gone(destroy);
+    log(std::string("building: DestroyBuildingGhostServer ") +
+        (gone.Valid() && unreal.Invoke(objects.pawn, gone) ? "done" : "refused"));
+    const Function mode = unreal.Describe(unreal.FindFunction(objects.pawn, "SetInBuildingMode"));
+    Call off(mode);
+    off.Set("Active", false);
+    const bool done = off.Valid() && unreal.Invoke(objects.pawn, off);
+    bool still = false;
+    unreal.GetBool(objects.pawn, "InBuildingMode", &still);
+    log(Text("building: SetInBuildingMode(false) %s; in building mode %d, ghost %d", done ? "done" : "refused", still,
+             Ghost(unreal, objects) != 0));
+    placing_ = false;
+}
+
 void BuildingResearch::Order(Unreal& unreal, const LocalPlayer& player, const PlayerObjects& objects,
                              const std::string& name, const std::vector<int64_t>& arguments, const Log& log) {
     if (!Prepare(unreal, log)) return;
@@ -238,6 +377,20 @@ void BuildingResearch::Order(Unreal& unreal, const LocalPlayer& player, const Pl
         const float distance = arguments.size() > 1 ? static_cast<float>(arguments[1]) : 700.0f;
         const float height = arguments.size() > 2 ? static_cast<float>(arguments[2]) : 0.0f;
         Spawn(unreal, player, objects, which, distance, -1, height, true, log);
+    } else if (name == "place") {
+        Place(unreal, objects, std::clamp(first, 0, static_cast<int>(std::size(kRows)) - 1), log);
+    } else if (name == "turn") {
+        const uintptr_t ghost = Ghost(unreal, objects);
+        log(std::string("building: BuildingRotation ") +
+            (ghost && unreal.SetFloat(ghost, "BuildingRotation", static_cast<float>(first)) ? "set" : "not set"));
+    } else if (name == "check") {
+        Check(unreal, objects, log);
+    } else if (name == "update") {
+        Update(unreal, objects, first != 0, log);
+    } else if (name == "limit") {
+        Limit(unreal, std::clamp(first, 0, 100000), log);
+    } else if (name == "stop") {
+        Stop(unreal, objects, log);
     } else if (name == "hide") {
         while (!spawned_.empty() && !unreal.Alive(spawned_.back())) spawned_.pop_back();
         if (spawned_.empty()) return log("building: there is none");

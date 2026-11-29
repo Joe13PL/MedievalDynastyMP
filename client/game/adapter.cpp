@@ -292,6 +292,7 @@ void Adapter::ControlPlayer(const LocalPlayer& player, const PlayerObjects& obje
     }
 #ifdef MDMP_RESEARCH
     if (player.inWorld) FollowMarker(objects);
+    if (player.inWorld) buildings_.Tick(unreal_, player, objects, log_);
 #endif
 }
 
