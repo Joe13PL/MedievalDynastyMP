@@ -1871,7 +1871,9 @@ const char* const kBuildings = R"JSON({"format":1,"buildings":[
 {"row":"Well","tech":["building",20],"half":[100,100],"skeleton":[["rock",1]],
  "parts":[{"socket":0,"kind":"other","needs":[]}]},
 {"row":"Barn","tech":["farming",0],"half":[500,500],"skeleton":[["nothing_there",1]],
- "parts":[{"socket":0,"kind":"wall","needs":[]}]}]})JSON";
+ "parts":[{"socket":0,"kind":"wall","needs":[]}]},
+{"row":"HenHouse","tech":["farming",30],"half":[150,150],"skeleton":[["rock",1]],
+ "parts":[{"socket":0,"kind":"wall","needs":[["stick",1]]}]}]})JSON";
 const char* const kBuildLayers = R"JSON({"format":1,"cell":20000,"layers":[
 {"layer":"T_Stick_C","use":"pick","label":"Patyk","regrow":3,"forever":false,
  "items":{"spring":[["stick",1,1]],"summer":[["stick",1,1]],"autumn":[["stick",1,1]],"winter":[["stick",1,1]]}}]})JSON";
@@ -1894,13 +1896,16 @@ std::string SiteSays(const Player& p, const std::string& name) {
     }
     return "(not said)";
 }
-int64_t BuildingRows() {
+int64_t Counted(const std::string& sql) {
     mdmp::db::Database database;
     std::string error;
     if (!mdmp::testdb::OpenGame(database, (g_root / "data" / "game.db").string(), &error)) return -1;
-    const auto result = database.Run({"SELECT COUNT(*) FROM rp_buildings", {}});
+    const auto result = database.Run({sql, {}});
     return result.rows.empty() ? -1 : result.rows[0][0].integer;
 }
+int64_t BuildingRows() { return Counted("SELECT COUNT(*) FROM rp_buildings"); }
+// what has been brought for parts not built yet: how many things
+int64_t Brought() { return Counted("SELECT COALESCE(SUM(amount), 0) FROM rp_building_stock"); }
 // what the player was last told to place: "(never)" before any asking
 std::string PlacingNow(const Player& p) {
     const ClientEvent* e = p.Last(Type::Placing);
@@ -1957,7 +1962,7 @@ void TestBuilding() {
     std::ofstream(world / "cell_0_0.json", std::ios::binary | std::ios::trunc) << kBuildSquare;
     auto settings = Still();
     // "wood" is the gamemode's own item for the game's "log"
-    settings["rp_inventory.starterKit"] = "wood:3 rock:3 stick:5 plank:2 hammer:1 coin:1";
+    settings["rp_inventory.starterKit"] = "wood:1 rock:3 stick:5 plank:2 hammer:1 coin:1";
     settings["rp_building.partSeconds"] = "2";
     settings["rp_building.maxPerPlayer"] = "2";
     settings["rp_building.protectValley"] = "5000 0 300; nonsense";
@@ -1966,10 +1971,11 @@ void TestBuilding() {
         World w("off", settings);
         Player b("budowniczy");
         b.Move(700, 0, 0, 0);
-        CHECK(Count("the game's buildings: 2 (1 cannot be used here)") == 1);
+        CHECK(Count("the game's buildings: 3 (1 cannot be used here)") == 1);
         CHECK(Enter(w, b, "Budek", "Budowlaniec", "Bogdan"));
         CHECK(w.Until([&] { return b.Wants("b") && Carried(kBogdan).count("wood") && Carried(kBogdan)["stick"] == 5; }));
         CHECK(b.Heard("B otwiera budowanie."));
+        w.server.ChangeGroup("Budowlaniec", "admin", true);  // /daj brings the logs it lacks
         w.For(600);
 
         // ---- the menu: what there is, what takes technology the character has not ----
@@ -1977,9 +1983,22 @@ void TestBuilding() {
         CHECK(w.Until([&] { return b.Open(kBuildMenu); }));
         CHECK(b.Last(Type::UiShow, kBuildMenu)->modal);
         CHECK(b.Shows(kBuildMenu, "Domy") && b.Shows(kBuildMenu, "Dom prosty") && !b.Shows(kBuildMenu, "Studnia"));
-        CHECK(!b.Shows(kBuildMenu, "Stodoła") && !b.Shows(kBuildMenu, "Rolnictwo i zwierzęta"));
+        CHECK(!b.Shows(kBuildMenu, "Stodoła"));
+        // a farm building asks for building points: nothing gives farming ones yet
+        b.client.UiEvent(kBuildMenu, "group_farm");
+        CHECK(w.Until([&] { return b.Shows(kBuildMenu, "Kurnik"); }));
+        b.client.UiEvent(kBuildMenu, "select_HenHouse");
+        CHECK(w.Until([&] { return b.Shows(kBuildMenu, "Za mało punktów technologii (Budownictwo 30)."); }));
         b.client.UiEvent(kBuildMenu, "group_wild");
         CHECK(w.Until([&] { return b.Shows(kBuildMenu, "Studnia"); }));
+        b.client.UiEvent(kBuildMenu, "select_Well");
+        CHECK(w.Until([&] { return b.Shows(kBuildMenu, "Za mało punktów technologii (Budownictwo 20)."); }));
+        CHECK(b.Shows(kBuildMenu, "Budownictwo 20 pkt (masz 0)"));
+        std::string why;
+        CHECK(w.lua->SetSetting("rp_building.technology", "false", &why));  // a server may ask for none
+        b.client.UiEvent(kBuildMenu, "select_Well");
+        CHECK(w.Until([&] { return b.Shows(kBuildMenu, "\"missing\":\"\""); }));
+        CHECK(w.lua->SetSetting("rp_building.technology", "true", &why));
         b.client.UiEvent(kBuildMenu, "select_Well");
         CHECK(w.Until([&] { return b.Shows(kBuildMenu, "Za mało punktów technologii (Budownictwo 20)."); }));
         b.client.UiEvent(kBuildMenu, "place_Well");
@@ -1988,7 +2007,7 @@ void TestBuilding() {
         b.client.UiEvent(kBuildMenu, "group_houses");
         b.client.UiEvent(kBuildMenu, "select_House1");
         CHECK(w.Until([&] { return b.Shows(kBuildMenu, "Drewno 2, Kamień 1, Patyk 2, Deska 1"); }));
-        CHECK(b.Shows(kBuildMenu, "4 × 6 m") && b.Shows(kBuildMenu, "Budownictwo: 0 (masz 0)"));
+        CHECK(b.Shows(kBuildMenu, "4 × 6 m") && b.Shows(kBuildMenu, "\"technology\":\"nic\""));
         b.client.UiEvent(kBuildMenu, "close");
         CHECK(w.Until([&] { return !b.Open(kBuildMenu); }));
         // what was not asked for is not heard
@@ -2034,7 +2053,7 @@ void TestBuilding() {
         // turned by 90, its long side lies along x
         CHECK(Gone(b, "T_Stick_C", 1550, 0) && Gone(b, "T_Stick_C", 1300, 100) && !Gone(b, "T_Stick_C", 1300, 250));
         CHECK(BuildingRows() == 1 && Count("[building] Bogdan Głodny placed a House1 (number 1)") == 1);
-        CHECK(Carried(kBogdan)["wood"] == 3);  // placing takes nothing
+        CHECK(Carried(kBogdan)["wood"] == 1);  // placing takes nothing
         // too near it
         CHECK(AskHouse(w, b));
         Answer(w, b, 1300, 600, 0);
@@ -2047,7 +2066,8 @@ void TestBuilding() {
         CHECK(w.Until([&] { return b.Open(kSite); }));
         CHECK(SiteSays(b, "title") == "\"Dom prosty\"" && SiteSays(b, "done") == "0" && SiteSays(b, "all") == "3");
         CHECK(b.Shows(kSite, "Fundament i szkielet") && b.Shows(kSite, "Ściana 1") &&
-              b.Shows(kSite, "Ściana z drzwiami 1") && b.Shows(kSite, "Drewno 2/2"));
+              b.Shows(kSite, "Ściana z drzwiami 1") && b.Shows(kSite, "Drewno 0/2 (masz 1)") &&
+              b.Shows(kSite, "\"act\":\"Dołóż\""));
         CHECK(SiteSays(b, "canDemolish") == "true" && SiteSays(b, "complete") == "false");
         // the walls wait for the skeleton: not to be started, though their materials are there
         const std::string parts = SiteSays(b, "parts");   // the object of part 2: its keys come in any order
@@ -2060,13 +2080,36 @@ void TestBuilding() {
         CHECK(w.Until([&] { return SiteSays(b, "message") == "\"Najpierw szkielet.\""; }));
         b.client.UiEvent(kSite, "build_9");
         b.client.UiEvent(kSite, "build_1");
-        CHECK(w.Until([&] { return b.Shows(kHud, "Budujesz: Fundament i szkielet (2 s)"); }));
+        CHECK(w.Until([&] { return b.Shows(kHud, "Pracujesz: Fundament i szkielet (2 s)"); }));
         w.For(300);
-        CHECK(Carried(kBogdan)["wood"] == 3 && Built(b, 1300, 0));  // it takes its time
+        CHECK(Carried(kBogdan)["wood"] == 1 && Brought() == 0);  // it takes its time
+        w.Advance(3000);
+        CHECK(w.Until([&] {
+            return SiteSays(b, "message") == "\"Dołożone: Drewno 1, Kamień 1. Brakuje jeszcze: Drewno 1.\"";
+        }));
+        // left on the site: taken from the character, nothing built, the hammer not worn, nothing learned
+        CHECK(Brought() == 2 && !Carried(kBogdan).count("wood") && Carried(kBogdan)["rock"] == 2 && Built(b, 1300, 0));
+        CHECK(StacksOf(kBogdan, "hammer") == "5x1 " && Progress(kBogdan, "technology", "building") <= 0);
+        CHECK(w.Until([&] { return b.Shows(kSite, "Drewno 1/2 (masz 0)") && b.Shows(kSite, "Kamień 1/1"); }));
+        w.For(600);
+        b.client.UiEvent(kSite, "next");
+        CHECK(w.Until([&] { return SiteSays(b, "message") == "\"Brakuje: Drewno.\""; }));
+        b.client.UiEvent(kSite, "close");
+        CHECK(w.Until([&] { return !b.Open(kSite); }));
+        w.For(600);
+        CHECK(Chat(w, b, "/daj " + std::to_string(w.Named("Budek")->wireId) + " wood 2"));
+        CHECK(w.Until([&] { return Carried(kBogdan)["wood"] == 2; }));
+        w.For(700);
+        b.client.Interact(Marked(b, "Plac budowy: Dom prosty"));
+        CHECK(w.Until([&] { return b.Open(kSite) && b.Shows(kSite, "Drewno 1/2 (masz 2)") &&
+                                   b.Shows(kSite, "\"act\":\"Buduj\""); }));
+        w.For(600);
+        b.client.UiEvent(kSite, "build_1");
+        CHECK(w.Until([&] { return SiteSays(b, "working") == "true"; }));
         w.Advance(3000);
         CHECK(w.Until([&] { return Built(b, 1300, 1) && SiteSays(b, "done") == "1"; }));
         CHECK(Carried(kBogdan)["wood"] == 1 && Carried(kBogdan)["rock"] == 2 && StacksOf(kBogdan, "hammer") == "4x1 ");
-        CHECK(Progress(kBogdan, "technology", "building") == 200);
+        CHECK(Brought() == 0 && Progress(kBogdan, "technology", "building") == 200);
 
         // stepping away gives the work up
         w.For(600);
@@ -2101,10 +2144,12 @@ void TestBuilding() {
         CHECK(w.Until([&] { return BuildingAt(b, 2500) && Marked(b, "Plac budowy: Dom prosty"); }));
         w.For(700);
         b.client.Interact(Marked(b, "Plac budowy: Dom prosty"));
-        CHECK(w.Until([&] { return b.Open(kSite) && b.Shows(kSite, "Drewno 1/2"); }));
+        CHECK(w.Until([&] { return b.Open(kSite) && b.Shows(kSite, "Drewno 0/2 (masz 1)"); }));
         b.client.UiEvent(kSite, "next");
-        CHECK(w.Until([&] { return SiteSays(b, "message") == "\"Brakuje: Drewno.\""; }));
-        CHECK(Carried(kBogdan)["wood"] == 1);
+        CHECK(w.Until([&] { return SiteSays(b, "working") == "true"; }));
+        w.Advance(3000);
+        CHECK(w.Until([&] { return Brought() == 2 && !Carried(kBogdan).count("wood"); }));
+        CHECK(Carried(kBogdan)["rock"] == 1 && Built(b, 2500, 0));
         b.client.UiEvent(kSite, "close");
         w.For(600);
         Press(b, "b");
@@ -2149,6 +2194,16 @@ void TestBuilding() {
         CHECK(w.Until([&] { return b.buildings.size() == 2 && b.gone.size() >= 2; }));
         CHECK(Built(b, 1300, all) && Built(b, 2500, 0));
         CHECK(w.Until([&] { return SignAt(b, 1300) && SignAt(b, 2500); }));
+        // what was brought waits there still
+        b.Move(2000, 0, 0, 0);
+        w.For(700);
+        b.client.Interact(SignAt(b, 2500));
+        CHECK(w.Until([&] { return b.Open(kSite) && b.Shows(kSite, "Drewno 1/2 (masz 0)"); }));
+        CHECK(Brought() == 2);
+        b.client.UiEvent(kSite, "close");
+        CHECK(w.Until([&] { return !b.Open(kSite); }));
+        b.Move(700, 0, 0, 0);
+        w.For(600);
         // the gathering restarted takes what depends on it with it, and all of it comes back
         CHECK(w.lua->RestartResource("rp_gathering"));
         w.For(1500);
@@ -2163,7 +2218,7 @@ void TestBuilding() {
         w.For(600);
         CHECK(Chat(w, b, "/rozbierz"));
         CHECK(w.Until([&] { return b.Heard("Rozebrano: Dom prosty (Bogdan Głodny)."); }));
-        CHECK(w.Until([&] { return b.buildings.size() == 1 && BuildingRows() == 1; }));
+        CHECK(w.Until([&] { return b.buildings.size() == 1 && BuildingRows() == 1 && Brought() == 0; }));
         // ---- and its owner their own, after being asked ----
         b.Move(700, 0, 0, 0);
         w.For(700);

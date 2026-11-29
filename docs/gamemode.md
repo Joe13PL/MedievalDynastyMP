@@ -127,8 +127,14 @@ robi i nic nie dostaje.
 ### Wszystkie przedmioty z gry
 
 Sam gamemode zna tylko kilka przedmiotów (chleb, jabłko, woda, drewno, pochodnia, siekiera, monety). **Wszystkie
-przedmioty gry** dostaje z katalogu, który właściciel serwera robi ze **swojej kopii gry**. Katalog to treść gry,
-więc nie ma go w paczkach ani w repozytorium i nie wolno go rozpowszechniać.
+przedmioty gry**, receptury, budynki, świat do zbierania i pory roku dostaje z **katalogów** zrobionych z kopii gry.
+
+**Serwer z paczki ma je od razu:** `tools\package.bat` robi katalogi z folderu `gamedata\` (kroki 1–3 niżej, raz) i
+dodaje do paczek serwera (nazwy z `-z-danymi-gry`); po rozpakowaniu wszystko działa, bez żadnych kroków. Katalogi to
+**treść gry**: nie ma ich w repozytorium, a takie paczki są dla Twoich serwerów, nie do publicznego udostępniania
+(`tools\package.bat public` robi paczki bez nich).
+
+Samemu (np. po aktualizacji gry albo dla innej mapy):
 
 1. Uruchom grę i wczytaj dowolny świat (nazwy będą w języku gry).
 2. `python -I tools\export_data.py gamedata` czyta tabele i krzywe temperatury (`_curves.json`) z pamięci działającej
@@ -264,9 +270,19 @@ trzeba: technologii z gry (same punkty, bez schematu), materiałów razem i ile 
   **Teren i przeszkody świata ocenia gra gracza**, bo serwer nie ma mapy ([dlaczego](protocol.md#budynki)).
 - **Drzewa, kamienie i rośliny** pod budynkiem znikają u wszystkich i nie da się ich zbierać, dopóki budynek stoi.
 - **Budowanie** po kawałku: **E** przy placu otwiera okno z częściami. Najpierw **fundament i szkielet**, potem ściany,
-  drzwi, okna, szczyty i dach, każda część z materiałami z gry, **młotkiem** (np. drewnianym, robionym ręcznie;
-  zużywa go o `hammerWear`) i czasem (`partSeconds`, 3 s). Trzeba stać przy budynku; odejście i śmierć przerywają.
-  Materiały, zużycie młotka, zapis części i punkty technologii (`techPerPart`, 2 za część) to **jedna transakcja**.
+  drzwi, okna, szczyty i dach, każda część z materiałami z gry, **młotkiem** i czasem (`partSeconds`, 3 s). Trzeba
+  stać przy budynku; odejście i śmierć przerywają.
+- **Materiały można donosić po trochu** (jak w grze): szkielet większych budynków waży więcej, niż postać udźwignie
+  (do 38 kg przy udźwigu 30 kg). „Dołóż” zostawia na placu to, co masz z potrzebnych rzeczy; gdy jest komplet,
+  „Buduj” stawia część. Włożone zostaje (także po restarcie serwera), przy rozbiórce przepada. Każde dołożenie i
+  zbudowanie to **jedna transakcja** (przy zbudowaniu także zużycie młotka o `hammerWear` i punkty technologii,
+  `techPerPart`, 2 za część).
+- **Od zera:** patyki i kamienie zbiera się ręką (`E`), z nich pod ręką (`C`) **kamienną siekierę**, siekierą ścina
+  się drzewa (drewno), a z drewna i patyków robi **drewniany młotek** (`C`). **Deski** robi się siekierą przy stole
+  warsztatowym. **Tkaninę lnianą** (stragan) sprzedaje kupiec: bez rolnictwa nie da się jej zrobić.
+- **Technologia:** jak w grze, droższe budynki wymagają punktów (budownictwo z budowania i zbierania, produkcja z
+  rzemiosła, przetrwanie ze zbierania). **Budynki rolnicze** proszą na razie o punkty **budownictwa** zamiast
+  rolnictwa, bo rolnictwa jeszcze nie ma (`farmingTechnology`). `technology false` otwiera wszystko od razu.
 - **Budować może każdy** (także pomagać innym), **rozebrać** tylko właściciel albo administracja (przycisk w oknie,
   z potwierdzeniem, albo `/rozbierz`). Materiały z rozebranego przepadają.
 - Gotowe domy mają **drzwi z gry** (otwierają się po wejściu w nie).
@@ -434,7 +450,7 @@ od `/`, do [`executeCommand`](lua.md#wejście-do-świata-i-zasady-klienta), wię
 | `rp_skills` | [umiejętności i technologie](#umiejętności-i-technologie), okno `K`, kupione schematy | `rate` |
 | `rp_crafting` | [rzemiosło](#rzemiosło): receptury z gry, pod ręką i w warsztatach | `workshopsValley` (`rodzaj x y z; ...`, tak samo dla `Oxbow`, `Backwood`), `workshopRange`, `handRange` (cm), `maxBatch`, `locks` |
 | `rp_gathering` | [zbieranie](#zbieranie) tego, co rośnie i leży w świecie gry | `season`, `pickSeconds`, `fellSeconds`, `mineSeconds`, `fellWear`, `mineWear`, `reach`, `moveAway` (cm) |
-| `rp_building` | [budowanie](#budowanie): budynki gry, okno `B`, place budowy; nazwy i grupy w `names.lua` | `maxPerPlayer`, `maxPerServer`, `partSeconds`, `hammerWear`, `techPerPart`, `spacing` (cm), `buildReach` (cm, 500), `protectValley` (`x y promień; ...`, tak samo dla `Oxbow`, `Backwood`) |
+| `rp_building` | [budowanie](#budowanie): budynki gry, okno `B`, place budowy; nazwy i grupy w `names.lua` | `technology`, `farmingTechnology`, `maxPerPlayer`, `maxPerServer`, `partSeconds`, `hammerWear`, `techPerPart`, `spacing` (cm), `buildReach` (cm, 500), `protectValley` (`x y promień; ...`, tak samo dla `Oxbow`, `Backwood`) |
 | `rp_world` | czas, [pory roku i pogoda](#świat), nazwane miejsca, studnia | `dayMinutes`, `startHour`, `wellSeconds`, `wellValley` (`x y z`), `placeValley` (`x y z promień nazwa`) i tak samo dla `Oxbow`, `Backwood` |
 | `rp_factions` | frakcje i rangi | `inviteSeconds`; frakcje w `factions.lua` |
 | `rp_economy` | bank, kupiec, handel, księga | `bankValley`, `shopValley` (`x y z`, tak samo dla `Oxbow`, `Backwood`), `tradeRange` (cm), `tradeSeconds`, `auditMinutes`; ceny w `shop.lua` |

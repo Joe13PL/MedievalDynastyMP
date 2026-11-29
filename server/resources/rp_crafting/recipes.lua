@@ -7,8 +7,9 @@ HAND = { name = "Rzemiosło pod ręką", categories = { "Survival", "Handcrafts"
 
 -- kind -> { name, categories }: the kinds a server's workshops can be (the setting workshops<Map>)
 WORKSHOPS = {
-    smithy = { name = "Stół warsztatowy", categories = { "WoodenTools", "StoneTools", "WoodenWeapons", "StoneWeapons",
-        "LegendaryWeapons_Workbench" } },
+    -- with the carpenter's planks: building takes them, and a server's world may have no carpenter's table
+    smithy = { name = "Stół warsztatowy", categories = { "WoodenTools", "StoneTools", "Carpenting", "WoodenWeapons",
+        "StoneWeapons", "LegendaryWeapons_Workbench" } },
     anvil = { name = "Kowadło", categories = { "CopperTools", "BronzeTools", "IronTools", "CopperWeapons",
         "BronzeWeapons", "IronWeapons", "EliteWeapons", "LegendaryWeapons_Anvil", "BronzeArmourSet", "IronArmourSet",
         "EliteArmourSet" } },

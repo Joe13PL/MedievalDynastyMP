@@ -47,14 +47,14 @@
                 <div class="empty" data-if="nothing != ''">{{ nothing }}</div>
             </div>
             <div class="details">
-                <div class="soft" data-if="selected == ''">Wybierz budynek. • — możesz go teraz postawić. Materiały trzeba mieć dopiero przy budowaniu kolejnych części.</div>
+                <div class="soft" data-if="selected == ''">Wybierz budynek. • — możesz go teraz postawić. Postawienie nic nie kosztuje: materiały donosisz potem na plac.</div>
                 <div data-if="selected != ''">
                     <h2>{{ selectedName }}</h2>
-                    <div class="fact">Wymaga: {{ technology }}</div>
+                    <div class="fact">Wymagana technologia: {{ technology }}</div>
                     <div class="fact">Zajmuje około {{ ground }}; części: {{ parts }} i szkielet.</div>
                     <div class="fact">Razem materiałów:</div>
                     <div class="materials">{{ materials }}</div>
-                    <div class="about">Miejsce wybierzesz duchem budynku: R obraca, Enter stawia plac budowy, Backspace anuluje. Potrzebny młotek.</div>
+                    <div class="about">Miejsce wybierzesz duchem budynku: R obraca, Enter stawia plac budowy, Backspace anuluje. Przy placu (E) materiały możesz donosić po trochu. Potrzebny młotek: drewniany zrobisz pod ręką (C).</div>
                     <div class="about lacking" data-if="missing != ''">{{ missing }}</div>
                     <button class="small accept" data-if="missing == ''" data-attr-data-action="'place_' + selected">Postaw</button>
                 </div>

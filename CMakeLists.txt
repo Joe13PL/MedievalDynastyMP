@@ -284,6 +284,17 @@ foreach(document creators lua ui gamemode database security protocol capacity ga
   mdmp_install_doc(docs/${document}.md server/docs/${document}.md)
 endforeach()
 if(MDMP_MARIADB_FOUND)
+  if(WIN32)
+    # the connector needs Visual C++'s runtime (ours is linked in), which a Windows without Visual Studio may not have:
+    # without it the server would not start at all
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)
+    include(InstallRequiredSystemLibraries)
+    foreach(library IN LISTS CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)
+      if(library MATCHES "[/\\\\]vcruntime140\\.dll$")
+        install(FILES "${library}" DESTINATION server)
+      endif()
+    endforeach()
+  endif()
   install(FILES "${MDMP_MARIADB_DLL}" DESTINATION server)
   install(FILES ${MDMP_MARIADB_PLUGINS} DESTINATION server/mariadb-plugins)
   install(FILES third_party/mariadb-connector-NOTICE.txt DESTINATION server)

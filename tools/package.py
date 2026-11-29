@@ -2,12 +2,18 @@
 tests and installs them): release/MDMP-<version>-<commit>-{server,client,tools}-windows.zip and -server-linux.tar.gz,
 and their SHA-256 in release/SHA256SUMS.txt.
 
-It refuses a package that holds what must never go out (a server's key or data, local settings with passwords, logs,
-a research client), that misses a file or a licence, or whose documents link to something that is not there.
+With the game's tables in gamedata/ (tools/export_data.py and export_world.py) the server packages get the gamemode's
+catalogs, made by tools/make_items.py, so a server unpacked has everything: items, recipes, buildings, gathering,
+seasons. Those are the game's content, for the owner's own servers; their names end with "-z-danymi-gry".
+"python tools/package.py public" (tools\\package.bat public) leaves them out.
+
+It refuses a package that holds what must never go out (a server's key or database, local settings with passwords,
+logs, a research client), that misses a file or a licence, or whose documents link to something that is not there.
 """
 import hashlib
 import io
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -18,6 +24,18 @@ ROOT = Path(__file__).resolve().parent.parent
 RELEASE = ROOT / "release"
 STAGE = RELEASE / "stage"
 STAGE_LINUX = RELEASE / "stage-linux"
+GAMEDATA = ROOT / "gamedata"
+# what may be in a server package's data folder: the catalogs and nothing else (never a database or a key)
+CATALOG = re.compile(r"data/(rp_inventory/items|rp_crafting/recipes|rp_skills/skills|rp_building/buildings|"
+                     r"rp_world/seasons|rp_gathering/[a-z]+/(layers|cell_-?\d+_-?\d+))\.json|data/DANE-Z-GRY\.txt")
+# without one of these something of the gamemode would not work in a server unpacked
+CATALOGS_NEEDED = ["data/rp_inventory/items.json", "data/rp_crafting/recipes.json", "data/rp_skills/skills.json",
+                   "data/rp_building/buildings.json", "data/rp_world/seasons.json",
+                   "data/rp_gathering/valley/layers.json"]
+NOTE = """Dane z gry Medieval Dynasty (przedmioty, receptury, budynki, świat do zbierania, pory roku), zrobione przez
+tools/make_items.py z kopii gry właściciela tej paczki. Dzięki nim serwer działa od razu po rozpakowaniu.
+To treść gry: jest dla Twoich serwerów. Nie udostępniaj jej publicznie.
+"""
 # in the Linux package: what is run, and the texts that get Linux's line ends
 PROGRAMS = {"mdmp_server", "start.sh"}
 TEXTS = (".lua", ".xml", ".rml", ".rcss", ".cfg", ".md", ".sh", ".py", ".txt")
@@ -49,11 +67,20 @@ NEEDED_LINUX = ["mdmp_server", "start.sh", "tools/make_items.py", *SERVER_FILES]
 MARIADB_LICENCE = "mariadb-connector-LGPL-2.1.txt"
 
 
-def problems_of(name, folder, wanted):
+def add_catalogs(server):
+    """The gamemode's catalogs from gamedata/ into a staged server; nothing is left of an earlier run."""
+    shutil.rmtree(server / "data", ignore_errors=True)
+    subprocess.run([sys.executable, "-I", str(ROOT / "tools" / "make_items.py"), str(GAMEDATA), str(server)], check=True)
+    (server / "data" / "DANE-Z-GRY.txt").write_text(NOTE, encoding="utf-8")
+
+
+def problems_of(name, folder, wanted, catalogs=False):
     found = []
     files = [p for p in sorted(folder.rglob("*")) if p.is_file()]
     for path in files:
         parts = path.relative_to(folder).parts
+        if catalogs and CATALOG.fullmatch("/".join(parts)):
+            continue
         if any(part.lower() in NEVER_NAMES for part in parts) or path.name.lower().endswith(NEVER_ENDINGS):
             found.append(f"{name}: must never be handed out: {'/'.join(parts)}")
     for needed in wanted:
@@ -62,6 +89,8 @@ def problems_of(name, folder, wanted):
     dll = folder / "mdmp_client.dll"
     if dll.is_file() and b"research build: hooks.cfg is read" in dll.read_bytes():
         found.append(f"{name}: the client is a research build (it reads hooks.cfg): build without 'research'")
+    if (folder / "libmariadb.dll").is_file() and not (folder / "vcruntime140.dll").is_file():
+        found.append(f"{name}: libmariadb.dll without vcruntime140.dll: the server would not start on a clean Windows")
     if (folder / "libmariadb.dll").is_file() and not (folder / MARIADB_LICENCE).is_file():
         found.append(f"{name}: libmariadb.dll without the LGPL 2.1 text. Put it into third_party/{MARIADB_LICENCE}, or "
                      "build without MariaDB (cmake -DMDMP_MARIADB_DIR=none).")
@@ -101,11 +130,22 @@ def main():
     if not STAGE.is_dir() or not (STAGE_LINUX / "server").is_dir():
         print("release/stage or release/stage-linux is not there: run tools\\package.bat")
         return 2
+    linux = STAGE_LINUX / "server"
+    public = "public" in sys.argv[1:]
+    catalogs = not public and (GAMEDATA / "DT_ListOfItems.json").is_file()
+    if catalogs:
+        for server in (STAGE / "server", linux):
+            add_catalogs(server)
+    else:
+        for server in (STAGE / "server", linux):
+            shutil.rmtree(server / "data", ignore_errors=True)
+        print("without the game's catalogs" + ("" if public else ": gamedata/ is not there (docs/gamemode.md)"))
+    extra = CATALOGS_NEEDED if catalogs else []
     found = []
     for name in NEEDED:
-        found += problems_of(name, STAGE / name, NEEDED[name])
-    linux = STAGE_LINUX / "server"
-    found += problems_of("server-linux", linux, NEEDED_LINUX)
+        server = name == "server"
+        found += problems_of(name, STAGE / name, NEEDED[name] + (extra if server else []), catalogs and server)
+    found += problems_of("server-linux", linux, NEEDED_LINUX + extra, catalogs)
     program = linux / "mdmp_server"
     if program.is_file() and program.read_bytes()[:6] != b"\x7fELF\x02\x01":
         found.append("server-linux: mdmp_server is not a 64-bit Linux program")
@@ -124,14 +164,15 @@ def main():
     for old in [*RELEASE.glob("MDMP-*.zip"), *RELEASE.glob("MDMP-*.tar.gz")]:
         old.unlink()
     archives = []
+    marked = "-z-danymi-gry" if catalogs else ""
     for name in NEEDED:
-        archive = RELEASE / f"MDMP-{version}-{commit}-{name}-windows.zip"
+        archive = RELEASE / f"MDMP-{version}-{commit}-{name}-windows{marked if name == 'server' else ''}.zip"
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zipped:
             for path in sorted((STAGE / name).rglob("*")):
                 if path.is_file():
                     zipped.write(path, f"MDMP-{name}/{path.relative_to(STAGE / name).as_posix()}")
         archives.append(archive)
-    archives.append(RELEASE / f"MDMP-{version}-{commit}-server-linux.tar.gz")
+    archives.append(RELEASE / f"MDMP-{version}-{commit}-server-linux{marked}.tar.gz")
     linux_archive(archives[-1], linux)
     for archive in archives:
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()

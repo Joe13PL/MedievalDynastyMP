@@ -1,7 +1,9 @@
 -- Building. What may be placed and built is decided here; the platform keeps the buildings in everybody's world and
--- hands over the end of a placing (onPlayerPlace) after checking that it was asked for and is near the character. A part
--- is built in one transaction with the materials it takes, the hammer's wear, the record of the building and the
--- technology it teaches, so none of them happens without the others.
+-- hands over the end of a placing (onPlayerPlace) after checking that it was asked for and is near the character.
+-- A part's materials may be brought a few at a time, as in the game: many of them weigh more than one character can
+-- carry. What is brought waits on the site; when it is all there the part is built. Each time is one transaction:
+-- the materials taken with what the site holds of them, or with the part built, the hammer's wear and the technology
+-- it teaches, so none of them happens without the others.
 local MENU, SITE = "ui/build.rml", "ui/site.rml"
 local MAP = getServerMap()
 local FILE = "buildings.json"
@@ -10,7 +12,7 @@ local MOST_OPERATIONS = 64
 local catalog = {}    -- row -> { row, name, tech, points, hx, hy, parts = { { bit, name, needs = { { item, count } } } },
                       --          full = the mask of a finished one }
 local sites = {}      -- number -> { number, kind = catalog entry, x, y, z, yaw, built, character, owner, handle, object,
-                      --             claimed = bit -> player, writing }
+                      --             stock = bit -> item -> brought, claimed = bit -> player, writing }
 local byObject = {}   -- the world's object -> site
 local nextNumber      -- nil until the database has said which are taken
 local placing = {}    -- player -> row
@@ -22,6 +24,9 @@ dbMigrate({
     "CREATE TABLE rp_buildings(id INTEGER PRIMARY KEY, map VARCHAR(16) NOT NULL, kind VARCHAR(64) NOT NULL, " ..
         "x REAL NOT NULL, y REAL NOT NULL, z REAL NOT NULL, yaw REAL NOT NULL, built BIGINT NOT NULL, " ..
         "`character` INTEGER NOT NULL, owner VARCHAR(64) NOT NULL, at INTEGER NOT NULL)",
+    -- what has been brought for a part that is not built yet (part: its bit)
+    "CREATE TABLE rp_building_stock(building INTEGER NOT NULL, part BIGINT NOT NULL, item VARCHAR(64) NOT NULL, " ..
+        "amount INTEGER NOT NULL, PRIMARY KEY(building, part, item))",
 })
 
 local function number(name, least, most, otherwise)
@@ -210,14 +215,25 @@ local function total()
     return count
 end
 
+-- the kind of technology points a building asks for here. The game asks farming points for its farm buildings, but
+-- nothing of this gamemode gives them yet (there is no farming): they ask for others (the setting farmingTechnology).
+local function technologyOf(entry)
+    if entry.tech ~= "farming" then return entry.tech end
+    local instead = tostring(get("farmingTechnology"))
+    return exports.rp_skills:technologyName(instead) and instead or "building"
+end
+
 -- why this character may not have one more of that kind; nil when it may
 local function barred(player, entry)
     local character = idOf(player)
     if not character then return "Nie możesz teraz budować." end
-    local points = exports.rp_skills:technology(player, entry.tech)
-    if not points or points < entry.points then
-        return "Za mało punktów technologii (" .. exports.rp_skills:technologyName(entry.tech) .. " " .. entry.points ..
-            ")."
+    if tostring(get("technology")) ~= "false" then
+        local kind = technologyOf(entry)
+        local points = exports.rp_skills:technology(player, kind)
+        if not points or points < entry.points then
+            return "Za mało punktów technologii (" .. exports.rp_skills:technologyName(kind) .. " " .. entry.points ..
+                ")."
+        end
     end
     if ownedBy(character) >= number("maxPerPlayer", 0, 1000, 5) then return "Masz już najwięcej budynków, ile można." end
     if total() >= number("maxPerServer", 0, 2000, 500) then return "Na świecie stoi już za dużo budynków." end
@@ -267,10 +283,9 @@ local function readSites()
                 for _, row in ipairs(found) do
                     local entry = catalog[row.kind]
                     if entry then
-                        local site = { number = row.id, kind = entry, x = row.x, y = row.y, z = row.z, yaw = row.yaw,
-                            built = row.built, character = row.character, owner = row.owner, claimed = {} }
-                        sites[row.id] = site
-                        stand(site)
+                        sites[row.id] = { number = row.id, kind = entry, x = row.x, y = row.y, z = row.z,
+                            yaw = row.yaw, built = row.built, character = row.character, owner = row.owner,
+                            stock = {}, claimed = {} }
                     else
                         unknown = unknown + 1
                     end
@@ -278,7 +293,18 @@ local function readSites()
                 if unknown > 0 then
                     print(unknown .. " buildings are of kinds the catalog does not have: they are not shown")
                 end
-                nextNumber = last + 1
+                dbQuery("SELECT building, part, item, amount FROM rp_building_stock", function(got, kept)
+                    if not got then return print("cannot read what was brought to the buildings: " .. kept) end
+                    for _, one in ipairs(kept) do
+                        local site = sites[one.building]
+                        if site then
+                            site.stock[one.part] = site.stock[one.part] or {}
+                            site.stock[one.part][one.item] = one.amount
+                        end
+                    end
+                    for _, site in pairs(sites) do stand(site) end
+                    nextNumber = last + 1
+                end)
             end)
     end)
 end
@@ -336,11 +362,17 @@ local function menuData(player, state)
         list[#list + 1] = { id = row, name = entry.name, ready = barred(player, entry) == nil }
     end
     local entry = state.selected and catalog[state.selected]
-    local points = entry and (exports.rp_skills:technology(player, entry.tech) or 0)
+    local kind = entry and technologyOf(entry)
+    local points = entry and (exports.rp_skills:technology(player, kind) or 0)
+    local asked = ""
+    if entry and (tostring(get("technology")) == "false" or entry.points == 0) then
+        asked = "nic"
+    elseif entry then
+        asked = exports.rp_skills:technologyName(kind) .. " " .. entry.points .. " pkt (masz " .. points .. ")"
+    end
     return { groups = groups, group = state.group, buildings = list, selected = entry and entry.row or "",
         selectedName = entry and entry.name or "",
-        technology = entry and (exports.rp_skills:technologyName(entry.tech) .. ": " .. entry.points ..
-            " (masz " .. points .. ")") or "",
+        technology = asked,
         parts = entry and (#entry.parts - 1) or 0, materials = entry and sum(entry) or "",
         ground = entry and string.format("%d × %d m", math.floor(entry.hx / 50 + 0.5), math.floor(entry.hy / 50 + 0.5))
             or "",
@@ -416,7 +448,7 @@ addEventHandler("onPlayerPlace", function(row, x, y, z, yaw)
     local character = idOf(player)
     local owner = cut(exports.rp_characters:getCharacterName(player) or getPlayerName(player), 40)
     local site = { number = nextNumber, kind = entry, x = x, y = y, z = z, yaw = yaw, built = 0, character = character,
-        owner = owner, claimed = {}, writing = true }
+        owner = owner, stock = {}, claimed = {}, writing = true }
     nextNumber = nextNumber + 1
     sites[site.number] = site   -- already in the others' way while it is written
     dbQuery("INSERT INTO rp_buildings(id, map, kind, x, y, z, yaw, built, `character`, owner, at) " ..
@@ -468,15 +500,48 @@ local function hammerIn(stacks, held)
     return best
 end
 
--- why this part cannot be started now by this player; nil when it can
+-- how much of an item has been brought for a part
+local function brought(site, part, item)
+    local held = site.stock[part.bit]
+    return held and held[item] or 0
+end
+
+-- what this character would put into a part now: { { item, amount } }, whether that is all it still needs, and the
+-- first thing missing
+local function offer(site, part, stacks)
+    local given, complete, lacking = {}, true, nil
+    for _, need in ipairs(part.needs) do
+        local left = math.max(0, need[2] - brought(site, part, need[1]))
+        local amount = math.min(left, have(stacks, need[1]))
+        if amount > 0 then given[#given + 1] = { need[1], amount } end
+        if amount < left then
+            complete = false
+            lacking = lacking or need[1]
+        end
+    end
+    return given, complete, lacking
+end
+
+-- why this player cannot work on this part now; nil when it can
 local function hindrance(player, site, part, stacks)
     if site.built & part.bit ~= 0 then return "To już stoi." end
     if part.bit ~= 1 and site.built & 1 == 0 then return "Najpierw szkielet." end
     if site.claimed[part.bit] and site.claimed[part.bit] ~= player then return "Ktoś już to buduje." end
-    if not hammerIn(stacks, exports.rp_inventory:heldItem(player) or nil) then return "Potrzebujesz młotka." end
-    for _, need in ipairs(part.needs) do
-        if have(stacks, need[1]) < need[2] then return "Brakuje: " .. nameOfItem(need[1]) .. "." end
+    if not hammerIn(stacks, exports.rp_inventory:heldItem(player) or nil) then
+        return "Potrzebujesz młotka (drewniany zrobisz pod ręką: C)."
     end
+    local given, complete, lacking = offer(site, part, stacks)
+    if not complete and #given == 0 then return "Brakuje: " .. nameOfItem(lacking) .. "." end
+end
+
+-- what a part still waits for, as words
+local function waiting(site, part)
+    local out = {}
+    for _, need in ipairs(part.needs) do
+        local left = need[2] - brought(site, part, need[1])
+        if left > 0 then out[#out + 1] = nameOfItem(need[1]) .. " " .. left end
+    end
+    return table.concat(out, ", ")
 end
 
 local function siteData(player, state)
@@ -485,15 +550,16 @@ local function siteData(player, state)
     local rows = {}
     for index, part in ipairs(site.kind.parts) do
         if site.built & part.bit == 0 then
-            local needs, enough = {}, true
+            local needs = {}
             for i, need in ipairs(part.needs) do
-                local got = have(state.stacks, need[1])
-                enough = enough and got >= need[2]
-                needs[i] = nameOfItem(need[1]) .. " " .. math.min(got, need[2]) .. "/" .. need[2]
+                local there, carried = brought(site, part, need[1]), have(state.stacks, need[1])
+                needs[i] = nameOfItem(need[1]) .. " " .. there .. "/" .. need[2] ..
+                    (there < need[2] and " (masz " .. carried .. ")" or "")
             end
-            -- enough: the materials are there (their colour); ready: the part may be started now
+            local _, complete = offer(site, part, state.stacks)
+            -- enough: with what is carried the part can be finished (their colour); ready: it may be worked on now
             rows[#rows + 1] = { id = tostring(index), name = part.name, needs = table.concat(needs, "  ·  "),
-                enough = enough,
+                enough = complete, act = complete and "Buduj" or "Dołóż",
                 ready = hindrance(player, site, part, state.stacks) == nil }
         end
     end
@@ -501,7 +567,8 @@ local function siteData(player, state)
     return { title = site.kind.name, owner = site.owner, done = done, all = all, parts = rows,
         complete = finished(site), canDemolish = mayDemolish(player, site), confirm = state.confirm == true,
         working = job ~= nil and job.site == site,
-        progress = job and job.site == site and ("Budujesz: " .. job.part.name .. ", jeszcze " .. job.left .. " s.") or "",
+        progress = job and job.site == site and ("Pracujesz: " .. job.part.name .. ", jeszcze " .. job.left .. " s.")
+            or "",
         message = state.message or "" }
 end
 
@@ -555,51 +622,79 @@ end
 local WHY = { ["not-enough"] = "Brakuje materiałów.", ["no-item"] = "Brakuje materiałów.",
     ["no-uses"] = "Tym młotkiem się nie da." }
 
--- the time of a part is over: it is built in one transaction, or nothing happens
+-- the time of the work is over: the part is built, or what was carried is left on the site for it; in one
+-- transaction, or nothing happens
 local function complete(player, job, stacks)
     local site, part = job.site, job.part
     local why = hindrance(player, site, part, stacks)
     if why then return stopJob(player, why) end
     local character, key = idOf(player), keyOf(player)
-    local operations = {}
-    for _, need in ipairs(part.needs) do operations[#operations + 1] = { "remove", key, need[1], need[2] } end
-    local hammer = hammerIn(stacks, exports.rp_inventory:heldItem(player) or nil)
-    local known = ITEMS[hammer.item]
-    local wear = math.floor(number("hammerWear", 0, 100000, 1))
-    if known.wear and wear > 0 then operations[#operations + 1] = { "spend", key, hammer.id, wear, known.broken } end
-    if #operations == 0 then
-        operations[1] = { "spend", key, hammer.id, 0 }   -- a part that takes nothing: still one operation
+    local given, builds = offer(site, part, stacks)
+    local operations, statements, taught = {}, {}, nil
+    for _, one in ipairs(given) do operations[#operations + 1] = { "remove", key, one[1], one[2] } end
+    if builds then
+        local hammer = hammerIn(stacks, exports.rp_inventory:heldItem(player) or nil)
+        local known = ITEMS[hammer.item]
+        local wear = math.floor(number("hammerWear", 0, 100000, 1))
+        if known.wear and wear > 0 then
+            operations[#operations + 1] = { "spend", key, hammer.id, wear, known.broken }
+        end
+        if #operations == 0 then
+            operations[1] = { "spend", key, hammer.id, 0 }   -- a part that takes nothing more: still one operation
+        end
+        statements[1] = { "UPDATE rp_buildings SET built = built | ? WHERE id = ?", { part.bit, site.number } }
+        statements[2] = { "DELETE FROM rp_building_stock WHERE building = ? AND part = ?", { site.number, part.bit } }
+        taught = exports.rp_skills:reward(character,
+            { technology = { { "building", number("techPerPart", 0, 1000, 2) } } })
+        for _, statement in ipairs(taught.statements) do statements[#statements + 1] = statement end
+    else
+        for _, one in ipairs(given) do
+            statements[#statements + 1] = { "INSERT INTO rp_building_stock(building, part, item, amount) " ..
+                "VALUES(?, ?, ?, ?) ON CONFLICT(building, part, item) DO UPDATE SET amount = amount + excluded.amount",
+                { site.number, part.bit, one[1], one[2] } }
+        end
     end
     if #operations > MOST_OPERATIONS then return stopJob(player, "Te rzeczy są w zbyt wielu kawałkach.") end
-    local taught = exports.rp_skills:reward(character,
-        { technology = { { "building", number("techPerPart", 0, 1000, 2) } } })
-    local statements = { { "UPDATE rp_buildings SET built = built | ? WHERE id = ?", { part.bit, site.number } } }
-    for _, statement in ipairs(taught.statements) do statements[#statements + 1] = statement end
     job.writing = true
     inventoryTransaction(operations, statements, function(ok, problem)
+        local said
         if ok then
             if sites[site.number] == site then
-                site.built = site.built | part.bit
-                setBuildingBuilt(site.handle, site.built)
-                marker(site)
+                if builds then
+                    site.stock[part.bit] = nil
+                    site.built = site.built | part.bit
+                    setBuildingBuilt(site.handle, site.built)
+                    marker(site)
+                    said = "Zbudowane: " .. part.name .. "."
+                else
+                    site.stock[part.bit] = site.stock[part.bit] or {}
+                    local put = {}
+                    for _, one in ipairs(given) do
+                        site.stock[part.bit][one[1]] = brought(site, part, one[1]) + one[2]
+                        put[#put + 1] = nameOfItem(one[1]) .. " " .. one[2]
+                    end
+                    said = "Dołożone: " .. table.concat(put, ", ") .. ". Brakuje jeszcze: " .. waiting(site, part) .. "."
+                end
             end
             if isElement(player) then
-                exports.rp_skills:rewarded(player, character, taught.parts)
+                if taught then exports.rp_skills:rewarded(player, character, taught.parts) end
                 exports.rp_inventory:changed(player)
             end
         elseif not WHY[problem] then
             print("cannot build: " .. problem)
         end
         if jobs[player] ~= job then return refreshAll(site) end
-        if ok and finished(site) then
-            stopJob(player)
-            tell(player, "Gotowe: " .. site.kind.name .. ".")
-        elseif ok then
-            stopJob(player)
-            local state = windows[player]
-            if state then state.message = "Zbudowane: " .. part.name .. "." end
-        else
+        if not ok then
             stopJob(player, WHY[problem] or "Nie udało się.")
+        else
+            stopJob(player)
+            if builds and finished(site) then
+                tell(player, "Gotowe: " .. site.kind.name .. ".")
+            else
+                if not builds then tell(player, said or "") end
+                local state = windows[player]
+                if state then state.message = said or "" end
+            end
         end
         refreshAll(site)
     end)
@@ -623,7 +718,7 @@ local function startPart(player, state, index)
     local seconds = math.floor(number("partSeconds", 1, 600, 3))
     jobs[player] = { site = site, part = part, left = seconds }
     site.claimed[part.bit] = player
-    exports.rp_ui:setTask(player, cut("Budujesz: " .. part.name .. " (" .. seconds .. " s)", 200))
+    exports.rp_ui:setTask(player, cut("Pracujesz: " .. part.name .. " (" .. seconds .. " s)", 200))
     refreshSite(player, state)
 end
 
@@ -636,7 +731,8 @@ local function demolish(site, why)
         if job.site == site then working[#working + 1] = player end
     end
     for _, player in ipairs(working) do stopJob(player, "Budynek został rozebrany.") end
-    dbQuery("DELETE FROM rp_buildings WHERE id = ?", { site.number }, function(ok, problem)
+    dbBatch({ { "DELETE FROM rp_building_stock WHERE building = ?", { site.number } },
+        { "DELETE FROM rp_buildings WHERE id = ?", { site.number } } }, function(ok, problem)
         site.writing = false
         if sites[site.number] ~= site then return end
         if not ok then return print("cannot take a building down: " .. problem) end
@@ -706,12 +802,16 @@ addEventHandler("onPlayerUIEvent", function(file, action)
         end
         if action == "stop" then return stopJob(player, "Przerywasz budowę.") end
         if action == "next" then
+            local first
             for index, part in ipairs(state.site.kind.parts) do
-                if state.site.built & part.bit == 0 and
-                    (not state.site.claimed[part.bit] or state.site.claimed[part.bit] == player) then
-                    return startPart(player, state, index)
+                if state.site.built & part.bit == 0 then
+                    first = first or index
+                    if not hindrance(player, state.site, part, state.stacks) then
+                        return startPart(player, state, index)
+                    end
                 end
             end
+            if first then return startPart(player, state, first) end
             return
         end
         local index = math.tointeger(tonumber(action:match("^build_(%d+)$")))
@@ -744,7 +844,7 @@ setTimer(function()
             else
                 job.left = job.left - 1
                 if job.left > 0 then
-                    exports.rp_ui:setTask(player, cut("Budujesz: " .. job.part.name .. " (" .. job.left .. " s)", 200))
+                    exports.rp_ui:setTask(player, cut("Pracujesz: " .. job.part.name .. " (" .. job.left .. " s)", 200))
                     local state = windows[player]
                     if state and state.shown then setUIData(player, SITE, siteData(player, state)) end
                 else

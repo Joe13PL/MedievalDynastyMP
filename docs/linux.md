@@ -46,7 +46,8 @@ Potem `sudo systemctl enable --now mdmp`, a log: `journalctl -u mdmp -f`.
 
 ## Przedmioty i receptury z gry
 
-Katalogi (przedmioty, receptury, świat, umiejętności, budynki i pory roku) robi się z danych czytanych z **działającej gry**,
+**Paczka `-z-danymi-gry` ma je już w `data/`**: nic nie trzeba robić. Bez nich (paczka publiczna): katalogi
+(przedmioty, receptury, świat, umiejętności, budynki i pory roku) robi się z danych czytanych z **działającej gry**,
 więc pierwszy krok jest na Windows ([jak](gamemode.md#wszystkie-przedmioty-z-gry)). Potem albo skopiuj na serwer
 foldery `data/rp_inventory/`, `data/rp_crafting/`, `data/rp_gathering/`, `data/rp_skills/`, `data/rp_building/` i plik
 `data/rp_world/seasons.json`, albo skopiuj `gamedata/` i uruchom na Linuksie:

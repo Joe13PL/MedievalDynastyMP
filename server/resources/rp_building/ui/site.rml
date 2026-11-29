@@ -7,7 +7,8 @@
         body { font-size: 17dp; }
         .window { top: 48dp; width: 720dp; margin-left: -386dp; }
         .state { text-align: center; margin-bottom: 8dp; color: #ffd892; }
-        .parts { height: 330dp; margin-bottom: 10dp; }
+        .parts { height: 306dp; margin-bottom: 10dp; }
+        .how { text-align: center; font-size: 15dp; margin-bottom: 6dp; }
         .part { display: flex; align-items: center; }
         .part .words { flex: 1; }
         .part .words .needs { font-size: 15dp; color: #cdf0a6; }
@@ -25,6 +26,7 @@
         <div class="window-header">{{ title }}</div>
         <div class="state">Stawia: {{ owner }} — zbudowane {{ done }} z {{ all }}</div>
         <div class="message fixed">{{ message }}</div>
+        <div class="soft how" data-if="!complete">Materiały możesz donosić po trochu: „Dołóż” zostawia na placu to, co masz.</div>
         <div class="list parts">
             <div data-for="p : parts">
                 <div class="row part">
@@ -32,7 +34,7 @@
                         <div>{{ p.name }}</div>
                         <div class="needs" data-class-lacking="!p.enough">{{ p.needs }}</div>
                     </div>
-                    <button class="small accept" data-if="p.ready && !working" data-attr-data-action="'build_' + p.id">Buduj</button>
+                    <button class="small accept" data-if="p.ready && !working" data-attr-data-action="'build_' + p.id">{{ p.act }}</button>
                 </div>
             </div>
             <div class="done" data-if="complete">Budynek jest gotowy.</div>

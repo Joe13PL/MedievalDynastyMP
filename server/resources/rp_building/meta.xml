@@ -13,6 +13,9 @@
     <include resource="rp_ui" />
     <include resource="rp_skills" />
     <include resource="rp_gathering" />
+    <setting name="technology" value="true" />    <!-- the game's technology points are asked for; false: any may build all -->
+    <setting name="farmingTechnology" value="building" />  <!-- what the farm buildings ask instead of farming points:
+                                                            nothing gives those yet (building, survival, crafting, farming) -->
     <setting name="maxPerPlayer" value="5" />     <!-- buildings of one character -->
     <setting name="maxPerServer" value="500" />   <!-- ... and of all of them together (at most 2000) -->
     <setting name="partSeconds" value="3" />      <!-- the time of building one part -->

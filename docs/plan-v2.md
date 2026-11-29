@@ -269,6 +269,13 @@ Sprawdzone w grze (Valley, gra 2.7.0.5, jeden komputer, 2026-11-29), na domu pro
 - po `restart rp_building` dom wrócił z tymi samymi częściami; po `/rozbierz` nie zostało nic (też drzwi);
 - zapisy gry dla jednego gracza bez zmian (SHA-256 przed i po).
 
+**Od razu po rozpakowaniu** (2026-11-29, po uwadze właściciela): paczki serwera z `tools\package.bat` mają katalogi
+gry; materiały donosi się po trochu (wcześniej **8 z 29 budynków nie dało się zbudować**: szkielet ważył więcej niż
+udźwig); deski robi się przy stole warsztatowym (wcześniej nie było gdzie: 6 budynków), tkaninę sprzedaje kupiec,
+budynki rolnicze proszą o punkty budownictwa (punktów rolnictwa nie dało się zdobyć: 12 budynków); obok serwera jest
+`vcruntime140.dll` (bez Visual C++ serwer z biblioteką MariaDB by się nie uruchomił). Te blokady wyszły dopiero przy
+sprawdzeniu z prawdziwymi katalogami: testy mają sztuczne.
+
 Poprawione po próbie: klawisz `B` otwierał też koło gestów samej gry (teraz zablokowane na stałe); podpowiedź
 „[E] Buduj” pokazywała się z dalej, niż dało się budować; części czekające na szkielet wyglądały jak bez materiałów.
 

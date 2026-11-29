@@ -742,14 +742,16 @@ void TestRoleplay() {
     // a building site: its parts, the work, and taking it down only after being asked
     const std::string site = "rp_building:ui/site.rml";
     CHECK(h.Show(site, "rp_building/ui/site.rml", R"j({"title":"Dom prosty","owner":"Bogdan <b>x</b>","done":0,"all":3,
-        "parts":[{"id":"1","name":"Fundament i szkielet","needs":"Kamień 10/10  ·  Drewno 8/8","enough":true,
-        "ready":true},{"id":"2","name":"Ściana 1","needs":"Patyk 0/12","enough":false,"ready":false},
-        {"id":"3","name":"Dach 1","needs":"Słoma 8/8","enough":true,"ready":false}],"complete":false,"canDemolish":true,
+        "parts":[{"id":"1","name":"Fundament i szkielet","needs":"Kamień 4/10 (masz 3)","enough":false,
+        "act":"Dołóż","ready":true},{"id":"2","name":"Ściana 1","needs":"Patyk 0/12 (masz 0)","enough":true,
+        "act":"Buduj","ready":false},{"id":"3","name":"Dach 1","needs":"Słoma 0/8 (masz 8)","enough":true,"act":"Buduj",
+        "ready":false}],"complete":false,"canDemolish":true,
         "confirm":false,"working":false,"progress":"","message":""})j"));
     // what waits for the skeleton, with its materials there, is not shown as lacking
     CHECK(h.Count(site, "b") == 0 && h.Count(site, ".part") == 3 && h.Count(site, ".needs.lacking") == 1);
     CHECK(!h.Find(site, ".done")->IsVisible(true) && !h.Find(site, ".warning")->IsVisible(true) &&
           !h.Find(site, "button[data-action=stop]")->IsVisible(true));
+    CHECK(h.Text(site, "button[data-action=build_1]") == "Dołóż" && h.Find(site, ".how")->IsVisible(true));
     CHECK(h.Click("button[data-action=build_1]"));
     actions = h.Actions();
     CHECK(actions.size() == 1 && actions[0].action == "build_1");
