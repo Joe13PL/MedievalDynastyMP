@@ -209,6 +209,50 @@ zimą −3°C i „Marzniesz”, płaszcz i gambeson z prawdziwego katalogu („
 ścięty świerk dał 8 doświadczenia i 1 punkt budownictwa. **Niesprawdzone w grze:** nowe mnożniki, śmierć z zimna,
 dłuższa gra. **Brakuje:** ubrań na postaci, rozgrzewających potraw, deszczu, ogniska i schronienia.
 
+## N8. Budowanie: próba techniczna
+
+**Wynik: da się, i to budynkami samej gry.** (Valley, gra 2.7.0.5, jeden komputer, 2026-11-29; kod badawczy
+`client/game/research_building.cpp`, tylko w kliencie badawczym.)
+
+| Pytanie | Odpowiedź |
+|---|---|
+| Czy klient postawi budynek w działającej grze? | Tak, tak jak gra stawia domy swoich wiosek (118 w Valley): tworzy aktora klasy budynku i przed jego wejściem do świata ustawia `BuildAtTheBeginning`, `Ghost` = nie, właściciela 0, `IgnoreFoliageRemoval`, `Destroyable` = nie. Gra sama składa podstawę, szkielet i moduły. Utworzenie trwa do ok. 15 ms (przy wczytanej klasie; w Valley 27 klas budynków było wczytanych od razu). Sprawdzone: dom 1 z wikliny i z kamienia, kuźnia, studnia |
+| Warianty? | `OverrideInitialModulesLevel`: 0 wiklina i strzecha, 2 kamień i gont (widziane); wiersz tabeli budynku wynika z klasy |
+| Kolizje i drzwi? | Ściany zatrzymują postać. **Drzwi dodaje sama gra** (osobny aktor `BP_FurnitureActivity_Door_*` na module ramy); są fizyczne: otwierają się od wejścia w nie, w obie strony, i zamykają za postacią |
+| Czy gra zaczyna nim zarządzać? | Nie. Listy budynków gry (`BP_DataManager.ListOfBuildings`) mają dalej tylko 118 budynków wiosek; nasz nie ma ID ani mieszkańców, więc nie ma podatków ani wsi |
+| Podgląd przed postawieniem? | Tak: aktor bez tych ustawień pokazuje turkusowego „ducha” fundamentu z gry |
+| Budowa etapami? | Tak, ale własnym sposobem: ukrycie modułu z wyłączeniem kolizji daje sam szkielet (plac budowy) albo część ścian, a przez ukrytą ścianę się przechodzi. Funkcja gry `UnconstructedModule` w działającej grze nie ukrywa modułu |
+| Usunięcie? | Najpierw to, co wisi na modułach (drzwi), potem `K2_DestroyActor`; po sprzątaniu pamięci nie zostaje nic. Sama funkcja gry `DestroyBuilding` zostawia drzwi stojące w powietrzu |
+| Czy każdy zobaczy to samo? | Ten sam wiersz i poziom dały te same moduły i te same drzwi (3 domy, 2 uruchomienia gry). **Na dwóch komputerach niesprawdzone** |
+
+**Problemy do rozwiązania w dalszej części:**
+
+1. **Wysokość.** Budynek staje na podanej wysokości. Na pochyłości wchodzi w ziemię (w próbie zasypał drzwi) albo
+   wisi. Wysokość musi wskazać klient przy stawianiu; serwer nie zna terenu, więc może ją tylko ograniczyć względem
+   postaci stawiającego.
+2. **Drzewa i rośliny** zostają w środku (świerk w domu, który dało się ściąć). Serwer zna miejsca rzeczy do zebrania,
+   więc może je chować na czas stania budynku (potrzebny obrys budynku). Ozdobnej trawy to nie usunie: do sprawdzenia
+   usuwanie roślin przez samą grę.
+3. **Drzwi są lokalne:** otwierają się tylko u tego, kto w nie wchodzi, więc u innych jego postać przeszłaby przez
+   zamknięte. Niesprawdzone.
+4. Przy ukrywaniu modułu drzwi trzeba **ukrywać, nie usuwać** (usunięte w próbie nie wróciły).
+5. Serwer nie zna geometrii: oszustwa z przechodzeniem przez ściany nie wykryje.
+6. Znaczniki gamemode'u (RmlUi) widać przez ściany.
+
+**Proponowany projekt** (jak zwykle serwer decyduje o wszystkim):
+
+- **Protokół:** budynek ma numer, rodzaj (wiersz gry), poziom ścian, miejsce, obrót i listę wybudowanych modułów;
+  serwer przysyła klientom dodanie, zmianę i usunięcie, a przy wejściu całą listę.
+- **Lua:** `createBuilding`, `setBuildingModules`, `destroyBuilding` i zdarzenie prośby o postawienie.
+- **Gamemode `rp_building`:** wybór w oknie, „duch” za kamerą, zatwierdzenie; serwer sprawdza odległość, strefy,
+  odstęp od innych budynków, schemat i punkty budownictwa. Potem budowa moduł po module z materiałami z gry
+  (`BaseResources` modułu) w transakcjach, z doświadczeniem; rozbiórka. Zapis w bazie.
+- **Katalog** budynków z gry (rodzaje, moduły, materiały, obrysy), robiony przez właściciela serwera jak pozostałe.
+- Meble jako następny krok tym samym sposobem (niesprawdzone).
+
+**Niesprawdzone:** dwie gry naraz, inne klasy budynków poza czterema, meble, Oxbow i Backwood, wiele budynków naraz
+(wydajność), postawienie budynku na postaci, „duch” poruszany za kamerą.
+
 ## N6 i dalej: mechaniki z singla
 
 Dane gry (przedmioty, receptury, budynki, meble, kupcy, zadania: `gamedata/`, 311 tabel) są podstawą. Każdy etap
@@ -219,7 +263,7 @@ kończy się próbą w grze.
 | N5 | rzemiosło i warsztaty (receptury 1:1) | transakcje: składniki → produkt, czas po stronie serwera | realne |
 | N6 | zbieranie: drzewa, kamienie, rośliny | serwer pamięta, co ścięte i kiedy odrośnie; klient pokazuje i prosi | próba udana ([wyżej](#n6-zbieranie-próba-techniczna)) |
 | N7 | umiejętności i doświadczenie, potrzeby, temperatura, pory roku, pogoda | liczby i czas na serwerze | realne |
-| N8 | budowanie i meble | budynek jako obiekt serwera, stawiany u wszystkich | trudne: wstawianie do cudzej gry, kolizje |
+| N8 | budowanie i meble | budynek jako obiekt serwera, stawiany u wszystkich | próba udana ([wyżej](#n8-budowanie-próba-techniczna)); trudne zostają teren, rośliny i drzwi |
 | N9 | rolnictwo i zwierzęta gospodarskie | wzrost i stan na serwerze | średnie / trudne |
 | N10 | walka między graczami | trafienia sprawdzane na serwerze | trudne: serwer nie zna geometrii; uczciwość przy lagu |
 | N11 | handel z kupcami, zadania, podatki, wieś i dynastia | Lua na danych gry | dużo pracy, mało ryzyka technicznego |

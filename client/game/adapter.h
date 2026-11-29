@@ -22,6 +22,7 @@
 #include "marks.h"
 #include "player_control.h"
 #include "research_foliage.h"
+#include "research_building.h"
 #include "research_season.h"
 #include "resources.h"
 #include "unreal.h"
@@ -108,6 +109,7 @@ private:
     PlayerControl& control_;
 #ifdef MDMP_RESEARCH
     FoliageResearch foliage_;
+    BuildingResearch buildings_;
 #endif
     FeatureSwitches& features_;
     GameUi& windows_;

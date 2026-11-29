@@ -255,6 +255,10 @@ void Adapter::ControlPlayer(const LocalPlayer& player, const PlayerObjects& obje
             SeasonOrder(unreal_, order.name, order.arguments, log_);
             continue;
         }
+        if (order.owner == "building" && player.inWorld) {
+            buildings_.Order(unreal_, player, objects, order.name, order.arguments, log_);
+            continue;
+        }
         if (order.owner == "foliage" && player.inWorld) {
             foliage_.Order(unreal_, objects, order.name, order.arguments, log_);
             continue;
