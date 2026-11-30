@@ -71,8 +71,12 @@ uintptr_t GameData::BuildingTable(Unreal& unreal) {
 
 uintptr_t GameData::BuildingClass(Unreal& unreal, const std::string& name) {
     if (!BuildingTable(unreal)) return 0;
+    return RowClass(unreal, "DT_ListOfBuildings", buildings_, name);
+}
+
+uintptr_t GameData::RowClass(Unreal& unreal, const char* tableName, ObjectRef& ref, const std::string& name) {
     Table table;
-    if (!OpenTable(unreal, "DT_ListOfBuildings", buildings_, &table)) return 0;
+    if (!OpenTable(unreal, tableName, ref, &table)) return 0;
     const uintptr_t row = Row(unreal, table, name);
     const uintptr_t field = row ? unreal.FieldOf(table.rowStruct, "BuildingClass_") : 0;
     const int32_t at = field ? unreal.FieldOffset(field) : -1;

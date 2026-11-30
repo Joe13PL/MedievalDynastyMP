@@ -297,6 +297,10 @@ void Adapter::ControlPlayer(const LocalPlayer& player, const PlayerObjects& obje
             buildings_.Order(unreal_, player, objects, order.name, order.arguments, log_);
             continue;
         }
+        if (order.owner == "furniture" && player.inWorld) {
+            furniture_.Order(unreal_, player, objects, order.name, order.arguments, log_);
+            continue;
+        }
         if (order.owner == "foliage" && player.inWorld) {
             foliage_.Order(unreal_, objects, order.name, order.arguments, log_);
             continue;
@@ -331,6 +335,7 @@ void Adapter::ControlPlayer(const LocalPlayer& player, const PlayerObjects& obje
 #ifdef MDMP_RESEARCH
     if (player.inWorld) FollowMarker(objects);
     if (player.inWorld) buildings_.Tick(unreal_, player, objects, log_);
+    if (player.inWorld) furniture_.Tick(unreal_, player, objects, log_);
 #endif
 }
 

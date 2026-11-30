@@ -31,6 +31,9 @@ public:
     // The game's table of buildings (DT_ListOfBuildings) and the class of one of its rows, loaded; 0 = there is none.
     uintptr_t BuildingTable(Unreal& unreal);
     uintptr_t BuildingClass(Unreal& unreal, const std::string& row);
+    // The class a row of one of the game's tables names in its BuildingClass (buildings, furniture); `table` keeps the
+    // table found. 0 = there is none.
+    uintptr_t RowClass(Unreal& unreal, const char* tableName, ObjectRef& table, const std::string& row);
 
     // The engine's loading functions. False, with why, when this game does not have them.
     bool Prepare(Unreal& unreal, std::string* why);

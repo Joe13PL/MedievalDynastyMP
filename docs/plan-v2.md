@@ -291,6 +291,39 @@ uruchomieniu gry, Oxbow i Backwood, wiele budynków naraz (wydajność), budynek
 - Brak mebli, ulepszeń, zmiany ścian, napraw, niszczenia i własności z gry; postawione warsztaty nie działają jeszcze
   jako warsztaty rzemiosła.
 
+## Meble: próba techniczna
+
+**Wynik: da się, z jedną rzeczą do rozwiązania — ustawianiem wewnątrz domu.** (Valley, gra 2.7.0.5, jeden komputer,
+2026-11-30; kod badawczy `client/game/research_furniture.cpp`, tylko w kliencie badawczym.)
+
+W grze jest **377 mebli** (`DT_ListOfFurniture`, 357 klas): każdy ma materiały (`Resources`), technologię i zasady
+stawiania (na ziemi, na podłodze, na ścianie).
+
+| Pytanie | Odpowiedź |
+|---|---|
+| Duch mebla jak w singlu? | Tak: `SpawnFurnitureGhost`, a gra sama prowadzi go **za wzrokiem** gracza po ziemi (kamera musi patrzeć na ziemię w pobliżu) |
+| Dlaczego czerwony? | Najpierw „koszt”: gra sprawdza materiały w swoim (pustym w multiplayerze) ekwipunku. Po wyczyszczeniu listy materiałów **w kopii ducha** (`FurnitureData.Resources`) ognisko na polanie było **zielone**; materiały i tak zabiera serwer |
+| Mebel postawiony przez klienta (jak z serwera)? | Utworzenie klasy wiersza z `BuildAtTheBeginning`, bez ducha, właściciel 0. Wygląda najpierw jak biały model; **`DisableGhost` daje prawdziwy wygląd** (sprawdzone: skrzynia, łóżko). `FinishFurniture` tego nie robi |
+| Kolizja? | Tak: postać zatrzymała się na skrzyni |
+| Usunięcie? | `K2_DestroyActor` (nic nie zostaje) |
+| **Wewnątrz domu postawionego przez nas?** | **Duch go nie widzi:** trzyma się terenu 40 cm pod podłogą (`interior=0`, bez modułu), więc `CheckObstruction` odmawia („przeszkoda”); `CheckLandscape`, promień blokowania i materiały przechodzą. Mebel utworzony na wysokości podłogi stoi poprawnie |
+
+**Proponowany projekt** (ten sam podział co przy budynkach):
+
+- **Na zewnątrz** (ogniska, stoły, warsztaty na ziemi): duch gry z wyczyszczonym kosztem; serwer sprawdza materiały,
+  limit, odstępy, chronione miejsca; klient tworzy mebel i woła `DisableGhost`.
+- **Wewnątrz domu:** (a) **własny podgląd** klienta: mebel-duch (`EnableGhost`) na wysokości podłogi budynku przed
+  postacią, **R** obraca, **Enter** stawia; serwer sprawdza, czy leży w obrysie budynku i nie wchodzi na inne meble
+  (obrys mebla z katalogu; kolizji ze ścianami nie sprawdzi dokładnie); albo (b) dalsze badanie, dlaczego duch gry
+  nie widzi podłogi (niepewne, czy się da).
+- **Co meble robią (po stronie serwera):** skrzynia = pojemnik z oknem (jak ekwipunek), łóżko = miejsce odrodzenia,
+  **ognisko, stół warsztatowy i inne = warsztaty rzemiosła** (to załatwia też punkt 9 roadmapy).
+- Katalog mebli z gry robi `make_items.py`, jak katalog budynków; protokół: meble jak budynki (numer, wiersz,
+  miejsce, obrót).
+
+**Niesprawdzone:** drzwiczki i animacje skrzyni (otwieranie skrzynią serwera), meble na ścianach, ustawienie wielu
+mebli naraz, dwie gry.
+
 ## N6 i dalej: mechaniki z singla
 
 Dane gry (przedmioty, receptury, budynki, meble, kupcy, zadania: `gamedata/`, 311 tabel) są podstawą. Każdy etap
