@@ -73,6 +73,9 @@ struct ServerInfo {
     uint16_t protocol = 0, players = 0, maxPlayers = 0;
     std::string name;
     std::string fingerprint;  // of the server's certificate
+    // milliseconds from the question to its answer: one way there and back. Connecting takes several more of those (the
+    // encryption's own greetings), which are no ping.
+    int ping = 0;
 };
 
 // Asks a server who it is without joining (launcher). False = no answer in time.

@@ -79,7 +79,7 @@
         </div>
         <div class="main">
             <div class="left" data-if="tab == 'servers' || tab == 'favorites'">
-                <div class="head"><span class="name">Serwer</span><span class="players">Gracze</span><span class="time">Odpowiedź</span></div>
+                <div class="head"><span class="name">Serwer</span><span class="players">Gracze</span><span class="time">Ping</span></div>
                 <div class="list short">
                     <!-- what a row says is on an element inside the repeated one: when the list gets shorter, RmlUi has
                          then removed it before it would ask about an entry that is gone -->

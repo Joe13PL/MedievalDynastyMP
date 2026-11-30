@@ -1,5 +1,6 @@
 #include "client.h"
 
+#include <chrono>
 #include <fstream>
 
 namespace mdmp {
@@ -54,6 +55,7 @@ bool QueryServer(const std::string& host, uint16_t port, uint32_t timeoutMs, Ser
     if (secured && Resolve(host, port, &address)) {
         if (ENetPeer* peer = enet_host_connect(client, &address, net::kChannelCount, 0)) {
             const uint32_t start = enet_time_get();
+            auto asked = std::chrono::steady_clock::now();
             bool open = true;
             while (open && !answered && enet_time_get() - start < timeoutMs) {
                 ENetEvent event{};
@@ -62,6 +64,8 @@ bool QueryServer(const std::string& host, uint16_t port, uint32_t timeoutMs, Ser
                     Writer w(Msg::Query);
                     w.U32(kMagic);
                     net::Send(peer, net::kChanEvents, w.Data());
+                    enet_host_flush(client);  // it leaves now: the time to its answer is measured from here
+                    asked = std::chrono::steady_clock::now();
                 } else if (event.type == ENET_EVENT_TYPE_RECEIVE) {
                     Reader r(event.packet->data, event.packet->dataLength);
                     if (static_cast<Msg>(r.U8()) == Msg::Info) {
@@ -70,6 +74,9 @@ bool QueryServer(const std::string& host, uint16_t port, uint32_t timeoutMs, Ser
                         info->maxPlayers = r.U16();
                         info->name = CleanText(r.Str(200));
                         info->fingerprint = *shown;
+                        info->ping = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                                          std::chrono::steady_clock::now() - asked)
+                                                          .count());
                         answered = r.Done();
                     }
                     enet_packet_destroy(event.packet);

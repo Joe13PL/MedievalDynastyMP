@@ -409,6 +409,7 @@ int main() {
         enet_deinitialize();
         CHECK(ok);
         CHECK(info.maxPlayers == 2 && info.players == 0 && info.protocol == mdmp::kProtocolVersion);
+        CHECK(info.ping >= 0 && info.ping < 500);  // one way there and back, here on this computer
     }
 
     // ---- hostile input ----

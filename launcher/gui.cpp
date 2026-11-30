@@ -170,7 +170,6 @@ std::vector<Listed> ReadList(const fs::path& file) {
 struct Status {
     bool asked = false, answered = false, keyChanged = false, known = false;
     mdmp::ServerInfo info;
-    int milliseconds = 0;
 };
 
 class Asker {
@@ -213,10 +212,7 @@ private:
                 if (!mdmp::SplitAddress(address, &host, &port)) continue;
                 Status status;
                 status.asked = true;
-                const auto start = std::chrono::steady_clock::now();
                 status.answered = mdmp::QueryServer(host, port, kQueryTimeoutMs, &status.info);
-                status.milliseconds = static_cast<int>(
-                    std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
                 const std::string remembered = mdmp::KnownServerKey(trust_, host, port);
                 status.known = !remembered.empty();
                 status.keyChanged = status.answered && status.known && remembered != status.info.fingerprint;
@@ -500,7 +496,7 @@ struct App {
             if (status.answered) {
                 state = status.keyChanged || status.info.protocol != mdmp::kProtocolVersion ? "wrong" : "on";
                 players = std::to_string(status.info.players) + "/" + std::to_string(status.info.maxPlayers);
-                time = std::to_string(status.milliseconds) + " ms";
+                time = std::to_string(status.info.ping) + " ms";
             } else if (status.asked) {
                 state = "off";
                 players = "—";
@@ -536,7 +532,7 @@ struct App {
             }
             if (status.answered) {
                 players = "Gracze: " + std::to_string(status.info.players) + " z " + std::to_string(status.info.maxPlayers) +
-                          "  ·  odpowiedź: " + std::to_string(status.milliseconds) + " ms";
+                          "  ·  ping: " + std::to_string(status.info.ping) + " ms";
                 key = status.info.fingerprint;
             }
         }

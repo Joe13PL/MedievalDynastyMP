@@ -26,7 +26,7 @@ starsze niż masz. Bez internetu albo gdy serwer aktualizacji nie odpowiada, mo�
 mógł podmieniać pliki.
 
 1. Wybierz serwer. Zakładka **Serwery** pokazuje serwery z paczki (`servers.txt`), ulubione i ostatnio grane,
-   z liczbą graczy i czasem odpowiedzi. Zielony znacznik: działa; czerwony: nie odpowiada; żółty: inna wersja albo
+   z liczbą graczy i pingiem. Zielony znacznik: działa; czerwony: nie odpowiada; żółty: inna wersja albo
    inny klucz. Nowy adres wpisuje się w zakładce **Po adresie**.
 2. Wpisz **nick** i naciśnij **Graj**. Gra uruchomi się przez Steam, a w ramce na dole widać, co robi launcher.
 
