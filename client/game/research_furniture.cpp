@@ -18,12 +18,18 @@ const char* const kWarnings[] = {"none",          "restricted area", "obstacle",
                                  "upgrade",       "beyond the map",  "trap limit",    "building limit",
                                  "pillar limit",  "village sign limit"};
 constexpr uint8_t kAlwaysSpawn = 1;
+// ECollisionChannel of the game's own trace channel "Landscape" (its trace type 7), which leads the furniture ghost
+constexpr uint8_t kLandscapeChannel = 20;
+constexpr uint8_t kBlock = 2;
 constexpr float kFeet = 90.0f;
 
 struct Transform {  // FTransform
     float rotation[4];
     float translation[4];
     float scale[4];
+};
+struct Point {  // FVector
+    float x, y, z;
 };
 struct RowHandle {  // FDataTableRowHandle
     uintptr_t table;
@@ -204,6 +210,93 @@ void FurnitureResearch::Spawn(Unreal& unreal, const LocalPlayer& player, const P
     Describe(unreal, actor, "as it began", log);
 }
 
+void FurnitureResearch::Lines(Unreal& unreal, const LocalPlayer& player, const PlayerObjects& objects, float distance,
+                              const Log& log) {
+    const auto found = unreal.FindObjects({{"Default__KismetSystemLibrary", "/Script/Engine"},
+                                           {"LineTraceSingle", "KismetSystemLibrary"},
+                                           {"BreakHitResult", "GameplayStatics"}});
+    const Function trace = unreal.Describe(found[1]), parts = unreal.Describe(found[2]);
+    const auto out = trace.params.find("OutHit");
+    const auto in = parts.params.find("Hit");
+    if (!found[0] || out == trace.params.end() || in == parts.params.end() || out->second.size != in->second.size)
+        return log("furniture: the engine's line cannot be traced");
+    const float turn = player.yaw * 3.14159265f / 180;
+    const float x = player.x + std::cos(turn) * distance, y = player.y + std::sin(turn) * distance;
+    const Point from{x, y, player.z + 40}, to{x, y, player.z - 500};
+    log(Text("furniture: lines straight down at %.0f %.0f from %.0f to %.0f (the feet: %.0f)", x, y, from.z, to.z,
+             player.z - kFeet));
+    // the engine's first 18 trace types: its own two and the game's
+    for (uint8_t channel = 0; channel < 18; channel++) {
+        std::string said;
+        for (const bool complex : {false, true}) {
+            Call line(trace);
+            line.Set("WorldContextObject", objects.pawn).Set("Start", from).Set("End", to).Set("TraceChannel", channel)
+                .Set("bTraceComplex", complex).Set("DrawDebugType", uint8_t{0}).Set("bIgnoreSelf", true);
+            if (!line.Valid() || !unreal.Invoke(found[0], line)) return log("furniture: the line was refused");
+            said += complex ? "; exact: " : " simple: ";
+            if (!line.Get<bool>("ReturnValue")) {
+                said += "nothing";
+                continue;
+            }
+            Call broken(parts);
+            std::memcpy(static_cast<uint8_t*>(broken.Data()) + in->second.offset,
+                        static_cast<uint8_t*>(line.Data()) + out->second.offset, static_cast<size_t>(in->second.size));
+            if (!unreal.Invoke(statics_, broken)) return log("furniture: the hit cannot be taken apart");
+            const uintptr_t component = broken.Get<uintptr_t>("HitComponent");
+            const uintptr_t actor = broken.Get<uintptr_t>("HitActor");
+            const Point point = broken.Get<Point>("ImpactPoint");
+            said += Text("%s.%s at %.0f", actor ? unreal.ClassName(actor).c_str() : "-",
+                         component ? unreal.ObjectName(component).c_str() : "-", point.z);
+        }
+        log(Text("furniture: trace type %d:", channel) + said);
+    }
+}
+
+void FurnitureResearch::Floors(Unreal& unreal, const LocalPlayer& player, float within, bool everything, const Log& log) {
+    // first what was changed before goes back as it was
+    int back = 0;
+    for (const auto& [component, before] : floors_) {
+        if (!unreal.Alive(component)) continue;
+        const Function put = unreal.Describe(unreal.FindFunction(component.object, "SetCollisionResponseToChannel"));
+        Call call(put);
+        call.Set("Channel", kLandscapeChannel).Set("NewResponse", before);
+        if (call.Valid() && unreal.Invoke(component.object, call)) back++;
+    }
+    if (!floors_.empty()) log(Text("furniture: %d of %zu parts as they were", back, floors_.size()));
+    floors_.clear();
+    if (within <= 0) return;
+    const char* parent = everything ? "BP_MasterBuildModule_C" : "BP_MasterBuildBaseModule_C";
+    for (const uintptr_t module : unreal.FindSubclassInstances(parent)) {
+        float place[3]{}, turn[3]{};
+        const uintptr_t mesh = unreal.Member(module, "BuildingModuleMesh");
+        const uintptr_t root = unreal.Member(module, "RootComponent");
+        const int32_t at = root ? unreal.PropertyOffset(root, "RelativeLocation") : -1;
+        if (!mesh || at < 0 || !unreal.Read(root + at, place, 12)) continue;
+        // a part hung on its building keeps its place against it: the building's is added
+        const uintptr_t above = unreal.Member(root, "AttachParent");
+        if (above) {
+            const uintptr_t owner = unreal.Pointer(above + 0x20);
+            float base[3]{};
+            if (owner && Place3(unreal, owner, base, turn))
+                for (int i = 0; i < 3; i++) place[i] += base[i];
+        }
+        if (std::hypot(place[0] - player.x, place[1] - player.y) > within) continue;
+        const Function get = unreal.Describe(unreal.FindFunction(mesh, "GetCollisionResponseToChannel"));
+        const Function put = unreal.Describe(unreal.FindFunction(mesh, "SetCollisionResponseToChannel"));
+        Call asked(get);
+        asked.Set("Channel", kLandscapeChannel);
+        if (!asked.Valid() || !unreal.Invoke(mesh, asked)) continue;
+        const uint8_t before = asked.Get<uint8_t>("ReturnValue");
+        Call call(put);
+        call.Set("Channel", kLandscapeChannel).Set("NewResponse", kBlock);
+        if (!call.Valid() || !unreal.Invoke(mesh, call)) continue;
+        floors_.emplace_back(unreal.Reference(mesh), before);
+        if (floors_.size() <= 8)
+            log(Text("furniture: %s now stops the ghost's line (before: %d)", unreal.ClassName(module).c_str(), before));
+    }
+    log(Text("furniture: %zu parts within %.0f cm changed", floors_.size(), within));
+}
+
 void FurnitureResearch::Stop(Unreal& unreal, const PlayerObjects& objects, const Log& log) {
     const Function destroy = unreal.Describe(unreal.FindFunction(objects.pawn, "DestroyFurnitureGhostServer"));
     Call gone(destroy);
@@ -242,6 +335,20 @@ void FurnitureResearch::Order(Unreal& unreal, const LocalPlayer& player, const P
         const int32_t none = 0;
         const bool done = before >= 0 && before < 100 && unreal.Write(count, &none, 4);
         log(Text("furniture: the ghost asked for %d materials, now for none: %s", before, done ? "written" : "not written"));
+    } else if (name == "land") {
+        // the ghost's copy of "must stand on the terrain": it comes from the class's own row of the table, which for some
+        // pieces (the chest) is not the row asked for
+        const uintptr_t ghost = Ghost(unreal, objects);
+        const uintptr_t field = ghost ? unreal.FieldOf(unreal.Pointer(ghost + 0x10), "FurnitureData") : 0;
+        const uintptr_t inner = field ? unreal.FieldOf(unreal.FieldStruct(field), "PlacementOnLandscape") : 0;
+        if (!inner) return log("furniture: no ghost, or no such flag on it");
+        const uintptr_t at = ghost + unreal.FieldOffset(field) + unreal.FieldOffset(inner);
+        uint8_t before = 255;
+        unreal.Read(at, &before, 1);
+        const uint8_t value = first != 0 ? 1 : 0;
+        const bool done = before <= 1 && unreal.Write(at, &value, 1);
+        log(Text("furniture: the ghost %s on the terrain only (before %d, row %s): %s", value ? "stands" : "does not stand",
+                 before, RowOf(unreal, ghost).c_str(), done ? "written" : "not written"));
     } else if (name == "finish") {
         // the game's own end of building a piece, as when its materials are all in (as loaded: no character, no effects)
         if (spawned_.empty()) return log("furniture: there is none");
@@ -287,6 +394,10 @@ void FurnitureResearch::Order(Unreal& unreal, const LocalPlayer& player, const P
     } else if (name == "spawn") {
         Spawn(unreal, player, objects, which, arguments.size() > 1 ? static_cast<float>(arguments[1]) : 250.0f,
               arguments.size() > 2 ? static_cast<float>(arguments[2]) : 0.0f, log);
+    } else if (name == "lines") {
+        Lines(unreal, player, objects, static_cast<float>(first), log);
+    } else if (name == "floor") {
+        Floors(unreal, player, static_cast<float>(first), arguments.size() > 1 && arguments[1] != 0, log);
     } else if (name == "look") {
         for (const ObjectRef& one : spawned_)
             if (unreal.Alive(one)) Describe(unreal, one.object, "now", log);

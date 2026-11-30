@@ -293,7 +293,8 @@ uruchomieniu gry, Oxbow i Backwood, wiele budynków naraz (wydajność), budynek
 
 ## Meble: próba techniczna
 
-**Wynik: da się, z jedną rzeczą do rozwiązania — ustawianiem wewnątrz domu.** (Valley, gra 2.7.0.5, jeden komputer,
+**Wynik: da się, także wewnątrz domu (meble stawiane na podłodze). Nierozwiązane: meble na ścianach.** (Valley, gra
+2.7.0.5, jeden komputer,
 2026-11-30; kod badawczy `client/game/research_furniture.cpp`, tylko w kliencie badawczym.)
 
 W grze jest **377 mebli** (`DT_ListOfFurniture`, 357 klas): każdy ma materiały (`Resources`), technologię i zasady
@@ -306,23 +307,47 @@ stawiania (na ziemi, na podłodze, na ścianie).
 | Mebel postawiony przez klienta (jak z serwera)? | Utworzenie klasy wiersza z `BuildAtTheBeginning`, bez ducha, właściciel 0. Wygląda najpierw jak biały model; **`DisableGhost` daje prawdziwy wygląd** (sprawdzone: skrzynia, łóżko). `FinishFurniture` tego nie robi |
 | Kolizja? | Tak: postać zatrzymała się na skrzyni |
 | Usunięcie? | `K2_DestroyActor` (nic nie zostaje) |
-| **Wewnątrz domu postawionego przez nas?** | **Duch go nie widzi:** trzyma się terenu 40 cm pod podłogą (`interior=0`, bez modułu), więc `CheckObstruction` odmawia („przeszkoda”); `CheckLandscape`, promień blokowania i materiały przechodzą. Mebel utworzony na wysokości podłogi stoi poprawnie |
+| **Wewnątrz domu postawionego przez nas?** | Sama gra: **nie** (duch zapada się pod podłogę, także w domu z wioski). Z dwiema poprawkami po stronie klienta: **tak** (niżej) |
 
 **Proponowany projekt** (ten sam podział co przy budynkach):
 
 - **Na zewnątrz** (ogniska, stoły, warsztaty na ziemi): duch gry z wyczyszczonym kosztem; serwer sprawdza materiały,
   limit, odstępy, chronione miejsca; klient tworzy mebel i woła `DisableGhost`.
-- **Wewnątrz domu:** (a) **własny podgląd** klienta: mebel-duch (`EnableGhost`) na wysokości podłogi budynku przed
-  postacią, **R** obraca, **Enter** stawia; serwer sprawdza, czy leży w obrysie budynku i nie wchodzi na inne meble
-  (obrys mebla z katalogu; kolizji ze ścianami nie sprawdzi dokładnie); albo (b) dalsze badanie, dlaczego duch gry
-  nie widzi podłogi (niepewne, czy się da).
+- **Wewnątrz domu:** duch gry z dwiema poprawkami (niżej); serwer sprawdza, że mebel, którego wiersz nie pozwala stać
+  na ziemi, leży w obrysie budynku (z wyłączonym wymogiem terenu gra przyjęłaby też ziemię na zewnątrz).
 - **Co meble robią (po stronie serwera):** skrzynia = pojemnik z oknem (jak ekwipunek), łóżko = miejsce odrodzenia,
   **ognisko, stół warsztatowy i inne = warsztaty rzemiosła** (to załatwia też punkt 9 roadmapy).
 - Katalog mebli z gry robi `make_items.py`, jak katalog budynków; protokół: meble jak budynki (numer, wiersz,
   miejsce, obrót).
 
-**Niesprawdzone:** drzwiczki i animacje skrzyni (otwieranie skrzynią serwera), meble na ścianach, ustawienie wielu
-mebli naraz, dwie gry.
+### Duch mebla wewnątrz domu: przyczyny i poprawki (wariant B)
+
+1. **Linia ducha omija podłogi.** Gra prowadzi ducha linią od kamery po kanale śledzenia **`Landscape`** (typ 7,
+   `ECC_GameTraceChannel7` = 20). Części budynków go nie blokują, więc linia trafia w teren pod domem (w sprawdzonych
+   miejscach 31–65 cm niżej). W domu z wioski gry jest tak samo. Jak gra dla jednego gracza stawia meble w domach,
+   **nie ustaliłem**.
+   *Poprawka:* na czas ducha `BuildingModuleMesh` części budynków w pobliżu blokuje kanał 20
+   (`SetCollisionResponseToChannel`), potem wraca do poprzedniej odpowiedzi (sprawdzone: 17 z 17, linia znów trafia
+   w teren). Same części podstawy = podłogi; wszystkie części = także ściany, wtedy duch nie przechodzi przez ścianę,
+   a skrzynia przyłożona do ściany jest czerwona.
+2. **Duch skrzyni ma cudze zasady.** Jego `FurnitureData` pochodzi z wiersza klasy (`Chest`), nie z wiersza, o który
+   prosiliśmy (`SimpleChest`): ma `PlacementOnLandscape = true`, choć `SimpleChest` ma `false`. Gra wymaga wtedy, żeby
+   trafiony obiekt miał tag `Landscape`, i pokazuje „przeszkodę”.
+   *Poprawka:* klient ustawia tę flagę w duchu według wiersza z katalogu (tak jak czyści koszt).
+
+**Sprawdzone w grze** (dom `House1` utworzony kodem badawczym poza wioską, tą samą metodą, co domy z serwera): skrzynia
+i łóżko **zielone** na podłodze (`placeable=1`, wysokość podłogi); prawdziwa skrzynia utworzona w tym domu stoi i
+wygląda poprawnie. Flaga `interior` zostaje 0, ale duchowi nie przeszkadza; o tym, czy mebel jest w domu, rozstrzyga
+serwer z obrysu budynku.
+
+**Do zrobienia przy właściwej funkcji:** dla wierszy „teren i podłoga” (np. ognisko) wymóg terenu wyłączać na
+podłodze (planowana reguła: wymagany tylko gdy wiersz ma teren i nie ma podłogi; **niesprawdzone**).
+
+**Nierozwiązane: meble na ścianach** (`Shelf_A`): duch przylega do ściany, ale w każdym sprawdzonym miejscu jest
+czerwony — ich własna kontrola szuka obiektów świata w obrysie mebla.
+
+**Niesprawdzone:** drzwiczki i animacje skrzyni (otwieranie skrzynią serwera), dom postawiony przez serwer (menu **B**),
+inne domy niż `House1`, piętra i schody, ustawienie wielu mebli naraz, dwie gry.
 
 ## N6 i dalej: mechaniki z singla
 

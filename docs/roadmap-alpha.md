@@ -28,7 +28,7 @@ Nie ma: walki, rolnictwa, zwierząt i NPC, zadań, mebli. Animacje innych graczy
 
 | # | Zadanie | Uwagi |
 |---|---|---|
-| 8 | **Meble i wyposażenie domów** (reszta N8) | [próba udana](plan-v2.md#meble-próba-techniczna): duch i mebel działają; do rozwiązania ustawianie w domu. Skrzynie jako pojemniki, łóżko jako miejsce odrodzenia, warsztaty z mebli |
+| 8 | **Meble i wyposażenie domów** (reszta N8) | [próba udana](plan-v2.md#meble-próba-techniczna): duch i mebel działają na zewnątrz i na podłodze w domu; meble na ścianach nierozwiązane. Skrzynie jako pojemniki, łóżko jako miejsce odrodzenia, warsztaty z mebli |
 | 9 | **Warsztaty z postawionych budynków** | kuźnia gracza działa jako kuźnia w rzemiośle |
 | 10 | **Rolnictwo** (N9) | pola, uprawy, pory roku; wtedy budynki rolnicze wracają do punktów rolnictwa (`farmingTechnology farming`), tkanina do produkcji |
 | 11 | **Animacje czynności** | ścinanie, budowanie, siadanie widoczne u innych; bez tego świat wygląda martwo |
