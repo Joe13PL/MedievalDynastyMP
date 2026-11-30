@@ -12,6 +12,8 @@
 namespace mdmp {
 
 constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
+// 14: furniture: the game's own pieces among the buildings (Building's `furniture`), and placing one with the game's
+//     furniture ghost (Placing's flags).
 // 13: buildings: the game's own, standing in every player's world with what is built of them (Buildings), and a player's
 //     placing of one with the game's ghost (Placing, Placed).
 // 12: the world's calendar with its clock: the season, the day's weather, the day and the year (Clock).
@@ -25,8 +27,8 @@ constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
 // 5: the keys a server's scripts want to hear about (Keys, Key).
 // 4: the way in is the gamemode's (Policy, EnterWorld, Spawned), moves carry the entry they belong to, no chat.
 // 3: Welcome names the map. 2: every movement state carries the time its sender measured it.
-constexpr uint16_t kProtocolVersion = 13;
-constexpr const char* kClientVersion = "0.14.1-alpha";  // of this client (the DLL, the launcher and the bot)
+constexpr uint16_t kProtocolVersion = 14;
+constexpr const char* kClientVersion = "0.15.0-alpha";  // of this client (the DLL, the launcher and the bot)
 constexpr size_t kMaxVersion = 32;
 constexpr size_t kMaxMapName = 32;
 // The maps a server can choose, and their number in the game's own list (E_Map).
@@ -217,7 +219,8 @@ enum class Msg : uint8_t {
                    // movement counts again once it carries this epoch
     Life,          // u8 alive: the character died (it lies and cannot move), or lives again (before the EnterWorld that
                    // brings it back)
-    ObjectAdd,     // u32 id, f32 x, y, z, f32 useRange, str label, str prompt (empty: it cannot be used): a place of the
+    ObjectAdd,     // u32 id, f32 x, y, z, f32 useRange, u8 fallback (used only when no other place is in reach), str label,
+                    // str prompt (empty: it cannot be used): a place of the
                    // world to show, also again with new words
     ObjectRemove,  // u32 id
     Clock,         // u8 on, f32 secondsOfDay, f32 rate (game seconds in a real one): the world's time now; off: the
@@ -231,9 +234,11 @@ enum class Msg : uint8_t {
                     // player may use, what the prompt says of each, and from how far (cm); all others are left alone
     Resources,      // u8 op (ResourceOp), u16 count, count * (str layer, i32 x, i32 y): trees, plants and stones taken
                     // out of the player's world, or put back
-    Buildings,      // u8 op (BuildingOp), u16 count, count * (building: u32 id, and unless removed str row, f32 x, y, z,
-                    // yaw, u32 built (low), u32 built (high)): the server's buildings in the player's world
-    Placing,        // u8 on, str row (empty when off): the player places a building of that kind with the game's ghost
+    Buildings,      // u8 op (BuildingOp), u16 count, count * (building: u32 id, and unless removed u8 furniture, str row,
+                    // f32 x, y, z, yaw, u32 built (low), u32 built (high)): the server's buildings and furniture in the
+                    // player's world
+    Placing,        // u8 on, u8 flags (PlaceFlag), str row (empty when off): the player places a building or a piece of
+                    // furniture of that kind with the game's ghost
 };
 
 // The world's calendar, as the game counts it: seasons from spring, the weather of the day as one of the season's day
@@ -297,7 +302,7 @@ struct ResourceRef {
 // own class of that row. What is built of it: bit 0 the skeleton (the beams on the foundation), bit 1 + s the module in
 // socket s of the game's building type (walls, roofs). The foundation is there from the start.
 constexpr int kMaxBuildingSocket = 61;  // so the mask stays a positive 64-bit number everywhere
-constexpr size_t kMaxBuildings = 2000;         // on a server at once
+constexpr size_t kMaxBuildings = 4000;         // on a server at once, furniture among them
 constexpr size_t kBuildingsPerMessage = 100;   // in one Buildings message
 constexpr float kMaxPlaceDistance = 3000;      // cm: how far from the character a building may be placed
 constexpr float kMaxPlaceHeight = 1500;        // ... and how far above or below it
@@ -311,10 +316,19 @@ struct Building {
     std::string row;
     float x = 0, y = 0, z = 0, yaw = 0;
     uint64_t built = 0;
+    // a piece of furniture instead: a row of the game's table of furniture, with no parts to be built
+    bool furniture = false;
     bool operator==(const Building& o) const {
-        return id == o.id && row == o.row && x == o.x && y == o.y && z == o.z && yaw == o.yaw && built == o.built;
+        return id == o.id && row == o.row && x == o.x && y == o.y && z == o.z && yaw == o.yaw && built == o.built &&
+               furniture == o.furniture;
     }
 };
+// What is placed with the game's ghost (Placing). Without kPlaceFurniture it is a building.
+enum PlaceFlag : uint8_t {
+    kPlaceFurniture = 1,
+    kPlaceTerrainOnly = 2,  // furniture: the ghost may stand only on the terrain, as the game says of some pieces
+};
+constexpr uint8_t kPlaceFlags = kPlaceFurniture | kPlaceTerrainOnly;
 inline uint64_t SkeletonBit() { return 1; }
 inline uint64_t SocketBit(int socket) { return socket >= 0 && socket <= kMaxBuildingSocket ? 2ull << socket : 0; }
 
@@ -351,7 +365,8 @@ inline bool IsBuildingPlace(float x, float y, float z, float yaw) {
     return std::isfinite(yaw) && std::fabs(yaw) <= 3600;
 }
 inline bool IsBuilding(const Building& b) {
-    return IsGameName(b.row) && IsBuildingPlace(b.x, b.y, b.z, b.yaw) && b.built < (1ull << 63);
+    return IsGameName(b.row) && IsBuildingPlace(b.x, b.y, b.z, b.yaw) && b.built < (1ull << 63) &&
+           (!b.furniture || !b.built);
 }
 
 inline bool IsFiniteState(const MoveState& s) {

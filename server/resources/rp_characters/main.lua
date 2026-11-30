@@ -28,7 +28,18 @@ dbMigrate({
     -- start places said while the server runs (setStart), instead of the settings
     "CREATE TABLE rp_starts(map VARCHAR(32) PRIMARY KEY, x REAL NOT NULL, y REAL NOT NULL, z REAL NOT NULL, yaw REAL NOT NULL)",
     "ALTER TABLE rp_characters ADD COLUMN look TEXT",   -- as JSON; NULL: the look of a new man
+    -- where a character comes back after dying, instead of the map's start: a bed's place (tag: which)
+    "CREATE TABLE rp_homes(`character` INTEGER PRIMARY KEY, map VARCHAR(16) NOT NULL, x REAL NOT NULL, " ..
+        "y REAL NOT NULL, z REAL NOT NULL, yaw REAL NOT NULL, tag VARCHAR(64) NOT NULL)",
 })
+
+local homes = {}     -- character -> { map, x, y, z, yaw, tag }
+dbQuery("SELECT `character`, map, x, y, z, yaw, tag FROM rp_homes", function(ok, rows)
+    if not ok then return print("cannot read where characters come back: " .. rows) end
+    for _, row in ipairs(rows) do
+        homes[row.character] = { map = row.map, x = row.x, y = row.y, z = row.z, yaw = row.yaw, tag = row.tag }
+    end
+end)
 
 local starts = {}    -- map -> { x, y, z, yaw }, from rp_starts
 
@@ -574,12 +585,48 @@ function setStart(map, place)
     return true
 end
 
--- brings the character back at the map's start (after it died); it is saved there from now on
+-- from now on the character comes back where it stands now (a bed's place); tag: what that is, for clearHome
+function setHome(player, tag)
+    local character = playing[player]
+    if not character or type(tag) ~= "string" or tag == "" or #tag > 64 or getPlayerDimension(player) ~= 0 then
+        return false
+    end
+    local x, y, z = getPlayerPosition(player)
+    if not x then return false end
+    local home = { map = getServerMap(), x = x, y = y, z = z, yaw = getPlayerRotation(player) or 0, tag = tag }
+    homes[character.id] = home
+    dbQuery("INSERT INTO rp_homes(`character`, map, x, y, z, yaw, tag) VALUES(?, ?, ?, ?, ?, ?, ?) " ..
+        "ON CONFLICT(`character`) DO UPDATE SET map = excluded.map, x = excluded.x, y = excluded.y, " ..
+        "z = excluded.z, yaw = excluded.yaw, tag = excluded.tag",
+        { character.id, home.map, x, y, z, home.yaw, tag })
+    return true
+end
+
+-- what the character's home is, or false
+function homeTag(player)
+    local character = playing[player]
+    local home = character and homes[character.id]
+    return home and home.tag or false
+end
+
+-- whoever comes back there does not any more (the bed is gone)
+function clearHome(tag)
+    if type(tag) ~= "string" then return false end
+    for id, home in pairs(homes) do
+        if home.tag == tag then homes[id] = nil end
+    end
+    dbQuery("DELETE FROM rp_homes WHERE tag = ?", { tag })
+    return true
+end
+
+-- brings the character back after it died: at its home on this map, else at the map's start; it is saved there from
+-- now on
 function respawn(player)
     local character = playing[player]
     if not character then return false end
     local map = getServerMap()
-    local place = startOf(map)
+    local home = homes[character.id]
+    local place = home and home.map == map and { x = home.x, y = home.y, z = home.z, yaw = home.yaw } or startOf(map)
     character.map = map
     if place then
         character.place = { place.x, place.y, place.z, place.yaw }

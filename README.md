@@ -18,7 +18,7 @@ Wbudowany co-op gry **nie jest używany**.
 | Element | Stan |
 |---|---|
 | Serwer dedykowany (gracze, przekazywanie pozycji) | działa w testach |
-| Wejście na serwer (protokół 13) | decyduje gamemode: weto, zasady klienta, pliki, okna, wejście do świata; bez gamemode'u nikt nie wchodzi; czatu w rdzeniu nie ma. Całą drogę przechodzi bot w testach; w grze sprawdzone wejście, teleport i przełączanie HUD ([M4](docs/roadmap.md#m4-przebieg-wejścia-protokół-4-2026-11-26)) |
+| Wejście na serwer (protokół 14) | decyduje gamemode: weto, zasady klienta, pliki, okna, wejście do świata; bez gamemode'u nikt nie wchodzi; czatu w rdzeniu nie ma. Całą drogę przechodzi bot w testach; w grze sprawdzone wejście, teleport i przełączanie HUD ([M4](docs/roadmap.md#m4-przebieg-wejścia-protokół-4-2026-11-26)) |
 | Szyfrowanie połączeń, rozpoznawanie serwera po kluczu, limity | działa w testach, także przy 20% strat i z wrogimi datagramami; sprawdzone też w prawdziwej grze na jednym komputerze; **przez internet niesprawdzone** |
 | Lua na serwerze | piaskownica z limitami, zasoby z zależnościami, gamemode, eksporty, ustawienia, własne zdarzenia i weta, `async`, JSON, pliki; sprawdzone w testach ([opis](docs/lua.md)). Funkcji dotyczących świata gry jeszcze nie ma |
 | Konta, bany, uprawnienia, baza dla skryptów | SQLite albo [MariaDB](docs/database.md) (MySQL niesprawdzony); działają w testach na obu, także po zabiciu procesu w trakcie zapisu ([M14](docs/roadmap.md#m14-mariadb-2026-11-28)); logowanie w grze działa w gamemode'ie `rp` |
@@ -51,6 +51,7 @@ Wbudowany co-op gry **nie jest używany**.
 | Odporność na złe dane | sześć [programów fuzzujących](tests/fuzz) z kontrolą pamięci; znalazły m.in. ucieczkę z piaskownicy SQL na MariaDB (poprawioną); patrz [M15](docs/roadmap.md#m15-odporność-obciążenie-paczki-2026-11-28) |
 | Obciążenie | zmierzone botami na jednym komputerze do 400 graczy ([liczby i granice](docs/capacity.md)); **przez internet niezmierzone** |
 | Paczki dla serwera, gracza i twórcy, [przewodnik](docs/creators.md), [definicje LuaLS](sdk/README.md), [kontrola wersji gry](docs/game-versions.md) | `tools\package.bat`; czysta paczka przechodzi kroki przewodnika z botem |
+| Meble | w `rp`: łóżka (odradzanie), skrzynie, ogniska i warsztaty (rzemiosło), stoły, ławy i ozdoby z gry, w twoim domu albo na dworze; bez mebli na ścianach; w testach i w grze na jednym komputerze ([opis](docs/gamemode.md#meble)) |
 | Zbieranie i budowanie | w `rp`: zebrane drzewa, kamienie i rośliny znikają u wszystkich; budynki gry stawiane jej duchem, budowane po części za materiały, widoczne u wszystkich; teren ocenia gra stawiającego; w testach i w grze na jednym komputerze ([plan](docs/plan-v2.md#budowanie-w-grze-gotowe)) |
 | Synchronizacja czynności (praca, walka, siadanie), drzwi i reszty świata gry | brak |
 

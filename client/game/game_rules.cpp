@@ -67,6 +67,8 @@ block PC_Player_C.CheatMenu
 # the server's buildings are placed with the game's ghost (client/game/buildings.h), but the ghost never becomes a
 # building of the game's own
 block BP_PlayerCharacter_C.CreateBuildingGhostServer
+# the server's furniture is placed with the game's furniture ghost, which never becomes a piece of the game's own
+block BP_PlayerCharacter_C.FinishFurnitureServer
 # the game's wheel of gestures (its own co-op's) opens with B, the key of the gamemode's building window
 block BP_PlayerCharacter_C.PressedInput_EmoteMenu
 # the game's character creator is only the preview of the server's own window (client/game/creator.h): what is picked

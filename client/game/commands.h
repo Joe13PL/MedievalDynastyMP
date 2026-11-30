@@ -33,6 +33,7 @@ struct Command {  // network -> game
     uint8_t camera = 0;  // a number in kCreatorCameras
     CreatorLook creator{};
     std::string row{};
+    uint8_t placeFlags = 0;  // Placing: what is to be placed (PlaceFlag)
 };
 
 struct Report {  // game -> network

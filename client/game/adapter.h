@@ -105,6 +105,7 @@ private:
     void HideMarks();
     WorldBuildings worldBuildings_;
     std::string placeRow_;  // what the server asks the player to place
+    uint8_t placeFlags_ = 0;  // ... and what it is (PlaceFlag)
     uint32_t placeRequest_ = 0;
     void Buildings(const LocalPlayer& player, const PlayerObjects& objects);
     WorldResources resources_;

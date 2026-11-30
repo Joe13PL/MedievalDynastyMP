@@ -4,6 +4,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 
@@ -396,6 +397,35 @@ void FurnitureResearch::Order(Unreal& unreal, const LocalPlayer& player, const P
               arguments.size() > 2 ? static_cast<float>(arguments[2]) : 0.0f, log);
     } else if (name == "lines") {
         Lines(unreal, player, objects, static_cast<float>(first), log);
+    } else if (name == "names") {
+        // each row's name as the game shows it (its table keeps texts it translates only when asked)
+        const auto found = unreal.FindObjects({{"Default__KismetTextLibrary", "/Script/Engine"},
+                                               {"Conv_TextToString", "KismetTextLibrary"}});
+        const Function convert = unreal.Describe(found[1]);
+        const auto rows = data_.FurnitureRows(unreal);
+        int named = 0;
+        for (const std::string& row : rows) {
+            int32_t size = 0;
+            const uintptr_t at = data_.FurnitureValue(unreal, row, "Name", &size);
+            std::array<uint8_t, 24> text{};  // FText
+            if (!at || size != 24 || !unreal.Read(at, text.data(), text.size())) continue;
+            Call call(convert);
+            call.Set("InText", text);
+            if (!call.Valid() || !unreal.Invoke(found[0], call)) continue;
+            struct GameString {
+                const wchar_t* data;
+                int32_t count, max;
+            };
+            const GameString given = call.Get<GameString>("ReturnValue");
+            if (!given.data || given.count <= 1 || given.count > 200) continue;
+            std::vector<wchar_t> wide(static_cast<size_t>(given.count));
+            if (!unreal.Read(reinterpret_cast<uintptr_t>(given.data), wide.data(), wide.size() * sizeof(wchar_t))) continue;
+            char utf8[600]{};
+            WideCharToMultiByte(CP_UTF8, 0, wide.data(), given.count - 1, utf8, sizeof(utf8) - 1, nullptr, nullptr);
+            log("furniture name " + row + "\t" + utf8);
+            named++;
+        }
+        log(Text("furniture: %d of %zu rows named", named, rows.size()));
     } else if (name == "floor") {
         Floors(unreal, player, static_cast<float>(first), arguments.size() > 1 && arguments[1] != 0, log);
     } else if (name == "look") {

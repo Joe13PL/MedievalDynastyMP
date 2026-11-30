@@ -15,6 +15,7 @@ local sites = {}      -- number -> { number, kind = catalog entry, x, y, z, yaw,
                       --             stock = bit -> item -> brought, claimed = bit -> player, writing }
 local byObject = {}   -- the world's object -> site
 local nextNumber      -- nil until the database has said which are taken
+local furnitureMenu = false   -- rp_furniture is there: the menu offers the way to it
 local placing = {}    -- player -> row
 local menus = {}      -- player -> { selected, group, message }
 local windows = {}    -- player -> { site, confirm, message }
@@ -254,7 +255,8 @@ local function marker(site)
             or ("Buduj: " .. site.kind.name .. " (" .. done .. "/" .. all .. ")"), 64),
         -- from the middle, and only where building reaches from whichever side: what is offered can be done
         useRange = math.floor(math.min(1000, math.min(site.kind.hx, site.kind.hy) + number("buildReach", 50, 10000, 500))),
-        showRange = complete and 700 or 2500 })
+        -- a finished one gives way to what stands in it: its chests, beds and workshops
+        showRange = complete and 700 or 2500, fallback = complete })
     if object then
         site.object = object
         byObject[object] = site
@@ -378,7 +380,7 @@ local function menuData(player, state)
             or "",
         missing = entry and (barred(player, entry) or "") or "",
         owned = ownedBy(idOf(player) or 0), most = number("maxPerPlayer", 0, 1000, 5),
-        message = state.message or "",
+        message = state.message or "", furniture = furnitureMenu,
         nothing = next(catalog) == nil and "Ten serwer nie ma budynków z gry." or "" }
 end
 
@@ -429,6 +431,35 @@ local function askToPlace(player, state, row)
     if not setPlayerPlacing(player, row) then return tell(player, "Nie udało się.") end
     placing[player] = row
     exports.rp_ui:setTask(player, cut("Stawiasz: " .. entry.name .. " — Enter postaw, R obróć, Backspace anuluj", 200))
+end
+
+-- ---- for the furniture ----
+addEvent("rp:openFurniture")     -- source: the player, who chose "Meble" in the building window
+addEvent("rp:beforeDemolish")    -- the number of a building about to be taken down; cancelled: it stays, with the reason
+
+-- the building whose ground holds that place, or false: { number, character, complete, name }
+function buildingAt(x, y, z)
+    for _, site in pairs(sites) do
+        if distanceTo(x, y, site, site.kind.hx, site.kind.hy) == 0 and z >= site.z - 200 and z <= site.z + 1000 then
+            return { number = site.number, character = site.character, complete = finished(site), name = site.kind.name }
+        end
+    end
+    return false
+end
+
+-- whether a thing of that radius there would be in a protected place
+function isProtected(x, y, radius)
+    return protected({ hx = radius, hy = radius }, x, y, 0)
+end
+
+function setFurnitureMenu(there)
+    furnitureMenu = there == true
+end
+
+function openMenuFor(player)
+    if menus[player] or placing[player] then return false end
+    openMenu(player)
+    return true
 end
 
 addEventHandler("onPlayerPlaceCancel", function(row)
@@ -725,6 +756,8 @@ end
 -- ---- taking down ----
 local function demolish(site, why)
     if sites[site.number] ~= site or site.writing then return false end
+    local free, reason = triggerEvent("rp:beforeDemolish", nil, site.number)
+    if not free then return false, reason end
     site.writing = true
     local working = {}
     for player, job in pairs(jobs) do
@@ -762,7 +795,9 @@ function demolishNear(player)
         local away = distanceTo(x, y, site, site.kind.hx, site.kind.hy)
         if away <= 2000 and (not how or away < how) then best, how = site, away end
     end
-    if not best or not demolish(best, "the staff") then return false end
+    if not best then return false end
+    local done, reason = demolish(best, "the staff")
+    if not done then return false, reason end
     return best.kind.name .. " (" .. best.owner .. ")"
 end
 
@@ -781,6 +816,10 @@ addEventHandler("onPlayerUIEvent", function(file, action)
         local state = menus[player]
         if not state then return end
         if action == "close" then return closeMenu(player) end
+        if action == "furniture" and furnitureMenu then
+            closeMenu(player)
+            return triggerEvent("rp:openFurniture", player)
+        end
         local group = action:match("^group_([a-z]+)$")
         if group then
             state.group, state.selected, state.message = group, nil, nil
@@ -822,9 +861,13 @@ addEventHandler("onPlayerUIEvent", function(file, action)
         end
         if action == "demolish_confirm" and state.confirm and mayDemolish(player, state.site) then
             local site = state.site
-            closeSite(player)
-            if demolish(site, "its owner or the staff (" .. getPlayerName(player) .. ")") then
+            local done, reason = demolish(site, "its owner or the staff (" .. getPlayerName(player) .. ")")
+            if done then
+                closeSite(player)
                 tell(player, "Budynek rozebrany. Materiały przepadają.")
+            else
+                state.confirm, state.message = false, reason or "Nie udało się."
+                return refreshSite(player, state)
             end
         end
     end

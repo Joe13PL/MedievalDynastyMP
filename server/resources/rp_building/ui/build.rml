@@ -20,12 +20,14 @@
         .about { font-size: 15dp; color: #b9a78c; margin-bottom: 10dp; }
         .about.lacking { color: #ffb4a4; }
         .count { text-align: center; color: #b9a78c; font-size: 15dp; margin-bottom: 8dp; }
+        .tabs { text-align: center; margin-bottom: 8dp; }
     </style>
 </head>
 <!-- on the body, so that Escape closes it wherever the focus is -->
 <body data-model="server" data-cancel="close">
     <div class="window panel-sm frame">
         <div class="window-header">Budowanie</div>
+        <div class="tabs" data-if="furniture"><button class="small" data-action="furniture">Meble</button></div>
         <div class="message fixed">{{ message }}</div>
         <div class="columns">
             <div class="list groups">

@@ -300,6 +300,9 @@ void Client::Handle(const uint8_t* data, size_t size) {
         place.y = r.F32();
         place.z = r.F32();
         place.useRange = r.F32();
+        const uint8_t fallback = r.U8();
+        if (fallback > 1) break;
+        place.fallback = fallback != 0;
         place.label = CleanText(r.Str(kMaxMarkLabel));
         place.prompt = CleanText(r.Str(kMaxMarkPrompt));
         SpawnPlace where{{}, true, place.x, place.y, place.z, 0};
@@ -423,6 +426,9 @@ void Client::Handle(const uint8_t* data, size_t size) {
             Building b;
             b.id = r.U32();
             if (e.buildingOp != BuildingOp::Remove) {
+                const uint8_t furniture = r.U8();
+                if (furniture > 1) return;
+                b.furniture = furniture != 0;
                 b.row = r.Str(kMaxGameName);
                 b.x = r.F32();
                 b.y = r.F32();
@@ -441,8 +447,11 @@ void Client::Handle(const uint8_t* data, size_t size) {
     case Msg::Placing: {
         ClientEvent e{ClientEvent::Type::Placing};
         const uint8_t on = r.U8();
+        e.placeFlags = r.U8();
         e.placing = r.Str(kMaxGameName);
-        if (!r.Done() || on > 1 || (on != 0) != !e.placing.empty() || (on && !IsGameName(e.placing))) return;
+        if (!r.Done() || on > 1 || (e.placeFlags & ~kPlaceFlags) || (on != 0) != !e.placing.empty() ||
+            (on && !IsGameName(e.placing)))
+            return;
         Push(std::move(e));
         break;
     }

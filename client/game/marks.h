@@ -20,6 +20,7 @@ struct Mark {
     float x = 0, y = 0, z = 0;
     float useRange = 0;  // 0 = it cannot be used
     std::string label, prompt;
+    bool fallback = false;  // used only when no other place is in reach
 };
 
 // Where a place of the world is on the screen, in pixels; false when it cannot be said (behind the camera).
@@ -120,8 +121,11 @@ inline MarksView ViewMarks(const std::map<uint32_t, Mark>& marks, float px, floa
     const Mark* target = nullptr;
     for (const auto& [distance, mark] : byDistance) {
         if (!usable || mark->useRange <= 0 || mark->prompt.empty() || distance > mark->useRange * mark->useRange) continue;
-        target = mark;  // the nearest that can be used, seen or not
-        break;
+        if (!mark->fallback) {
+            target = mark;  // the nearest that can be used, seen or not
+            break;
+        }
+        if (!target) target = mark;  // a fallback, unless another is in reach
     }
     struct Drawn {
         int x, y;

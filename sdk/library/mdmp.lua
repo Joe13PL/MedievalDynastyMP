@@ -339,7 +339,7 @@ function getPlayerHeldItem(player) end
 ---@param x number
 ---@param y number
 ---@param z number
----@param options? { label?: string, prompt?: string, useRange?: number, showRange?: number, dimension?: integer }
+---@param options? { label?: string, prompt?: string, useRange?: number, showRange?: number, dimension?: integer, fallback?: boolean } fallback: used only when no other place is in reach
 ---@return integer|false id
 function createWorldObject(x, y, z, options) end
 
@@ -408,13 +408,29 @@ function setBuildingBuilt(id, built) end
 ---@return boolean
 function destroyBuilding(id) end
 
----The player places a building of that row with the game's own ghost. The answer comes once, to this resource:
----onPlayerPlace(row, x, y, z, yaw), or onPlayerPlaceCancel(row) when given up (also by dying or a new spawn). The
----player's game judges the ground and the world's things; the server only that the place is near the character.
+---One of the game's pieces of furniture in every player's world, as it is when built; it goes with this resource.
+---@param row string a row of the game's table of furniture ("SimpleChest")
+---@param x number
+---@param y number
+---@param z number
+---@param yaw number degrees
+---@return integer|false id false: too many on the server
+function createFurniture(row, x, y, z, yaw) end
+
+---Only this resource's.
+---@param id integer
+---@return boolean
+function destroyFurniture(id) end
+
+---The player places a building of that row with the game's own ghost, or with `furniture` a piece of furniture with
+---the game's furniture ghost. The answer comes once, to this resource: onPlayerPlace(row, x, y, z, yaw), or
+---onPlayerPlaceCancel(row) when given up (also by dying or a new spawn). The player's game judges the ground, the walls
+---and the world's things; the server only that the place is near the character.
 ---@param player mdmp.Player
 ---@param row string|false false: no longer
+---@param options? { furniture?: boolean, terrainOnly?: boolean } terrainOnly: furniture only on the terrain
 ---@return boolean
-function setPlayerPlacing(player, row) end
+function setPlayerPlacing(player, row, options) end
 
 ---@param player mdmp.Player
 ---@param zone integer

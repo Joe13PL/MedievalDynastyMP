@@ -1,0 +1,34 @@
+<!-- Roleplay: furniture, with the game's own pieces. "Meble" in the building window (B) lists them; what is chosen is
+     placed with the game's furniture ghost, in a finished building of the character's own or, as the game says of a
+     piece, outdoors. A chest keeps things (E), a bed is where its owner comes back after dying, a workshop's piece (a
+     campfire, a workbench, an anvil ...) is where its work is done. The server keeps every piece and everybody sees it.
+     The player's game judges the ground and the walls where it is placed (the server has no map); the server judges what
+     it knows: the materials, the technology, whose building it is, the protected places, how many. Taking a piece back
+     (E) gives its materials back. The catalog is the game's content (data/rp_furniture/furniture.json, made from the
+     owner's copy of the game by tools/make_items.py): without it there is no furniture. -->
+<meta autostart="false">
+    <include resource="rp_theme" />
+    <include resource="rp_characters" />
+    <include resource="rp_inventory" />
+    <include resource="rp_chat" />
+    <include resource="rp_ui" />
+    <include resource="rp_skills" />
+    <include resource="rp_building" />
+    <include resource="rp_crafting" />
+    <setting name="technology" value="true" />    <!-- the game's technology points are asked for; false: any may make all -->
+    <setting name="farmingTechnology" value="building" />  <!-- what the farm pieces ask instead of farming points:
+                                                            nothing gives those yet (building, survival, crafting, farming) -->
+    <setting name="maxPerPlayer" value="60" />    <!-- pieces of one character -->
+    <setting name="maxPerServer" value="1500" />  <!-- ... and of all of them together (with buildings at most 4000) -->
+    <setting name="reach" value="700" />          <!-- how far from the character a piece may be put, in centimetres -->
+    <setting name="spacing" value="40" />         <!-- the least between two pieces' middles, in centimetres -->
+    <setting name="refund" value="true" />        <!-- taking a piece back gives its materials back -->
+    <setting name="chestCapacity" value="150" />  <!-- how many kilograms a chest holds -->
+    <export function="openMenuFor" />
+    <export function="removeNear" />
+    <script src="costs.lua" />
+    <script src="main.lua" />
+    <file src="ui/furniture.rml" />
+    <file src="ui/piece.rml" />
+    <file src="ui/chest.rml" />
+</meta>

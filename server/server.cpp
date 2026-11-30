@@ -903,6 +903,7 @@ void Server::UpdateWorld(uint32_t now) {
             w.U32(object->id);
             for (const float v : {object->x, object->y, object->z}) w.F32(v);
             w.F32(object->prompt.empty() ? 0.0f : object->useRange);
+            w.U8(object->fallback ? 1 : 0);
             w.Str(object->label);
             w.Str(object->useRange > 0 ? object->prompt : std::string());
             net::Send(s.peer, net::kChanEvents, w.Data());
@@ -1044,6 +1045,7 @@ void Server::SendBuildings(ENetPeer* peer, BuildingOp op, const std::vector<Buil
             const Building& b = buildings[i];
             w.U32(b.id);
             if (op == BuildingOp::Remove) continue;
+            w.U8(b.furniture ? 1 : 0);
             w.Str(b.row);
             for (const float v : {b.x, b.y, b.z, b.yaw}) w.F32(v);
             w.U32(static_cast<uint32_t>(b.built));
@@ -1080,8 +1082,8 @@ bool Server::SetBuildingBuilt(const std::string& owner, uint32_t id, uint64_t bu
     return true;
 }
 
-bool Server::DestroyBuilding(const std::string& owner, uint32_t id) {
-    if (!buildings_.Remove(owner, id)) return false;
+bool Server::DestroyBuilding(const std::string& owner, uint32_t id, bool furniture) {
+    if (!buildings_.Remove(owner, id, furniture)) return false;
     Building gone;
     gone.id = id;
     ShareBuilding(BuildingOp::Remove, gone);
@@ -1089,17 +1091,18 @@ bool Server::DestroyBuilding(const std::string& owner, uint32_t id) {
 }
 
 namespace {
-std::vector<uint8_t> PlacingPacket(const std::string& row) {
+std::vector<uint8_t> PlacingPacket(const std::string& row, uint8_t flags = 0) {
     Writer w(Msg::Placing);
     w.U8(row.empty() ? 0 : 1);
+    w.U8(row.empty() ? 0 : flags);
     w.Str(row);
     return w.Data();
 }
 }  // namespace
 
-bool Server::SetPlacing(PlayerId id, const std::string& owner, const std::string& row) {
+bool Server::SetPlacing(PlayerId id, const std::string& owner, const std::string& row, uint8_t flags) {
     Session* s = Find(id);
-    if (!s || (!row.empty() && !IsGameName(row))) return false;
+    if (!s || (!row.empty() && !IsGameName(row)) || (flags & ~kPlaceFlags)) return false;
     if (row.empty()) {  // the owner ends it: nothing comes back to it
         if (s->placing.empty() || s->placingOwner != owner) return true;
         s->placing.clear();
@@ -1111,7 +1114,7 @@ bool Server::SetPlacing(PlayerId id, const std::string& owner, const std::string
         s->placing = row;
         s->placingOwner = owner;
     }
-    return net::Send(s->peer, net::kChanEvents, PlacingPacket(row));
+    return net::Send(s->peer, net::kChanEvents, PlacingPacket(row, flags));
 }
 
 void Server::EndPlacing(Session& s, bool tellClient) {

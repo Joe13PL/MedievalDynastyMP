@@ -1,0 +1,72 @@
+<rml>
+<head>
+    <title>Meble</title>
+    <link type="text/rcss" href="../../rp_theme/kit/rcss/kuznia-ui.rcss" />
+    <link type="text/rcss" href="../../rp_theme/theme.rcss" />
+    <style>
+        body { font-size: 17dp; }
+        .window { top: 60dp; width: 1040dp; margin-left: -546dp; }
+        .columns { display: flex; margin-bottom: 12dp; }
+        .columns .list { height: 430dp; }
+        .groups { width: 270dp; }
+        .pieces { width: 340dp; margin-left: 12dp; }
+        .row .name { flex: 1; }
+        .row .mark { width: 26dp; text-align: right; color: #cdf0a6; font-size: 24dp; line-height: 20dp; }
+        .row .unready { color: #9d8c72; }
+        .empty { padding: 10dp; }
+        .details { width: 360dp; margin-left: 18dp; }
+        .fact { margin-bottom: 8dp; }
+        .material { color: #cdf0a6; }
+        .material.lacking { color: #ffb4a4; }
+        .about { font-size: 15dp; color: #b9a78c; margin-top: 8dp; margin-bottom: 10dp; }
+        .about.lacking { color: #ffb4a4; }
+        .count { text-align: center; color: #b9a78c; font-size: 15dp; margin-bottom: 8dp; }
+        .tabs { text-align: center; margin-bottom: 8dp; }
+    </style>
+</head>
+<!-- on the body, so that Escape closes it wherever the focus is -->
+<body data-model="server" data-cancel="close">
+    <div class="window panel-sm frame">
+        <div class="window-header">Meble</div>
+        <div class="tabs"><button class="small" data-action="buildings">Budynki</button></div>
+        <div class="message fixed">{{ message }}</div>
+        <div class="columns">
+            <div class="list groups">
+                <!-- what a row says is on an element inside the repeated one: when the list gets shorter, RmlUi has
+                     then removed it before it would ask about an entry that is gone -->
+                <div data-for="one : groups">
+                    <div class="row pick" data-attr-data-action="'group_' + one.id" data-class-selected="one.id == group">
+                        <span class="name">{{ one.name }}</span>
+                    </div>
+                </div>
+            </div>
+            <div class="list pieces">
+                <div data-for="p : pieces">
+                    <div class="row pick" data-attr-data-action="'select_' + p.id" data-class-selected="p.id == selected">
+                        <span class="name" data-class-unready="!p.ready">{{ p.name }}</span>
+                        <span class="mark">{{ p.ready ? '•' : '' }}</span>
+                    </div>
+                </div>
+                <div class="empty" data-if="nothing != ''">{{ nothing }}</div>
+            </div>
+            <div class="details">
+                <div class="soft" data-if="selected == ''">Wybierz mebel. • — masz na niego materiały i możesz go teraz postawić.</div>
+                <div data-if="selected != ''">
+                    <h2>{{ selectedName }}</h2>
+                    <div class="fact">{{ place }}</div>
+                    <div class="fact">Wymagana technologia: {{ technology }}</div>
+                    <div class="fact">Materiały:</div>
+                    <div data-for="n : needs">
+                        <div class="material" data-class-lacking="!n.enough">{{ n.name }} {{ n.need }} (masz {{ n.have }})</div>
+                    </div>
+                    <div class="about">{{ about }} Miejsce wybierzesz duchem mebla: patrz tam, gdzie ma stanąć; R obraca, Enter stawia, Backspace anuluje.</div>
+                    <div class="about lacking" data-if="missing != ''">{{ missing }}</div>
+                    <button class="small accept" data-if="missing == ''" data-attr-data-action="'place_' + selected">Postaw</button>
+                </div>
+            </div>
+        </div>
+        <div class="count">Twoje meble: {{ owned }} z {{ most }}</div>
+        <div class="buttons"><button class="close" data-action="close">Zamknij (Esc)</button></div>
+    </div>
+</body>
+</rml>

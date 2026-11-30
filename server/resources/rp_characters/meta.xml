@@ -20,6 +20,9 @@
     <export function="getCharacterName" />
     <export function="getCharacterId" />
     <export function="respawn" />
+    <export function="setHome" />
+    <export function="homeTag" />
+    <export function="clearHome" />
     <export function="findPlayer" />
     <export function="keyOfName" />
     <export function="setStart" />

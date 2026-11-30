@@ -380,6 +380,14 @@ void TestMarks() {
     CHECK(mdmp::game::ViewMarks(marks, 0, 500, 0, true, screen).target == 0);
     view = mdmp::game::ViewMarks(marks, 0, 0, 0, false, screen);
     CHECK(view.target == 0 && view.data.find("\"prompt\":\"\"") != std::string::npos);
+    // a fallback (a finished building's) is the target only when no other place is in reach, even when nearer
+    {
+        std::map<uint32_t, Mark> two;
+        two[1] = {1, 0, 0, 0, 500, "", "Dom", true};
+        two[2] = {2, 100, 0, 0, 230, "", "Skrzynia"};
+        CHECK(mdmp::game::ViewMarks(two, 0, 0, 0, true, screen).target == 2);
+        CHECK(mdmp::game::ViewMarks(two, -200, 0, 0, true, screen).target == 1);
+    }
     // only the nearest are drawn, the nearest of them last
     std::map<uint32_t, Mark> many;
     for (uint32_t i = 1; i <= 40; i++) many[i] = {i, static_cast<float>(i), 0, 0, 0, std::to_string(i), ""};

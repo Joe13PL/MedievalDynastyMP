@@ -13,7 +13,8 @@
 // --commands FILE does what is written into FILE while the bot runs, line by line as it is added:
 //   chat TEXT                 presses T and sends TEXT (the rp chat; "/..." is a command)
 //   ui DOC ACTION [name=value ...]   a click in a window the server shows (values without spaces; "_" stands for one)
-//   use LABEL                 uses the place of the world with this label
+//   use LABEL                 uses the place of the world with this label, or whose prompt begins so (a piece of
+//                             furniture has no label)
 //   key NAME                  presses that key once (down and up)
 //   at X Y Z YAW              stands there from now on (with --stand 1; the server needs movement_check off or log)
 //   gather LAYER X Y Z        asks for a tree, plant or stone of the game's world (the rp gamemode's gathering)
@@ -89,6 +90,7 @@ int main(int argc, char** argv) {
     size_t done = 0;
     uint32_t looked = 0;
     std::map<uint32_t, std::string> places;  // id -> label, those there now
+    std::map<uint32_t, std::string> prompts;  // ... and what each says when it can be used
     std::deque<std::string> chat;
     std::string placing;  // the building the server asked to be placed
     const std::string kInput = "rp_chat:ui/input.rml";
@@ -119,7 +121,12 @@ int main(int argc, char** argv) {
             else if (in >> y >> z >> yaw) client.Placed(true, placing, std::strtof(first.c_str(), nullptr), y, z, yaw);
             else return;
         } else if (what == "use") {
-            const auto found = std::find_if(places.begin(), places.end(), [&](const auto& one) { return one.second == rest; });
+            auto found = std::find_if(places.begin(), places.end(), [&](const auto& one) { return one.second == rest; });
+            if (found == places.end())
+                found = std::find_if(places.begin(), places.end(), [&](const auto& one) {
+                    const auto prompt = prompts.find(one.first);
+                    return !rest.empty() && prompt != prompts.end() && prompt->second.rfind(rest, 0) == 0;
+                });
             if (found == places.end()) {
                 std::printf("cannot do: %s (no such place now)\n", line.c_str());
                 return;
@@ -199,9 +206,13 @@ int main(int argc, char** argv) {
             }
             case Type::ObjectAdd:
                 places[e.object.id] = e.object.label;
-                std::printf("place %u: %s\n", e.object.id, e.object.label.c_str());
+                prompts[e.object.id] = e.object.prompt;
+                std::printf("place %u: %s [%s]\n", e.object.id, e.object.label.c_str(), e.object.prompt.c_str());
                 break;
-            case Type::ObjectRemove: places.erase(e.object.id); break;
+            case Type::ObjectRemove:
+                places.erase(e.object.id);
+                prompts.erase(e.object.id);
+                break;
             case Type::UiShow:
                 std::printf("UI show %s data=%s\n", e.doc.c_str(), e.data.c_str());
                 if (e.doc == kInput && !chat.empty()) {

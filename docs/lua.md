@@ -277,7 +277,7 @@ setPlayerDimension(gracz, 3)    -- widzi i dosięga tylko tego, co w wymiarze 3
 
 | Funkcja | Wynik |
 |---|---|
-| `createWorldObject(x, y, z [, { label, prompt, useRange, showRange, dimension }])` | numer (nigdy nie dany drugi raz) albo `false`, gdy obiektów jest za dużo (20 000). `showRange` 0–20000 (domyślnie 3000), `useRange` 0–1000 (domyślnie 250, 0 = nie do użycia), `label` i `prompt` do 64 bajtów, `dimension` domyślnie 0 |
+| `createWorldObject(x, y, z [, { label, prompt, useRange, showRange, dimension, fallback }])` | numer (nigdy nie dany drugi raz) albo `false`, gdy obiektów jest za dużo (20 000). `showRange` 0–20000 (domyślnie 3000), `useRange` 0–1000 (domyślnie 250, 0 = nie do użycia), `label` i `prompt` do 64 bajtów, `dimension` domyślnie 0; `fallback = true`: `E` wybiera to miejsce tylko, gdy w zasięgu nie ma innego |
 | `destroyWorldObject(numer)` | tylko obiekt tego zasobu |
 | `createZone(x, y, z, promień [, { dimension }])` | numer; kula; bez `dimension` we wszystkich wymiarach |
 | `destroyZone(numer)`, `isPlayerInZone(gracz, numer)` | |
@@ -360,7 +360,9 @@ end)
 | `createBuilding(nazwa, x, y, z, obrót [, zbudowane])` | numer budynku w świecie albo `false` (do 2000 na serwerze). Numer żyje, dopóki działa zasób |
 | `setBuildingBuilt(numer, zbudowane)` | maska: bit 0 szkielet, bit `1 + s` moduł w gnieździe `s` (0–61). `false`: nie Twój |
 | `destroyBuilding(numer)` | usuwa Twój budynek |
-| `setPlayerPlacing(gracz, nazwa\|false)` | duch budynku u gracza: **R** obraca, **Enter** stawia (gdy duch jest zielony), **Backspace** anuluje; `false` kończy. Odpowiedź przychodzi raz, tylko do zasobu, który poprosił |
+| `createFurniture(nazwa, x, y, z, obrót)` | **mebel z gry** (wiersz tabeli mebli, np. `SimpleChest`) u wszystkich albo `false`; budynki i meble razem do 4000 |
+| `destroyFurniture(numer)` | usuwa Twój mebel |
+| `setPlayerPlacing(gracz, nazwa\|false [, opcje])` | duch budynku u gracza (z `{ furniture = true }` duch mebla): **R** obraca, **Enter** stawia (gdy duch jest zielony), **Backspace** anuluje; `false` kończy. `terrainOnly`: mebel tylko na ziemi. Odpowiedź przychodzi raz, tylko do zasobu, który poprosił |
 
 `onPlayerPlace` przychodzi tylko na Twoją prośbę i tylko z miejsca blisko postaci
 ([co sprawdza serwer](protocol.md#budynki)). Teren i przeszkody ocenił klient, więc nie traktuj tego jak dowodu:

@@ -50,6 +50,27 @@ Można też zapisać to w `launcher.cfg` obok launchera (`server=...` i `name=..
   właściciel nie potwierdzi, że go zmienił.
 - Log klienta: `%LOCALAPPDATA%\MDMP\client.log`.
 
+## Co można robić na serwerze Roleplay
+
+Konto i postać zakładasz w oknach serwera. `/pomoc` w czacie pokazuje komendy.
+
+| Klawisz | Co |
+|---|---|
+| **T** | czat (`/me`, `/do`, krzyk i szept: `/pomoc`) |
+| **E** | użycie: zbieranie (patyki, kamienie, rośliny, drzewa siekierą), warsztaty, skrzynie, łóżka, kupiec, bank, studnia |
+| **I** | ekwipunek: jedzenie i picie, ubrania, branie do ręki, dawanie i wyrzucanie rzeczy |
+| **C** | rzemiosło pod ręką (kamienna siekiera i drewniany młotek na początek) |
+| **K** | umiejętności i technologie |
+| **B** | budowanie domów i warsztatów z gry; przycisk **Meble**: łóżka, skrzynie, ogniska, warsztaty, stoły i ozdoby |
+
+- **Budowanie:** miejsce wybierasz duchem budynku (**R** obraca, **Enter** stawia, **Backspace** anuluje). Potem przy
+  placu (**E**) donosisz materiały, po trochu. Potrzebny młotek.
+- **Meble** stawiasz duchem, patrząc tam, gdzie mają stanąć. Łóżka, skrzynie i większość warsztatów tylko w twoim
+  gotowym domu; ogniska, stoły i ławy też na dworze. Przy łóżku możesz wybrać, że po śmierci wracasz tam. Meble
+  można zabrać z powrotem (materiały wracają).
+- **Czego jeszcze nie ma:** walki, zwierząt i NPC, rolnictwa, zadań, mebli wieszanych na ścianach; u innych graczy
+  widać tylko chodzenie i bieganie, bez animacji pracy.
+
 ## Zgłaszanie błędów
 
 Po błędzie, **zanim uruchomisz grę ponownie** (nowy start nadpisuje log), otwórz launcher, zakładkę **Dane** i naciśnij

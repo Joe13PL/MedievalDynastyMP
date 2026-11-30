@@ -58,15 +58,48 @@ bool GameData::Prepare(Unreal& unreal, std::string* why) {
     return false;
 }
 
-uintptr_t GameData::BuildingTable(Unreal& unreal) {
-    if (unreal.Alive(buildings_)) return buildings_.object;
-    uintptr_t table = Load(unreal, "/Game/Blueprints/DataTables/DT_ListOfBuildings");
+uintptr_t GameData::DataTable(Unreal& unreal, const char* package, const char* name, ObjectRef& ref) {
+    if (unreal.Alive(ref)) return ref.object;
+    uintptr_t table = Load(unreal, package);
     if (!table || unreal.ClassName(table) != "DataTable")
         for (const uintptr_t one : unreal.FindSubclassInstances("DataTable"))  // it lies elsewhere: found by its name
-            if (unreal.ObjectName(one) == "DT_ListOfBuildings") table = one;
+            if (unreal.ObjectName(one) == name) table = one;
     if (!table || unreal.ClassName(table) != "DataTable") return 0;
-    buildings_ = unreal.Reference(table);
+    ref = unreal.Reference(table);
     return table;
+}
+
+uintptr_t GameData::BuildingTable(Unreal& unreal) {
+    return DataTable(unreal, "/Game/Blueprints/DataTables/DT_ListOfBuildings", "DT_ListOfBuildings", buildings_);
+}
+
+uintptr_t GameData::FurnitureTable(Unreal& unreal) {
+    return DataTable(unreal, "/Game/Blueprints/DataTables/DT_ListOfFurniture", "DT_ListOfFurniture", furniture_);
+}
+
+uintptr_t GameData::FurnitureClass(Unreal& unreal, const std::string& name) {
+    if (!FurnitureTable(unreal)) return 0;
+    return RowClass(unreal, "DT_ListOfFurniture", furniture_, name);
+}
+
+std::vector<std::string> GameData::FurnitureRows(Unreal& unreal) {
+    Table table;
+    std::vector<std::string> rows;
+    if (!FurnitureTable(unreal) || !OpenTable(unreal, "DT_ListOfFurniture", furniture_, &table)) return rows;
+    for (int32_t i = 0; i < table.count; i++)
+        rows.push_back(unreal.NameAt(table.rows + kRowEntry * static_cast<uintptr_t>(i)));
+    return rows;
+}
+
+uintptr_t GameData::FurnitureValue(Unreal& unreal, const std::string& name, const char* value, int32_t* size) {
+    Table table;
+    if (!FurnitureTable(unreal) || !OpenTable(unreal, "DT_ListOfFurniture", furniture_, &table)) return 0;
+    const uintptr_t row = Row(unreal, table, name);
+    const uintptr_t field = row ? unreal.FieldOf(table.rowStruct, value) : 0;
+    const int32_t at = field ? unreal.FieldOffset(field) : -1;
+    if (at < 0) return 0;
+    *size = unreal.FieldSize(field);
+    return row + at;
 }
 
 uintptr_t GameData::BuildingClass(Unreal& unreal, const std::string& name) {
@@ -88,6 +121,7 @@ void GameData::Forget() {
     modules_ = ObjectRef{};
     items_ = ObjectRef{};
     buildings_ = ObjectRef{};
+    furniture_ = ObjectRef{};
     grips_.clear();
 }
 

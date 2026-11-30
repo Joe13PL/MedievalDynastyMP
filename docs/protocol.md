@@ -1,4 +1,4 @@
-# Protokół (wersja 13)
+# Protokół (wersja 14)
 
 Jedna paczka ENet = jedna wiadomość: `u8` typ i treść, little-endian. Definicje: [`shared/protocol.h`](../shared/protocol.h).
 Pod ENet wszystko idzie w DTLS 1.2 ([bezpieczeństwo](security.md)); największy datagram ENet ma 1200 bajtów.
@@ -95,7 +95,7 @@ którą mógłby je zmienić.
 
 | Wiadomość | Treść | Uwagi |
 |---|---|---|
-| serwer: `ObjectAdd` | numer, położenie, zasięg użycia, napis, podpowiedź | gdy obiekt wchodzi w zasięg pokazywania; pusta podpowiedź = nie do użycia |
+| serwer: `ObjectAdd` | numer, położenie, zasięg użycia, czy „w ostateczności”, napis, podpowiedź | gdy obiekt wchodzi w zasięg pokazywania; pusta podpowiedź = nie do użycia |
 | serwer: `ObjectRemove` | numer | wyszedł z zasięgu, zniknął, zmienił się wymiar, postać umarła albo nie ma jej w świecie |
 | klient: `Interact` | numer | prośba o użycie; serwer sprawdza ją [tak](lua.md#świat-obiekty-strefy-wymiary-i-czas) i dopiero wtedy mówi skryptowi |
 | serwer: `Clock` | czy czas należy do serwera, sekunda doby, sekundy gry na sekundę; pora roku (`u8`: 0–3 od wiosny, 255 = kalendarz gry), rodzaj dnia (`u8`, 0–15), dzień pory (`u16`) i rok (`u16`) | po zmianie i co 30 s |
@@ -116,12 +116,12 @@ słyszy tylko, gdy coś jest do użycia i żadne okno serwera nie przyjmuje pisa
 ustawia funkcjami zegara gry (`StopTimer`, `SetTimeAndWeather`: sama zmienia też śnieg i liście). `Clock` z porą spoza
 zakresu klient odrzuca w całości.
 
-## Budynki
+## Budynki i meble
 
 | Wiadomość | Treść | Uwagi |
 |---|---|---|
-| serwer: `Buildings` | `0` od nowa, `1` nowe lub zmienione, `2` usunięte; do 100 budynków: numer i (poza usuniętymi) nazwa z tabeli budynków gry, położenie, obrót, maska zbudowanego | cała lista po wejściu, potem zmiany; do 2000 na serwerze |
-| serwer: `Placing` | włączone, nazwa budynku (pusta przy wyłączeniu) | `setPlayerPlacing`; wyłącza też śmierć, nowe wejście do świata i odmowa serwera |
+| serwer: `Buildings` | `0` od nowa, `1` nowe lub zmienione, `2` usunięte; do 100 pozycji: numer i (poza usuniętymi) czy to mebel, nazwa z tabeli budynków albo mebli gry, położenie, obrót, maska zbudowanego (mebel: 0) | cała lista po wejściu, potem zmiany; budynki i meble razem do 4000 na serwerze |
+| serwer: `Placing` | włączone, flagi (1 mebel, 2 tylko na ziemi), nazwa (pusta przy wyłączeniu) | `setPlayerPlacing`; wyłącza też śmierć, nowe wejście do świata i odmowa serwera |
 | klient: `Placed` | potwierdzone, nazwa, x, y, z, obrót | koniec stawiania: duch gry pozwolił postawić albo gracz zrezygnował (same zera) |
 
 Maska: bit 0 to szkielet (belki na fundamencie), bit `1 + s` to moduł w gnieździe `s` (ściany, dach; do 61). Fundament
@@ -134,6 +134,12 @@ nie za często. Odmowa kończy stawianie jak rezygnacja. **Teren, wodę i przesz
 (serwer nie ma mapy), więc oszust mógłby postawić budynek w powietrzu, skale czy wodzie, ale tylko blisko swojej
 postaci. To jedyny wyjątek od zasady, że o wszystkim, co się liczy, decyduje serwer; resztę (technologia, limit, inne
 budynki, chronione miejsca, materiały) sprawdza gamemode po stronie serwera.
+
+**Mebel** klient tworzy klasą gry z wiersza tabeli mebli, jako zbudowany, i wywołuje `DisableGhost` (bez tego wygląda
+jak biały model). Stawianie mebla to duch mebla gry z dwiema poprawkami na czas ducha: części budynków w pobliżu
+blokują kanał śledzenia `Landscape`, po którym gra prowadzi ducha (inaczej zapadałby się pod podłogę), a w duchu
+zapisane są zasady z wiersza serwera (bez kosztu materiałów, wymóg terenu według flagi). Wszystko wraca po
+zakończeniu.
 
 ## Wygląd innych graczy
 

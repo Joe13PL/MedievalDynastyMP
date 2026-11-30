@@ -291,6 +291,20 @@ uruchomieniu gry, Oxbow i Backwood, wiele budynków naraz (wydajność), budynek
 - Brak mebli, ulepszeń, zmiany ścian, napraw, niszczenia i własności z gry; postawione warsztaty nie działają jeszcze
   jako warsztaty rzemiosła.
 
+## Meble: gotowe (0.15.0)
+
+Meble działają jako część gamemode'u ([opis](gamemode.md#meble)): `rp_furniture`, katalog z gry
+(`make_items.py`), protokół 14 (mebel wśród budynków, flagi stawiania), `createFurniture`, miejsca „w ostateczności”
+(`createWorldObject { fallback }`: bez tego w domu `E` otwierał dom zamiast skrzyni).
+
+**Sprawdzone w grze** (Valley, gra 2.7.0.5, jeden komputer, zwykły klient, 2026-11-30): menu **B → Meble** z nazwami z
+gry; skrzynia i łóżko zielonym duchem w domu postawionym przez serwer; skrzynia po restarcie serwera, `E`, włożenie
+rzeczy (także w bazie serwera); łóżko „Tu się odradzam” (zapis w bazie); ognisko na dworze, rzemiosło przy nim,
+zabranie ze zwrotem patyków. **Tylko w testach automatycznych:** odrodzenie przy łóżku po śmierci, odmowy (cudzy i
+niegotowy budynek, chronione miejsca, za daleko), drugi gracz i zamknięta skrzynia, blokada rozbiórki z meblami,
+`/usunmebel`, MariaDB. **Niesprawdzone:** dwie gry naraz, pozostałe 170 mebli w grze (te same klasy tworzenia),
+piętra.
+
 ## Meble: próba techniczna
 
 **Wynik: da się, także wewnątrz domu (meble stawiane na podłodze). Nierozwiązane: meble na ścianach.** (Valley, gra
@@ -343,8 +357,12 @@ serwer z obrysu budynku.
 **Do zrobienia przy właściwej funkcji:** dla wierszy „teren i podłoga” (np. ognisko) wymóg terenu wyłączać na
 podłodze (planowana reguła: wymagany tylko gdy wiersz ma teren i nie ma podłogi; **niesprawdzone**).
 
-**Nierozwiązane: meble na ścianach** (`Shelf_A`): duch przylega do ściany, ale w każdym sprawdzonym miejscu jest
-czerwony — ich własna kontrola szuka obiektów świata w obrysie mebla.
+**Nierozwiązane: meble na ścianach** (`Shelf_A`, `Shelf_B`). Próba przy właściwej funkcji: ściana przestaje blokować
+kanał `Placeability`, na którym mebel ścienny szuka przeszkód (słupy nadal ją dają), a duch dostaje limit kąta 95°
+(gra mierzy kąt między pionem mebla a powierzchnią: na ścianie 90°, więc przy 30° mówi „zbyt nierówny teren”). Duch
+był wtedy **zielony**, ale **postawiona półka znika w plecionce ściany** (punkt trafienia leży w niej, a obrót ducha
+nie bierze pod uwagę ściany); obracanie `R` tego nie naprawia. Potrzebne byłoby odsunięcie od ściany i ustawienie
+przodem na zewnątrz. Kod ścienny usunięty; gamemode mebli ściennych nie pokazuje.
 
 **Niesprawdzone:** drzwiczki i animacje skrzyni (otwieranie skrzynią serwera), dom postawiony przez serwer (menu **B**),
 inne domy niż `House1`, piętra i schody, ustawienie wielu mebli naraz, dwie gry.

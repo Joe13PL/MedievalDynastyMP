@@ -1,0 +1,79 @@
+<rml>
+<head>
+    <title>Skrzynia</title>
+    <link type="text/rcss" href="../../rp_theme/kit/rcss/kuznia-ui.rcss" />
+    <link type="text/rcss" href="../../rp_theme/theme.rcss" />
+    <style>
+        body { font-size: 17dp; }
+        .window { top: 60dp; width: 1000dp; margin-left: -526dp; }
+        .state { text-align: center; margin-bottom: 8dp; color: #ffd892; }
+        .columns { display: flex; margin-bottom: 10dp; }
+        .side { width: 472dp; }
+        .side.right { margin-left: 20dp; }
+        .side h2 { margin-bottom: 6dp; }
+        .columns .list { height: 360dp; }
+        .row .name { flex: 1; }
+        .row .extra { width: 150dp; text-align: right; color: #c4ad86; font-size: 15dp; }
+        .row .amount { width: 70dp; text-align: right; }
+        .empty { padding: 10dp; }
+        .move { height: 48dp; text-align: center; }
+        .move .line { display: flex; justify-content: center; align-items: center; }
+        .move .line span { margin-right: 10dp; }
+        .move .line input.text { width: 90dp; margin-right: 12dp; }
+        .actions { text-align: center; margin-bottom: 8dp; }
+        .warning { text-align: center; color: #ffb4a4; margin-bottom: 6dp; }
+    </style>
+</head>
+<body data-model="server" data-cancel="close">
+    <div class="window panel-sm frame">
+        <div class="window-header">{{ title }}</div>
+        <div class="state">Właściciel: {{ owner }}</div>
+        <div class="message fixed">{{ message }}</div>
+        <div class="columns">
+            <div class="side">
+                <h2>Przy sobie ({{ mineWeight }} kg)</h2>
+                <div class="list">
+                    <div data-for="it : mine">
+                        <div class="row pick" data-attr-data-action="'select_mine_' + it.id" data-class-selected="side == 'mine' && it.id == selected">
+                            <span class="name">{{ it.name }}</span>
+                            <span class="extra">{{ it.state }}</span>
+                            <span class="amount">× {{ it.amount }}</span>
+                        </div>
+                    </div>
+                    <div class="empty" data-if="mine.size == 0">Nic nie masz.</div>
+                </div>
+            </div>
+            <div class="side right">
+                <h2>W skrzyni ({{ chestWeight }} z {{ chestCapacity }} kg, miejsca {{ used }} z {{ slots }})</h2>
+                <div class="list">
+                    <div data-for="it : theirs">
+                        <div class="row pick" data-attr-data-action="'select_chest_' + it.id" data-class-selected="side == 'chest' && it.id == selected">
+                            <span class="name">{{ it.name }}</span>
+                            <span class="extra">{{ it.state }}</span>
+                            <span class="amount">× {{ it.amount }}</span>
+                        </div>
+                    </div>
+                    <div class="empty" data-if="theirs.size == 0">Skrzynia jest pusta.</div>
+                </div>
+            </div>
+        </div>
+        <div class="move">
+            <div class="line" data-if="selected != ''">
+                <span>{{ selectedName }}, ile:</span>
+                <input type="text" name="amount" data-attr-value="selectedAmount" maxlength="7" />
+                <button class="small accept" data-if="side == 'mine'" data-action="put">Włóż do skrzyni</button>
+                <button class="small accept" data-if="side == 'chest'" data-action="get">Wyjmij ze skrzyni</button>
+            </div>
+            <div class="soft" data-if="selected == ''">Wybierz rzecz po lewej, żeby ją włożyć, albo po prawej, żeby ją wyjąć.</div>
+        </div>
+        <div class="actions">
+            <button class="small danger" data-if="canTake && !confirm" data-action="take">Zabierz skrzynię</button>
+        </div>
+        <div data-if="confirm">
+            <div class="warning">Zabrać skrzynię? Musi być pusta; materiały wrócą do właściciela.</div>
+            <div class="actions"><button class="small danger" data-action="take_confirm">Tak, zabierz</button></div>
+        </div>
+        <div class="buttons"><button class="close" data-action="close">Zamknij (Esc)</button></div>
+    </div>
+</body>
+</rml>

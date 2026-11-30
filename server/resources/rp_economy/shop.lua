@@ -1,9 +1,10 @@
 -- The merchant. What he sells and buys, and for how much, is said here; the window only names a thing. Coins paid
 -- are destroyed and coins for what he buys are made, both written into the books in the same transaction. He buys
 -- for less than he sells, so nothing can be sold back for a profit.
--- (linen fabric: the market stall is built of it, and without farming nobody can make it; with the game's catalog)
+-- (linen fabric and thread: the market stall, lamps and furniture are made of them, and without farming nobody can
+-- make them; leather: beds are made of it, and without hunting nobody can get it. With the game's catalog.)
 local FOR_SALE = { { "bread", 6 }, { "apple", 3 }, { "water", 2 }, { "wood", 8 }, { "torch", 4 }, { "axe", 15 },
-    { "linenfabric", 80 } }
+    { "linenfabric", 80 }, { "linenthread", 20 }, { "leather", 40 } }
 for i = #FOR_SALE, 1, -1 do
     if not ITEMS[FOR_SALE[i][1]] then table.remove(FOR_SALE, i) end
 end

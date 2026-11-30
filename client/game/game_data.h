@@ -31,6 +31,14 @@ public:
     // The game's table of buildings (DT_ListOfBuildings) and the class of one of its rows, loaded; 0 = there is none.
     uintptr_t BuildingTable(Unreal& unreal);
     uintptr_t BuildingClass(Unreal& unreal, const std::string& row);
+    // The game's table of furniture (DT_ListOfFurniture), the class of one of its rows, loaded, and the address of the
+    // row itself (its struct, as the table keeps it); 0 = there is none.
+    uintptr_t FurnitureTable(Unreal& unreal);
+    std::vector<std::string> FurnitureRows(Unreal& unreal);
+    uintptr_t FurnitureClass(Unreal& unreal, const std::string& row);
+    // the address of a value in a furniture row by the start of its name in the game's struct; 0 = there is none.
+    // `size` gets the value's size
+    uintptr_t FurnitureValue(Unreal& unreal, const std::string& row, const char* name, int32_t* size);
     // The class a row of one of the game's tables names in its BuildingClass (buildings, furniture); `table` keeps the
     // table found. 0 = there is none.
     uintptr_t RowClass(Unreal& unreal, const char* tableName, ObjectRef& table, const std::string& row);
@@ -65,7 +73,9 @@ private:
 
     uintptr_t system_ = 0, strings_ = 0;  // Default__KismetSystemLibrary and Default__KismetStringLibrary
     Function loadAsset_, loadClass_, toName_;
-    ObjectRef modules_, items_, buildings_;  // the tables
+    // the table at that package, or the loaded one of that name; `ref` keeps it. 0 = it cannot be had
+    uintptr_t DataTable(Unreal& unreal, const char* package, const char* name, ObjectRef& ref);
+    ObjectRef modules_, items_, buildings_, furniture_;  // the tables
     std::map<std::string, std::pair<bool, Grip>> grips_;  // item -> whether it can be held, and how
 };
 

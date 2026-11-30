@@ -426,6 +426,7 @@ void Session() {
                                            : "the server: place a " + e.placing);
                 mdmp::game::Command command{mdmp::game::Command::Kind::Placing};
                 command.row = e.placing;
+                command.placeFlags = e.placeFlags;
                 tell(std::move(command));
                 break;
             }
@@ -448,7 +449,8 @@ void Session() {
             case Type::ObjectAdd: {
                 const mdmp::WorldPlace& place = e.object;
                 std::lock_guard<std::mutex> lock(link.mutex);
-                link.marks[place.id] = {place.id, place.x, place.y, place.z, place.useRange, place.label, place.prompt};
+                link.marks[place.id] = {place.id,    place.x,     place.y,      place.z,
+                                        place.useRange, place.label, place.prompt, place.fallback};
                 break;
             }
             case Type::ObjectRemove: {

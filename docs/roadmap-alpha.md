@@ -7,10 +7,11 @@ rzeczy z „najpierw próba” mogą się okazać niemożliwe albo droższe, ni�
 ## Teraz, czyli stan alphy
 
 Jest: serwer dedykowany bez gry (Windows i Linux), launcher z automatycznymi podpisanymi aktualizacjami, konta,
-postacie, HUD, potrzeby, temperatura i pory roku, ekwipunek, rzemiosło, zbieranie, budowanie, umiejętności,
-ekonomia, frakcje, prace, administracja, Lua i RmlUi dla twórców ([spis funkcji](lua-reference.md)).
+postacie, HUD, potrzeby, temperatura i pory roku, ekwipunek, rzemiosło, zbieranie, budowanie, meble (od 0.15.0:
+skrzynie, łóżka, warsztaty; bez wieszanych na ścianach), umiejętności, ekonomia, frakcje, prace, administracja, Lua i
+RmlUi dla twórców ([spis funkcji](lua-reference.md)).
 
-Nie ma: walki, rolnictwa, zwierząt i NPC, zadań, mebli. Animacje innych graczy są proste.
+Nie ma: walki, rolnictwa, zwierząt i NPC, zadań. Animacje innych graczy są proste.
 
 ## P0 — pierwsze dni alphy (to może zepsuć granie)
 
@@ -28,8 +29,8 @@ Nie ma: walki, rolnictwa, zwierząt i NPC, zadań, mebli. Animacje innych graczy
 
 | # | Zadanie | Uwagi |
 |---|---|---|
-| 8 | **Meble i wyposażenie domów** (reszta N8) | [próba udana](plan-v2.md#meble-próba-techniczna): duch i mebel działają na zewnątrz i na podłodze w domu; meble na ścianach nierozwiązane. Skrzynie jako pojemniki, łóżko jako miejsce odrodzenia, warsztaty z mebli |
-| 9 | **Warsztaty z postawionych budynków** | kuźnia gracza działa jako kuźnia w rzemiośle |
+| 8 | **Meble na ścianach i animacje mebli** | meble na podłodze i na dworze są od 0.15.0 ([opis](gamemode.md#meble)); do zrobienia: półki, lampy i trofea na ścianach (gra odrzuca je jako przeszkodę), siadanie i spanie |
+| 9 | **Warsztaty z postawionych budynków** | od 0.15.0 warsztatami są meble (kowadło, stół ...); sam budynek (kuźnia) jeszcze nie |
 | 10 | **Rolnictwo** (N9) | pola, uprawy, pory roku; wtedy budynki rolnicze wracają do punktów rolnictwa (`farmingTechnology farming`), tkanina do produkcji |
 | 11 | **Animacje czynności** | ścinanie, budowanie, siadanie widoczne u innych; bez tego świat wygląda martwo |
 | 12 | **Uprawnienia do budynków** | współwłaściciele, zamykanie, kto może rozbierać i budować; ulepszenia i naprawy |

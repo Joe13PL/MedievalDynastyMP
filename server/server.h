@@ -235,11 +235,11 @@ public:
     // ---- buildings (shared/protocol.h; server/core/world.h). They go with their owner. ----
     uint32_t CreateBuilding(const std::string& owner, const Building& building);  // 0: not one that can be, too many
     bool SetBuildingBuilt(const std::string& owner, uint32_t id, uint64_t built);
-    bool DestroyBuilding(const std::string& owner, uint32_t id);
+    bool DestroyBuilding(const std::string& owner, uint32_t id, bool furniture = false);
     const Building* GetBuilding(uint32_t id) const { return buildings_.Find(id); }
     // The player places a building of that row with the game's ghost (row empty: no longer). The answer comes to the
     // owner through hooks.placed, once. False: no such player, or a row that is no name of the game's.
-    bool SetPlacing(PlayerId id, const std::string& owner, const std::string& row);
+    bool SetPlacing(PlayerId id, const std::string& owner, const std::string& row, uint8_t flags = 0);
 
     // ---- the way into the world ----
     // Starts a new entry: the client is told to be at `place` (map empty = the server's). The player is spawned once the

@@ -1,0 +1,37 @@
+<rml>
+<head>
+    <title>Mebel</title>
+    <link type="text/rcss" href="../../rp_theme/kit/rcss/kuznia-ui.rcss" />
+    <link type="text/rcss" href="../../rp_theme/theme.rcss" />
+    <style>
+        body { font-size: 17dp; }
+        .window { top: 200dp; width: 540dp; margin-left: -296dp; }
+        .state { text-align: center; margin-bottom: 8dp; color: #ffd892; }
+        .about { text-align: center; margin-bottom: 10dp; color: #b9a78c; }
+        .home { text-align: center; margin-bottom: 8dp; color: #cdf0a6; }
+        .actions { text-align: center; margin-bottom: 10dp; }
+        .actions button { margin: 0 4dp; }
+        .warning { text-align: center; color: #ffb4a4; margin-bottom: 6dp; }
+    </style>
+</head>
+<body data-model="server" data-cancel="close">
+    <div class="window panel-sm frame">
+        <div class="window-header">{{ title }}</div>
+        <div class="state">Właściciel: {{ owner }}</div>
+        <div class="about">{{ about }}</div>
+        <div class="home" data-if="isHome">Tutaj wracasz po śmierci.</div>
+        <div class="message fixed">{{ message }}</div>
+        <div class="actions">
+            <button class="small accept" data-if="canWork" data-action="work">Pracuj</button>
+            <button class="small accept" data-if="canSleep && !isHome" data-action="sleep">Tu się odradzam</button>
+            <button class="small danger" data-if="canTake && !confirm" data-action="take">Zabierz</button>
+        </div>
+        <div data-if="confirm">
+            <div class="warning" data-if="refund">Zabrać? Materiały wrócą do twojego ekwipunku.</div>
+            <div class="warning" data-if="!refund">Zabrać? Materiały przepadną.</div>
+            <div class="actions"><button class="small danger" data-action="take_confirm">Tak, zabierz</button></div>
+        </div>
+        <div class="buttons"><button class="close" data-action="close">Zamknij (Esc)</button></div>
+    </div>
+</body>
+</rml>

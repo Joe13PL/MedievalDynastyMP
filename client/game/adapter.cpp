@@ -74,6 +74,7 @@ void Adapter::TakeCommands() {
             break;
         case Command::Kind::Placing:
             placeRow_ = command.row;
+            placeFlags_ = command.placeFlags;
             placeRequest_++;
             break;
         case Command::Kind::Creator:
@@ -194,8 +195,8 @@ void Adapter::Buildings(const LocalPlayer& player, const PlayerObjects& objects)
     worldBuildings_.Tick(unreal_, objects, wanted, revision, log_);
     // nothing is placed through a window of the server, or by the dead
     if (windows_.InputTaken()) keys = PlaceKeys{};
-    if (auto answer = worldBuildings_.Place(unreal_, player, objects, alive_ ? placeRow_ : std::string(), placeRequest_,
-                                             keys, log_)) {
+    if (auto answer = worldBuildings_.Place(unreal_, player, objects, alive_ ? placeRow_ : std::string(), placeFlags_,
+                                             placeRequest_, keys, log_)) {
         placeRow_.clear();
         Report report{Report::Kind::Placed};
         report.row = answer->row;

@@ -30,6 +30,7 @@ struct WorldObject {
     uint16_t dimension = 0;
     float showRange = 3000;  // how near a player is told of it
     float useRange = 250;    // how near it can be used; 0 = never
+    bool fallback = false;   // used only when no other place is in reach (a building's, which holds things of its own)
     std::string label, prompt;
 };
 
@@ -150,16 +151,20 @@ public:
         all_.emplace(building.id, std::make_pair(owner, std::move(building)));
         return next_ - 1;
     }
-    // Only its owner's; nullptr when there is none, or what is built cannot be.
+    // Only its owner's; nullptr when there is none, it is furniture, or what is built cannot be.
     const Building* SetBuilt(const std::string& owner, uint32_t id, uint64_t built) {
         const auto found = all_.find(id);
-        if (found == all_.end() || found->second.first != owner || built >= (1ull << 63)) return nullptr;
+        if (found == all_.end() || found->second.first != owner || found->second.second.furniture ||
+            built >= (1ull << 63))
+            return nullptr;
         found->second.second.built = built;
         return &found->second.second;
     }
-    bool Remove(const std::string& owner, uint32_t id) {
+    // Only its owner's, and only of that kind: a building's number takes away no furniture.
+    bool Remove(const std::string& owner, uint32_t id, bool furniture) {
         const auto found = all_.find(id);
-        if (found == all_.end() || found->second.first != owner) return false;
+        if (found == all_.end() || found->second.first != owner || found->second.second.furniture != furniture)
+            return false;
         all_.erase(found);
         return true;
     }

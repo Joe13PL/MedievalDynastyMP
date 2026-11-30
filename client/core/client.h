@@ -31,6 +31,7 @@ struct WorldPlace {
     float x = 0, y = 0, z = 0;
     float useRange = 0;  // 0 = it cannot be used
     std::string label, prompt;
+    bool fallback = false;  // used only when no other place is in reach
 };
 
 struct ClientEvent {
@@ -65,6 +66,7 @@ struct ClientEvent {
     BuildingOp buildingOp = BuildingOp::Reset;
     std::vector<Building> buildings;    // Buildings (a removed one: only its id)
     std::string placing;                // Placing: the row the player is to place; empty: no longer
+    uint8_t placeFlags = 0;             // ... and what it is (PlaceFlag)
 };
 
 struct ServerInfo {

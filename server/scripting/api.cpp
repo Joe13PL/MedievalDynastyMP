@@ -633,15 +633,15 @@ int getPlayerHeldItem(lua_State* L) {
     return 1;
 }
 
-// createWorldObject(x, y, z [, { label =, prompt =, useRange =, showRange =, dimension = }]) -> id, or false when there
-// are too many. Players near it see it marked; with a prompt they can use it (onPlayerInteract, here). It goes when this
-// resource stops.
+// createWorldObject(x, y, z [, { label =, prompt =, useRange =, showRange =, dimension =, fallback = }]) -> id, or
+// false when there are too many. Players near it see it marked; with a prompt they can use it (onPlayerInteract, here).
+// fallback: only when no other place is in reach. It goes when this resource stops.
 int createWorldObject(lua_State* L) {
     core::WorldObject object;
     object.x = CheckCoordinate(L, 1);
     object.y = CheckCoordinate(L, 2);
     object.z = CheckCoordinate(L, 3);
-    OnlyNames(L, 4, {"label", "prompt", "useRange", "showRange", "dimension"});
+    OnlyNames(L, 4, {"label", "prompt", "useRange", "showRange", "dimension", "fallback"});
     object.label = OptionText(L, 4, "label", kMaxMarkLabel);
     object.prompt = OptionText(L, 4, "prompt", kMaxMarkPrompt);
     if (!lua_isnoneornil(L, 4)) {
@@ -650,6 +650,10 @@ int createWorldObject(lua_State* L) {
         if (OptionNumber(L, 4, "showRange", &object.showRange) &&
             !(object.showRange >= 0 && object.showRange <= core::kMaxShowRange))
             return luaL_error(L, "'showRange' is from 0 to %d", static_cast<int>(core::kMaxShowRange));
+        const int type = lua_getfield(L, 4, "fallback");
+        if (type != LUA_TNIL && type != LUA_TBOOLEAN) return luaL_error(L, "'fallback' is true or false");
+        object.fallback = lua_toboolean(L, -1) != 0;
+        lua_pop(L, 1);
     }
     object.dimension = static_cast<uint16_t>(OptionDimension(L, 4, 0));
     object.owner = Current(L)->name;
@@ -748,18 +752,57 @@ int destroyBuilding(lua_State* L) {
     const uint32_t id = CheckWorldId(L, 1);
     return Bool(L, Self(L)->server.DestroyBuilding(Current(L)->name, id));
 }
-// setPlayerPlacing(player, row | false): the player places a building of that row with the game's own ghost, which
-// leads it over the ground and says whether it may stand there. The answer comes once, to this resource:
-// onPlayerPlace(row, x, y, z, yaw), or onPlayerPlaceCancel(row) when it is given up (also by dying). false: no longer.
+// createFurniture(row, x, y, z, yaw) -> id | false: one of the game's pieces of furniture (a row of its table of
+// furniture) in every player's world, as it is when built. It goes with this resource. False: too many on the server.
+int createFurniture(lua_State* L) {
+    Building piece;
+    piece.furniture = true;
+    piece.row = Text(L, 1);
+    luaL_argcheck(L, IsGameName(piece.row), 1, "a row of the game's table of furniture");
+    piece.x = CheckCoordinate(L, 2);
+    piece.y = CheckCoordinate(L, 3);
+    piece.z = CheckCoordinate(L, 4);
+    const double yaw = luaL_checknumber(L, 5);
+    luaL_argcheck(L, std::isfinite(yaw) && std::fabs(yaw) <= 3600, 5, "a turn in degrees");
+    piece.yaw = static_cast<float>(yaw);
+    luaL_argcheck(L, IsBuildingPlace(piece.x, piece.y, piece.z, piece.yaw), 2, "a place on the map");
+    const uint32_t id = Self(L)->server.CreateBuilding(Current(L)->name, piece);
+    if (!id) return Bool(L, false);
+    lua_pushinteger(L, id);
+    return 1;
+}
+// only this resource's
+int destroyFurniture(lua_State* L) {
+    const uint32_t id = CheckWorldId(L, 1);
+    return Bool(L, Self(L)->server.DestroyBuilding(Current(L)->name, id, true));
+}
+// setPlayerPlacing(player, row | false [, { furniture = , terrainOnly = }]): the player places a building of that row
+// (or with `furniture` a piece of furniture of that row) with the game's own ghost, which leads it over the ground and
+// says whether it may stand there. terrainOnly: furniture only on the terrain.
+// The answer comes once, to this resource: onPlayerPlace(row, x, y, z, yaw), or onPlayerPlaceCancel(row) when it is
+// given up (also by dying). false: no longer.
 int setPlayerPlacing(lua_State* L) {
     CheckPlayer(L, 1);
     std::string row;
     if (!lua_isboolean(L, 2) || lua_toboolean(L, 2)) {
         row = Text(L, 2);
-        luaL_argcheck(L, IsGameName(row), 2, "a row of the game's table of buildings, or false");
+        luaL_argcheck(L, IsGameName(row), 2, "a row of the game's table of buildings or furniture, or false");
     }
+    OnlyNames(L, 3, {"furniture", "terrainOnly"});
+    const auto on = [L](const char* name) {
+        if (lua_isnoneornil(L, 3)) return false;
+        const int type = lua_getfield(L, 3, name);
+        if (type != LUA_TNIL && type != LUA_TBOOLEAN) luaL_error(L, "'%s' is true or false", name);
+        const bool value = lua_toboolean(L, -1);
+        lua_pop(L, 1);
+        return value;
+    };
+    uint8_t flags = 0;
+    if (on("furniture")) flags |= kPlaceFurniture;
+    if (on("terrainOnly")) flags |= kPlaceTerrainOnly;
+    if (flags && !(flags & kPlaceFurniture)) return luaL_error(L, "terrainOnly is of furniture");
     const Player* p = CheckPlayer(L, 1);
-    return Bool(L, p && Self(L)->server.SetPlacing(p->serial, Current(L)->name, row));
+    return Bool(L, p && Self(L)->server.SetPlacing(p->serial, Current(L)->name, row, flags));
 }
 
 // createZone(x, y, z, radius [, { dimension = }]) -> id; without a dimension it is in every one. Its comings and goings
@@ -1208,6 +1251,7 @@ const luaL_Reg* LuaHost::Impl::Api() {
         MDMP_API(createWorldObject), MDMP_API(destroyWorldObject), MDMP_API(createZone), MDMP_API(destroyZone),
         MDMP_API(setResourceKinds), MDMP_API(setResourceTaken),
         MDMP_API(createBuilding), MDMP_API(setBuildingBuilt), MDMP_API(destroyBuilding), MDMP_API(setPlayerPlacing),
+        MDMP_API(createFurniture), MDMP_API(destroyFurniture),
         MDMP_API(isPlayerInZone), MDMP_API(setPlayerDimension), MDMP_API(getPlayerDimension), MDMP_API(setWorldTime),
         MDMP_API(getWorldTime), MDMP_API(setWorldSeason), MDMP_API(getWorldSeason),
         // resources

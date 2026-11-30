@@ -433,6 +433,28 @@ addEventHandler("onPlayerInteract", function(object)
     if workshops[object] then open(source, workshops[object]) end
 end)
 
+-- for the rest of the gamemode: a workshop of that kind (recipes.lua, WORKSHOPS) at that place, as a piece of
+-- furniture there; false: there is no such kind
+function openAt(player, kind, x, y, z)
+    local known = WORKSHOPS[kind]
+    x, y, z = tonumber(x), tonumber(y), tonumber(z)
+    if not known or not x or not y or not z then return false end
+    open(player, { name = known.name, categories = known.categories, x = x, y = y, z = z, dimension = 0 })
+    return true
+end
+
+-- the workshop at that place is gone: whoever works there stops
+function closeAt(x, y, z)
+    local there = {}
+    for player, state in pairs(crafting) do
+        local place = state.place
+        if state.open and place ~= HAND and place.x == x and place.y == y and place.z == z then
+            there[#there + 1] = { player, state }
+        end
+    end
+    for _, one in ipairs(there) do close(one[1], one[2], "Warsztat został zabrany.") end
+end
+
 local function byHand(player)
     open(player, HAND)
 end

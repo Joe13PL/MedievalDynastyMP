@@ -8,7 +8,8 @@ running), then:
     python -I make_items.py GAMEDATA_FOLDER SERVER_FOLDER
 
 writes SERVER_FOLDER/data/rp_inventory/items.json, SERVER_FOLDER/data/rp_crafting/recipes.json,
-SERVER_FOLDER/data/rp_skills/skills.json, SERVER_FOLDER/data/rp_building/buildings.json and
+SERVER_FOLDER/data/rp_skills/skills.json, SERVER_FOLDER/data/rp_building/buildings.json,
+SERVER_FOLDER/data/rp_furniture/furniture.json and
 SERVER_FOLDER/data/rp_world/seasons.json, and for every
 world exported into GAMEDATA_FOLDER (python -I export_world.py gamedata valley, with the game in that world)
 SERVER_FOLDER/data/rp_gathering/<map>/; restart the server (or those resources) to take them.
@@ -417,6 +418,141 @@ def write_buildings(source, server, items):
     print(f"{len(made)} buildings" + (f" ({skipped} could not be read)" if skipped else "") + f" -> {target}")
 
 
+# ---- furniture ----
+# what the merchant sells (server/resources/rp_economy/shop.lua), by the game's rows
+MERCHANT = ("RyeBread", "APPLE", "Log", "SimpleTorch", "StoneAxe", "LinenFabric", "LinenThread", "Leather")
+# the game's furniture types (E_FurnitureType, by the export's names) that work as a workshop of the gamemode
+# (server/resources/rp_crafting/recipes.lua, WORKSHOPS)
+WORKSHOP_TYPES = {0: "campfire", 10: "salting", 11: "cauldron", 12: "drying", 13: "loom", 14: "spinning",
+                  15: "threshing", 16: "forge", 17: "tailoring", 18: "quern", 21: "stove", 22: "campfire", 23: "juice",
+                  24: "wine", 26: "anvil", 34: "carpenter", 36: "brewing", 37: "woodworking", 39: "pottery",
+                  40: "herbalist", 41: "well", 44: "millstone"}
+# the workbenches (type 3) are told apart by their rows
+WORKBENCHES = {"WorkshopWorkbench": "smithy", "BarnWorkbench": "barn", "HuntingLodgeWorkbench": "hunting",
+               "FishingHutWorkbench": "fishing"}
+CHESTS = {"SimpleChest": 40, "HeavyChest": 60, "ReinforcedChest": 80}  # row -> places in it
+# not furniture a player makes: loot of quests, the villages' and bandits' own, plants, and things of systems the
+# gamemode does not have (traps, animals, resource piles, the village's signs)
+LEFT_OUT = re.compile(r"Contraband|Loot|Shipment|Supplies|Bandit|_Village|^Chest$|Tree|Bush|Shrub|Evergreen|Ivy|^Door_|"
+                      r"WindmillFan|^Empty|Legendary|StoneGrate|ToolShedWorkbench|NoticeBoard|Scarecrow")
+LEFT_OUT_TYPES = {7, 9, 28, 29, 30, 31, 32, 33, 35, 38, 43, 6}
+LEFT_OUT_CATEGORIES = {5, 7, 9, 11, 14, 15}
+
+
+def enum_number(value):
+    found = re.fullmatch(r"NewEnumerator(\d+)", str(value or ""))
+    return int(found.group(1)) if found else -1
+
+
+def obtainable(recipe_list, gathered, items):
+    """the platform's items a player can get hold of: gathered, sold by the merchant, or made from such things"""
+    ids = {item["row"]: item["id"] for item in items}
+    got = {ids[row] for row in [*gathered, *MERCHANT] if row in ids}
+    grew = True
+    while grew:
+        grew = False
+        for recipe in recipe_list:
+            if all(need[0] in got for need in recipe.get("needs") or []):
+                for given in recipe.get("gives") or []:
+                    if given[0] not in got:
+                        got.add(given[0])
+                        grew = True
+    return got
+
+
+def gathered_rows(source):
+    out = set()
+    for name in ("valley", "oxbow", "backwood"):
+        path = os.path.join(source, f"world_{name}.json")
+        if not os.path.isfile(path):
+            continue
+        with open(path, encoding="utf-8") as file:
+            world = json.load(file)
+        for layer in world["layers"]:
+            for found in (layer.get("items") or {}).values():
+                out.update(entry[0] for entry in found)
+            out.update(entry[0] for entry in layer.get("branches") or [])
+            out.update(entry[0] for entry in layer.get("logs") or [])
+    return out
+
+
+def furniture(rows, items, got, names=None):
+    """The game's furniture a player can make here: what each is for, where it may stand and what it takes. A piece
+    whose materials nobody can get is left out. The workshops the game gives with its buildings have no materials of
+    their own: the gamemode says what they cost (server/resources/rp_furniture/costs.lua)."""
+    ids = {item["row"]: item["id"] for item in items}
+    names = names or {}
+    out, unobtainable = [], 0
+    for row, data in rows.items():
+        kind_number = enum_number(data.get("FurnitureType"))
+        category = enum_number(data.get("Category"))
+        if LEFT_OUT.search(row) or kind_number in LEFT_OUT_TYPES or category in LEFT_OUT_CATEGORIES:
+            continue
+        if not re.fullmatch(r"[A-Za-z0-9_]{1,64}", row) or not data.get("BuildingClass"):
+            continue
+        needs, wrong = {}, False
+        for entry in data.get("Resources") or []:
+            item_row, count = (entry.get("Item") or {}).get("RowName"), int(entry.get("Count") or 0)
+            if count > 0:
+                if item_row not in ids:
+                    wrong = True
+                else:
+                    needs[ids[item_row]] = needs.get(ids[item_row], 0) + count
+        workshop = WORKBENCHES.get(row) if kind_number == 3 else WORKSHOP_TYPES.get(kind_number)
+        if not needs and not workshop and not wrong:
+            continue
+        if wrong or any(item not in got for item in needs):
+            unobtainable += 1
+            continue
+        entry = {"row": row, "name": (data.get("Name") or names.get(row) or row)[:80],
+                 "landscape": bool(data.get("PlacementOnLandscape")), "floor": bool(data.get("PlacementOnFloor")),
+                 "wall": bool(data.get("PlacementOnWall")), "needs": [[item, count] for item, count in needs.items()]}
+        if row in CHESTS:
+            entry["kind"], entry["slots"] = "chest", CHESTS[row]
+        elif kind_number == 1:
+            entry["kind"] = "bed"
+        elif workshop:
+            entry["kind"], entry["workshop"] = "workshop", workshop
+        else:
+            entry["kind"] = "decor"
+        if entry["kind"] in ("bed", "chest"):
+            entry["group"] = entry["kind"]
+        elif kind_number in (0, 22):
+            entry["group"] = "fire"
+        elif workshop:
+            entry["group"] = "workshop"
+        elif kind_number in (19, 20, 25):
+            entry["group"] = "seats"
+        elif category == 10:
+            entry["group"] = "light"
+        else:
+            entry["group"] = "decor"
+        technology = TECH_TYPES.get(data.get("TechnologyType"))
+        level = int(data.get("TechnologyLevel") or 0)
+        if technology and level > 0:
+            entry["tech"] = [technology, level]
+        out.append(entry)
+    return out, unobtainable
+
+
+def write_furniture(source, server, items, recipe_list):
+    if not os.path.isfile(os.path.join(source, "DT_ListOfFurniture.json")):
+        return
+    rows = read_rows(source, "DT_ListOfFurniture")
+    # The game translates a furniture's name only when it first shows it, so the export may have none: names read in
+    # the running game (a research build, "do furniture.names 0") may lie beside the tables
+    names = {}
+    extra = os.path.join(source, "furniture_names.json")
+    if os.path.isfile(extra):
+        with open(extra, encoding="utf-8") as file:
+            names = json.load(file)
+    made, unobtainable = furniture(rows, items, obtainable(recipe_list, gathered_rows(source), items), names)
+    target = write(server, "rp_furniture", "furniture.json", {"format": 1, "furniture": made})
+    named = sum(1 for one in made if one["name"] != one["row"])
+    print(f"{len(made)} pieces of furniture ({named} with the game's names; {unobtainable} left out: their materials "
+          f"cannot be got here) -> {target}")
+
+
 def read_rows(folder, table):
     with open(os.path.join(folder, table + ".json"), encoding="utf-8") as file:
         return json.load(file)["rows"]
@@ -453,6 +589,7 @@ def main():
     write_seasons(source, server)
     write_skills(source, server)
     write_buildings(source, server, items)
+    write_furniture(source, server, items, made)
 
 
 if __name__ == "__main__":

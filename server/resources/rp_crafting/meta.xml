@@ -18,6 +18,8 @@
     <setting name="handRange" value="300" />       <!-- ... and from where work by hand was begun -->
     <setting name="maxBatch" value="20" />         <!-- the most pieces asked for at once -->
     <setting name="locks" value="true" />          <!-- the recipes the game locks need their scheme bought -->
+    <export function="openAt" />
+    <export function="closeAt" />
     <script src="recipes.lua" />
     <script src="main.lua" />
     <file src="ui/crafting.rml" />

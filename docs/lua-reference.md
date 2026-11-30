@@ -5,7 +5,7 @@ Wszystko, co serwer MDMP daje skryptom. Plik tworzy `python tools/lua_reference.
 [sdk](../sdk/README.md)). Jak to działa i przykłady: [lua.md](lua.md); od czego zacząć:
 [creators.md](creators.md).
 
-102 funkcji i 22 zdarzeń. Skrypty działają **tylko na serwerze**; `[x]` to argument
+104 funkcji i 22 zdarzeń. Skrypty działają **tylko na serwerze**; `[x]` to argument
 opcjonalny, `g` / `player` to gracz.
 
 ## Spis
@@ -171,7 +171,9 @@ Pola tabel:
 | `createBuilding(row, x, y, z, yaw, [built])` | integer\|false | Budynek z gry (wiersz `DT_ListOfBuildings`) u wszystkich, z tym, co już zbudowane (maska). |
 | `setBuildingBuilt(id, built)` | boolean | Co z budynku jest zbudowane (bit 0 szkielet, bit 1 + s moduł w gnieździe s). |
 | `destroyBuilding(id)` | boolean | Usuwa budynek. |
-| `setPlayerPlacing(player, row)` | boolean | Gracz stawia budynek duchem z gry: odpowiedź `onPlayerPlace` albo `onPlayerPlaceCancel`. |
+| `createFurniture(row, x, y, z, yaw)` | integer\|false | Mebel z gry (wiersz `DT_ListOfFurniture`) u wszystkich, taki jak zbudowany. |
+| `destroyFurniture(id)` | boolean | Usuwa mebel. |
+| `setPlayerPlacing(player, row, [options])` | boolean | Gracz stawia budynek albo mebel duchem z gry: odpowiedź `onPlayerPlace` albo `onPlayerPlaceCancel`. |
 | `isPlayerInZone(player, zone)` | boolean | Czy gracz jest w strefie. |
 | `setPlayerDimension(player, dimension)` | boolean | Wymiar gracza: widzi tylko swój. |
 | `getPlayerDimension(player)` | integer\|false | Wymiar gracza. |
@@ -180,8 +182,9 @@ Pola tabel:
 
 Pola tabel:
 
-- `createWorldObject`, `options`: `{ label?: string, prompt?: string, useRange?: number, showRange?: number, dimension?: integer }`
+- `createWorldObject`, `options`: `{ label?: string, prompt?: string, useRange?: number, showRange?: number, dimension?: integer, fallback?: boolean }`
 - `createZone`, `options`: `{ dimension?: integer }`
+- `setPlayerPlacing`, `options`: `{ furniture?: boolean, terrainOnly?: boolean }`
 
 ## Zasoby i ustawienia
 

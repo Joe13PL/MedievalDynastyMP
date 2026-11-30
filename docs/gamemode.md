@@ -143,12 +143,12 @@ Samemu (np. po aktualizacji gry albo dla innej mapy):
    `python -I tools\export_world.py gamedata valley` (albo `oxbow`, `backwood`).
 4. `python -I tools\make_items.py gamedata server` zapisuje `server\data\rp_inventory\items.json` (przedmioty),
    `server\data\rp_crafting\recipes.json` ([receptury](#rzemiosło)), `server\data\rp_gathering\<mapa>\`
-   (świat do [zbierania](#zbieranie)), `server\data\rp_building\buildings.json` ([budynki](#budowanie))
-   i `server\data\rp_world\seasons.json` ([pory roku i pogoda](#świat)). Zapisuje też `server\data\rp_skills\skills.json` ([umiejętności](#umiejętności-i-technologie)). Po aktualizacji
+   (świat do [zbierania](#zbieranie)), `server\data\rp_building\buildings.json` ([budynki](#budowanie)),
+   `server\data\rp_furniture\furniture.json` ([meble](#meble)) i `server\data\rp_world\seasons.json` ([pory roku i pogoda](#świat)). Zapisuje też `server\data\rp_skills\skills.json` ([umiejętności](#umiejętności-i-technologie)). Po aktualizacji
    MDMP z wersji bez doświadczenia i pogody zrób od nowa kroki 2–4: stare katalogi niczego nie uczą i niczego nie
    blokują, a ubrania z nich przed niczym nie chronią.
 5. Uruchom serwer (albo `restart rp_inventory`, `restart rp_skills`, `restart rp_crafting`, `restart rp_gathering`,
-   `restart rp_building`, `restart rp_world`). W logu: `the game's item catalog: ... items`, `the game's recipes: ...`,
+   `restart rp_building`, `restart rp_furniture`, `restart rp_world`). W logu: `the game's item catalog: ... items`, `the game's recipes: ...`,
    `the world's catalog of valley: ... layers`, `the game's buildings: ...`, `the game's skills: 6`
    i `the game's seasons: ... kinds of days`.
 
@@ -287,9 +287,37 @@ trzeba: technologii z gry (same punkty, bez schematu), materiałów razem i ile 
   z potwierdzeniem, albo `/rozbierz`). Materiały z rozebranego przepadają.
 - Gotowe domy mają **drzwi z gry** (otwierają się po wejściu w nie).
 
-**Inaczej niż w singlu:** nie ma animacji uderzania młotkiem ani wnoszenia kłód; nie ma jeszcze mebli w środku,
-ulepszeń (wyższych poziomów), zmiany ścian, napraw, niszczenia ani własności z gry (warsztaty z postawionych
-budynków nie działają jako warsztaty rzemiosła: te są nadal w miejscach z `rp_crafting`).
+**Inaczej niż w singlu:** nie ma animacji uderzania młotkiem ani wnoszenia kłód; nie ma jeszcze ulepszeń (wyższych
+poziomów), zmiany ścian, napraw, niszczenia ani własności z gry. Sam budynek (np. kuźnia) nie działa jeszcze jako
+warsztat: warsztatem są [meble](#meble), które w nim postawisz.
+
+## Meble
+
+**B**, potem przycisk **Meble**: łóżka, skrzynie, ogniska i paleniska, warsztaty, stoły i siedzenia, światło, ozdoby.
+Z [katalogiem mebli z gry](#wszystkie-przedmioty-z-gry); w menu są tylko meble, na które da się zdobyć materiały
+(zbieranie, kupiec i receptury). Skórę i nić lnianą, tak jak tkaninę, sprzedaje kupiec: bez polowania i rolnictwa nie
+da się ich zdobyć. Warsztaty, które w grze przychodzą razem z budynkiem (kowadło, piec, krosno ...), mają koszt
+gamemode'u (`rp_furniture/costs.lua`).
+
+- **Miejsce** wybiera **duch mebla z samej gry**: idzie za wzrokiem po ziemi i podłodze, na zielono lub czerwono.
+  **R** obraca, **Enter** stawia, **Backspace** anuluje.
+- Mebel „na podłodze” (łóżko, skrzynia, większość warsztatów) stoi tylko **w twoim gotowym budynku**; ogniska, stoły
+  i ławy także na dworze; to, co w grze stoi tylko na ziemi, tylko na dworze (nie w [chronionych miejscach](#zasoby)).
+- **Serwer sprawdza** materiały, technologię, limit (`maxPerPlayer`, 60), zasięg (`reach`, 7 m), czyj to budynek i
+  czy jest gotowy. Postawienie zabiera materiały w jednej transakcji.
+- **Skrzynia** (**E**): okno z twoimi rzeczami i zawartością; wkładasz i wyjmujesz po tyle sztuk, ile chcesz. Otwiera
+  ją tylko właściciel i obsługa serwera. `chestCapacity` (150 kg) i miejsca z katalogu.
+- **Łóżko** (**E**, „Tu się odradzam”): po śmierci wracasz tam, gdzie wtedy stałeś, zamiast na start mapy.
+- **Warsztaty** (ognisko, stół warsztatowy, kowadło, piec, krosno ...): **E**, „Pracuj”: okno rzemiosła tego
+  warsztatu. Pracować może każdy, zabrać mebel tylko właściciel.
+- **Zabranie** (**E**, „Zabierz”, z potwierdzeniem) oddaje materiały (`refund`). Skrzynię można zabrać tylko pustą.
+- **Budynku z meblami w środku nie da się rozebrać** (także `/rozbierz`): najpierw meble. Obsługa: `/usunmebel`
+  usuwa najbliższy mebel (rzeczy ze skrzyni zostają w bazie).
+
+**Inaczej niż w singlu:** meble nie są jeszcze animowane (nie siada się, nie śpi, ogień nie grzeje i nie daje
+światła z gry), **nie ma mebli wieszanych na ścianach**
+(półek, lamp wiszących, ozdób na ścianę), skrzyni nie widać otwartej, a w menu nie ma
+ozdób z rzeczy, których na serwerze nie da się zdobyć (futra, trofea, żelazo, miedź).
 
 ## Świat
 

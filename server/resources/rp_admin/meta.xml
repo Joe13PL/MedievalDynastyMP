@@ -12,6 +12,7 @@
     <include resource="rp_factions" />
     <include resource="rp_world" />
     <include resource="rp_building" />
+    <include resource="rp_furniture" />
     <setting name="modBanMinutes" value="10080" />  <!-- the longest ban a moderator gives (a week) -->
     <script src="main.lua" />
     <script src="panel.lua" />

@@ -714,7 +714,13 @@ void TestRoleplay() {
                  R"({"groups":[{"id":"houses","name":"Domy"},{"id":"farm","name":"Rolnictwo i zwierzęta"}],
         "group":"houses","buildings":[{"id":"House1","name":"Dom prosty","ready":true},
         {"id":"House2","name":"Dom średni","ready":false}],"selected":"","selectedName":"","technology":"","parts":0,
-        "materials":"","ground":"","missing":"","owned":0,"most":5,"message":"","nothing":""})"));
+        "materials":"","ground":"","missing":"","owned":0,"most":5,"message":"","nothing":"","furniture":false})"));
+    CHECK(!h.Find(build, "button[data-action=furniture]")->IsVisible(true));
+    CHECK(h.ui.SetData(build, R"({"furniture":true})", &error));
+    h.ui.Update();
+    CHECK(h.Click("button[data-action=furniture]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "furniture");
     CHECK(h.Count(build, ".buildings .row") == 2 && h.Count(build, ".groups .row.selected") == 1 &&
           h.Count(build, ".name.unready") == 1 && !h.Find(build, ".empty")->IsVisible(true));
     CHECK(h.Click(".row[data-action=group_farm]"));
@@ -785,6 +791,100 @@ void TestRoleplay() {
     actions = h.Actions();
     CHECK(actions.size() == 1 && actions[0].action == "close");
     CHECK(h.ui.Hide(site));
+
+    // furniture: what there is, what a chosen piece takes, and "Postaw" only when nothing is in the way
+    h.AddResource("rp_furniture");
+    const std::string menu = "rp_furniture:ui/furniture.rml";
+    CHECK(h.Show(menu, "rp_furniture/ui/furniture.rml",
+                 R"j({"groups":[{"id":"bed","name":"Łóżka"},{"id":"chest","name":"Skrzynie"}],"group":"chest",
+        "pieces":[{"id":"SimpleChest","name":"Prosta skrzynia","ready":true},
+        {"id":"HeavyChest","name":"Ciężka <b>","ready":false}],"selected":"","selectedName":"","about":"","place":"",
+        "technology":"nic","needs":[],"missing":"","owned":0,"most":60,"message":"","nothing":""})j"));
+    CHECK(h.Count(menu, "b") == 0 && h.Count(menu, ".pieces .row") == 2 && h.Count(menu, ".name.unready") == 1);
+    CHECK(h.Click(".row[data-action=select_SimpleChest]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "select_SimpleChest");
+    CHECK(h.ui.SetData(menu, R"j({"selected":"SimpleChest","selectedName":"Prosta skrzynia","place":"Stoi w domu.",
+        "about":"Przechowuje rzeczy.","needs":[{"name":"Deska","need":8,"have":3,"enough":false},
+        {"name":"Patyk","need":1,"have":2,"enough":true}],"missing":"Brakuje: Deska 5."})j", &error));
+    h.ui.Update();
+    CHECK(h.Count(menu, ".material") == 2 && h.Count(menu, ".material.lacking") == 1 &&
+          !h.Find(menu, "button.accept")->IsVisible(true));
+    CHECK(h.ui.SetData(menu, R"({"missing":""})", &error));
+    h.ui.Update();
+    CHECK(h.Click("button[data-action=place_SimpleChest]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "place_SimpleChest");
+    CHECK(h.Click("button[data-action=buildings]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "buildings");
+    press(Rml::Input::KI_ESCAPE);
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "close");
+    h.ui.Render();
+    CHECK(h.ui.Hide(menu));
+
+    // a piece: sleeping and working where the piece does that; taking it back only after being asked
+    const std::string piece = "rp_furniture:ui/piece.rml";
+    CHECK(h.Show(piece, "rp_furniture/ui/piece.rml", R"j({"title":"Proste łóżko","owner":"Bogdan","about":"Łóżko.",
+        "canWork":false,"canSleep":true,"isHome":false,"canTake":true,"confirm":false,"refund":true,"message":""})j"));
+    CHECK(!h.Find(piece, "button[data-action=work]")->IsVisible(true) && !h.Find(piece, ".home")->IsVisible(true));
+    CHECK(h.Click("button[data-action=sleep]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "sleep");
+    CHECK(h.ui.SetData(piece, R"({"isHome":true})", &error));
+    h.ui.Update();
+    CHECK(!h.Find(piece, "button[data-action=sleep]")->IsVisible(true) && h.Find(piece, ".home")->IsVisible(true));
+    CHECK(h.Click("button[data-action=take]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "take");
+    CHECK(h.ui.SetData(piece, R"({"confirm":true})", &error));
+    h.ui.Update();
+    CHECK(h.Click("button[data-action=take_confirm]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "take_confirm");
+    press(Rml::Input::KI_ESCAPE);
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "close");
+    CHECK(h.ui.Hide(piece));
+
+    // a chest: what is chosen goes in or out, as many as are typed (all of the stack unless said otherwise)
+    const std::string chest = "rp_furniture:ui/chest.rml";
+    CHECK(h.Show(chest, "rp_furniture/ui/chest.rml", R"j({"title":"Prosta skrzynia","owner":"Bogdan",
+        "mine":[{"id":"7","name":"Patyk","amount":12,"state":"","weight":"1,2"}],"theirs":[],"side":"","selected":"",
+        "selectedName":"","selectedAmount":0,"mineWeight":"1,2","chestWeight":"0,0","chestCapacity":"150,0","used":0,
+        "slots":40,"canTake":true,"confirm":false,"message":""})j"));
+    CHECK(h.Count(chest, ".row") == 1 && !h.Find(chest, "button[data-action=put]")->IsVisible(true));
+    CHECK(h.Click(".row[data-action=select_mine_7]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "select_mine_7");
+    CHECK(h.ui.SetData(chest, R"({"side":"mine","selected":"7","selectedName":"Patyk","selectedAmount":12})", &error));
+    h.ui.Update();
+    CHECK(h.Click("button[data-action=put]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "put" && Value(actions[0], "amount") == "12");
+    CHECK(h.Click("input.text"));
+    press(Rml::Input::KI_END);
+    press(Rml::Input::KI_BACK);
+    press(Rml::Input::KI_BACK);
+    h.Type("3");
+    CHECK(h.Click("button[data-action=put]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "put" && Value(actions[0], "amount") == "3");
+    CHECK(h.ui.SetData(chest, R"j({"mine":[],"theirs":[{"id":"9","name":"Patyk","amount":3,"state":"","weight":"0,3"}],
+        "side":"chest","selected":"9","selectedName":"Patyk","selectedAmount":3,"used":1})j", &error));
+    h.ui.Update();
+    CHECK(h.Click("button[data-action=get]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "get" && Value(actions[0], "amount") == "3");
+    CHECK(h.Click("button[data-action=take]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "take");
+    press(Rml::Input::KI_ESCAPE);
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "close");
+    h.ui.Render();
+    CHECK(h.ui.Hide(chest));
     CHECK(h.log.empty());
     if (!h.log.empty()) std::printf("%s", h.Logged().c_str());
 }

@@ -29,6 +29,10 @@
     <setting name="protectOxbow" value="" />
     <setting name="protectBackwood" value="" />
     <export function="demolishNear" />
+    <export function="buildingAt" />
+    <export function="isProtected" />
+    <export function="setFurnitureMenu" />
+    <export function="openMenuFor" />
     <script src="names.lua" />
     <script src="main.lua" />
     <file src="ui/build.rml" />

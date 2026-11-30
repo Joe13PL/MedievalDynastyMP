@@ -4,6 +4,12 @@
 // built of it yet is unseen and passable. The game's own building stays blocked: no ghost of the game's becomes one of
 // its buildings (client/game/game_rules.cpp), and its village learns of none of ours (docs/plan-v2.md, N8).
 //
+// The server's furniture is among them (Building's `furniture`): an actor of the class the game's table of furniture
+// names, built from the start, and then DisableGhost, which gives it its looks. Its placing is the game's furniture
+// ghost with two things set right while it is there (docs/plan-v2.md, "Meble"): the line that leads it is traced on the
+// game's terrain channel, which no building part blocks, so nearby parts block it until the ghost is gone; and the
+// ghost carries the rules of its class's own row of the table, so what the server's row asks is written into it.
+//
 // Everything runs on the game thread.
 #pragma once
 #include <cstdint>
@@ -43,7 +49,8 @@ public:
     // Every such frame too. `row`: what the server asks the player to place ("" = nothing), `request` grows with each
     // asking. An answer comes once for each asking that is not taken back.
     std::optional<PlaceAnswer> Place(Unreal& unreal, const LocalPlayer& player, const PlayerObjects& objects,
-                                     const std::string& row, uint32_t request, const PlaceKeys& keys, const Log& log);
+                                     const std::string& row, uint8_t flags, uint32_t request, const PlaceKeys& keys,
+                                     const Log& log);
     const std::string& Hint() const { return hint_; }  // what the player is told while placing; "" when not
     // The world is gone (or another): its buildings and its ghost went with it.
     void Forget();
@@ -63,7 +70,20 @@ private:
     void Show(Unreal& unreal, uintptr_t actor, bool shown);
     bool Call0(Unreal& unreal, uintptr_t object, const char* function);
 
+    bool SpawnPiece(Unreal& unreal, const PlayerObjects& objects, Standing& standing, const Log& log);
+    uintptr_t Begin(Unreal& unreal, const PlayerObjects& objects, uintptr_t actorClass, const Building& b,
+                    const std::function<void(uintptr_t actor)>& settings);
+
     bool StartGhost(Unreal& unreal, const PlayerObjects& objects, const std::string& row, const Log& log);
+    bool StartPieceGhost(Unreal& unreal, const LocalPlayer& player, const PlayerObjects& objects,
+                         const std::string& row, const Log& log);
+    // no materials asked (the server takes them) and the rules of the server's row, on the ghost
+    bool SetPieceGhost(Unreal& unreal, uintptr_t ghost, const std::string& row, const Log& log);
+    // while a piece is placed, the parts of the buildings near it stop the line that leads its ghost; close: all as it was
+    void OpenFloors(Unreal& unreal, const LocalPlayer& player, const Log& log);
+    void CloseFloors(Unreal& unreal);
+    // the mesh answers that channel so from now on; kept to be put back
+    void Answers(Unreal& unreal, uintptr_t mesh, uint8_t channel, uint8_t response);
     void EndGhost(Unreal& unreal, const PlayerObjects& objects, const Log& log);
     uintptr_t Ghost(Unreal& unreal, const PlayerObjects& objects) const;
     // the game's limit of the player's buildings, which is 0 in a multiplayer world and so lets no ghost stand: raised
@@ -81,6 +101,16 @@ private:
     uint64_t nextSpawn_ = 0;
 
     std::string placing_;  // the row being placed with a ghost now
+    uint8_t flags_ = 0;    // ... and what it is (PlaceFlag)
+    ObjectRef ghost_;      // the furniture ghost the rules were written into
+    struct Changed {
+        ObjectRef mesh;
+        uint8_t channel, before;
+    };
+    std::vector<Changed> floors_;                        // building meshes changed
+    float floorsX_ = 0, floorsY_ = 0;                    // where the character stood when they were last looked for
+    uint64_t floorsAt_ = 0;
+    uint32_t floorsRevision_ = 0;
     uint32_t request_ = 0;
     std::string hint_;
     std::vector<std::pair<uintptr_t, int32_t>> limits_;  // address -> what it was

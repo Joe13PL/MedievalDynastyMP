@@ -2250,6 +2250,348 @@ void TestBuilding() {
     }
 }
 
+// ---- furniture (rp_furniture), in a house of the building catalog ----
+// the heavy chest asks technology nobody has here, the statue takes an item there is not
+const char* const kFurnitureCatalog = R"JSON({"format":1,"furniture":[
+{"row":"SimpleChest","name":"Prosta skrzynia","group":"chest","kind":"chest","slots":5,"floor":true,"needs":[["plank",2]]},
+{"row":"HeavyChest","name":"Ciezka skrzynia","group":"chest","kind":"chest","floor":true,"needs":[["plank",1]],"tech":["building",20]},
+{"row":"SimpleBed","name":"Proste lozko","group":"bed","kind":"bed","floor":true,"needs":[["stick",1]]},
+{"row":"SimpleCampfire","name":"Male ognisko","group":"fire","kind":"workshop","workshop":"campfire","landscape":true,"floor":true,"needs":[["stick",2]]},
+{"row":"SimpleWoodenTable","name":"Prosty stol","group":"seats","kind":"decor","needs":[["plank",1]]},
+{"row":"Privy","name":"Wychodek","group":"decor","kind":"decor","landscape":true,"needs":[["plank",1]]},
+{"row":"Shelf_A","name":"Polka","group":"light","kind":"decor","wall":true,"needs":[["plank",1]]},
+{"row":"Anvil","name":"Kowadlo","group":"workshop","kind":"workshop","workshop":"anvil","floor":true,"needs":[]},
+{"row":"Statue","name":"Posag","group":"decor","kind":"decor","floor":true,"needs":[["nothing_there",1]]}]})JSON";
+
+const std::string kFurnitureMenu = "rp_furniture:ui/furniture.rml";
+const std::string kPieceWindow = "rp_furniture:ui/piece.rml";
+const std::string kChestWindow = "rp_furniture:ui/chest.rml";
+const std::string kCraftWindow = "rp_crafting:ui/crafting.rml";
+
+int64_t PieceRows() { return Counted("SELECT COUNT(*) FROM rp_furniture"); }
+int64_t InChest(int number, const std::string& item) {
+    return Counted("SELECT COALESCE(SUM(i.amount), 0) FROM mdmp_items i JOIN mdmp_containers c ON c.id = i.container "
+                   "WHERE c.`key` = 'rp:furniture:" + std::to_string(number) + "' AND i.item = '" + item + "'");
+}
+const mdmp::Building* PieceAt(const Player& p, float x, float y) {
+    for (const auto& [id, one] : p.buildings)
+        if (one.furniture && std::abs(one.x - x) < 1 && std::abs(one.y - y) < 1) return &one;
+    return nullptr;
+}
+// the place over a piece at that x and y, by what its prompt says
+uint32_t PromptAt(const Player& p, float x, float y, const std::string& says) {
+    for (const auto& [id, place] : p.places)
+        if (std::abs(place.x - x) < 1 && std::abs(place.y - y) < 1 && place.prompt.find(says) != std::string::npos)
+            return id;
+    return 0;
+}
+// B, "Meble", the piece chosen and "Postaw": the player is asked to place it
+bool AskPiece(World& w, Player& p, const std::string& row) {
+    w.For(600);
+    p.events.clear();
+    Press(p, "b");
+    if (!w.Until([&] { return p.Open(kBuildMenu); })) return false;
+    p.client.UiEvent(kBuildMenu, "furniture");
+    if (!w.Until([&] { return p.Open(kFurnitureMenu) && !p.Open(kBuildMenu); })) return false;
+    p.client.UiEvent(kFurnitureMenu, "select_" + row);
+    if (!w.Until([&] { return p.Shows(kFurnitureMenu, "\"selected\":\"" + row + "\""); })) return false;
+    p.client.UiEvent(kFurnitureMenu, "place_" + row);
+    return w.Until([&] { return !p.Open(kFurnitureMenu) && PlacingNow(p) == row; });
+}
+void PutPiece(World& w, Player& p, const std::string& row, float x, float y) {
+    w.For(700);
+    p.client.Placed(true, row, x, y, -90, 15);
+}
+bool Interact(World& w, Player& p, uint32_t object, const std::string& window) {
+    w.For(700);
+    p.client.Interact(object);
+    return w.Until([&] { return p.Open(window); });
+}
+// ... a piece's: its place is shown again only once the server knows the character is near it
+bool Use(World& w, Player& p, float x, float y, const std::string& says, const std::string& window) {
+    return w.Until([&] { return PromptAt(p, x, y, says) != 0; }) && Interact(w, p, PromptAt(p, x, y, says), window);
+}
+
+void TestFurniture() {
+    const std::string kOwner = "Meblarz Głodny";
+    const fs::path items = g_root / "data" / "rp_inventory" / "items.json";
+    const fs::path buildings = g_root / "data" / "rp_building" / "buildings.json";
+    const fs::path catalog = g_root / "data" / "rp_furniture" / "furniture.json";
+    fs::create_directories(items.parent_path());
+    fs::create_directories(buildings.parent_path());
+    fs::create_directories(catalog.parent_path());
+    std::ofstream(items, std::ios::binary | std::ios::trunc) << kBuildItems;
+    std::ofstream(buildings, std::ios::binary | std::ios::trunc) << kBuildings;
+    std::ofstream(catalog, std::ios::binary | std::ios::trunc) << kFurnitureCatalog;
+    auto settings = Still();
+    settings["rp_inventory.starterKit"] = "wood:2 rock:11 stick:10 plank:8 hammer:1 coin:1";
+    settings["rp_building.partSeconds"] = "1";
+    settings["rp_building.technology"] = "false";
+    settings["rp_building.protectValley"] = "5000 0 300";
+    const uint64_t all = 1 | mdmp::SocketBit(0) | mdmp::SocketBit(3);
+    {
+        World w("off", settings);
+        Player b("meblarz");
+        b.Move(700, 0, 0, 0);
+        CHECK(Count("the game's furniture: 8 (1 cannot be used here)") >= 1);
+        CHECK(Enter(w, b, "Meblek", "Meblarski", "Meblarz"));
+        CHECK(w.Until([&] { return b.Wants("b") && Carried(kOwner)["plank"] == 8; }));
+
+        // ---- a house to furnish: finished first ----
+        CHECK(AskHouse(w, b));
+        Answer(w, b, 1300, 0, 90);
+        CHECK(w.Until([&] { return BuildingAt(b, 1300) && Marked(b, "Plac budowy: Dom prosty"); }));
+        CHECK(Interact(w, b, Marked(b, "Plac budowy: Dom prosty"), kSite));
+        w.For(600);
+        CHECK(BuildNext(w, b, 1));
+        b.Move(1100, 0, 0, 0);
+        w.For(600);
+
+        // ---- the menu: from the building window, back to it, what is barred, what hangs on walls is not there ----
+        b.client.UiEvent(kSite, "close");
+        w.For(600);
+        Press(b, "b");
+        CHECK(w.Until([&] { return b.Open(kBuildMenu) && b.Shows(kBuildMenu, "\"furniture\":true"); }));
+        b.client.UiEvent(kBuildMenu, "furniture");
+        CHECK(w.Until([&] { return b.Open(kFurnitureMenu) && b.Shows(kFurnitureMenu, "Łóżka"); }));
+        CHECK(b.Last(Type::UiShow, kFurnitureMenu)->modal && !b.Shows(kFurnitureMenu, "Światło"));
+        b.client.UiEvent(kFurnitureMenu, "group_chest");
+        CHECK(w.Until([&] { return b.Shows(kFurnitureMenu, "Ciezka skrzynia"); }));
+        b.client.UiEvent(kFurnitureMenu, "select_HeavyChest");
+        CHECK(w.Until([&] { return b.Shows(kFurnitureMenu, "Za mało punktów technologii (Budownictwo 20)."); }));
+        b.client.UiEvent(kFurnitureMenu, "place_HeavyChest");
+        b.client.UiEvent(kFurnitureMenu, "group_workshop");
+        b.client.UiEvent(kFurnitureMenu, "select_Anvil");
+        CHECK(w.Until([&] { return b.Shows(kFurnitureMenu, "Brakuje: Drewno 2."); }));
+        CHECK(PlacingNow(b) != "HeavyChest");
+        b.client.UiEvent(kFurnitureMenu, "buildings");
+        CHECK(w.Until([&] { return b.Open(kBuildMenu) && !b.Open(kFurnitureMenu); }));
+        b.client.UiEvent(kBuildMenu, "close");
+
+        // ---- not in an unfinished house, not a chest outdoors ----
+        CHECK(AskPiece(w, b, "SimpleChest"));
+        CHECK(b.Last(Type::Placing)->placeFlags == mdmp::kPlaceFurniture);
+        PutPiece(w, b, "SimpleChest", 1200, 50);
+        CHECK(w.Until([&] { return b.Heard("Najpierw dokończ ten budynek."); }));
+        CHECK(PieceRows() == 0 && Carried(kOwner)["plank"] == 8);
+        b.Move(700, 0, 0, 0);
+        CHECK(Interact(w, b, SignAt(b, 1300), kSite));
+        w.For(600);
+        CHECK(BuildNext(w, b, 1 | mdmp::SocketBit(0)));
+        w.For(600);
+        CHECK(BuildNext(w, b, all));
+        b.client.UiEvent(kSite, "close");
+        w.For(600);
+        // the finished house's place gives way to the furniture in it; a building site's did not
+        CHECK(w.Until([&] { return SignAt(b, 1300) && b.places[SignAt(b, 1300)].fallback; }));
+        const int64_t planks = Carried(kOwner)["plank"], sticks = Carried(kOwner)["stick"];
+        CHECK(planks == 7 && sticks == 8);
+        CHECK(AskPiece(w, b, "SimpleChest"));
+        PutPiece(w, b, "SimpleChest", 700, 400);
+        CHECK(w.Until([&] { return b.Heard("Ten mebel stoi tylko w twoim gotowym budynku."); }));
+        // too far from the character
+        CHECK(AskPiece(w, b, "SimpleChest"));
+        PutPiece(w, b, "SimpleChest", 1500, 100);
+        CHECK(w.Until([&] { return b.Heard("Za daleko."); }));
+        CHECK(PieceRows() == 0 && Carried(kOwner)["plank"] == planks);
+
+        // ---- a chest in the house ----
+        b.Move(1100, 0, 0, 0);
+        CHECK(AskPiece(w, b, "SimpleChest"));
+        CHECK(w.Until([&] { return b.Shows(kHud, "Stawiasz: Prosta skrzynia"); }));
+        PutPiece(w, b, "SimpleChest", 1200, 50);
+        CHECK(w.Until([&] { return b.Heard("Postawione: Prosta skrzynia."); }));
+        CHECK(w.Until([&] { return PieceAt(b, 1200, 50) && PromptAt(b, 1200, 50, "Otwórz: Prosta skrzynia"); }));
+        CHECK(PieceRows() == 1 && Counted("SELECT building FROM rp_furniture") == 1);
+        CHECK(Carried(kOwner)["plank"] == planks - 2 && PieceAt(b, 1200, 50)->row == "SimpleChest");
+        CHECK(std::abs(PieceAt(b, 1200, 50)->yaw - 15) < 0.01f);
+
+        // ---- a campfire: in the house or out; a table with no rules: anywhere; the privy: only out ----
+        b.Move(700, 0, 0, 0);
+        CHECK(AskPiece(w, b, "SimpleCampfire"));
+        CHECK(b.Last(Type::Placing)->placeFlags == mdmp::kPlaceFurniture);
+        PutPiece(w, b, "SimpleCampfire", 700, 400);
+        CHECK(w.Until([&] { return PieceAt(b, 700, 400) != nullptr; }));
+        CHECK(AskPiece(w, b, "SimpleWoodenTable"));
+        PutPiece(w, b, "SimpleWoodenTable", 710, 400);
+        CHECK(w.Until([&] { return b.Heard("Tu już stoi mebel."); }));
+        CHECK(AskPiece(w, b, "Privy"));
+        CHECK(b.Last(Type::Placing)->placeFlags == (mdmp::kPlaceFurniture | mdmp::kPlaceTerrainOnly));
+        b.Move(1100, 0, 0, 0);
+        PutPiece(w, b, "Privy", 1400, -100);
+        CHECK(w.Until([&] { return b.Heard("Tego nie stawia się w budynku."); }));
+        b.Move(4700, 0, 0, 0);
+        CHECK(AskPiece(w, b, "SimpleCampfire"));
+        PutPiece(w, b, "SimpleCampfire", 5000, 0);
+        CHECK(w.Until([&] { return b.Heard("chronione miejsce"); }));
+        CHECK(PieceRows() == 2);
+
+        // ---- the chest: things in and out ----
+        b.Move(1150, 60, 0, 0);
+        CHECK(Use(w, b, 1200, 50, "Otwórz", kChestWindow));
+        CHECK(w.Until([&] { return b.Shows(kChestWindow, "\"used\":0"); }));
+        const int64_t had = Carried(kOwner)["stick"];
+        // the id of the stack of sticks, as the window names it
+        std::string stick;
+        CHECK(w.Until([&] {
+            const std::string window = b.Window(kChestWindow);
+            const size_t at = window.find("\"name\":\"Patyk\"");
+            if (at == std::string::npos) return false;
+            const size_t from = window.rfind('{', at), to = window.find('}', at);
+            stick = Part(window.substr(from, to - from + 1), "id");
+            return !stick.empty();
+        }));
+        b.client.UiEvent(kChestWindow, "select_mine_" + stick);
+        CHECK(w.Until([&] { return b.Shows(kChestWindow, "\"selectedName\":\"Patyk\""); }));
+        b.client.UiEvent(kChestWindow, "put", {{"amount", "3"}});
+        CHECK(w.Until([&] { return InChest(1, "stick") == 3 && Carried(kOwner)["stick"] == had - 3; }));
+        CHECK(w.Until([&] { return b.Shows(kChestWindow, "Włożone: 3 × Patyk."); }));
+        // a chest with things in it is not taken
+        b.client.UiEvent(kChestWindow, "take");
+        CHECK(w.Until([&] { return b.Shows(kChestWindow, "\"confirm\":true"); }));
+        b.client.UiEvent(kChestWindow, "take_confirm");
+        CHECK(w.Until([&] { return b.Shows(kChestWindow, "Najpierw opróżnij skrzynię."); }));
+        CHECK(PieceRows() == 2 && InChest(1, "stick") == 3);
+        b.client.UiEvent(kChestWindow, "close");
+        CHECK(w.Until([&] { return !b.Open(kChestWindow); }));
+
+        // ---- another may neither open it, nor take the pieces, nor take the house down with them ----
+        Player late("zlodziej");
+        late.Move(1150, 40, 0, 0);
+        CHECK(Enter(w, late, "Zlodziej", "Zlodziejski", "Zbyszek"));
+        CHECK(w.Until([&] { return late.buildings.size() == 3 && PromptAt(late, 1200, 50, "Otwórz"); }));
+        w.For(700);
+        late.client.Interact(PromptAt(late, 1200, 50, "Otwórz"));
+        CHECK(w.Until([&] { return late.Heard("Zamknięte: to nie twoja skrzynia."); }));
+        CHECK(!late.Open(kChestWindow));
+        CHECK(AskPiece(w, late, "SimpleBed"));
+        PutPiece(w, late, "SimpleBed", 1100, -100);
+        CHECK(w.Until([&] { return late.Heard("To nie twój budynek."); }));
+        w.Leave(late);
+
+        // ---- the bed: where its owner comes back ----
+        b.Move(1100, -50, 0, 0);
+        CHECK(AskPiece(w, b, "SimpleBed"));
+        PutPiece(w, b, "SimpleBed", 1100, -120);
+        CHECK(w.Until([&] { return PromptAt(b, 1100, -120, "Proste lozko"); }));
+        CHECK(Use(w, b, 1100, -120, "Proste lozko", kPieceWindow));
+        CHECK(b.Shows(kPieceWindow, "\"canSleep\":true") && b.Shows(kPieceWindow, "\"canWork\":false"));
+        b.client.UiEvent(kPieceWindow, "sleep");
+        CHECK(w.Until([&] { return b.Shows(kPieceWindow, "Po śmierci wrócisz tutaj.") && b.Shows(kPieceWindow, "\"isHome\":true"); }));
+        b.client.UiEvent(kPieceWindow, "close");
+        b.Move(3000, 3000, 0, 0);
+        w.For(800);
+        b.events.clear();
+        CHECK(w.server.Kill(w.Named("Meblek")->serial, "test"));
+        CHECK(w.Until([&] { return b.Open(kDeath); }));
+        w.Advance(1500);
+        b.client.UiEvent(kDeath, "respawn");
+        CHECK(w.Until([&] { return b.Last(Type::EnterWorld) != nullptr; }));
+        const ClientEvent* back = b.Last(Type::EnterWorld);
+        CHECK(back && std::abs(back->place.x - 1100) < 1 && std::abs(back->place.y + 50) < 1);
+        b.Move(1100, -50, 0, 0);
+        w.For(1000);
+        // taking the bed back gives its materials, and the home is gone with it
+        const int64_t before = Carried(kOwner)["stick"];
+        CHECK(Use(w, b, 1100, -120, "Proste lozko", kPieceWindow));
+        b.client.UiEvent(kPieceWindow, "take_confirm");  // not asked yet
+        w.For(500);
+        CHECK(PieceRows() == 3);
+        b.client.UiEvent(kPieceWindow, "take");
+        CHECK(w.Until([&] { return b.Shows(kPieceWindow, "\"confirm\":true"); }));
+        b.client.UiEvent(kPieceWindow, "take_confirm");
+        CHECK(w.Until([&] { return PieceRows() == 2 && Carried(kOwner)["stick"] == before + 1; }));
+        CHECK(w.Until([&] { return !PieceAt(b, 1100, -120) && !PromptAt(b, 1100, -120, "Proste lozko"); }));
+        CHECK(Counted("SELECT COUNT(*) FROM rp_homes") == 0);
+
+        // ---- the campfire is a workshop ----
+        b.Move(700, 350, 0, 0);
+        CHECK(Use(w, b, 700, 400, "Pracuj: Male ognisko", kPieceWindow));
+        CHECK(b.Shows(kPieceWindow, "\"canWork\":true"));
+        b.client.UiEvent(kPieceWindow, "work");
+        CHECK(w.Until([&] { return b.Open(kCraftWindow) && b.Shows(kCraftWindow, "Ognisko") && !b.Open(kPieceWindow); }));
+        b.client.UiEvent(kCraftWindow, "close");
+        CHECK(w.Until([&] { return !b.Open(kCraftWindow); }));
+
+        // ---- a house with furniture inside is not taken down ----
+        b.Move(700, 0, 0, 0);
+        CHECK(Interact(w, b, SignAt(b, 1300), kSite));
+        b.client.UiEvent(kSite, "demolish");
+        CHECK(w.Until([&] { return SiteSays(b, "confirm") == "true"; }));
+        b.client.UiEvent(kSite, "demolish_confirm");
+        CHECK(w.Until([&] { return SiteSays(b, "message") == "\"Najpierw zabierz meble ze środka.\""; }));
+        CHECK(BuildingRows() == 1);
+        b.client.UiEvent(kSite, "close");
+        w.server.ChangeGroup("Meblarski", "admin", true);
+        w.For(600);
+        CHECK(Chat(w, b, "/rozbierz"));
+        CHECK(w.Until([&] { return b.Heard("Najpierw zabierz meble ze środka."); }));
+        CHECK(BuildingRows() == 1 && w.lua->Errors() == 0);
+        w.Leave(b);
+    }
+    // ---- after a restart the pieces and what the chest holds are as they were ----
+    {
+        World w("off", settings);
+        Player b("meblarz2");
+        b.Move(1150, 60, 0, 0);
+        CHECK(w.Join(b, "Meblek"));
+        CHECK(Account(w, b, "login", "Meblarski"));
+        b.client.UiEvent(kCharacters, "pick1");
+        CHECK(w.Until([&] { return b.buildings.size() == 3 && PieceAt(b, 1200, 50) && PieceAt(b, 700, 400); }));
+        CHECK(w.Until([&] { return PromptAt(b, 1200, 50, "Otwórz"); }));
+        CHECK(InChest(1, "stick") == 3);
+        CHECK(Use(w, b, 1200, 50, "Otwórz", kChestWindow));
+        std::string stick;
+        CHECK(w.Until([&] {
+            const std::string window = b.Window(kChestWindow);
+            const size_t theirs = window.find("\"theirs\":[{");
+            if (theirs == std::string::npos) return false;
+            const size_t from = window.find('{', theirs), to = window.find('}', from);
+            stick = Part(window.substr(from, to - from + 1), "id");
+            return !stick.empty();
+        }));
+        const int64_t had = Carried(kOwner)["stick"], planks = Carried(kOwner)["plank"];
+        b.client.UiEvent(kChestWindow, "select_chest_" + stick);
+        CHECK(w.Until([&] { return b.Shows(kChestWindow, "\"side\":\"chest\""); }));
+        b.client.UiEvent(kChestWindow, "get", {{"amount", "3"}});
+        CHECK(w.Until([&] { return InChest(1, "stick") == 0 && Carried(kOwner)["stick"] == had + 3; }));
+        w.For(600);
+        b.client.UiEvent(kChestWindow, "take");
+        CHECK(w.Until([&] { return b.Shows(kChestWindow, "\"confirm\":true"); }));
+        b.client.UiEvent(kChestWindow, "take_confirm");
+        CHECK(w.Until([&] { return PieceRows() == 1 && Carried(kOwner)["plank"] == planks + 2; }));
+        CHECK(Counted("SELECT COUNT(*) FROM mdmp_containers WHERE `key` = 'rp:furniture:1'") == 0);
+        // the staff takes the nearest piece away
+        w.server.ChangeGroup("Meblarski", "admin", true);
+        b.Move(700, 350, 0, 0);
+        w.For(700);
+        CHECK(Chat(w, b, "/usunmebel"));
+        CHECK(w.Until([&] { return b.Heard("Usunięto: Male ognisko") && PieceRows() == 0; }));
+        CHECK(w.Until([&] { return b.buildings.size() == 1; }));
+        // now the house comes down
+        w.For(600);
+        CHECK(Chat(w, b, "/rozbierz"));
+        CHECK(w.Until([&] { return BuildingRows() == 0; }));
+        CHECK(w.lua->Errors() == 0);
+    }
+    fs::remove(items);
+    fs::remove(buildings);
+    fs::remove(catalog);
+    // ---- without the catalog there is no furniture ----
+    {
+        World w("off", Still());
+        Player p("bezmebli");
+        CHECK(Enter(w, p, "Bezmebli", "Bezmeblowski", "Bruno"));
+        CHECK(w.Until([&] { return p.Wants("b"); }));
+        w.For(600);
+        Press(p, "b");
+        CHECK(w.Until([&] { return p.Open(kBuildMenu); }));
+        p.client.UiEvent(kBuildMenu, "furniture");
+        CHECK(w.Until([&] { return p.Shows(kFurnitureMenu, "Ten serwer nie ma mebli z gry."); }));
+        CHECK(p.buildings.empty() && w.lua->Errors() == 0);
+    }
+}
+
 // ---- skills and technology (rp_skills), with made-up recipes ----
 const char* const kSkillsCatalog = R"JSON({"format":1,"skills":[
 {"id":"crafting","name":"Rzemieślnictwo","needed":[10,20]},{"id":"nosuchskill","name":"Nic","needed":[1]},
@@ -2749,6 +3091,7 @@ int main() {
                                                         {"crafting", TestCrafting},
                                                         {"gathering", TestGathering},
                                                         {"building", TestBuilding},
+                                                        {"furniture", TestFurniture},
                                                         {"the calendar", TestCalendar},
                                                         {"skills", TestSkills},
                                                         {"the temperature", TestTemperature}};
