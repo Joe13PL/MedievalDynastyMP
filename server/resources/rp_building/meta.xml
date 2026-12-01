@@ -13,6 +13,7 @@
     <include resource="rp_ui" />
     <include resource="rp_skills" />
     <include resource="rp_gathering" />
+    <include resource="rp_crafting" />   <!-- a finished building is the workshops of what is made in it -->
     <setting name="technology" value="true" />    <!-- the game's technology points are asked for; false: any may build all -->
     <setting name="farmingTechnology" value="building" />  <!-- what the farm buildings ask instead of farming points:
                                                             nothing gives those yet (building, survival, crafting, farming) -->

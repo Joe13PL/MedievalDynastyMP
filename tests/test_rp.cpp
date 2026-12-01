@@ -2312,6 +2312,11 @@ bool Use(World& w, Player& p, float x, float y, const std::string& says, const s
     return w.Until([&] { return PromptAt(p, x, y, says) != 0; }) && Interact(w, p, PromptAt(p, x, y, says), window);
 }
 
+const char* const kHouseRecipes = R"JSON({"format":1,"recipes":[
+{"id":"roast","gives":[["rock",1]],"needs":[["stick",1]],"time":1},
+{"id":"twine","gives":[["stick",1]],"needs":[],"time":1}],
+"categories":[{"id":"Roasting","recipes":["roast"]},{"id":"Handcrafts","recipes":["twine"]}]})JSON";
+
 void TestFurniture() {
     const std::string kOwner = "Meblarz Głodny";
     const fs::path items = g_root / "data" / "rp_inventory" / "items.json";
@@ -2320,8 +2325,15 @@ void TestFurniture() {
     fs::create_directories(items.parent_path());
     fs::create_directories(buildings.parent_path());
     fs::create_directories(catalog.parent_path());
+    const fs::path recipes = g_root / "data" / "rp_crafting" / "recipes.json";
+    fs::create_directories(recipes.parent_path());
     std::ofstream(items, std::ios::binary | std::ios::trunc) << kBuildItems;
-    std::ofstream(buildings, std::ios::binary | std::ios::trunc) << kBuildings;
+    std::string houses = kBuildings;
+    const size_t house1 = houses.find("\"row\":\"House1\",");
+    CHECK(house1 != std::string::npos);
+    houses.insert(house1, "\"makes\":[\"roast\",\"twine\",\"nothing\"],");
+    std::ofstream(buildings, std::ios::binary | std::ios::trunc) << houses;
+    std::ofstream(recipes, std::ios::binary | std::ios::trunc) << kHouseRecipes;
     std::ofstream(catalog, std::ios::binary | std::ios::trunc) << kFurnitureCatalog;
     auto settings = Still();
     settings["rp_inventory.starterKit"] = "wood:2 rock:11 stick:10 plank:8 hammer:1 coin:1";
@@ -2334,6 +2346,7 @@ void TestFurniture() {
         Player b("meblarz");
         b.Move(700, 0, 0, 0);
         CHECK(Count("the game's furniture: 8 (1 cannot be used here)") >= 1);
+        CHECK(Count("buildings that work as workshops: House1 (Ognisko)") >= 1);
         CHECK(Enter(w, b, "Meblek", "Meblarski", "Meblarz"));
         CHECK(w.Until([&] { return b.Wants("b") && Carried(kOwner)["plank"] == 8; }));
 
@@ -2384,8 +2397,33 @@ void TestFurniture() {
         w.For(600);
         // the finished house's place gives way to the furniture in it; a building site's did not
         CHECK(w.Until([&] { return SignAt(b, 1300) && b.places[SignAt(b, 1300)].fallback; }));
+        CHECK(b.places[SignAt(b, 1300)].prompt.rfind("Pracuj: Dom prosty", 0) == 0);
+
+        // ---- finished, it is the workshop of what is made in it ----
+        Press(b, "b");
+        CHECK(w.Until([&] { return b.Open(kBuildMenu); }));
+        b.client.UiEvent(kBuildMenu, "select_House1");
+        CHECK(w.Until([&] { return b.Shows(kBuildMenu, "\"worksAs\":\"Ognisko\""); }));
+        b.client.UiEvent(kBuildMenu, "close");
+        CHECK(w.Until([&] { return !b.Open(kBuildMenu); }));
+        CHECK(Interact(w, b, SignAt(b, 1300), kSite));
+        CHECK(w.Until([&] { return SiteSays(b, "works") == "true" && b.Shows(kSite, "Ognisko"); }));
+        b.client.UiEvent(kSite, "work_anvil");  // not what is made here
+        w.For(500);
+        CHECK(b.Open(kSite) && !b.Open(kCraftWindow));
+        b.client.UiEvent(kSite, "work_campfire");
+        CHECK(w.Until([&] { return b.Open(kCraftWindow) && b.Shows(kCraftWindow, "Ognisko") && !b.Open(kSite); }));
+        const int64_t stones = Carried(kOwner)["rock"], twigs = Carried(kOwner)["stick"];
+        b.client.UiEvent(kCraftWindow, "select_roast");
+        w.For(400);
+        b.client.UiEvent(kCraftWindow, "craft_roast", {{"amount", "1"}});
+        w.For(300);
+        w.Advance(1500);
+        CHECK(w.Until([&] { return Carried(kOwner)["rock"] == stones + 1 && Carried(kOwner)["stick"] == twigs - 1; }));
+        b.client.UiEvent(kCraftWindow, "close");
+        CHECK(w.Until([&] { return !b.Open(kCraftWindow); }));
         const int64_t planks = Carried(kOwner)["plank"], sticks = Carried(kOwner)["stick"];
-        CHECK(planks == 7 && sticks == 8);
+        CHECK(planks == 7 && sticks == 7);
         CHECK(AskPiece(w, b, "SimpleChest"));
         PutPiece(w, b, "SimpleChest", 700, 400);
         CHECK(w.Until([&] { return b.Heard("Ten mebel stoi tylko w twoim gotowym budynku."); }));
@@ -2568,14 +2606,21 @@ void TestFurniture() {
         CHECK(Chat(w, b, "/usunmebel"));
         CHECK(w.Until([&] { return b.Heard("Usunięto: Male ognisko") && PieceRows() == 0; }));
         CHECK(w.Until([&] { return b.buildings.size() == 1; }));
-        // now the house comes down
+        // now the house comes down, and the work in it ends
+        b.Move(700, 0, 0, 0);
+        CHECK(Interact(w, b, SignAt(b, 1300), kSite));
+        w.For(600);
+        b.client.UiEvent(kSite, "work_campfire");
+        CHECK(w.Until([&] { return b.Open(kCraftWindow); }));
         w.For(600);
         CHECK(Chat(w, b, "/rozbierz"));
         CHECK(w.Until([&] { return BuildingRows() == 0; }));
+        CHECK(w.Until([&] { return !b.Open(kCraftWindow) && b.Heard("Warsztat został zabrany."); }));
         CHECK(w.lua->Errors() == 0);
     }
     fs::remove(items);
     fs::remove(buildings);
+    fs::remove(recipes);
     fs::remove(catalog);
     // ---- without the catalog there is no furniture ----
     {

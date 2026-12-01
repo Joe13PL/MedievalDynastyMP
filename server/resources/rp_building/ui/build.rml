@@ -54,6 +54,7 @@
                     <h2>{{ selectedName }}</h2>
                     <div class="fact">Wymagana technologia: {{ technology }}</div>
                     <div class="fact">Zajmuje około {{ ground }}; części: {{ parts }} i szkielet.</div>
+                    <div class="fact" data-if="worksAs != ''">Gotowy działa jak warsztat: {{ worksAs }}.</div>
                     <div class="fact">Razem materiałów:</div>
                     <div class="materials">{{ materials }}</div>
                     <div class="about">Miejsce wybierzesz duchem budynku: R obraca, Enter stawia plac budowy, Backspace anuluje. Przy placu (E) materiały możesz donosić po trochu. Potrzebny młotek: drewniany zrobisz pod ręką (C).</div>

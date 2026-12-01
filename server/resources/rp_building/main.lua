@@ -87,7 +87,15 @@ local function entryOf(one)
     if not skeleton or type(one.parts) ~= "table" then return end
     local entry = { row = one.row, name = NAMES[one.row] or one.row, tech = technology[1],
         points = math.max(0, math.tointeger(technology[2]) or 0), hx = hx, hy = hy,
-        parts = { { bit = 1, name = SKELETON_NAME, needs = skeleton } }, full = 1 }
+        parts = { { bit = 1, name = SKELETON_NAME, needs = skeleton } }, full = 1, workshops = {} }
+    -- what its craftsman makes in the game: finished, it is the workshops that make that
+    if type(one.makes) == "table" and #one.makes <= 500 then
+        for _, workshop in ipairs(exports.rp_crafting:workshopsFor(one.makes)) do
+            if not (WITHOUT[one.row] and WITHOUT[one.row][workshop.id]) then
+                entry.workshops[#entry.workshops + 1] = workshop
+            end
+        end
+    end
     local counted, seen = {}, {}
     for _, part in ipairs(one.parts) do
         local socket = type(part) == "table" and math.tointeger(part.socket)
@@ -122,6 +130,16 @@ local function load()
         end
     end
     print("the game's buildings: " .. count .. (skipped > 0 and " (" .. skipped .. " cannot be used here)" or ""))
+    local working = {}
+    for row, entry in pairs(catalog) do
+        if #entry.workshops > 0 then
+            local names = {}
+            for i, workshop in ipairs(entry.workshops) do names[i] = workshop.name end
+            working[#working + 1] = row .. " (" .. table.concat(names, ", ") .. ")"
+        end
+    end
+    table.sort(working)
+    if #working > 0 then print("buildings that work as workshops: " .. table.concat(working, "; ")) end
 end
 
 local function progressOf(site)
@@ -240,6 +258,19 @@ local function barred(player, entry)
     if total() >= number("maxPerServer", 0, 2000, 500) then return "Na świecie stoi już za dużo budynków." end
 end
 
+-- "Kowadło, Piec hutniczy"
+local function workshopNames(entry)
+    local names = {}
+    for i, workshop in ipairs(entry.workshops) do names[i] = workshop.name end
+    return table.concat(names, ", ")
+end
+
+-- where the work of a finished building is done from: its middle, and as far as its corners and building's reach
+local function workSpot(site)
+    return site.x, site.y, site.z + 120,
+        math.sqrt(site.kind.hx ^ 2 + site.kind.hy ^ 2) + number("buildReach", 50, 10000, 500)
+end
+
 -- ---- what stands in the world ----
 local function marker(site)
     if site.object then
@@ -251,7 +282,8 @@ local function marker(site)
     local complete = finished(site)
     local object = createWorldObject(site.x, site.y, site.z + 120, {
         label = complete and "" or cut("Plac budowy: " .. site.kind.name, 64),
-        prompt = cut(complete and (site.kind.name .. " (" .. site.owner .. ")")
+        prompt = cut(complete and ((#site.kind.workshops > 0 and "Pracuj: " or "") .. site.kind.name ..
+                " (" .. site.owner .. ")")
             or ("Buduj: " .. site.kind.name .. " (" .. done .. "/" .. all .. ")"), 64),
         -- from the middle, and only where building reaches from whichever side: what is offered can be done
         useRange = math.floor(math.min(1000, math.min(site.kind.hx, site.kind.hy) + number("buildReach", 50, 10000, 500))),
@@ -379,6 +411,7 @@ local function menuData(player, state)
         ground = entry and string.format("%d × %d m", math.floor(entry.hx / 50 + 0.5), math.floor(entry.hy / 50 + 0.5))
             or "",
         missing = entry and (barred(player, entry) or "") or "",
+        worksAs = entry and #entry.workshops > 0 and workshopNames(entry) or "",
         owned = ownedBy(idOf(player) or 0), most = number("maxPerPlayer", 0, 1000, 5),
         message = state.message or "", furniture = furnitureMenu,
         nothing = next(catalog) == nil and "Ten serwer nie ma budynków z gry." or "" }
@@ -597,6 +630,8 @@ local function siteData(player, state)
     local job = jobs[player]
     return { title = site.kind.name, owner = site.owner, done = done, all = all, parts = rows,
         complete = finished(site), canDemolish = mayDemolish(player, site), confirm = state.confirm == true,
+        works = finished(site) and #site.kind.workshops > 0,
+        workshops = finished(site) and site.kind.workshops or {},
         working = job ~= nil and job.site == site,
         progress = job and job.site == site and ("Pracujesz: " .. job.part.name .. ", jeszcze " .. job.left .. " s.")
             or "",
@@ -775,6 +810,10 @@ local function demolish(site, why)
             byObject[site.object] = nil
             destroyWorldObject(site.object)
         end
+        if #site.kind.workshops > 0 then
+            local x, y, z = workSpot(site)
+            exports.rp_crafting:closeAt(x, y, z)
+        end
         exports.rp_gathering:uncover("building " .. site.number)
         local looking = {}
         for player, state in pairs(windows) do
@@ -840,6 +879,22 @@ addEventHandler("onPlayerUIEvent", function(file, action)
             return closeSite(player)
         end
         if action == "stop" then return stopJob(player, "Przerywasz budowę.") end
+        local kind = action:match("^work_(%a+)$")
+        if kind then
+            local site = state.site
+            if sites[site.number] ~= site or not finished(site) or not able(player) then return end
+            for _, workshop in ipairs(site.kind.workshops) do
+                if workshop.id == kind then
+                    if not there(player, site) then
+                        state.message = "Za daleko."
+                        return refreshSite(player, state)
+                    end
+                    closeSite(player)
+                    return exports.rp_crafting:openAt(player, kind, workSpot(site))
+                end
+            end
+            return
+        end
         if action == "next" then
             local first
             for index, part in ipairs(state.site.kind.parts) do

@@ -64,7 +64,8 @@ Konto i postać zakładasz w oknach serwera. `/pomoc` w czacie pokazuje komendy.
 | **B** | budowanie domów i warsztatów z gry; przycisk **Meble**: łóżka, skrzynie, ogniska, warsztaty, stoły i ozdoby |
 
 - **Budowanie:** miejsce wybierasz duchem budynku (**R** obraca, **Enter** stawia, **Backspace** anuluje). Potem przy
-  placu (**E**) donosisz materiały, po trochu. Potrzebny młotek.
+  placu (**E**) donosisz materiały, po trochu. Potrzebny młotek. Gotowa kuźnia, kuchnia, szwalnia i inne budynki
+  rzemieślnicze działają jak warsztaty: **E** przy budynku i **Pracuj**.
 - **Meble** stawiasz duchem, patrząc tam, gdzie mają stanąć. Łóżka, skrzynie i większość warsztatów tylko w twoim
   gotowym domu; ogniska, stoły i ławy też na dworze. Przy łóżku możesz wybrać, że po śmierci wracasz tam. Meble
   można zabrać z powrotem (materiały wracają).

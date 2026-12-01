@@ -22,6 +22,10 @@ GROUPS = {
         "Pigsty", "Fold", "Cowshed", "DonkeyStable", "Stable1", "Apiary" } },
 }
 
+-- A finished building is the workshops that make what its craftsman makes in the game, but for these: the smith's ash
+-- is made at a campfire, and a smithy is no kitchen.
+WITHOUT = { Smithy1 = { campfire = true } }
+
 -- the parts of a building by their kind in the catalog
 PART_NAMES = { wall = "Ściana", door = "Ściana z drzwiami", window = "Ściana z oknem", gable = "Szczyt",
     attic = "Strych", roof = "Dach", other = "Element" }

@@ -714,7 +714,8 @@ void TestRoleplay() {
                  R"({"groups":[{"id":"houses","name":"Domy"},{"id":"farm","name":"Rolnictwo i zwierzęta"}],
         "group":"houses","buildings":[{"id":"House1","name":"Dom prosty","ready":true},
         {"id":"House2","name":"Dom średni","ready":false}],"selected":"","selectedName":"","technology":"","parts":0,
-        "materials":"","ground":"","missing":"","owned":0,"most":5,"message":"","nothing":"","furniture":false})"));
+        "materials":"","ground":"","missing":"","owned":0,"most":5,"message":"","nothing":"","furniture":false,
+        "worksAs":""})"));
     CHECK(!h.Find(build, "button[data-action=furniture]")->IsVisible(true));
     CHECK(h.ui.SetData(build, R"({"furniture":true})", &error));
     h.ui.Update();
@@ -752,7 +753,7 @@ void TestRoleplay() {
         "act":"Dołóż","ready":true},{"id":"2","name":"Ściana 1","needs":"Patyk 0/12 (masz 0)","enough":true,
         "act":"Buduj","ready":false},{"id":"3","name":"Dach 1","needs":"Słoma 0/8 (masz 8)","enough":true,"act":"Buduj",
         "ready":false}],"complete":false,"canDemolish":true,
-        "confirm":false,"working":false,"progress":"","message":""})j"));
+        "confirm":false,"working":false,"progress":"","message":"","works":false,"workshops":{}})j"));
     // what waits for the skeleton, with its materials there, is not shown as lacking
     CHECK(h.Count(site, "b") == 0 && h.Count(site, ".part") == 3 && h.Count(site, ".needs.lacking") == 1);
     CHECK(!h.Find(site, ".done")->IsVisible(true) && !h.Find(site, ".warning")->IsVisible(true) &&
@@ -781,8 +782,13 @@ void TestRoleplay() {
     CHECK(h.Click("button[data-action=demolish_confirm]"));
     actions = h.Actions();
     CHECK(actions.size() == 1 && actions[0].action == "demolish_confirm");
-    CHECK(h.ui.SetData(site, R"({"parts":{},"complete":true,"done":3,"confirm":false,"canDemolish":false})", &error));
+    CHECK(h.ui.SetData(site, R"j({"parts":{},"complete":true,"done":3,"confirm":false,"canDemolish":false,"works":true,
+        "workshops":[{"id":"anvil","name":"Kowadło"},{"id":"forge","name":"Piec hutniczy"}]})j", &error));
     h.ui.Update();
+    CHECK(h.Count(site, "button.work") == 2);
+    CHECK(h.Click("button[data-action=work_forge]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "work_forge");
     CHECK(h.Count(site, ".part") == 0 && h.Find(site, ".done")->IsVisible(true) &&
           !h.Find(site, "button[data-action=next]")->IsVisible(true) &&
           !h.Find(site, "button[data-action=demolish]")->IsVisible(true));

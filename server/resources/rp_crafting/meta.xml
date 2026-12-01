@@ -19,6 +19,7 @@
     <setting name="maxBatch" value="20" />         <!-- the most pieces asked for at once -->
     <setting name="locks" value="true" />          <!-- the recipes the game locks need their scheme bought -->
     <export function="openAt" />
+    <export function="workshopsFor" />
     <export function="closeAt" />
     <script src="recipes.lua" />
     <script src="main.lua" />

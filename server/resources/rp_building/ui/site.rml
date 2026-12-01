@@ -15,6 +15,7 @@
         .part .words .needs.lacking { color: #ffb4a4; }
         .part button { margin-left: 8dp; }
         .done { padding: 16dp; text-align: center; color: #cdf0a6; }
+        .done button.work { margin-bottom: 6dp; min-width: 240dp; }
         .progress { height: 26dp; color: #ffd892; text-align: center; margin-bottom: 6dp; }
         .actions { text-align: center; margin-bottom: 10dp; }
         .actions button { margin: 0 4dp; }
@@ -38,6 +39,12 @@
                 </div>
             </div>
             <div class="done" data-if="complete">Budynek jest gotowy.</div>
+            <div class="done" data-if="works">
+                <div class="soft how">Pracuj w tym budynku:</div>
+                <div data-for="w : workshops">
+                    <button class="small accept work" data-attr-data-action="'work_' + w.id">{{ w.name }}</button>
+                </div>
+            </div>
         </div>
         <div class="progress">{{ progress }}</div>
         <div class="actions">

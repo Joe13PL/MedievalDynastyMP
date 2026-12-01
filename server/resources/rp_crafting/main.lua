@@ -362,7 +362,7 @@ local function craft(player, state, id, typed)
         job.range = number("handRange", 50, 100000, 300)
     else
         job.x, job.y, job.z, job.dimension = state.place.x, state.place.y, state.place.z, state.place.dimension
-        job.range = number("workshopRange", 50, 100000, 400)
+        job.range = state.place.range or number("workshopRange", 50, 100000, 400)
         if not there(player, job) then return say(player, state, "Za daleko od warsztatu.") end
     end
     -- the work begins only with all that a piece takes at hand; it is looked at again when it is done
@@ -383,7 +383,7 @@ local function buy(player, state, id)
     if not enough(lock) then return say(player, state, "Za mało punktów technologii.") end
     if state.place ~= HAND then
         local spot = { x = state.place.x, y = state.place.y, z = state.place.z, dimension = state.place.dimension,
-            range = number("workshopRange", 50, 100000, 400) }
+            range = state.place.range or number("workshopRange", 50, 100000, 400) }
         if not there(player, spot) then return say(player, state, "Za daleko od warsztatu.") end
     end
     local character = exports.rp_characters:getCharacterId(player)
@@ -434,13 +434,58 @@ addEventHandler("onPlayerInteract", function(object)
 end)
 
 -- for the rest of the gamemode: a workshop of that kind (recipes.lua, WORKSHOPS) at that place, as a piece of
--- furniture there; false: there is no such kind
-function openAt(player, kind, x, y, z)
+-- furniture or a building there; range: how far from there its work goes on (else the setting); false: no such kind
+function openAt(player, kind, x, y, z, range)
     local known = WORKSHOPS[kind]
-    x, y, z = tonumber(x), tonumber(y), tonumber(z)
+    x, y, z, range = tonumber(x), tonumber(y), tonumber(z), tonumber(range)
     if not known or not x or not y or not z then return false end
-    open(player, { name = known.name, categories = known.categories, x = x, y = y, z = z, dimension = 0 })
+    open(player, { name = known.name, categories = known.categories, x = x, y = y, z = z, dimension = 0,
+        range = range and math.max(50, math.min(100000, math.floor(range))) or nil })
     return true
+end
+
+-- the fewest workshops that make the recipes of the list which any workshop makes and no hands do: { { id, name } },
+-- the one that makes the most of them first. Of two that make as many, the one with fewer kinds of work
+function workshopsFor(list)
+    local left, count = {}, 0
+    local byHand = {}
+    for _, id in ipairs(HAND.categories) do
+        for _, recipe in ipairs(CATEGORIES[id] and CATEGORIES[id].recipes or {}) do byHand[recipe] = true end
+    end
+    for _, recipe in ipairs(type(list) == "table" and list or {}) do
+        if type(recipe) == "string" and RECIPES[recipe] and not byHand[recipe] and not left[recipe] then
+            left[recipe] = true
+            count = count + 1
+        end
+    end
+    local kinds = {}
+    for kind in pairs(WORKSHOPS) do kinds[#kinds + 1] = kind end
+    table.sort(kinds)
+    local out = {}
+    while count > 0 do
+        local best, bestMade
+        for _, kind in ipairs(kinds) do
+            local made = {}
+            for _, id in ipairs(WORKSHOPS[kind].categories) do
+                for _, recipe in ipairs(CATEGORIES[id] and CATEGORIES[id].recipes or {}) do
+                    if left[recipe] then made[#made + 1] = recipe end
+                end
+            end
+            if #made > 0 and (not best or #made > #bestMade or
+                    (#made == #bestMade and #WORKSHOPS[kind].categories < #WORKSHOPS[best].categories)) then
+                best, bestMade = kind, made
+            end
+        end
+        if not best then break end   -- what is left no workshop makes
+        out[#out + 1] = { id = best, name = WORKSHOPS[best].name }
+        for _, recipe in ipairs(bestMade) do
+            if left[recipe] then
+                left[recipe] = nil
+                count = count - 1
+            end
+        end
+    end
+    return out
 end
 
 -- the workshop at that place is gone: whoever works there stops
@@ -452,7 +497,12 @@ function closeAt(x, y, z)
             there[#there + 1] = { player, state }
         end
     end
-    for _, one in ipairs(there) do close(one[1], one[2], "Warsztat został zabrany.") end
+    for _, one in ipairs(there) do
+        local working = one[2].job ~= nil
+        close(one[1], one[2], "Warsztat został zabrany.")
+        -- said with work that goes on; without, the window would go and nothing would say why
+        if not working and isElement(one[1]) then exports.rp_chat:notice(one[1], "Warsztat został zabrany.") end
+    end
 end
 
 local function byHand(player)

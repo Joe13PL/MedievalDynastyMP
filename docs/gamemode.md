@@ -286,10 +286,32 @@ trzeba: technologii z gry (same punkty, bez schematu), materiałów razem i ile 
 - **Budować może każdy** (także pomagać innym), **rozebrać** tylko właściciel albo administracja (przycisk w oknie,
   z potwierdzeniem, albo `/rozbierz`). Materiały z rozebranego przepadają.
 - Gotowe domy mają **drzwi z gry** (otwierają się po wejściu w nie).
+- **Gotowy budynek jest warsztatem** tego, co w nim w grze wytwarza jego rzemieślnik: **E**, potem przycisk w
+  „Pracuj w tym budynku”. Każdy może w nim pracować. Menu budowania mówi to przy wyborze. Z danymi gry 2.7.0.5:
+
+  | Budynek | Działa jak |
+  |---|---|
+  | Kuźnia | kowadło, stół warsztatowy, piec hutniczy |
+  | Kuchnia | piec chlebowy, kocioł, ognisko |
+  | Szwalnia | stół krawiecki, krosno, kołowrotek |
+  | Warsztat | stół stolarski |
+  | Drewutnia | stół ciesielski |
+  | Stodoła | stół w stodole, klepisko, żarna |
+  | Wiatrak | kamień młyński |
+  | Karczma | stanowisko piwowara, prasa do soków, beczka na wino |
+  | Studnia | żuraw studzienny |
+  | Chata zielarza | stół zielarza |
+  | Chata rybacka | chata rybacka, suszarnia |
+  | Chata myśliwska | suszarnia |
+
+  Przypisanie liczy się samo z katalogu (tabele produkcji gry: co wytwarza rzemieślnik budynku, i w których warsztatach
+  gamemode'u powstają te rzeczy; wybiera się ich jak najmniej). Wyjątki są w `rp_building/names.lua` (`WITHOUT`:
+  popiół kowala powstaje na ognisku, ale kuźnia nie jest kuchnią). Rzemiosło działa w całym budynku i do
+  `buildReach` od niego.
 
 **Inaczej niż w singlu:** nie ma animacji uderzania młotkiem ani wnoszenia kłód; nie ma jeszcze ulepszeń (wyższych
-poziomów), zmiany ścian, napraw, niszczenia ani własności z gry. Sam budynek (np. kuźnia) nie działa jeszcze jako
-warsztat: warsztatem są [meble](#meble), które w nim postawisz.
+poziomów), zmiany ścian, napraw, niszczenia ani własności z gry. Kowadła, pieca czy krosna nie widać w środku, dopóki
+nie postawisz ich jako [mebli](#meble).
 
 ## Meble
 

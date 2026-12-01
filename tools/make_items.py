@@ -335,7 +335,7 @@ def module_kind(name):
     return "other"
 
 
-def buildings(rows, tables, items):
+def buildings(rows, tables, items, productions=None):
     """The buildings a player can place, as the game's: what technology each takes, how much ground it covers, and what
     its skeleton (foundation and frame) and each of its modules take, in the walls the game puts on it first. Upgrades,
     the buildings placed only on the game's own spots and those no technology unlocks are left out."""
@@ -393,8 +393,19 @@ def buildings(rows, tables, items):
         # the modules lie turned by a quarter against the building: what is x of theirs is y of the building's
         half = [max(FOOTPRINT_LEAST, int(max(y for _, y in spots)) + FOOTPRINT_MARGIN),
                 max(FOOTPRINT_LEAST, int(max(x for x, _ in spots)) + FOOTPRINT_MARGIN)]
-        made.append({"row": row, "tech": [kind, max(0, int(technology.get("TechnologyLevel") or 0))], "half": half,
-                     "skeleton": [[item, count] for item, count in skeleton.items()], "parts": parts})
+        entry = {"row": row, "tech": [kind, max(0, int(technology.get("TechnologyLevel") or 0))], "half": half,
+                 "skeleton": [[item, count] for item, count in skeleton.items()], "parts": parts}
+        # what the building's craftsman makes in the game, by the recipes' names in recipes.json: the gamemode lets a
+        # finished building be the workshops that make those
+        production = (data.get("WorkersProductionSettings") or {}).get("ProductionSettings")
+        makes = []
+        for one in ((productions or {}).get(production) or {}).values():
+            name = (one.get("RecipeHandler") or {}).get("RowName")
+            if name and name != "None":
+                makes.append(item_id(name))
+        if makes:
+            entry["makes"] = sorted(set(makes))
+        made.append(entry)
     return made, skipped
 
 
@@ -413,7 +424,12 @@ def write_buildings(source, server, items):
     for table in wanted:
         if table and os.path.isfile(os.path.join(source, f"{table}.json")):
             tables[table] = read_rows(source, table)
-    made, skipped = buildings(rows, tables, items)
+    productions = {}
+    for data in rows.values():
+        table = (data.get("WorkersProductionSettings") or {}).get("ProductionSettings")
+        if table and os.path.isfile(os.path.join(source, f"{table}.json")):
+            productions[table] = read_rows(source, table)
+    made, skipped = buildings(rows, tables, items, productions)
     target = write(server, "rp_building", "buildings.json", {"format": 1, "buildings": made})
     print(f"{len(made)} buildings" + (f" ({skipped} could not be read)" if skipped else "") + f" -> {target}")
 
