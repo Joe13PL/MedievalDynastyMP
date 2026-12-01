@@ -367,47 +367,45 @@ przodem na zewnątrz. Kod ścienny usunięty; gamemode mebli ściennych nie poka
 **Niesprawdzone:** drzwiczki i animacje skrzyni (otwieranie skrzynią serwera), dom postawiony przez serwer (menu **B**),
 inne domy niż `House1`, piętra i schody, ustawienie wielu mebli naraz, dwie gry.
 
-## Rolnictwo (N9): próba techniczna, w toku
+## Rolnictwo (N9): próba techniczna
 
-**Wyniku „da się / nie da się” jeszcze nie ma.** (Valley, gra 2.7.0.5, jeden komputer, 2026-12-01; kod badawczy
-`client/game/research_field.cpp`, tylko w kliencie badawczym. Próbę w grze przerwałem, kiedy właściciel projektu zaczął
-sam w niej grać.)
+**Wynik: da się, i to polami samej gry.** Klient stawia pole w działającej grze, a o każdym kwadracie (ziemia, roślina,
+etap wzrostu) decydują zapisane w nim dane, więc może nimi rządzić serwer. (Valley, gra 2.7.0.5, jeden komputer,
+2026-12-01; kod badawczy `client/game/research_field.cpp`, tylko w kliencie badawczym.)
 
-**Ustalone:**
-
-- **Pola wiosek działają w świecie multiplayera:** 21 pól (`BP_Field`) i 9 sadów (`BP_Orchard`). Widziany z bliska
-  dojrzały len. Z pamięci gry odczytałem dla pól rozmiar, kwadraty i stan; łącznie 456 kwadratów rosło, 296 czekało
-  na zbiór, 195 było niezaoranych.
-- **Budowa pola:** kwadraty po 2 × 2 m, po 4 miejsca na rośliny. Gra trzyma je w dwóch listach (`ListOfChunks`,
-  `ListOfPlantSlots`): stan kwadratu (nieoczyszczony, niezaorany, z nawozem, zaorany, rośnie, do zbioru), etap rośliny,
-  nasiono, żyzność. To dobrze pasuje do modelu, w którym o wszystkim decyduje serwer.
-- **Dane gry:** `DT_ListOfSeeds` ma dla każdego nasiona porę siewu i zbioru oraz dla każdego etapu model rośliny,
-  liczbę pór roku i plon. `DT_ItemToSeed` łączy przedmiot z nasionem.
-- **Wygląd:** pole ma funkcje, które z tych list rysują ziemię (`UpdateChunkGround`) i rośliny
-  (`UpdateChunkInstances`, `UpdateInstance`). **Jeszcze niesprawdzone**, bo nasze pole nie ma kwadratów.
-
-**Nasze pole utworzone w działającej grze (tak jak pola wiosek: `BuildAtTheBeginning` i `InitSize`):**
-
-| Krok | Wynik |
+| Pytanie | Odpowiedź |
 |---|---|
-| utworzenie aktora | rogi i siatka ustawione (600 × 400 cm daje 3 × 2 kwadraty), widać zielone pudełko podglądu, nie ma kwadratów |
-| `CreateField` | podgląd znika, gra stawia paliki wytyczonego pola |
-| `InitField` | bez widocznej zmiany |
-| `CreateChunks(1, false)` | przechodzi przez wszystkie 6 miejsc siatki (przybywa po 6 etykiet), ale lista kwadratów zostaje pusta |
-| `CreateFieldServer` postaci | dochodzą kolejne paliki, kwadratów nadal nie ma |
-| `K2_DestroyActor` (na polu przed `CreateField`) | podgląd znika; usunięcia pola z palikami nie sprawdziłem |
+| Czy pola gry działają w świecie multiplayera? | Tak: 21 pól (`BP_Field`) i 9 sadów (`BP_Orchard`) wiosek; widziany z bliska dojrzały len |
+| Jak pole jest zbudowane? | Kwadraty 2 × 2 m, w każdym 4 miejsca na rośliny (listy `ListOfChunks` i `ListOfPlantSlots`): stan (nieoczyszczony, niezaorany, z nawozem, zaorany, rośnie, do zbioru), etap rośliny, nasiono, żyzność |
+| Czy klient postawi pole w działającej grze? | Tak, czterema krokami (niżej). Siatka sama dopasowuje się do rozmiaru: 600 × 400 cm to 3 × 2 kwadraty. Stają paliki gry |
+| Ziemia? | Zapis stanu i `UpdateChunkGround`: **zaorana ziemia** wygląda jak w grze (widziana). Stan „nieoczyszczony” zmazuje ją i trawa wraca. Wyglądu nawozu nie sprawdziłem |
+| Rośliny? | Zapis etapu i nasiona, potem `UpdateChunkInstances`: na różnych kwadratach **różne rośliny** (len i młoda pszenica, widziane). Stan „zaorany” je zdejmuje |
+| Pory roku? | Po zmianie pory przez serwer na zimę rośliny przykrył śnieg, a **dane pola się nie zmieniły**: gra niczego sama nie przestawia (sprawdzone przy zmianie pory; dłuższej gry nie) |
+| Usunięcie? | Najpierw wszystkie kwadraty na „nieoczyszczony” i `UpdateChunkGround`, potem `K2_DestroyActor`: nic nie zostaje. Samo `K2_DestroyActor` zostawia zaoraną ziemię namalowaną na gruncie |
+| Podgląd wytyczania jak w singlu? | `SpawnFieldGhost`: palik gry chodzi za wzrokiem, gra mówi, czy można. Rozciągania do drugiego rogu **nie sprawdziłem** (po `SetFirstCorner` pierwszy róg dalej szedł za wzrokiem; przypuszczam, że brakuje znacznika `IsFirstCorner`, który ustawia obsługa kliknięć gry) |
 
-Różnica względem pola wioski: nasze nie ma dowiązania `SystemsManagerReference`. **Przypuszczenie, niesprawdzone:** bez
-niego `CreateChunks` nie dodaje kwadratów.
+**Jak postawić pole:**
 
-**Następne rzeczy do sprawdzenia:**
+1. Utworzyć aktora `BP_Field` z `BuildAtTheBeginning`, `InitSize` (rozmiar w cm) i właścicielem 0.
+2. Wpisać mu `SystemsManagerReference` (obiekt `BP_SystemsManager_C`). Pola wiosek to mają, nowe nie; **bez tego
+   kwadraty nie powstają**.
+3. `CreateField(false)`: znika zielony podgląd, stają paliki.
+4. `CreateChunks(1, false)`: kwadraty i miejsca na rośliny. **Powstają z opóźnieniem** (były po kilkunastu sekundach;
+   dokładnego czasu nie mierzyłem), więc klient musi na nie poczekać, zanim zapisze w nich stan.
 
-1. Ustawić `SystemsManagerReference` przed `CreateChunks`.
-2. Przejść drogą gracza: duch pola (`SpawnFieldGhost`, komenda `do field.ghost`), oba rogi, dopiero potem
-   `CreateFieldServer`.
-3. Dodać kwadraty i miejsca na rośliny samemu funkcjami `AddChunk` i `AddPlantSlot` (dane liczyłby serwer).
-4. Potem to, o co chodzi w próbie: zmiana stanu i etapów (`do field.state`, `do field.plants`), wygląd ziemi, to, czy
-   pole samo zmienia się wraz z porą roku (`do field.season`), i usuwanie.
+**Dane gry:** `DT_ListOfSeeds` ma dla każdego nasiona porę siewu i zbioru oraz dla każdego etapu model rośliny, liczbę
+pór roku i plon; `DT_ItemToSeed` łączy przedmiot z nasionem.
+
+**Proponowany projekt** (ten sam podział co przy budynkach):
+
+- **Serwer** trzyma pola (miejsce, rozmiar) i każdy kwadrat; sprawdza narzędzie (motyka, kosa), nasiona, nawóz, porę
+  siewu, odległość i limity; wzrost liczy ze swojego kalendarza; plon i zużycie to jedna transakcja.
+- **Klient** stawia pole czterema krokami wyżej, wpisuje stan kwadratów i każe grze narysować ziemię i rośliny. Teren i
+  przeszkody przy wytyczaniu ocenia gra gracza (ten sam uzgodniony wyjątek co przy budynkach).
+- **Praca na polu:** klawisz **E** na kwadracie (obsługa narzędzi samej gry zostaje zablokowana).
+
+**Niesprawdzone:** dwie gry naraz, pole na zboczu, duże pole i wiele pól (wydajność), sady, pozostałe rośliny, nawóz,
+chowanie drzew i kamieni pod polem, powrót pola po ponownym wejściu do świata, Oxbow i Backwood.
 
 ## N6 i dalej: mechaniki z singla
 

@@ -3,6 +3,7 @@
 #ifdef MDMP_RESEARCH
 #include <windows.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -15,7 +16,8 @@ constexpr uint8_t kAlwaysSpawn = 1;
 constexpr float kFeet = 90.0f;
 // the game's native structs FST_ChunkData and FST_PlantSlot (Medieval Dynasty 2.7.0.5)
 constexpr size_t kChunkSize = 0x68, kChunkState = 0x25, kChunkStage = 0x26, kChunkFertility = 0x38, kChunkSeed = 0x3C;
-constexpr size_t kSlotSize = 0x40;
+constexpr size_t kSlotSize = 0x40, kSlotChunk = 0x04, kSlotTransform = 0x10;
+constexpr size_t kChunkCorners = 0x08, kChunkCenter = 0x18, kChunkSlots = 0x28;
 // the field's own steps that take whole numbers only (do field.call N ...)
 const char* const kSteps[] = {"InitField",         "CreateField",        "CreateChunks",      "InitMeshes",
                               "InitInstances",     "UpdateAllInstances", "UpdateFieldGround", "CreateField_Client",
@@ -29,17 +31,16 @@ const char* const kMeshes[] = {"Mesh_Wheat_Spring", "Mesh_Wheat_Autumn", "Mesh_R
                                "Mesh_Cabbage_Summer", "Mesh_Carrot_Spring", "Mesh_Carrot_Winter", "Mesh_Poppy",
                                "InstancedStaticMesh"};
 
-struct Transform {  // FTransform
-    float rotation[4];
-    float translation[4];
-    float scale[4];
-};
+using Transform = FieldResearch::Transform;
 struct Slot {  // FST_PlantSlot
     uint8_t bytes[kSlotSize];
 };
 struct Array {  // TArray
     uintptr_t data;
     int32_t count, max;
+};
+struct Chunk {  // FST_ChunkData
+    uint8_t bytes[kChunkSize];
 };
 
 std::string Text(const char* format, ...) {
@@ -218,6 +219,109 @@ void FieldResearch::Plants(Unreal& unreal, uintptr_t field, uint8_t stage, const
     Describe(unreal, field, "after it", log);
 }
 
+// The first square of a village field and its plant places: how the game lays them out around the square's middle.
+bool FieldResearch::Template(Unreal& unreal, const Log& log) {
+    for (const uintptr_t one : unreal.FindSubclassInstances("BP_Field_C")) {
+        if (Value<uint8_t>(unreal, one, "Ownership", 0) == 0) continue;
+        const Array chunks = List(unreal, one, "ListOfChunks"), slots = List(unreal, one, "ListOfPlantSlots");
+        if (!chunks.count || !slots.count) continue;
+        Chunk chunk{};
+        Array corners{}, ids{};
+        if (!unreal.Read(chunks.data, chunk.bytes, kChunkSize)) continue;
+        std::memcpy(&corners, chunk.bytes + kChunkCorners, sizeof(Array));
+        std::memcpy(&ids, chunk.bytes + kChunkSlots, sizeof(Array));
+        if (corners.count != 4 || ids.count < 1 || ids.count > 8) continue;
+        float center[3]{};
+        std::memcpy(center, chunk.bytes + kChunkCenter, sizeof(center));
+        std::array<float, 8> around{};
+        if (!unreal.Read(corners.data, around.data(), sizeof(around))) continue;
+        corners_.clear();
+        for (int i = 0; i < 4; i++) corners_.push_back({around[2 * i] - center[0], around[2 * i + 1] - center[1]});
+        places_.clear();
+        std::string said;
+        for (int32_t i = 0; i < ids.count; i++) {
+            int32_t id = -1;
+            unreal.Read(ids.data + 4 * i, &id, 4);
+            if (id < 0 || id >= slots.count) continue;
+            Slot slot{};
+            if (!unreal.Read(slots.data + kSlotSize * id, slot.bytes, kSlotSize)) continue;
+            Transform transform{};
+            std::memcpy(&transform, slot.bytes + kSlotTransform, sizeof(transform));
+            for (int axis = 0; axis < 3; axis++) transform.translation[axis] -= center[axis];
+            places_.push_back(transform);
+            said += Text(" [%d: %.0f %.0f %.0f scale %.2f]", id, transform.translation[0], transform.translation[1],
+                         transform.translation[2], transform.scale[0]);
+        }
+        log(Text("field: a village square: corners from its middle %.0f %.0f, %.0f %.0f, %.0f %.0f, %.0f %.0f; plant "
+                 "places from its middle:",
+                 corners_[0][0], corners_[0][1], corners_[1][0], corners_[1][1], corners_[2][0], corners_[2][1],
+                 corners_[3][0], corners_[3][1]) +
+            said);
+        return !places_.empty();
+    }
+    log("field: no village field to take the layout from");
+    return false;
+}
+
+// The squares and plant places of the field's grid, added with the game's own AddPlantSlot and AddChunk (native: they
+// copy what they are given into the game's own memory, so ours only has to live during the call).
+void FieldResearch::Add(Unreal& unreal, uintptr_t field, const Log& log) {
+    if (places_.empty() && !Template(unreal, log)) return;
+    if (List(unreal, field, "ListOfChunks").count || List(unreal, field, "ListOfPlantSlots").count)
+        return log("field: it has squares already");
+    const int32_t across = Value<int32_t>(unreal, field, "XSize", 0), along = Value<int32_t>(unreal, field, "YSize", 0);
+    if (across < 1 || along < 1 || across * along > 256) return log("field: no grid");
+    const std::array<float, 3> first = Value<std::array<float, 3>>(unreal, field, "Location1", {}),
+                               second = Value<std::array<float, 3>>(unreal, field, "Location2", {});
+    const float left = std::min(first[0], second[0]), top = std::min(first[1], second[1]);
+    const float wide = std::fabs(second[0] - first[0]) / across, deep = std::fabs(second[1] - first[1]) / along;
+    const Function addSlot = unreal.Describe(unreal.FindFunction(field, "AddPlantSlot"));
+    const Function addChunk = unreal.Describe(unreal.FindFunction(field, "AddChunk"));
+    int32_t slotId = 0, added = 0, addedSlots = 0;
+    for (int32_t x = 0; x < across; x++) {
+        for (int32_t y = 0; y < along; y++) {
+            const int32_t id = x * along + y;
+            const float center[3] = {left + wide * (x + 0.5f), top + deep * (y + 0.5f), first[2]};
+            std::vector<int32_t> ids;
+            for (const Transform& place : places_) {
+                Slot slot{};
+                std::memcpy(slot.bytes + kSlotChunk, &id, 4);
+                Transform transform = place;
+                for (int axis = 0; axis < 3; axis++) transform.translation[axis] += center[axis];
+                std::memcpy(slot.bytes + kSlotTransform, &transform, sizeof(transform));
+                Call call(addSlot);
+                call.Set("NewPlantSlot", slot);
+                if (!call.Valid() || !unreal.Invoke(field, call)) continue;
+                addedSlots++;
+                ids.push_back(slotId++);
+            }
+            std::array<float, 8> around{};
+            for (int i = 0; i < 4; i++) {
+                around[2 * i] = center[0] + corners_[i][0];
+                around[2 * i + 1] = center[1] + corners_[i][1];
+            }
+            Chunk chunk{};
+            const Array corners{reinterpret_cast<uintptr_t>(around.data()), 4, 4};
+            const Array places{reinterpret_cast<uintptr_t>(ids.data()), static_cast<int32_t>(ids.size()),
+                               static_cast<int32_t>(ids.size())};
+            const float fertility = 1.0f;
+            std::memcpy(chunk.bytes, &id, 4);
+            std::memcpy(chunk.bytes + kChunkCorners, &corners, sizeof(corners));
+            std::memcpy(chunk.bytes + kChunkCenter, center, sizeof(center));
+            chunk.bytes[kChunkState] = 1;  // unploughed
+            std::memcpy(chunk.bytes + kChunkSlots, &places, sizeof(places));
+            std::memcpy(chunk.bytes + kChunkFertility, &fertility, 4);
+            Call call(addChunk);
+            call.Set("NewChunk", chunk);
+            if (call.Valid() && unreal.Invoke(field, call)) added++;
+        }
+    }
+    const bool shown = Ask(unreal, field, "InitInstances", {});
+    log(Text("field: %d of %d squares and %d plant places added; InitInstances %s", added, across * along, addedSlots,
+             shown ? "done" : "refused"));
+    Describe(unreal, field, "after it", log);
+}
+
 uintptr_t FieldResearch::Ghost(Unreal& unreal, const PlayerObjects& objects) {
     const uintptr_t component = objects.pawn ? unreal.Member(objects.pawn, "BP_PlayerBuildingComponent") : 0;
     return component ? unreal.Member(component, "Ghost_Field") : 0;
@@ -270,6 +374,31 @@ void FieldResearch::Order(Unreal& unreal, const LocalPlayer& player, const Playe
             if (found++ < 8) Describe(unreal, one, "near", log);
         }
         log(Text("field: %d within %.0f cm", found, within));
+    } else if (name == "template") {
+        Template(unreal, log);
+    } else if (name == "corner") {
+        // a corner of the ghost, as the player's click would give it: which (1 or 2), then x y z
+        const uintptr_t ghost = Ghost(unreal, objects);
+        if (!ghost) return log("field: there is no ghost");
+        const char* const function = number(0, 1) == 2 ? "SetSecondCorner" : "SetFirstCorner";
+        const Function description = unreal.Describe(unreal.FindFunction(ghost, function));
+        Call call(description);
+        const std::array<float, 3> place{static_cast<float>(number(1, 0)), static_cast<float>(number(2, 0)),
+                                         static_cast<float>(number(3, 0))};
+        call.Set("Location", place).Set("load", false);
+        log(Text("field: %s %s", function, call.Valid() && unreal.Invoke(ghost, call) ? "done" : "refused"));
+        Describe(unreal, ghost, "the ghost after it", log);
+    } else if (name == "confirm") {
+        // how the player's placing ends: the character's CreateFieldServer with the ghost
+        const uintptr_t ghost = Ghost(unreal, objects);
+        if (!ghost) return log("field: there is no ghost");
+        const Function description = unreal.Describe(unreal.FindFunction(objects.pawn, "CreateFieldServer"));
+        Call call(description);
+        call.Set("FieldReference", ghost);
+        const bool done = call.Valid() && unreal.Invoke(objects.pawn, call);
+        log(std::string("field: CreateFieldServer with the ghost ") + (done ? "done" : "refused"));
+        spawned_.push_back(unreal.Reference(ghost));
+        Describe(unreal, ghost, "the ghost after it", log);
     } else if (name == "ghost") {
         const uintptr_t component = objects.pawn ? unreal.Member(objects.pawn, "BP_PlayerBuildingComponent") : 0;
         if (!component) return log("field: no building component");
@@ -303,6 +432,17 @@ void FieldResearch::Order(Unreal& unreal, const LocalPlayer& player, const Playe
         const bool done = unreal.CallByName(last, kSteps[step], rest, &why);
         log(Text("field: %s %s", kSteps[step], done ? "done" : why.c_str()));
         Describe(unreal, last, "after it", log);
+    } else if (name == "link") {
+        // what the villages' fields have and a field made while the game runs lacks: its link to the game's systems
+        const auto systems = unreal.FindInstances("BP_SystemsManager_C");
+        const int32_t at = unreal.PropertyOffset(last, "SystemsManagerReference");
+        uintptr_t before = 0;
+        if (at >= 0) unreal.Read(last + at, &before, sizeof(before));
+        const bool done = at >= 0 && !systems.empty() && unreal.Write(last + at, &systems[0], sizeof(uintptr_t));
+        log(Text("field: %zu systems manager(s); the field had %s link; now %s", systems.size(), before ? "a" : "no",
+                 done ? "written" : "not written"));
+    } else if (name == "add") {
+        Add(unreal, last, log);
     } else if (name == "server") {
         // what the game asks the player's character to do when the player has placed a field: 0 CreateFieldServer,
         // 1 InitFieldServer

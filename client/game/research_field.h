@@ -13,6 +13,12 @@
 //                                  13 InitTaskList, 14 SetMeshCollisions, 15 DisableInspector,
 //                                  16 FillChunkDataAfterLoad
 //     do field.server 0            the character's CreateFieldServer (1: InitFieldServer) with the last one
+//     do field.link 0              gives the last one the link to the game's systems that the villages' fields have
+//     do field.template 0          logs how a village field lays out one square: its corners and plant places
+//     do field.add 0               (not needed: CreateChunks makes them once linked; never run to its end) adds the squares and plant places of the last one's grid itself (AddPlantSlot,
+//                                  AddChunk) in that layout, then InitInstances
+//     do field.corner 1 0 0 0      the ghost's first (2: second) corner at x y z, as the player's click would set it
+//     do field.confirm 0           CreateFieldServer with the ghost: how the player's placing ends
 //     do field.state 3 0 0         every square gets state 3 (0 not cleared, 1 unploughed, 2 unploughed with manure,
 //                                  3 ploughed, 4 growing, 5 ready), plant stage 0 (EPlantStage) and seed 0 (ESeeds),
 //                                  then the game's UpdateChunkGround and UpdateChunkInstances; a fourth number: only
@@ -25,6 +31,7 @@
 //     do field.remove 0            the last spawned one goes (K2_DestroyActor)
 #pragma once
 #ifdef MDMP_RESEARCH
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -37,6 +44,11 @@ namespace mdmp::game {
 
 class FieldResearch {
 public:
+    struct Transform {  // FTransform
+        float rotation[4];
+        float translation[4];
+        float scale[4];
+    };
     using Log = std::function<void(const std::string&)>;
     void Order(Unreal& unreal, const LocalPlayer& player, const PlayerObjects& objects, const std::string& name,
                const std::vector<int64_t>& arguments, const Log& log);
@@ -54,6 +66,8 @@ private:
     void State(Unreal& unreal, uintptr_t field, uint8_t state, uint8_t stage, uint8_t seed, int count, const Log& log);
     void Plants(Unreal& unreal, uintptr_t field, uint8_t stage, const Log& log);
     uintptr_t Ghost(Unreal& unreal, const PlayerObjects& objects);
+    bool Template(Unreal& unreal, const Log& log);
+    void Add(Unreal& unreal, uintptr_t field, const Log& log);
 
     GameData data_;
     uintptr_t statics_ = 0;  // Default__GameplayStatics
@@ -62,6 +76,9 @@ private:
     bool placing_ = false;
     uint64_t watched_ = 0, said_ = 0;
     std::string saidGhost_;
+    // how a village field lays out one square, from its middle: its corners and its plant places
+    std::vector<std::array<float, 2>> corners_;
+    std::vector<Transform> places_;
 };
 
 }  // namespace mdmp::game
