@@ -30,7 +30,7 @@ Nie ma: walki, rolnictwa, zwierząt i NPC, zadań. Animacje innych graczy są pr
 | # | Zadanie | Uwagi |
 |---|---|---|
 | 8 | **Meble na ścianach i animacje mebli** | meble na podłodze i na dworze są od 0.15.0 ([opis](gamemode.md#meble)); do zrobienia: półki, lampy i trofea na ścianach (gra odrzuca je jako przeszkodę), siadanie i spanie |
-| 9 | ~~Warsztaty z postawionych budynków~~ | **zrobione** (po 0.15.1, [opis](gamemode.md#budowanie)): gotowy budynek jest warsztatem tego, co wytwarza w nim rzemieślnik gry; jeszcze niesprawdzone w grze |
+| 9 | ~~Warsztaty z postawionych budynków~~ | **zrobione** (po 0.15.1, [opis](gamemode.md#budowanie)): gotowy budynek jest warsztatem tego, co wytwarza w nim rzemieślnik gry; w grze sprawdzona kuźnia (opis w menu, **E**, trzy warsztaty, nóż wykuty na kowadle), pozostałe budynki tylko na liście serwera z danych gry |
 | 10 | **Rolnictwo** (N9) | pola, uprawy, pory roku; wtedy budynki rolnicze wracają do punktów rolnictwa (`farmingTechnology farming`), tkanina do produkcji |
 | 11 | **Animacje czynności** | ścinanie, budowanie, siadanie widoczne u innych; bez tego świat wygląda martwo |
 | 12 | **Uprawnienia do budynków** | współwłaściciele, zamykanie, kto może rozbierać i budować; ulepszenia i naprawy |
