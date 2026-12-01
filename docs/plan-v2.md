@@ -367,6 +367,48 @@ przodem na zewnątrz. Kod ścienny usunięty; gamemode mebli ściennych nie poka
 **Niesprawdzone:** drzwiczki i animacje skrzyni (otwieranie skrzynią serwera), dom postawiony przez serwer (menu **B**),
 inne domy niż `House1`, piętra i schody, ustawienie wielu mebli naraz, dwie gry.
 
+## Rolnictwo (N9): próba techniczna, w toku
+
+**Wyniku „da się / nie da się” jeszcze nie ma.** (Valley, gra 2.7.0.5, jeden komputer, 2026-12-01; kod badawczy
+`client/game/research_field.cpp`, tylko w kliencie badawczym. Próbę w grze przerwałem, kiedy właściciel projektu zaczął
+sam w niej grać.)
+
+**Ustalone:**
+
+- **Pola wiosek działają w świecie multiplayera:** 21 pól (`BP_Field`) i 9 sadów (`BP_Orchard`). Widziany z bliska
+  dojrzały len. Z pamięci gry odczytałem dla pól rozmiar, kwadraty i stan; łącznie 456 kwadratów rosło, 296 czekało
+  na zbiór, 195 było niezaoranych.
+- **Budowa pola:** kwadraty po 2 × 2 m, po 4 miejsca na rośliny. Gra trzyma je w dwóch listach (`ListOfChunks`,
+  `ListOfPlantSlots`): stan kwadratu (nieoczyszczony, niezaorany, z nawozem, zaorany, rośnie, do zbioru), etap rośliny,
+  nasiono, żyzność. To dobrze pasuje do modelu, w którym o wszystkim decyduje serwer.
+- **Dane gry:** `DT_ListOfSeeds` ma dla każdego nasiona porę siewu i zbioru oraz dla każdego etapu model rośliny,
+  liczbę pór roku i plon. `DT_ItemToSeed` łączy przedmiot z nasionem.
+- **Wygląd:** pole ma funkcje, które z tych list rysują ziemię (`UpdateChunkGround`) i rośliny
+  (`UpdateChunkInstances`, `UpdateInstance`). **Jeszcze niesprawdzone**, bo nasze pole nie ma kwadratów.
+
+**Nasze pole utworzone w działającej grze (tak jak pola wiosek: `BuildAtTheBeginning` i `InitSize`):**
+
+| Krok | Wynik |
+|---|---|
+| utworzenie aktora | rogi i siatka ustawione (600 × 400 cm daje 3 × 2 kwadraty), widać zielone pudełko podglądu, nie ma kwadratów |
+| `CreateField` | podgląd znika, gra stawia paliki wytyczonego pola |
+| `InitField` | bez widocznej zmiany |
+| `CreateChunks(1, false)` | przechodzi przez wszystkie 6 miejsc siatki (przybywa po 6 etykiet), ale lista kwadratów zostaje pusta |
+| `CreateFieldServer` postaci | dochodzą kolejne paliki, kwadratów nadal nie ma |
+| `K2_DestroyActor` (na polu przed `CreateField`) | podgląd znika; usunięcia pola z palikami nie sprawdziłem |
+
+Różnica względem pola wioski: nasze nie ma dowiązania `SystemsManagerReference`. **Przypuszczenie, niesprawdzone:** bez
+niego `CreateChunks` nie dodaje kwadratów.
+
+**Następne rzeczy do sprawdzenia:**
+
+1. Ustawić `SystemsManagerReference` przed `CreateChunks`.
+2. Przejść drogą gracza: duch pola (`SpawnFieldGhost`, komenda `do field.ghost`), oba rogi, dopiero potem
+   `CreateFieldServer`.
+3. Dodać kwadraty i miejsca na rośliny samemu funkcjami `AddChunk` i `AddPlantSlot` (dane liczyłby serwer).
+4. Potem to, o co chodzi w próbie: zmiana stanu i etapów (`do field.state`, `do field.plants`), wygląd ziemi, to, czy
+   pole samo zmienia się wraz z porą roku (`do field.season`), i usuwanie.
+
 ## N6 i dalej: mechaniki z singla
 
 Dane gry (przedmioty, receptury, budynki, meble, kupcy, zadania: `gamedata/`, 311 tabel) są podstawą. Każdy etap

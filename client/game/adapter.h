@@ -24,6 +24,7 @@
 #include "player_control.h"
 #include "research_foliage.h"
 #include "research_building.h"
+#include "research_field.h"
 #include "research_furniture.h"
 #include "research_season.h"
 #include "resources.h"
@@ -123,6 +124,7 @@ private:
     FoliageResearch foliage_;
     BuildingResearch buildings_;
     FurnitureResearch furniture_;
+    FieldResearch field_;
 #endif
     FeatureSwitches& features_;
     GameUi& windows_;
