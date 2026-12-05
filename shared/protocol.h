@@ -31,7 +31,7 @@ constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
 // 4: the way in is the gamemode's (Policy, EnterWorld, Spawned), moves carry the entry they belong to, no chat.
 // 3: Welcome names the map. 2: every movement state carries the time its sender measured it.
 constexpr uint16_t kProtocolVersion = 15;
-constexpr const char* kClientVersion = "0.15.1-alpha";  // of this client (the DLL, the launcher and the bot)
+constexpr const char* kClientVersion = "0.16.0-alpha";  // of this client (the DLL, the launcher and the bot)
 constexpr size_t kMaxVersion = 32;
 constexpr size_t kMaxMapName = 32;
 // The maps a server can choose, and their number in the game's own list (E_Map).
