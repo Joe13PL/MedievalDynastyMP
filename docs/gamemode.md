@@ -144,12 +144,15 @@ Samemu (np. po aktualizacji gry albo dla innej mapy):
 4. `python -I tools\make_items.py gamedata server` zapisuje `server\data\rp_inventory\items.json` (przedmioty),
    `server\data\rp_crafting\recipes.json` ([receptury](#rzemiosło)), `server\data\rp_gathering\<mapa>\`
    (świat do [zbierania](#zbieranie)), `server\data\rp_building\buildings.json` ([budynki](#budowanie)),
-   `server\data\rp_furniture\furniture.json` ([meble](#meble)) i `server\data\rp_world\seasons.json` ([pory roku i pogoda](#świat)). Zapisuje też `server\data\rp_skills\skills.json` ([umiejętności](#umiejętności-i-technologie)). Po aktualizacji
+   `server\data\rp_furniture\furniture.json` ([meble](#meble)), `server\data\rp_farming\crops.json` ([uprawy](#rolnictwo))
+   i `server\data\rp_world\seasons.json` ([pory roku i pogoda](#świat)). Zapisuje też
+   `server\data\rp_skills\skills.json` ([umiejętności](#umiejętności-i-technologie)). Po aktualizacji
    MDMP z wersji bez doświadczenia i pogody zrób od nowa kroki 2–4: stare katalogi niczego nie uczą i niczego nie
    blokują, a ubrania z nich przed niczym nie chronią.
 5. Uruchom serwer (albo `restart rp_inventory`, `restart rp_skills`, `restart rp_crafting`, `restart rp_gathering`,
-   `restart rp_building`, `restart rp_furniture`, `restart rp_world`). W logu: `the game's item catalog: ... items`, `the game's recipes: ...`,
-   `the world's catalog of valley: ... layers`, `the game's buildings: ...`, `the game's skills: 6`
+   `restart rp_building`, `restart rp_furniture`, `restart rp_farming`, `restart rp_world`). W logu: `the game's item catalog: ... items`, `the game's recipes: ...`,
+   `the world's catalog of valley: ... layers`, `the game's buildings: ...`, `the game's field plants: 9`,
+   `the game's skills: 6`
    i `the game's seasons: ... kinds of days`.
 
 Z katalogiem każdy przedmiot ma wagę, nazwę, opis i cenę z gry, a do tego, jak w singlu:
@@ -227,7 +230,8 @@ i doświadczeniem oraz **punkty technologii** czterech rodzajów (Budownictwo, P
   sprawdzone. O nowym poziomie mówi czat.
 - Ustawienie `rate` mnoży doświadczenie i punkty (np. 5 dla serwera, na którym ma iść szybciej).
 - **Poziomy na razie nic nie dają:** drzewek umiejętności z singla jeszcze nie ma. Łowiectwo, Rolnictwo
-  i Dyplomacja rosną tylko z nielicznych receptur, bo polowania, rolnictwa i rozmów jeszcze nie ma. Prace gamemode'u
+  i Dyplomacja rosną tylko z nielicznych receptur, bo polowania i rozmów jeszcze nie ma; Rolnictwo rośnie
+  z [pracy na polu](#rolnictwo). Prace gamemode'u
   (kurier, drwal, warta) nie uczą.
 
 ## Zbieranie
@@ -281,8 +285,9 @@ trzeba: technologii z gry (same punkty, bez schematu), materiałów razem i ile 
   się drzewa (drewno), a z drewna i patyków robi **drewniany młotek** (`C`). **Deski** robi się siekierą przy stole
   warsztatowym. **Tkaninę lnianą** (stragan) sprzedaje kupiec: bez rolnictwa nie da się jej zrobić.
 - **Technologia:** jak w grze, droższe budynki wymagają punktów (budownictwo z budowania i zbierania, produkcja z
-  rzemiosła, przetrwanie ze zbierania). **Budynki rolnicze** proszą na razie o punkty **budownictwa** zamiast
-  rolnictwa, bo rolnictwa jeszcze nie ma (`farmingTechnology`). `technology false` otwiera wszystko od razu.
+  rzemiosła, przetrwanie ze zbierania, rolnictwo z [pracy na polu](#rolnictwo)). `farmingTechnology` mówi, o jakie
+  punkty proszą **budynki rolnicze** (domyślnie rolnictwa; bez pól, np. bez ich katalogu, budownictwa).
+  `technology false` otwiera wszystko od razu.
 - **Budować może każdy** (także pomagać innym), **rozebrać** tylko właściciel albo administracja (przycisk w oknie,
   z potwierdzeniem, albo `/rozbierz`). Materiały z rozebranego przepadają.
 - Gotowe domy mają **drzwi z gry** (otwierają się po wejściu w nie).
@@ -340,6 +345,58 @@ gamemode'u (`rp_furniture/costs.lua`).
 światła z gry), **nie ma mebli wieszanych na ścianach**
 (półek, lamp wiszących, ozdób na ścianę), skrzyni nie widać otwartej, a w menu nie ma
 ozdób z rzeczy, których na serwerze nie da się zdobyć (futra, trofea, żelazo, miedź).
+
+## Rolnictwo
+
+Na polach samej gry: kwadraty 2 × 2 m, orka, nawóz, siew, rośliny rosnące z porami roku i zbiór. Z
+[katalogiem upraw z gry](#wszystkie-przedmioty-z-gry) (`rp_farming/crops.json`); bez niego rolnictwa nie ma.
+
+- **Wytyczanie:** **B**, potem przycisk **Pole**. Duch pola z gry: **Enter** zaznacza pierwszy róg, potem drugi,
+  **Backspace** anuluje. Drugi róg gra pozwala wskazać kilka metrów od postaci; przy większym polu podejdź w trakcie.
+  Bok od 2 (4 m) do `maxSide` kwadratów (8, czyli 16 m), razem do `maxSquares` (36). Pole leży wzdłuż osi
+  świata. Czy teren się nadaje, ocenia gra gracza (zielony lub czerwony duch); serwer pilnuje rozmiaru, limitów
+  (`maxPerPlayer` 2, `maxPerServer` 100), odstępu od innych pól, budynków i chronionych miejsc. Na polu nie da się
+  budować. Rośliny i kamienie pod polem znikają, jak pod budynkiem.
+- **Praca:** stań przy kwadracie i naciśnij **E**. Co zrobi, zależy od kwadratu:
+
+  | Kwadrat | Praca | Potrzeba | Czas |
+  |---|---|---|---|
+  | niezaorany | orka | motyka | `ploughSeconds` (3 s) |
+  | niezaorany, nawóz w ręce | nawożenie | worek i nawóz | `fertilizeSeconds` (1 s) |
+  | nawieziony | orka | motyka | 3 s |
+  | zaorany | siew | worek i nasiona | `sowSeconds` (1 s) |
+  | dojrzały | zbiór | sierp albo kosa | `harvestSeconds` (2 s) |
+
+  Po jednym kwadracie praca **idzie sama dalej** na następne w zasięgu (`workReach`, 3 m), które proszą o to samo
+  (przy siewie tym samym nasionem). Przerywa ją odejście i śmierć. Narzędzie zużywa się o `workWear`.
+- **Co siać:** to, co trzymasz w ręce; inaczej to, co wybrane w oknie pola; inaczej jedyne nasiono, jakie masz na tę
+  porę. Gdy masz kilka, okno samo prosi o wybór. Nasiona na kwadrat: `seedsPerSquare` (1).
+- **Okno pola** (**E** przy tabliczce w rogu pola): gospodarz, rozmiar, co w ilu kwadratach, twoje nasiona z porą siewu
+  i zbioru oraz **Usuń pole** (właściciel albo administracja, z potwierdzeniem; to, co rośnie, przepada).
+- **Rośnięcie:** z każdą porą roku [świata](#świat) o jeden etap, według planu z gry. Dojrzałe trzeba zebrać w tej porze:
+  porę później przekwita i kwadrat wraca do niezaoranego. Zbiór: ilości z gry, z nawozem o `fertilizerBonus` (50%)
+  więcej.
+
+  | Uprawa | Sieje się | Zbiór |
+  |---|---|---|
+  | Pszenica | wiosną; jesienią | jesienią; latem |
+  | Owies | wiosną | jesienią |
+  | Żyto | jesienią | wiosną |
+  | Len, cebula | wiosną | latem |
+  | Burak, mak | wiosną | jesienią |
+  | Kapusta | wiosną; latem | latem; jesienią |
+  | Marchew | wiosną; zimą | jesienią; latem |
+
+- **Nasiona i narzędzia:** kupiec sprzedaje prosty worek, nawóz, ziarno i nasiona i skupuje plony. Drewnianą motykę,
+  prosty worek i kamienny sierp robi się też pod ręką. Warzywa oddają przy zbiorze czasem nasiono; ziarno robi się
+  z plonów na klepisku (Stodoła).
+- **Pracuje tylko właściciel** (`anyoneWorks true` pozwala każdemu). Każdy kwadrat uczy Rolnictwa (`skillPerWork`,
+  1 doświadczenia; `techPerWork`, 0,5 punktu technologii).
+- Pola i to, co w nich, serwer trzyma w bazie; wszyscy widzą to samo, także po restarcie. Praca, nasiona, zużycie
+  narzędzia i nowy stan kwadratu to **jedna transakcja**.
+
+**Inaczej niż w singlu:** nie ma animacji ani pracy „na pokaz” (kwadrat zmienia się po czasie), nie ma sadów i chmielu,
+ziemia nie traci żyzności i nie ma płodozmianu, narzędzi gry (motyka, worek) nie używa się myszą, tylko klawiszem **E**.
 
 ## Świat
 
@@ -501,6 +558,8 @@ od `/`, do [`executeCommand`](lua.md#wejście-do-świata-i-zasady-klienta), wię
 | `rp_crafting` | [rzemiosło](#rzemiosło): receptury z gry, pod ręką i w warsztatach | `workshopsValley` (`rodzaj x y z; ...`, tak samo dla `Oxbow`, `Backwood`), `workshopRange`, `handRange` (cm), `maxBatch`, `locks` |
 | `rp_gathering` | [zbieranie](#zbieranie) tego, co rośnie i leży w świecie gry | `season`, `pickSeconds`, `fellSeconds`, `mineSeconds`, `fellWear`, `mineWear`, `reach`, `moveAway` (cm) |
 | `rp_building` | [budowanie](#budowanie): budynki gry, okno `B`, place budowy; nazwy i grupy w `names.lua` | `technology`, `farmingTechnology`, `maxPerPlayer`, `maxPerServer`, `partSeconds`, `hammerWear`, `techPerPart`, `spacing` (cm), `buildReach` (cm, 500), `protectValley` (`x y promień; ...`, tak samo dla `Oxbow`, `Backwood`) |
+| `rp_furniture` | [meble](#meble) gry: stawianie, skrzynie, łóżka, warsztaty; koszty w `costs.lua` | `technology`, `farmingTechnology`, `maxPerPlayer`, `maxPerServer`, `reach`, `spacing` (cm), `refund`, `chestCapacity` (kg) |
+| `rp_farming` | [rolnictwo](#rolnictwo): pola gry, orka, siew, wzrost, zbiór | `maxSide`, `maxSquares`, `maxPerPlayer`, `maxPerServer`, `anyoneWorks`, `ploughSeconds`, `fertilizeSeconds`, `sowSeconds`, `harvestSeconds`, `workWear`, `seedsPerSquare`, `fertilizerPerSquare`, `fertilizerBonus`, `skillPerWork`, `techPerWork`, `workReach` (cm) |
 | `rp_world` | czas, [pory roku i pogoda](#świat), nazwane miejsca, studnia | `dayMinutes`, `startHour`, `wellSeconds`, `wellValley` (`x y z`), `placeValley` (`x y z promień nazwa`) i tak samo dla `Oxbow`, `Backwood` |
 | `rp_factions` | frakcje i rangi | `inviteSeconds`; frakcje w `factions.lua` |
 | `rp_economy` | bank, kupiec, handel, księga | `bankValley`, `shopValley` (`x y z`, tak samo dla `Oxbow`, `Backwood`), `tradeRange` (cm), `tradeSeconds`, `auditMinutes`; ceny w `shop.lua` |

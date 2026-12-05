@@ -19,6 +19,8 @@
 //   at X Y Z YAW              stands there from now on (with --stand 1; the server needs movement_check off or log)
 //   gather LAYER X Y Z        asks for a tree, plant or stone of the game's world (the rp gamemode's gathering)
 //   place X Y Z YAW           ends the placing the server asked for (setPlayerPlacing): the building goes there
+//   field X Y Z ACROSS ALONG  ... a field: its corner of the least x and y, and its size in squares
+//   work FIELD SQUARE         asks to work on a square (from 0) of a field the server told of
 //   place cancel              ... or gives it up
 // --follow 1 walks a circle (--radius cm, default 250) around the first other player it sees, to be seen in the game
 // (the server needs movement_check off: it jumps there).
@@ -115,6 +117,13 @@ int main(int argc, char** argv) {
             float x = 0, y = 0, z = 0;
             if (!(in >> layer >> x >> y >> z)) return;
             client.UseResource(layer, x, y, z);
+        } else if (float west = 0, north = 0, ground = 0;
+                   what == "field" && !placing.empty() && (in >> west >> north >> ground)) {
+            int across = 0, along = 0;
+            if (in >> across >> along) client.Placed(true, placing, west, north, ground, 0, across, along);
+        } else if (uint32_t field = 0; what == "work" && (in >> field)) {
+            int square = 0;
+            if (in >> square) client.UseField(field, square);
         } else if (std::string first; what == "place" && !placing.empty() && (in >> first)) {
             float y = 0, z = 0, yaw = 0;
             if (first == "cancel") client.Placed(false, placing, 0, 0, 0, 0);
@@ -272,6 +281,18 @@ int main(int argc, char** argv) {
                     else
                         std::printf("building %u %s at %.0f %.0f %.0f built %llu\n", b.id, b.row.c_str(), b.x, b.y, b.z,
                                     static_cast<unsigned long long>(b.built));
+                }
+                break;
+            case Type::Fields:
+                for (const mdmp::Field& f : e.fields) {
+                    if (e.buildingOp == mdmp::BuildingOp::Remove) {
+                        std::printf("field %u gone\n", f.id);
+                        continue;
+                    }
+                    std::string states;  // a digit a square: its state
+                    for (const mdmp::FieldSquare& square : f.squares) states += static_cast<char>('0' + square.state);
+                    std::printf("field %u at %.0f %.0f %.0f, %d x %d, states %s\n", f.id, f.x, f.y, f.z, f.across, f.along,
+                                states.c_str());
                 }
                 break;
             case Type::UiHide: std::printf("UI hide %s\n", e.doc.c_str()); break;

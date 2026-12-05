@@ -421,6 +421,21 @@ void Session() {
                 link.buildingsRevision++;
                 break;
             }
+            case Type::Fields: {
+                std::lock_guard<std::mutex> lock(link.mutex);
+                if (e.buildingOp == mdmp::BuildingOp::Reset) link.fields.clear();
+                for (const mdmp::Field& field : e.fields) {
+                    if (e.buildingOp == mdmp::BuildingOp::Remove) link.fields.erase(field.id);
+                    else if (link.fields.size() < mdmp::kMaxFields) link.fields[field.id] = field;
+                }
+                link.fieldsRevision++;
+                break;
+            }
+            case Type::FieldPrompts: {
+                std::lock_guard<std::mutex> lock(link.mutex);
+                link.fieldPrompts = e.fieldPrompts;
+                break;
+            }
             case Type::Placing: {
                 log.Line(e.placing.empty() ? std::string("the server: nothing to place any more")
                                            : "the server: place a " + e.placing);
@@ -505,12 +520,14 @@ void Session() {
             }
         }
         {
+            mdmp::game::WorldFields::Target field;
             mdmp::game::WorldResources::Target resource;
             {
                 std::lock_guard<std::mutex> lock(link.mutex);
+                field = link.fieldTarget;
                 resource = link.resourceTarget;
             }
-            bridge.UseTarget(link.useTarget, resource);
+            bridge.UseTarget(link.useTarget, field, resource);
         }
         bridge.SetPlacing(link.placing, [&link](const std::string& key) {
             std::lock_guard<std::mutex> lock(link.mutex);
@@ -525,7 +542,7 @@ void Session() {
                 client.Spawned(report.epoch);
             } else if (report.kind == mdmp::game::Report::Kind::Placed) {
                 client.Placed(report.confirmed, report.row, report.place.x, report.place.y, report.place.z,
-                              report.place.yaw);
+                              report.place.yaw, report.across, report.along);
             } else if (report.kind == mdmp::game::Report::Kind::Corrected) {
                 client.Corrected(report.epoch);
             } else {
@@ -551,6 +568,7 @@ void Session() {
                 link.looks.clear();
                 link.marks.clear();
                 link.resourceKinds.clear();  // what was taken out of the world stays out: the world is as it was left
+                link.fieldPrompts = {};      // the fields stay as they were, and nothing is offered on them
                 link.time = {};
             }
             if (game.Latched())

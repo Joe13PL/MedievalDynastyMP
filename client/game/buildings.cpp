@@ -44,6 +44,8 @@ bool ReadVector(Unreal& unreal, uintptr_t object, const char* property, float* o
 
 }  // namespace
 
+const char* WhyNot(uint8_t warning) { return warning < std::size(kWhy) ? kWhy[warning] : "nie wolno"; }
+
 bool WorldBuildings::Prepare(Unreal& unreal, const Log& log) {
     if (prepared_ || !preparable_) return prepared_;
     std::string why;
@@ -514,7 +516,7 @@ std::optional<PlaceAnswer> WorldBuildings::Place(Unreal& unreal, const LocalPlay
     uint8_t warning = 0;
     if (const int32_t at = unreal.PropertyOffset(ghost, "BuildingWarningType"); at >= 0) unreal.Read(ghost + at, &warning, 1);
     hint_ = allowed ? std::string("[Enter] Postaw  ·  [R] Obróć  ·  [Backspace] Anuluj")
-                    : "Tu nie można: " + std::string(warning < std::size(kWhy) ? kWhy[warning] : "nie wolno") +
+                    : "Tu nie można: " + std::string(WhyNot(warning)) +
                           "  ·  [R] Obróć  ·  [Backspace] Anuluj";
     if (!keys.confirm || !allowed) return std::nullopt;
     // where the ghost stands: its actor, and what the game moved its parts by to fit the ground (BuildingParent)

@@ -715,13 +715,19 @@ void TestRoleplay() {
         "group":"houses","buildings":[{"id":"House1","name":"Dom prosty","ready":true},
         {"id":"House2","name":"Dom średni","ready":false}],"selected":"","selectedName":"","technology":"","parts":0,
         "materials":"","ground":"","missing":"","owned":0,"most":5,"message":"","nothing":"","furniture":false,
-        "worksAs":""})"));
+        "fields":false,"worksAs":""})"));
     CHECK(!h.Find(build, "button[data-action=furniture]")->IsVisible(true));
     CHECK(h.ui.SetData(build, R"({"furniture":true})", &error));
     h.ui.Update();
+    CHECK(!h.Find(build, "button[data-action=field]")->IsVisible(true));
     CHECK(h.Click("button[data-action=furniture]"));
     actions = h.Actions();
     CHECK(actions.size() == 1 && actions[0].action == "furniture");
+    CHECK(h.ui.SetData(build, R"({"furniture":false,"fields":true})", &error));
+    h.ui.Update();
+    CHECK(h.Click("button[data-action=field]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "field");
     CHECK(h.Count(build, ".buildings .row") == 2 && h.Count(build, ".groups .row.selected") == 1 &&
           h.Count(build, ".name.unready") == 1 && !h.Find(build, ".empty")->IsVisible(true));
     CHECK(h.Click(".row[data-action=group_farm]"));
@@ -891,6 +897,38 @@ void TestRoleplay() {
     CHECK(actions.size() == 1 && actions[0].action == "close");
     h.ui.Render();
     CHECK(h.ui.Hide(chest));
+
+    // a field: what is in its squares, the seeds to choose from, removing only after being asked
+    h.AddResource("rp_farming");
+    const std::string field = "rp_farming:ui/field.rml";
+    CHECK(h.Show(field, "rp_farming/ui/field.rml", R"j({"owner":"Bogdan <b>","extent":"6 × 4 m","season":"wiosna",
+        "lines":[{"text":"4 × niezaorane"},{"text":"2 × Pszenica: rośnie, zbiór jesienią"}],
+        "seeds":[{"id":"WheatSeed","name":"Pszenica (Ziarno pszenicy: 3)","note":"można siać teraz","now":true,"chosen":false},
+        {"id":"RyeSeed","name":"Żyto","note":"sieje się jesienią","now":false,"chosen":false}],
+        "noSeeds":"","canRemove":true,"confirm":false,"message":"Wybierz, co siać."})j"));
+    CHECK(h.Count(field, "b") == 0 && h.Count(field, ".line") == 2 && h.Count(field, ".seed") == 2 &&
+          h.Count(field, ".note.lacking") == 1 && !h.Find(field, ".empty")->IsVisible(true));
+    CHECK(h.Click("button[data-action=seed_WheatSeed]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "seed_WheatSeed");
+    CHECK(h.Click("button[data-action=remove]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "remove");
+    CHECK(h.ui.SetData(field, R"({"confirm":true})", &error));
+    h.ui.Update();
+    CHECK(h.Click("button[data-action=remove_confirm]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "remove_confirm");
+    CHECK(h.ui.SetData(field, R"j({"seeds":[],"lines":[],"noSeeds":"Nie masz nasion.","canRemove":false,
+        "confirm":false})j", &error));
+    h.ui.Update();
+    CHECK(h.Count(field, ".seed") == 0 && h.Find(field, ".empty")->IsVisible(true) &&
+          !h.Find(field, "button[data-action=remove]")->IsVisible(true));
+    press(Rml::Input::KI_ESCAPE);
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "close");
+    h.ui.Render();
+    CHECK(h.ui.Hide(field));
     CHECK(h.log.empty());
     if (!h.log.empty()) std::printf("%s", h.Logged().c_str());
 }

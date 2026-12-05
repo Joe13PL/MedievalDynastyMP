@@ -5,7 +5,7 @@ Wszystko, co serwer MDMP daje skryptom. Plik tworzy `python tools/lua_reference.
 [sdk](../sdk/README.md)). Jak to działa i przykłady: [lua.md](lua.md); od czego zacząć:
 [creators.md](creators.md).
 
-104 funkcji i 22 zdarzeń. Skrypty działają **tylko na serwerze**; `[x]` to argument
+108 funkcji i 23 zdarzeń. Skrypty działają **tylko na serwerze**; `[x]` to argument
 opcjonalny, `g` / `player` to gracz.
 
 ## Spis
@@ -47,7 +47,8 @@ opcjonalny, `g` / `player` to gracz.
 | `onPlayerUseResource` | warstwa, x, y, z | prosi o drzewo, roślinę lub kamień z Twojej listy, stojąc przy nim |
 | `onPlayerEnterZone` | strefa | wszedł do strefy |
 | `onPlayerLeaveZone` | strefa | wyszedł ze strefy |
-| `onPlayerPlace` | nazwa, x, y, z, obrót | postawił duchem budynek, o który prosiłeś |
+| `onPlayerPlace` | nazwa, x, y, z, obrót [, wszerz, wzdłuż] | postawił duchem to, o co prosiłeś (pole: róg i rozmiar w kwadratach) |
+| `onPlayerUseField` | pole, kwadrat | prosi o pracę na kwadracie (od 1) pola tego zasobu, blisko niego |
 | `onPlayerPlaceCancel` | nazwa | zrezygnował ze stawiania (także gdy zginął) |
 | `onPlayerAuthRequest` | `login`/`register`, konto | próba logowania lub rejestracji; `cancelEvent(powód)` odmawia |
 | `onPlayerRegister` | konto | zarejestrował konto |
@@ -173,7 +174,11 @@ Pola tabel:
 | `destroyBuilding(id)` | boolean | Usuwa budynek. |
 | `createFurniture(row, x, y, z, yaw)` | integer\|false | Mebel z gry (wiersz `DT_ListOfFurniture`) u wszystkich, taki jak zbudowany. |
 | `destroyFurniture(id)` | boolean | Usuwa mebel. |
-| `setPlayerPlacing(player, row, [options])` | boolean | Gracz stawia budynek albo mebel duchem z gry: odpowiedź `onPlayerPlace` albo `onPlayerPlaceCancel`. |
+| `createField(x, y, z, across, along)` | integer\|false | Pole z gry u wszystkich: kwadraty 2 × 2 m wzdłuż osi świata, na początku niezaorane. |
+| `setFieldSquare(id, square, state, [seed], [stage])` | boolean | Co jest teraz w kwadracie pola: stan, nasiono, etap rośliny. |
+| `destroyField(id)` | boolean | Usuwa pole. |
+| `setFieldPrompts(prompts)` | — | Co mówi klawisz `E` na kwadracie w każdym stanie; bez napisu nie da się o niego poprosić. |
+| `setPlayerPlacing(player, row, [options])` | boolean | Gracz stawia budynek, mebel albo wytycza pole duchem z gry: odpowiedź `onPlayerPlace` albo `onPlayerPlaceCancel`. |
 | `isPlayerInZone(player, zone)` | boolean | Czy gracz jest w strefie. |
 | `setPlayerDimension(player, dimension)` | boolean | Wymiar gracza: widzi tylko swój. |
 | `getPlayerDimension(player)` | integer\|false | Wymiar gracza. |
@@ -184,7 +189,8 @@ Pola tabel:
 
 - `createWorldObject`, `options`: `{ label?: string, prompt?: string, useRange?: number, showRange?: number, dimension?: integer, fallback?: boolean }`
 - `createZone`, `options`: `{ dimension?: integer }`
-- `setPlayerPlacing`, `options`: `{ furniture?: boolean, terrainOnly?: boolean }`
+- `setFieldPrompts`, `prompts`: `{ uncleared?: string, unploughed?: string, fertilized?: string, ploughed?: string, growing?: string, ready?: string }|false`
+- `setPlayerPlacing`, `options`: `{ furniture?: boolean, terrainOnly?: boolean, field?: boolean }`
 
 ## Zasoby i ustawienia
 

@@ -12,6 +12,9 @@
 namespace mdmp {
 
 constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
+// 15: fields: the game's own, in every player's world with what is in each of their squares (Fields, FieldPrompts), a
+//     player's marking out of one (Placing's kPlaceField, Placed with its size) and their asking to work on a square
+//     (UseField).
 // 14: furniture: the game's own pieces among the buildings (Building's `furniture`), and placing one with the game's
 //     furniture ghost (Placing's flags).
 // 13: buildings: the game's own, standing in every player's world with what is built of them (Buildings), and a player's
@@ -27,7 +30,7 @@ constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
 // 5: the keys a server's scripts want to hear about (Keys, Key).
 // 4: the way in is the gamemode's (Policy, EnterWorld, Spawned), moves carry the entry they belong to, no chat.
 // 3: Welcome names the map. 2: every movement state carries the time its sender measured it.
-constexpr uint16_t kProtocolVersion = 14;
+constexpr uint16_t kProtocolVersion = 15;
 constexpr const char* kClientVersion = "0.15.1-alpha";  // of this client (the DLL, the launcher and the bot)
 constexpr size_t kMaxVersion = 32;
 constexpr size_t kMaxMapName = 32;
@@ -196,8 +199,10 @@ enum class Msg : uint8_t {
     Key,           // str key, u8 down: a key the server asked to hear about went down or up
     Interact,      // u32 object: the player wants to use that place of the world
     UseResource,   // str layer, f32 x, y, z: the player wants to use that tree, plant or stone of the game's world
-    Placed,        // u8 confirmed, str row, f32 x, y, z, yaw: the end of a Placing: where the player wants the building
-                   // to stand (the game's ghost allowed it there), or that they gave it up (zeros)
+    Placed,        // u8 confirmed, str row, f32 x, y, z, yaw, u8 across, u8 along: the end of a Placing: where the
+                   // player wants the building to stand (the game's ghost allowed it there), or that they gave it up
+                   // (zeros). A field: its least corner and its size in squares; for the rest the size is zero
+    UseField,      // u32 field, u16 square: the player wants to work on that square of a field
 
     // server -> client
     Welcome = 64,  // u16 id, u16 maxPlayers, str serverName
@@ -238,7 +243,10 @@ enum class Msg : uint8_t {
                     // f32 x, y, z, yaw, u32 built (low), u32 built (high)): the server's buildings and furniture in the
                     // player's world
     Placing,        // u8 on, u8 flags (PlaceFlag), str row (empty when off): the player places a building or a piece of
-                    // furniture of that kind with the game's ghost
+                    // furniture of that kind, or marks out a field, with the game's ghost
+    Fields,         // u8 op (BuildingOp), u8 count, count * (u32 id, and unless removed f32 x, y, z, u8 across, u8 along,
+                    // across * along * (u8 state, u8 seed, u8 stage)): the server's fields in the player's world
+    FieldPrompts,   // kFieldStates * str: what the interaction key does on a square in each state; empty: nothing
 };
 
 // The world's calendar, as the game counts it: seasons from spring, the weather of the day as one of the season's day
@@ -323,14 +331,71 @@ struct Building {
                furniture == o.furniture;
     }
 };
-// What is placed with the game's ghost (Placing). Without kPlaceFurniture it is a building.
+// What is placed with the game's ghost (Placing). Without kPlaceFurniture and kPlaceField it is a building.
 enum PlaceFlag : uint8_t {
     kPlaceFurniture = 1,
     kPlaceTerrainOnly = 2,  // furniture: the ghost may stand only on the terrain, as the game says of some pieces
+    kPlaceField = 4,        // a field: the row is kFieldRow, and the answer says its size
 };
-constexpr uint8_t kPlaceFlags = kPlaceFurniture | kPlaceTerrainOnly;
+constexpr uint8_t kPlaceFlags = kPlaceFurniture | kPlaceTerrainOnly | kPlaceField;
 inline uint64_t SkeletonBit() { return 1; }
 inline uint64_t SocketBit(int socket) { return socket >= 0 && socket <= kMaxBuildingSocket ? 2ull << socket : 0; }
+
+// ---- fields ----
+// A field is one of the game's: a rectangle along the world's axes of squares of 2 x 2 m, as the game makes them, with 4
+// places for plants each. Its place is its corner with the least x and y; the square i along x and j along y has the
+// number i * along + j and its middle at x + (i + 0.5) * kFieldSquare, y + (j + 0.5) * kFieldSquare. What is in a square
+// is the game's own numbers: its state (FieldState), the seed (the game's ESeeds, 0 none) and the plants' stage
+// (EPlantStage, 0 none).
+constexpr const char* kFieldRow = "Field";  // the game's name of the category (DT_ListOfFields)
+constexpr float kFieldSquare = 200;         // cm
+// squares; the game gives a field made while it runs no squares when it is only one wide (2.7.0.5)
+constexpr int kMinFieldSide = 2, kMaxFieldSide = 16;
+// cm: the game puts a field on this grid, and finds all its squares only when its corner is on it already
+constexpr float kFieldGrid = 50;
+inline float OnFieldGrid(float v) { return std::round(v / kFieldGrid) * kFieldGrid; }
+constexpr size_t kMaxFields = 500;          // on a server at once
+constexpr size_t kMaxFieldSquaresAll = 20000;  // of all of them together
+constexpr size_t kFieldsPerMessage = 16;    // in one Fields message
+enum class FieldState : uint8_t { Uncleared = 0, Unploughed, Fertilized, Ploughed, Growing, Ready };
+constexpr int kFieldStates = 6;
+constexpr uint8_t kMaxSeed = 14, kMaxPlantStage = 127;
+constexpr size_t kMaxFieldPrompt = 64;
+constexpr float kFieldReach = 250;    // cm from the middle of a square: how near it can be worked on
+constexpr float kFieldHeight = 1500;  // ... and how far above or below the field's corner: fields follow the ground
+struct FieldSquare {
+    uint8_t state = static_cast<uint8_t>(FieldState::Unploughed), seed = 0, stage = 0;
+    bool operator==(const FieldSquare& o) const { return state == o.state && seed == o.seed && stage == o.stage; }
+};
+inline bool IsFieldSquare(const FieldSquare& s) {
+    return s.state < kFieldStates && s.seed <= kMaxSeed && s.stage <= kMaxPlantStage;
+}
+struct Field {
+    uint32_t id = 0;
+    float x = 0, y = 0, z = 0;
+    uint8_t across = 0, along = 0;  // squares along x and along y
+    std::vector<FieldSquare> squares;
+    bool operator==(const Field& o) const {
+        return id == o.id && x == o.x && y == o.y && z == o.z && across == o.across && along == o.along &&
+               squares == o.squares;
+    }
+};
+inline bool IsFieldSize(int across, int along) {
+    return across >= kMinFieldSide && across <= kMaxFieldSide && along >= kMinFieldSide && along <= kMaxFieldSide;
+}
+struct FieldMiddle {
+    float x, y;
+};
+inline FieldMiddle SquareMiddle(const Field& f, int square) {
+    return {f.x + (static_cast<float>(square / f.along) + 0.5f) * kFieldSquare,
+            f.y + (static_cast<float>(square % f.along) + 0.5f) * kFieldSquare};
+}
+// the square of the field that place is in; -1: none
+inline int SquareAt(const Field& f, float x, float y) {
+    const float i = std::floor((x - f.x) / kFieldSquare), j = std::floor((y - f.y) / kFieldSquare);
+    if (!(i >= 0 && i < f.across && j >= 0 && j < f.along)) return -1;
+    return static_cast<int>(i) * f.along + static_cast<int>(j);
+}
 
 enum class RejectReason : uint8_t { BadVersion = 1, ServerFull, BadName, NameTaken, Kicked, Protocol, Refused };
 
@@ -367,6 +432,15 @@ inline bool IsBuildingPlace(float x, float y, float z, float yaw) {
 inline bool IsBuilding(const Building& b) {
     return IsGameName(b.row) && IsBuildingPlace(b.x, b.y, b.z, b.yaw) && b.built < (1ull << 63) &&
            (!b.furniture || !b.built);
+}
+// What a field may be: a place on a map, a size that is one and as many squares as it has, each one that can be.
+inline bool IsField(const Field& f) {
+    if (!IsBuildingPlace(f.x, f.y, f.z, 0) || !IsFieldSize(f.across, f.along) ||
+        f.squares.size() != static_cast<size_t>(f.across) * f.along)
+        return false;
+    for (const FieldSquare& square : f.squares)
+        if (!IsFieldSquare(square)) return false;
+    return true;
 }
 
 inline bool IsFiniteState(const MoveState& s) {

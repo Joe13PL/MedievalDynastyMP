@@ -9,7 +9,8 @@ running), then:
 
 writes SERVER_FOLDER/data/rp_inventory/items.json, SERVER_FOLDER/data/rp_crafting/recipes.json,
 SERVER_FOLDER/data/rp_skills/skills.json, SERVER_FOLDER/data/rp_building/buildings.json,
-SERVER_FOLDER/data/rp_furniture/furniture.json and
+SERVER_FOLDER/data/rp_furniture/furniture.json,
+SERVER_FOLDER/data/rp_farming/crops.json and
 SERVER_FOLDER/data/rp_world/seasons.json, and for every
 world exported into GAMEDATA_FOLDER (python -I export_world.py gamedata valley, with the game in that world)
 SERVER_FOLDER/data/rp_gathering/<map>/; restart the server (or those resources) to take them.
@@ -569,6 +570,69 @@ def write_furniture(source, server, items, recipe_list):
           f"cannot be got here) -> {target}")
 
 
+# ---- crops ----
+# The game's seeds (E ESeeds) and plant stages (EPlantStage) by the export's names, as their values are in the running
+# game (2.7.0.5). A plant's stages follow one another; the season's change takes a sown square one further.
+SEEDS = {"WheatSeed": 1, "OatSeed": 2, "RyeSeed": 3, "FlaxSeed": 4, "BeetrootSeed": 5, "OnionSeed": 6, "CabbageSeed": 7,
+         "CarrotSeed": 8, "PoppySeed": 13}
+STAGES = [f"WheatSpringStage{n}" for n in range(4)] + [f"WheatAutumnStage{n}" for n in range(5)] + \
+         [f"{plant}Stage{n}" for plant, count in (("Rye", 4), ("Oat", 4), ("Flax", 3), ("Beetroot", 4), ("Onion", 3),
+                                                  ("CabbageSpring", 3), ("CabbageSummer", 3), ("CarrotSpring", 4),
+                                                  ("CarrotWinter", 4), ("Poppy", 4)) for n in range(count)]
+# What is put into the ground for each: the item whose description in the game says it sows fields (with a sack)
+SOWN = {"WheatSeed": "WheatGrain", "OatSeed": "OatGrain", "RyeSeed": "RyeGrain", "FlaxSeed": "FlaxGrain",
+        "BeetrootSeed": "BeetrootSeed", "OnionSeed": "OnionSeed", "CabbageSeed": "CabbageSeed",
+        "CarrotSeed": "CarrotSeed", "PoppySeed": "PoppySeed"}
+SEASON_IDS = ("spring", "summer", "autumn", "winter")
+
+
+def crops(rows, items):
+    """The game's field plants: what sows each, in which seasons, and its stages from the sown square on, with what a
+    harvest of a stage gives. Orchards (fruit trees and hops) are not among them."""
+    ids = {item["row"]: item["id"] for item in items}
+    out = []
+    for row, data in rows.items():
+        if row not in SEEDS or SOWN[row] not in ids:
+            continue
+        stages = {}  # the variant ("Spring", "" ...) -> [(number, entry)]
+        for name, entry in (data.get("StageData") or {}).items():
+            found = re.fullmatch(r"(?:VE_)?([A-Z][a-z]+?)(Spring|Summer|Autumn|Winter)?Stage(\d+)", name)
+            label = name[3:] if name.startswith("VE_") else name
+            if not found or label not in STAGES:
+                raise SystemExit(f"a plant stage that is not known: {name!r}")
+            gives = []
+            for one in entry.get("Items") or []:
+                item = ids.get((one.get("Item") or {}).get("RowName"))
+                least, most = int(one.get("MinResourceCount") or 0), int(one.get("MaxResourceCount") or 0)
+                if item and 0 <= least <= most and most > 0:
+                    gives.append([item, least, most])
+            stages.setdefault(found.group(2) or "", []).append(
+                (int(found.group(3)), {"stage": STAGES.index(label) + 1, "gives": gives}))
+        plans = []
+        for index, sow in enumerate(data.get("SowSeason") or []):
+            if not sow or index >= 4:
+                continue
+            variant = stages.get(SEASON_IDS[index].capitalize()) or stages.get("")
+            if not variant:
+                raise SystemExit(f"{row}: no stages for sowing in {SEASON_IDS[index]}")
+            plan = [entry for _, entry in sorted(variant, key=lambda one: one[0])]
+            if not any(entry["gives"] for entry in plan):
+                raise SystemExit(f"{row}: nothing is ever harvested of what is sown in {SEASON_IDS[index]}")
+            plans.append({"season": SEASON_IDS[index], "stages": plan})
+        if plans:
+            out.append({"row": row, "seed": SEEDS[row], "name": data.get("Name") or row, "item": ids[SOWN[row]],
+                        "plans": plans})
+    return out
+
+
+def write_crops(source, server, items):
+    if not os.path.isfile(os.path.join(source, "DT_ListOfSeeds.json")):
+        return
+    made = crops(read_rows(source, "DT_ListOfSeeds"), items)
+    target = write(server, "rp_farming", "crops.json", {"format": 1, "crops": made})
+    print(f"{len(made)} field plants -> {target}")
+
+
 def read_rows(folder, table):
     with open(os.path.join(folder, table + ".json"), encoding="utf-8") as file:
         return json.load(file)["rows"]
@@ -606,6 +670,7 @@ def main():
     write_skills(source, server)
     write_buildings(source, server, items)
     write_furniture(source, server, items, made)
+    write_crops(source, server, items)
 
 
 if __name__ == "__main__":

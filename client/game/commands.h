@@ -48,6 +48,7 @@ struct Report {  // game -> network
     std::string row{};
     bool confirmed = false;
     SpawnPlace place{};
+    int across = 0, along = 0;  // Placed: a field's size in squares
 };
 
 template <class T>

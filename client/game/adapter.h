@@ -18,6 +18,7 @@
 #include "creator.h"
 #include "entry.h"
 #include "features.h"
+#include "fields.h"
 #include "game_rules.h"
 #include "game_ui.h"
 #include "marks.h"
@@ -61,6 +62,13 @@ struct Link {
     std::map<uint32_t, Building> buildings;
     uint32_t buildingsRevision = 0;
     PlaceKeys placeKeys;                  // network -> game: pressed while placing (guarded by `mutex`)
+    // network -> game: the server's fields and what the key says on their squares, by a square's state (guarded by
+    // `mutex`); the revision grows with every change of the fields
+    std::map<uint32_t, Field> fields;
+    uint32_t fieldsRevision = 0;
+    std::array<std::string, kFieldStates> fieldPrompts;
+    // game -> network: the square of a field the key is about when no place is (guarded by `mutex`)
+    WorldFields::Target fieldTarget;
     std::atomic<bool> placing{false};     // game -> network: a ghost is being placed
     std::vector<Rule> hooks;            // network -> game: hooks.cfg (research builds)
     bool hooksChanged = false;
@@ -109,6 +117,10 @@ private:
     uint8_t placeFlags_ = 0;  // ... and what it is (PlaceFlag)
     uint32_t placeRequest_ = 0;
     void Buildings(const LocalPlayer& player, const PlayerObjects& objects);
+    void Answered(const PlaceAnswer& answer);  // a placing's end, to the server
+    WorldFields worldFields_;
+    WorldFields::Target fieldTarget_;
+    void Fields(const LocalPlayer& player, const PlayerObjects& objects, const std::string& row, const PlaceKeys& keys);
     WorldResources resources_;
     WorldResources::Target resourceTarget_;
     void Resources(const PlayerObjects& objects);

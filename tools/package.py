@@ -28,13 +28,14 @@ GAMEDATA = ROOT / "gamedata"
 RELEASE_CONFIG = ROOT / "tools" / "release.local.cfg"  # the owner's feed and servers, never committed
 # what may be in a server package's data folder: the catalogs and nothing else (never a database or a key)
 CATALOG = re.compile(r"data/(rp_inventory/items|rp_crafting/recipes|rp_skills/skills|rp_building/buildings|"
-                     r"rp_furniture/furniture|rp_world/seasons|rp_gathering/[a-z]+/(layers|cell_-?\d+_-?\d+))\.json|"
+                     r"rp_furniture/furniture|rp_farming/crops|rp_world/seasons|rp_gathering/[a-z]+/(layers|cell_-?\d+_-?\d+))\.json|"
                      r"data/DANE-Z-GRY\.txt")
 # without one of these something of the gamemode would not work in a server unpacked
 CATALOGS_NEEDED = ["data/rp_inventory/items.json", "data/rp_crafting/recipes.json", "data/rp_skills/skills.json",
                    "data/rp_building/buildings.json", "data/rp_furniture/furniture.json", "data/rp_world/seasons.json",
+                   "data/rp_farming/crops.json",
                    "data/rp_gathering/valley/layers.json"]
-NOTE = """Dane z gry Medieval Dynasty (przedmioty, receptury, budynki, meble, świat do zbierania, pory roku), zrobione przez
+NOTE = """Dane z gry Medieval Dynasty (przedmioty, receptury, budynki, meble, rośliny na pola, świat do zbierania, pory roku), zrobione przez
 tools/make_items.py z kopii gry właściciela tej paczki. Dzięki nim serwer działa od razu po rozpakowaniu.
 To treść gry: jest dla Twoich serwerów. Nie udostępniaj jej publicznie.
 """

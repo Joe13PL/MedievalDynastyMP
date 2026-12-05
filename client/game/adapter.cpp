@@ -156,6 +156,7 @@ void Adapter::Tick() {
         if (!player.inWorld) {
             resources_.Forget();  // what was done to a world goes with it
             worldBuildings_.Forget();
+            worldFields_.Forget();
             link_.placing = false;
         }
     }
@@ -195,27 +196,56 @@ void Adapter::Buildings(const LocalPlayer& player, const PlayerObjects& objects)
     worldBuildings_.Tick(unreal_, objects, wanted, revision, log_);
     // nothing is placed through a window of the server, or by the dead
     if (windows_.InputTaken()) keys = PlaceKeys{};
-    if (auto answer = worldBuildings_.Place(unreal_, player, objects, alive_ ? placeRow_ : std::string(), placeFlags_,
-                                             placeRequest_, keys, log_)) {
-        placeRow_.clear();
-        Report report{Report::Kind::Placed};
-        report.row = answer->row;
-        report.confirmed = answer->confirmed;
-        report.place.x = answer->x;
-        report.place.y = answer->y;
-        report.place.z = answer->z;
-        report.place.yaw = answer->yaw;
-        link_.reports.Push(std::move(report));
+    // a field is marked out with the game's field ghost (client/game/fields.h), the rest with the others
+    const bool field = (placeFlags_ & kPlaceField) != 0;
+    const std::string row = alive_ ? placeRow_ : std::string();
+    if (auto answer = worldBuildings_.Place(unreal_, player, objects, field ? std::string() : row, placeFlags_,
+                                             placeRequest_, keys, log_))
+        Answered(*answer);
+    Fields(player, objects, field ? row : std::string(), keys);
+    link_.placing = !worldBuildings_.Hint().empty() || !worldFields_.Hint().empty();
+}
+
+void Adapter::Answered(const PlaceAnswer& answer) {
+    placeRow_.clear();
+    Report report{Report::Kind::Placed};
+    report.row = answer.row;
+    report.confirmed = answer.confirmed;
+    report.place.x = answer.x;
+    report.place.y = answer.y;
+    report.place.z = answer.z;
+    report.place.yaw = answer.yaw;
+    report.across = answer.across;
+    report.along = answer.along;
+    link_.reports.Push(std::move(report));
+}
+
+void Adapter::Fields(const LocalPlayer& player, const PlayerObjects& objects, const std::string& row,
+                     const PlaceKeys& keys) {
+    std::map<uint32_t, Field> wanted;
+    std::array<std::string, kFieldStates> prompts;
+    uint32_t revision;
+    {
+        std::lock_guard<std::mutex> lock(link_.mutex);
+        wanted = link_.fields;
+        prompts = link_.fieldPrompts;
+        revision = link_.fieldsRevision;
     }
-    link_.placing = !worldBuildings_.Hint().empty();
+    worldFields_.Tick(unreal_, objects, wanted, revision, log_);
+    if (auto answer = worldFields_.Place(unreal_, player, objects, row, placeRequest_, keys, log_)) Answered(*answer);
+    // nothing is worked on through a window of the server, by the dead, or while something is placed
+    fieldTarget_ = alive_ && !windows_.InputTaken() && placeRow_.empty() ? WorldFields::At(player, wanted, prompts)
+                                                                         : WorldFields::Target();
 }
 
 void Adapter::HideMarks() {
     link_.useTarget = 0;
     resourceTarget_ = {};
+    fieldTarget_ = {};
     {
         std::lock_guard<std::mutex> lock(link_.mutex);
         link_.resourceTarget = {};
+        link_.fieldTarget = {};
     }
     if (!marksShown_ || marksData_ == NoMarks().data) return;
     marksData_ = NoMarks().data;
@@ -255,12 +285,10 @@ void Adapter::ShowWorld(const LocalPlayer& player, const PlayerObjects& objects,
     // a window of the server over them: nothing to mark, nothing to use, no names
     const bool covered = windows_.InputTaken();
     const std::vector<NameTag> names = covered ? std::vector<NameTag>() : Names(player, objects, others);
-    const std::string hint = covered ? std::string() : worldBuildings_.Hint();
-    if (marks.empty() && names.empty() && !resourceTarget_.on && hint.empty()) {
-        const WorldResources::Target none;
+    const std::string hint = covered ? std::string()
+                             : worldBuildings_.Hint().empty() ? worldFields_.Hint() : worldBuildings_.Hint();
+    if (marks.empty() && names.empty() && !resourceTarget_.on && !fieldTarget_.on && hint.empty()) {
         HideMarks();
-        std::lock_guard<std::mutex> lock(link_.mutex);
-        link_.resourceTarget = none;
         return;
     }
     if (!marksShown_) {
@@ -274,12 +302,18 @@ void Adapter::ShowWorld(const LocalPlayer& player, const PlayerObjects& objects,
                          [&](float x, float y, float z, float* screenX, float* screenY) {
                              return control_.Project(unreal_, objects, x, y, z, screenX, screenY);
                          },
-                         names, resourceTarget_.on ? resourceTarget_.prompt : std::string(), hint);
+                         names,
+                         fieldTarget_.on      ? fieldTarget_.prompt
+                         : resourceTarget_.on ? resourceTarget_.prompt
+                                              : std::string(),
+                         hint);
     link_.useTarget = view.target;
     {
         std::lock_guard<std::mutex> lock(link_.mutex);
-        // a place of the server's comes before a thing of the game's world
-        link_.resourceTarget = !covered && !view.target && alive_ ? resourceTarget_ : WorldResources::Target();
+        // a place of the server's comes before a square of a field, and that before a thing of the game's world
+        link_.fieldTarget = !covered && !view.target && alive_ ? fieldTarget_ : WorldFields::Target();
+        link_.resourceTarget =
+            !covered && !view.target && alive_ && !fieldTarget_.on ? resourceTarget_ : WorldResources::Target();
     }
     if (view.data == marksData_) return;
     marksData_ = view.data;

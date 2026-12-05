@@ -15,8 +15,9 @@
     <include resource="rp_gathering" />
     <include resource="rp_crafting" />   <!-- a finished building is the workshops of what is made in it -->
     <setting name="technology" value="true" />    <!-- the game's technology points are asked for; false: any may build all -->
-    <setting name="farmingTechnology" value="building" />  <!-- what the farm buildings ask instead of farming points:
-                                                            nothing gives those yet (building, survival, crafting, farming) -->
+    <setting name="farmingTechnology" value="farming" />  <!-- what the farm buildings ask: farming points, which work
+                                                           on a field gives (without fields: building points), or
+                                                           building, survival, crafting -->
     <setting name="maxPerPlayer" value="5" />     <!-- buildings of one character -->
     <setting name="maxPerServer" value="500" />   <!-- ... and of all of them together (at most 2000) -->
     <setting name="partSeconds" value="3" />      <!-- the time of building one part -->
@@ -33,6 +34,9 @@
     <export function="buildingAt" />
     <export function="isProtected" />
     <export function="setFurnitureMenu" />
+    <export function="setFieldMenu" />
+    <export function="fieldsOpen" />
+    <export function="groundBarred" />
     <export function="openMenuFor" />
     <script src="names.lua" />
     <script src="main.lua" />

@@ -24,7 +24,8 @@ source = nil
 ---| "onPlayerUseResource"      # (layer, x, y, z) asks for a tree, plant or stone of this resource's kinds, near it
 ---| "onPlayerEnterZone"        # (zone) came into a zone of this resource
 ---| "onPlayerLeaveZone"        # (zone) went out of a zone of this resource
----| "onPlayerPlace"            # (row, x, y, z, yaw) placed with the game's ghost what setPlayerPlacing asked for
+---| "onPlayerPlace"            # (row, x, y, z, yaw[, across, along]) placed with the game's ghost what setPlayerPlacing asked for
+---| "onPlayerUseField"         # (field, square) asks to work on a square (from 1) of this resource's field, near it
 ---| "onPlayerPlaceCancel"      # (row) gave that placing up
 ---| "onPlayerAuthRequest"      # ("login"|"register", account) cancelEvent(why) refuses
 ---| "onPlayerRegister"         # (account)
@@ -422,13 +423,44 @@ function createFurniture(row, x, y, z, yaw) end
 ---@return boolean
 function destroyFurniture(id) end
 
----The player places a building of that row with the game's own ghost, or with `furniture` a piece of furniture with
----the game's furniture ghost. The answer comes once, to this resource: onPlayerPlace(row, x, y, z, yaw), or
----onPlayerPlaceCancel(row) when given up (also by dying or a new spawn). The player's game judges the ground, the walls
----and the world's things; the server only that the place is near the character.
+---One of the game's fields in every player's world, along the world's axes: squares of 2 x 2 m, all unploughed. It
+---goes with this resource.
+---@param x number the corner with the least x ...
+---@param y number ... and y
+---@param z number the ground there
+---@param across integer squares along x, 2 to 16
+---@param along integer squares along y, 2 to 16
+---@return integer|false id false: too many on the server
+function createField(x, y, z, across, along) end
+
+---What is in a square of this resource's field now.
+---@param id integer
+---@param square integer from 1: i * along + j + 1, i along x and j along y
+---@param state "uncleared"|"unploughed"|"fertilized"|"ploughed"|"growing"|"ready"
+---@param seed? integer the game's ESeeds, 0 none
+---@param stage? integer the plants' EPlantStage, 0 none
+---@return boolean ok false: not this resource's field, or it has no such square
+function setFieldSquare(id, square, state, seed, stage) end
+
+---Only this resource's.
+---@param id integer
+---@return boolean
+function destroyField(id) end
+
+---What the players' interaction key says on a square in each state; a state without a prompt cannot be asked for. Asked
+---for on a square, this resource hears onPlayerUseField(field, square). One set serves all fields (the latest
+---resource's); it goes when the resource stops.
+---@param prompts { uncleared?: string, unploughed?: string, fertilized?: string, ploughed?: string, growing?: string, ready?: string }|false
+function setFieldPrompts(prompts) end
+
+---The player places a building of that row with the game's own ghost, with `furniture` a piece of furniture with the
+---game's furniture ghost, or with `field` (row "Field") marks out a field with the game's field ghost. The answer comes
+---once, to this resource: onPlayerPlace(row, x, y, z, yaw) - for a field its corner and onPlayerPlace(row, x, y, z, 0,
+---across, along) - or onPlayerPlaceCancel(row) when given up (also by dying or a new spawn). The player's game judges
+---the ground, the walls and the world's things; the server only that the place is near the character.
 ---@param player mdmp.Player
 ---@param row string|false false: no longer
----@param options? { furniture?: boolean, terrainOnly?: boolean } terrainOnly: furniture only on the terrain
+---@param options? { furniture?: boolean, terrainOnly?: boolean, field?: boolean } terrainOnly: furniture only on the terrain
 ---@return boolean
 function setPlayerPlacing(player, row, options) end
 

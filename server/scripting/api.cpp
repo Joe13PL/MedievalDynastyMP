@@ -776,10 +776,12 @@ int destroyFurniture(lua_State* L) {
     const uint32_t id = CheckWorldId(L, 1);
     return Bool(L, Self(L)->server.DestroyBuilding(Current(L)->name, id, true));
 }
-// setPlayerPlacing(player, row | false [, { furniture = , terrainOnly = }]): the player places a building of that row
-// (or with `furniture` a piece of furniture of that row) with the game's own ghost, which leads it over the ground and
-// says whether it may stand there. terrainOnly: furniture only on the terrain.
-// The answer comes once, to this resource: onPlayerPlace(row, x, y, z, yaw), or onPlayerPlaceCancel(row) when it is
+// setPlayerPlacing(player, row | false [, { furniture = , terrainOnly = , field = }]): the player places a building of
+// that row (or with `furniture` a piece of furniture of that row) with the game's own ghost, which leads it over the
+// ground and says whether it may stand there. terrainOnly: furniture only on the terrain. field (the row "Field"): the
+// player marks out a field with the game's ghost of one, a corner and then the opposite one.
+// The answer comes once, to this resource: onPlayerPlace(row, x, y, z, yaw), for a field onPlayerPlace(row, x, y, z, 0,
+// across, along) with its corner of the least x and y and its size in squares, or onPlayerPlaceCancel(row) when it is
 // given up (also by dying). false: no longer.
 int setPlayerPlacing(lua_State* L) {
     CheckPlayer(L, 1);
@@ -788,7 +790,7 @@ int setPlayerPlacing(lua_State* L) {
         row = Text(L, 2);
         luaL_argcheck(L, IsGameName(row), 2, "a row of the game's table of buildings or furniture, or false");
     }
-    OnlyNames(L, 3, {"furniture", "terrainOnly"});
+    OnlyNames(L, 3, {"furniture", "terrainOnly", "field"});
     const auto on = [L](const char* name) {
         if (lua_isnoneornil(L, 3)) return false;
         const int type = lua_getfield(L, 3, name);
@@ -801,8 +803,79 @@ int setPlayerPlacing(lua_State* L) {
     if (on("furniture")) flags |= kPlaceFurniture;
     if (on("terrainOnly")) flags |= kPlaceTerrainOnly;
     if (flags && !(flags & kPlaceFurniture)) return luaL_error(L, "terrainOnly is of furniture");
+    if (on("field")) {
+        if (flags) return luaL_error(L, "a field is no furniture");
+        if (!row.empty() && row != kFieldRow) return luaL_error(L, "a field's row is '%s'", kFieldRow);
+        flags = kPlaceField;
+    }
     const Player* p = CheckPlayer(L, 1);
     return Bool(L, p && Self(L)->server.SetPlacing(p->serial, Current(L)->name, row, flags));
+}
+
+// ---- fields ----
+constexpr const char* kStateNames[kFieldStates] = {"uncleared", "unploughed", "fertilized",
+                                                   "ploughed",  "growing",    "ready"};
+int CheckState(lua_State* L, int index) {
+    const std::string name = Text(L, index);
+    for (int state = 0; state < kFieldStates; state++)
+        if (name == kStateNames[state]) return state;
+    return luaL_argerror(L, index, "uncleared, unploughed, fertilized, ploughed, growing or ready");
+}
+// createField(x, y, z, across, along) -> id | false: one of the game's fields in every player's world, along the
+// world's axes: x, y its corner with the least x and y (taken to the nearest 50 cm), z the ground there, `across`
+// squares of 2 m along x and `along` along y (2 to 16 each), all unploughed. It goes with this resource. False: too
+// many on the server.
+int createField(lua_State* L) {
+    Field field;
+    field.x = OnFieldGrid(CheckCoordinate(L, 1));
+    field.y = OnFieldGrid(CheckCoordinate(L, 2));
+    field.z = CheckCoordinate(L, 3);
+    luaL_argcheck(L, IsBuildingPlace(field.x, field.y, field.z, 0), 1, "a place on the map");
+    const lua_Integer across = luaL_checkinteger(L, 4), along = luaL_checkinteger(L, 5);
+    luaL_argcheck(L, across >= kMinFieldSide && across <= kMaxFieldSide, 4, "2 to 16 squares");
+    luaL_argcheck(L, along >= kMinFieldSide && along <= kMaxFieldSide, 5, "2 to 16 squares");
+    field.across = static_cast<uint8_t>(across);
+    field.along = static_cast<uint8_t>(along);
+    field.squares.resize(static_cast<size_t>(across * along));
+    const uint32_t id = Self(L)->server.CreateField(Current(L)->name, field);
+    if (!id) return Bool(L, false);
+    lua_pushinteger(L, id);
+    return 1;
+}
+// setFieldSquare(id, square, state [, seed, stage]): what is in that square (from 1: i * along + j + 1, i along x and j
+// along y) of this resource's field now: its state ("uncleared", "unploughed", "fertilized", "ploughed", "growing" or
+// "ready"), the seed (the game's ESeeds, 0 none) and the plants' stage (EPlantStage, 0 none). False: not this
+// resource's field, or it has no such square.
+int setFieldSquare(lua_State* L) {
+    const uint32_t id = CheckWorldId(L, 1);
+    const lua_Integer square = luaL_checkinteger(L, 2);
+    FieldSquare to;
+    to.state = static_cast<uint8_t>(CheckState(L, 3));
+    const lua_Integer seed = luaL_optinteger(L, 4, 0), stage = luaL_optinteger(L, 5, 0);
+    luaL_argcheck(L, seed >= 0 && seed <= kMaxSeed, 4, "a seed of the game's: 0 to 14");
+    luaL_argcheck(L, stage >= 0 && stage <= kMaxPlantStage, 5, "a plant stage of the game's: 0 to 127");
+    to.seed = static_cast<uint8_t>(seed);
+    to.stage = static_cast<uint8_t>(stage);
+    if (square < 1 || square > kMaxFieldSide * kMaxFieldSide) return Bool(L, false);
+    return Bool(L, Self(L)->server.SetFieldSquare(Current(L)->name, id, static_cast<size_t>(square - 1), to));
+}
+// only this resource's
+int destroyField(lua_State* L) {
+    const uint32_t id = CheckWorldId(L, 1);
+    return Bool(L, Self(L)->server.DestroyField(Current(L)->name, id));
+}
+// setFieldPrompts({ [state] = prompt } | false): what the players' interaction key says on a square in each state; a
+// state without a prompt cannot be asked for. Asked for on a square, this resource hears onPlayerUseField(id, square).
+// One set serves all fields (the latest resource's); it goes when the resource stops.
+int setFieldPrompts(lua_State* L) {
+    std::array<std::string, kFieldStates> prompts;
+    if (!lua_isboolean(L, 1) || lua_toboolean(L, 1)) {
+        luaL_checktype(L, 1, LUA_TTABLE);
+        OnlyNames(L, 1, {"uncleared", "unploughed", "fertilized", "ploughed", "growing", "ready"});
+        for (int state = 0; state < kFieldStates; state++)
+            prompts[state] = OptionText(L, 1, kStateNames[state], kMaxFieldPrompt);
+    }
+    return Bool(L, Self(L)->server.SetFieldPrompts(Current(L)->name, prompts));
 }
 
 // createZone(x, y, z, radius [, { dimension = }]) -> id; without a dimension it is in every one. Its comings and goings
@@ -1251,7 +1324,8 @@ const luaL_Reg* LuaHost::Impl::Api() {
         MDMP_API(createWorldObject), MDMP_API(destroyWorldObject), MDMP_API(createZone), MDMP_API(destroyZone),
         MDMP_API(setResourceKinds), MDMP_API(setResourceTaken),
         MDMP_API(createBuilding), MDMP_API(setBuildingBuilt), MDMP_API(destroyBuilding), MDMP_API(setPlayerPlacing),
-        MDMP_API(createFurniture), MDMP_API(destroyFurniture),
+        MDMP_API(createFurniture), MDMP_API(destroyFurniture), MDMP_API(createField), MDMP_API(setFieldSquare),
+        MDMP_API(destroyField), MDMP_API(setFieldPrompts),
         MDMP_API(isPlayerInZone), MDMP_API(setPlayerDimension), MDMP_API(getPlayerDimension), MDMP_API(setWorldTime),
         MDMP_API(getWorldTime), MDMP_API(setWorldSeason), MDMP_API(getWorldSeason),
         // resources

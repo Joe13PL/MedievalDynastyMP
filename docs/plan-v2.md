@@ -407,6 +407,31 @@ pór roku i plon; `DT_ItemToSeed` łączy przedmiot z nasionem.
 **Niesprawdzone:** dwie gry naraz, pole na zboczu, duże pole i wiele pól (wydajność), sady, pozostałe rośliny, nawóz,
 chowanie drzew i kamieni pod polem, powrót pola po ponownym wejściu do świata, Oxbow i Backwood.
 
+### Rolnictwo: gotowe, sprawdzone w grze
+
+Pola, praca na nich i wzrost są w platformie (protokół 15) i w gamemode `rp` (zasób `rp_farming`,
+[opis](gamemode.md#rolnictwo)). W grze (Valley, 2.7.0.5, jeden gracz, 2026-12-05) sprawdzone na polu 4 × 4 m:
+wytyczenie duchem gry od **B** do słupka, odrzucenie pola za blisko budynku i na przeszkodzie, orka, siew pszenicy
+jarej i ozimej, podgląd tego, co rośnie, dojrzała (złota) pszenica po zmianie pory, także na żywo, zbiór do
+ekwipunku ze zużyciem narzędzi, okno pola, usunięcie pola pustego i z roślinami, powrót pola po ponownym wejściu.
+
+Co próba w grze zmieniła w stosunku do [próby technicznej](#rolnictwo-n9-próba-techniczna):
+
+- **Kroki 1–4 muszą pójść w tej samej klatce, w której powstaje aktor.** Gdy `CreateField` i `CreateChunks` szły
+  po 150 ms, pole wytyczone duchem nie dostało żadnego kwadratu; w kliencie badawczym po 17 s też nie, a w tej samej
+  klatce od razu 4 z 4. Same kwadraty pojawiają się po około 1,5–2 s.
+- **Pole szerokie na jeden kwadrat nie dostaje kwadratów**, a gra stawia je na siatce 50 cm. Dlatego boki mają od 2
+  kwadratów (4 m), a róg jest zaokrąglany do siatki.
+- **Duch rozciąga się do drugiego rogu**, gdy po `SetFirstCorner` zapisze się `IsFirstCorner`. Liczbę kwadratów
+  i przeciwległe rogi bierze się z `XSize`, `YSize` i `Corners` ducha. Drugi róg da się wskazać tylko kilka metrów od
+  postaci; przy większym polu trzeba podejść (można w trakcie wytyczania).
+- **Po zmianie etapu trzeba wywołać `UpdateMeshes`.** Pole ma jeden model na roślinę i na polu utworzonym w trakcie
+  gry zostaje on modelem pierwszego etapu, także dla dojrzałej pszenicy. Skutek uboczny: gdy na jednym polu stoi ta
+  sama roślina w dwóch etapach (np. zeszłoroczna ozima przed zniknięciem obok świeżo zasianej), obie wyglądają tak samo.
+
+**Niesprawdzone w grze:** dwóch graczy, nawożenie, inne rośliny niż pszenica, pole większe niż 4 × 4 m wytyczone
+duchem, pole na zboczu, wiele pól (wydajność), Oxbow i Backwood. Sadów nie ma.
+
 ## N6 i dalej: mechaniki z singla
 
 Dane gry (przedmioty, receptury, budynki, meble, kupcy, zadania: `gamedata/`, 311 tabel) są podstawą. Każdy etap
@@ -418,7 +443,7 @@ kończy się próbą w grze.
 | N6 | zbieranie: drzewa, kamienie, rośliny | serwer pamięta, co ścięte i kiedy odrośnie; klient pokazuje i prosi | próba udana ([wyżej](#n6-zbieranie-próba-techniczna)) |
 | N7 | umiejętności i doświadczenie, potrzeby, temperatura, pory roku, pogoda | liczby i czas na serwerze | realne |
 | N8 | budowanie i meble | budynek jako obiekt serwera, stawiany u wszystkich | budowanie **zrobione** ([wyżej](#budowanie-w-grze-gotowe)); meble nie, drzwi tylko lokalne |
-| N9 | rolnictwo i zwierzęta gospodarskie | wzrost i stan na serwerze | średnie / trudne |
+| N9 | rolnictwo i zwierzęta gospodarskie | wzrost i stan na serwerze | rolnictwo **zrobione** ([wyżej](#rolnictwo-gotowe-sprawdzone-w-grze)); sady i zwierzęta nie |
 | N10 | walka między graczami | trafienia sprawdzane na serwerze | trudne: serwer nie zna geometrii; uczciwość przy lagu |
 | N11 | handel z kupcami, zadania, podatki, wieś i dynastia | Lua na danych gry | dużo pracy, mało ryzyka technicznego |
 | N12 | zwierzęta dzikie i NPC | ktoś musi prowadzić ich sztuczną inteligencję | **największe ryzyko**: serwer nie ma gry; „wybrana gra liczy NPC” łamie zasadę serwera |

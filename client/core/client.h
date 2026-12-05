@@ -37,7 +37,7 @@ struct WorldPlace {
 struct ClientEvent {
     enum class Type {
         Welcome, Rejected, Disconnected, PlayerJoined, PlayerLeft, Snapshot, AssetsReady, UiShow, UiHide, UiData, Policy,
-        EnterWorld, Keys, Correct, Life, ObjectAdd, ObjectRemove, Clock, Look, Creator, ResourceKinds, Resources, Buildings, Placing, Error
+        EnterWorld, Keys, Correct, Life, ObjectAdd, ObjectRemove, Clock, Look, Creator, ResourceKinds, Resources, Buildings, Placing, Fields, FieldPrompts, Error
     };
     Type type;
     uint16_t id = 0;        // Welcome (own id), PlayerJoined / PlayerLeft, Look (whose)
@@ -67,6 +67,8 @@ struct ClientEvent {
     std::vector<Building> buildings;    // Buildings (a removed one: only its id)
     std::string placing;                // Placing: the row the player is to place; empty: no longer
     uint8_t placeFlags = 0;             // ... and what it is (PlaceFlag)
+    std::vector<Field> fields;          // Fields (buildingOp says what with them; a removed one: only its id)
+    std::array<std::string, kFieldStates> fieldPrompts;  // FieldPrompts: by a square's state
 };
 
 struct ServerInfo {
@@ -125,8 +127,12 @@ public:
     void Interact(uint32_t object);
     // asks for a tree, plant or stone of the game's world (it must be of a layer the server named)
     void UseResource(const std::string& layer, float x, float y, float z);
-    // the end of a Placing: where the player wants that building (confirmed), or that they gave it up
-    void Placed(bool confirmed, const std::string& row, float x, float y, float z, float yaw);
+    // the end of a Placing: where the player wants that building (confirmed), or that they gave it up; for a field its
+    // corner and its size in squares
+    void Placed(bool confirmed, const std::string& row, float x, float y, float z, float yaw, int across = 0,
+                int along = 0);
+    // asks to work on a square of one of the server's fields
+    void UseField(uint32_t field, int square);
 
     const assets::Manifest& Files() const { return manifest_; }
     // Where the content of a virtual path "<resource>/<file>" lies in the cache; empty when unknown or not downloaded yet.

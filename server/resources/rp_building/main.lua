@@ -16,6 +16,8 @@ local sites = {}      -- number -> { number, kind = catalog entry, x, y, z, yaw,
 local byObject = {}   -- the world's object -> site
 local nextNumber      -- nil until the database has said which are taken
 local furnitureMenu = false   -- rp_furniture is there: the menu offers the way to it
+local fieldMenu = false       -- rp_farming has the game's field plants: the menu offers marking out a field, and the
+                              -- farm buildings ask the farming points its work gives
 local placing = {}    -- player -> row
 local menus = {}      -- player -> { selected, group, message }
 local windows = {}    -- player -> { site, confirm, message }
@@ -234,11 +236,13 @@ local function total()
     return count
 end
 
--- the kind of technology points a building asks for here. The game asks farming points for its farm buildings, but
--- nothing of this gamemode gives them yet (there is no farming): they ask for others (the setting farmingTechnology).
+-- the kind of technology points a building asks for here. The game asks farming points for its farm buildings; only
+-- work on a field gives them (rp_farming): without fields, or when the setting farmingTechnology says so, they ask
+-- for others.
 local function technologyOf(entry)
     if entry.tech ~= "farming" then return entry.tech end
     local instead = tostring(get("farmingTechnology"))
+    if instead == "farming" and not fieldMenu then return "building" end
     return exports.rp_skills:technologyName(instead) and instead or "building"
 end
 
@@ -413,7 +417,7 @@ local function menuData(player, state)
         missing = entry and (barred(player, entry) or "") or "",
         worksAs = entry and #entry.workshops > 0 and workshopNames(entry) or "",
         owned = ownedBy(idOf(player) or 0), most = number("maxPerPlayer", 0, 1000, 5),
-        message = state.message or "", furniture = furnitureMenu,
+        message = state.message or "", furniture = furnitureMenu, fields = fieldMenu,
         nothing = next(catalog) == nil and "Ten serwer nie ma budynków z gry." or "" }
 end
 
@@ -469,6 +473,9 @@ end
 -- ---- for the furniture ----
 addEvent("rp:openFurniture")     -- source: the player, who chose "Meble" in the building window
 addEvent("rp:beforeDemolish")    -- the number of a building about to be taken down; cancelled: it stays, with the reason
+-- ---- for the fields ----
+addEvent("rp:openFields")        -- source: the player, who chose "Pole" in the building window
+addEvent("rp:beforeBuild")       -- x, y, half sizes and yaw of ground about to be built on; cancelled: not, with the reason
 
 -- the building whose ground holds that place, or false: { number, character, complete, name }
 function buildingAt(x, y, z)
@@ -487,6 +494,24 @@ end
 
 function setFurnitureMenu(there)
     furnitureMenu = there == true
+end
+
+function setFieldMenu(there)
+    fieldMenu = there == true
+end
+
+-- whether fields can be marked out: then farming points can be earned
+function fieldsOpen()
+    return fieldMenu
+end
+
+-- why nothing may take that ground (a rectangle along the world's axes: middle and half sizes): a protected place or a
+-- building; false when it is free
+function groundBarred(x, y, hx, hy)
+    local entry = { hx = hx, hy = hy }
+    if protected(entry, x, y, 0) then return "Tu nie wolno: to chronione miejsce." end
+    if crowded(entry, x, y, 0) then return "Za blisko budynku." end
+    return false
 end
 
 function openMenuFor(player)
@@ -509,6 +534,8 @@ addEventHandler("onPlayerPlace", function(row, x, y, z, yaw)
     if why then return tell(player, why) end
     if protected(entry, x, y, yaw) then return tell(player, "Tu nie wolno budować: to chronione miejsce.") end
     if crowded(entry, x, y, yaw) then return tell(player, "Za blisko innego budynku.") end
+    local free, taken = triggerEvent("rp:beforeBuild", nil, x, y, entry.hx, entry.hy, yaw)
+    if not free then return tell(player, taken or "Tu nie wolno budować.") end
     local character = idOf(player)
     local owner = cut(exports.rp_characters:getCharacterName(player) or getPlayerName(player), 40)
     local site = { number = nextNumber, kind = entry, x = x, y = y, z = z, yaw = yaw, built = 0, character = character,
@@ -858,6 +885,10 @@ addEventHandler("onPlayerUIEvent", function(file, action)
         if action == "furniture" and furnitureMenu then
             closeMenu(player)
             return triggerEvent("rp:openFurniture", player)
+        end
+        if action == "field" and fieldMenu then
+            closeMenu(player)
+            return triggerEvent("rp:openFields", player)
         end
         local group = action:match("^group_([a-z]+)$")
         if group then

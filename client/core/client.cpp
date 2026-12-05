@@ -462,6 +462,42 @@ void Client::Handle(const uint8_t* data, size_t size) {
         Push(std::move(e));
         break;
     }
+    case Msg::Fields: {
+        ClientEvent e{ClientEvent::Type::Fields};
+        const uint8_t op = r.U8();
+        const uint8_t count = r.U8();
+        if (op > static_cast<uint8_t>(BuildingOp::Remove) || count > kFieldsPerMessage) return;
+        e.buildingOp = static_cast<BuildingOp>(op);
+        for (uint8_t i = 0; i < count && r.Ok(); i++) {
+            Field f;
+            f.id = r.U32();
+            if (e.buildingOp != BuildingOp::Remove) {
+                f.x = r.F32();
+                f.y = r.F32();
+                f.z = r.F32();
+                f.across = r.U8();
+                f.along = r.U8();
+                if (!r.Ok() || !IsFieldSize(f.across, f.along)) return;
+                f.squares.resize(static_cast<size_t>(f.across) * f.along);
+                for (FieldSquare& square : f.squares) {
+                    square.state = r.U8();
+                    square.seed = r.U8();
+                    square.stage = r.U8();
+                }
+                if (!r.Ok() || !IsField(f)) return;
+            }
+            e.fields.push_back(std::move(f));
+        }
+        if (!r.Done()) return;
+        Push(std::move(e));
+        break;
+    }
+    case Msg::FieldPrompts: {
+        ClientEvent e{ClientEvent::Type::FieldPrompts};
+        for (std::string& prompt : e.fieldPrompts) prompt = CleanText(r.Str(kMaxFieldPrompt));
+        if (r.Done()) Push(std::move(e));
+        break;
+    }
     case Msg::Creator: {
         ClientEvent e{ClientEvent::Type::Creator};
         const uint8_t on = r.U8();
@@ -690,12 +726,24 @@ void Client::UseResource(const std::string& layer, float x, float y, float z) {
     net::Send(peer_, net::kChanEvents, w.Data());
 }
 
-void Client::Placed(bool confirmed, const std::string& row, float x, float y, float z, float yaw) {
+void Client::Placed(bool confirmed, const std::string& row, float x, float y, float z, float yaw, int across,
+                    int along) {
     if (!joined_ || !IsGameName(row) || (confirmed && !IsBuildingPlace(x, y, z, yaw))) return;
+    if (confirmed && (across || along) && !IsFieldSize(across, along)) return;
     Writer w(Msg::Placed);
     w.U8(confirmed ? 1 : 0);
     w.Str(row);
     for (const float v : {x, y, z, yaw}) w.F32(confirmed ? v : 0.0f);
+    w.U8(confirmed ? static_cast<uint8_t>(across) : 0);
+    w.U8(confirmed ? static_cast<uint8_t>(along) : 0);
+    net::Send(peer_, net::kChanEvents, w.Data());
+}
+
+void Client::UseField(uint32_t field, int square) {
+    if (!joined_ || square < 0 || square >= kMaxFieldSide * kMaxFieldSide) return;
+    Writer w(Msg::UseField);
+    w.U32(field);
+    w.U16(static_cast<uint16_t>(square));
     net::Send(peer_, net::kChanEvents, w.Data());
 }
 

@@ -3,6 +3,7 @@
 // what they may do is decided through its hooks (the Lua gamemode). It does not load the game. Everything runs on the
 // thread that calls Poll().
 #pragma once
+#include <array>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -121,8 +122,12 @@ struct ServerHooks {
     std::function<void(PlayerId, const std::string& layer, float x, float y, float z, const std::string& owner)> resource;
     // the end of a placing the owner asked for: where the player wants the building, or (confirmed false, zeros) that it
     // was given up
-    std::function<void(PlayerId, bool confirmed, const std::string& row, float x, float y, float z, float yaw,
-                       const std::string& owner)> placed;
+    // For a field `across` and `along` are its size in squares; otherwise zero.
+    std::function<void(PlayerId, bool confirmed, const std::string& row, float x, float y, float z, float yaw, int across,
+                       int along, const std::string& owner)> placed;
+    // The player asks to work on a square (from 0) of a field the owner made: it lives, is near enough of it, and the
+    // owner's prompts say the square's state can be worked on.
+    std::function<void(PlayerId, uint32_t field, int square, const std::string& owner)> fieldUsed;
     // The player came into a zone, or out of it (not told when the zone or the player goes away).
     std::function<void(PlayerId, uint32_t zone, const std::string& owner, bool entered)> zone;
     // Somebody asks to "login" or "register". False refuses it, with `reason` for the player. No password is handed out.
@@ -241,6 +246,15 @@ public:
     // owner through hooks.placed, once. False: no such player, or a row that is no name of the game's.
     bool SetPlacing(PlayerId id, const std::string& owner, const std::string& row, uint8_t flags = 0);
 
+    // ---- fields (shared/protocol.h; server/core/world.h). They go with their owner. ----
+    uint32_t CreateField(const std::string& owner, const Field& field);  // 0: not one that can be, too many
+    bool SetFieldSquare(const std::string& owner, uint32_t id, size_t square, const FieldSquare& to);
+    bool DestroyField(const std::string& owner, uint32_t id);
+    const Field* GetField(uint32_t id) const { return fields_.Find(id); }
+    // What the interaction key does on a square in each state, of this owner's fields; all empty: nothing. False: a
+    // prompt longer than the protocol takes.
+    bool SetFieldPrompts(const std::string& owner, const std::array<std::string, kFieldStates>& prompts);
+
     // ---- the way into the world ----
     // Starts a new entry: the client is told to be at `place` (map empty = the server's). The player is spawned once the
     // client says it is there; until then, and for anything older, what it says about its movement is not heard. A dead
@@ -285,7 +299,12 @@ private:
     void FlushResources(Session& s);  // the kinds when they changed, and once all that is out of the world
     static void SendResources(ENetPeer* peer, ResourceOp op, const std::vector<ResourceRef>& things);
     void ShareResource(ResourceOp op, const std::vector<ResourceRef>& things);  // with those who have the rest
-    void Placed(Session& s, bool confirmed, const std::string& row, float x, float y, float z, float yaw, uint32_t now);
+    void Placed(Session& s, bool confirmed, const std::string& row, float x, float y, float z, float yaw, int across,
+                int along, uint32_t now);
+    void UseField(Session& s, uint32_t field, int square, uint32_t now);
+    static void SendFields(ENetPeer* peer, BuildingOp op, const std::vector<Field>& fields);
+    void ShareField(BuildingOp op, const Field& field);  // with those who have the rest
+    void FlushFields(Session& s);                        // the prompts when they changed, and all the fields once
     void EndPlacing(Session& s, bool tellClient);  // a placing that cannot go on: the owner hears it was given up
     static void SendBuildings(ENetPeer* peer, BuildingOp op, const std::vector<Building>& buildings);
     void ShareBuilding(BuildingOp op, const Building& building);  // with those who have the rest
@@ -324,6 +343,10 @@ private:
     std::map<ResourceRef, std::string> taken_;  // what is out of the world -> the owner that took it
     core::Clock clock_;
     core::Buildings buildings_;
+    core::Fields fields_;
+    std::vector<std::pair<std::string, std::array<std::string, kFieldStates>>> fieldPrompts_;  // owner -> its prompts
+    uint32_t promptsRevision_ = 1;
+    std::vector<uint8_t> PromptsPacket() const;  // the latest owner's, for each state
     uint32_t lastWorld_ = 0;
 
     // owner -> path -> content

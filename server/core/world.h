@@ -198,6 +198,73 @@ private:
     uint32_t next_ = 1;                                         // never used twice
 };
 
+// The fields scripts put into the world. What is sown and grows on them is the scripts' business; here they are kept,
+// each with the resource that made it.
+class Fields {
+public:
+    // 0 when it is none that can be, or there are too many of them or of their squares.
+    uint32_t Add(const std::string& owner, Field field) {
+        field.id = next_;
+        if (all_.size() >= kMaxFields || !IsField(field) || squares_ + field.squares.size() > kMaxFieldSquaresAll) return 0;
+        squares_ += field.squares.size();
+        next_++;
+        all_.emplace(field.id, std::make_pair(owner, std::move(field)));
+        return next_ - 1;
+    }
+    // Only its owner's. nullptr when there is none, or no such square, or what is put in it cannot be; `changed` says
+    // whether it is not as it was.
+    const Field* SetSquare(const std::string& owner, uint32_t id, size_t square, const FieldSquare& to, bool* changed) {
+        const auto found = all_.find(id);
+        if (found == all_.end() || found->second.first != owner || square >= found->second.second.squares.size() ||
+            !IsFieldSquare(to))
+            return nullptr;
+        FieldSquare& at = found->second.second.squares[square];
+        *changed = !(at == to);
+        at = to;
+        return &found->second.second;
+    }
+    // Only its owner's.
+    bool Remove(const std::string& owner, uint32_t id) {
+        const auto found = all_.find(id);
+        if (found == all_.end() || found->second.first != owner) return false;
+        squares_ -= found->second.second.squares.size();
+        all_.erase(found);
+        return true;
+    }
+    // the ids of all the owner's, which are gone with it
+    std::vector<uint32_t> RemoveOwner(const std::string& owner) {
+        std::vector<uint32_t> gone;
+        for (auto it = all_.begin(); it != all_.end();) {
+            if (it->second.first == owner) {
+                gone.push_back(it->first);
+                squares_ -= it->second.second.squares.size();
+                it = all_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        return gone;
+    }
+    std::vector<Field> All() const {
+        std::vector<Field> out;
+        out.reserve(all_.size());
+        for (const auto& [id, one] : all_) out.push_back(one.second);
+        return out;
+    }
+    const Field* Find(uint32_t id, std::string* owner = nullptr) const {
+        const auto found = all_.find(id);
+        if (found == all_.end()) return nullptr;
+        if (owner) *owner = found->second.first;
+        return &found->second.second;
+    }
+    size_t Count() const { return all_.size(); }
+
+private:
+    std::map<uint32_t, std::pair<std::string, Field>> all_;  // id -> owner, field
+    size_t squares_ = 0;
+    uint32_t next_ = 1;  // never used twice
+};
+
 // The time of day in the world, in seconds from midnight. While nobody sets it, the clock is off and each player's game
 // keeps its own time.
 class Clock {

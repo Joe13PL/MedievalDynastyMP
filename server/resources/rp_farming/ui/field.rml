@@ -1,0 +1,57 @@
+<rml>
+<head>
+    <title>Pole</title>
+    <link type="text/rcss" href="../../rp_theme/kit/rcss/kuznia-ui.rcss" />
+    <link type="text/rcss" href="../../rp_theme/theme.rcss" />
+    <style>
+        body { font-size: 17dp; }
+        .window { top: 48dp; width: 720dp; margin-left: -386dp; }
+        .state { text-align: center; margin-bottom: 8dp; color: #ffd892; }
+        .squares { height: 150dp; margin-bottom: 10dp; }
+        .line { padding: 3dp 10dp; }
+        .seeds { height: 150dp; margin-bottom: 10dp; }
+        .seed { display: flex; align-items: center; }
+        .seed .words { flex: 1; }
+        .seed .words .note { font-size: 15dp; color: #cdf0a6; }
+        .seed .words .note.lacking { color: #ffb4a4; }
+        .seed button { margin-left: 8dp; }
+        .chosen { color: #cdf0a6; margin-left: 8dp; }
+        .empty { padding: 10dp; }
+        .how { text-align: center; font-size: 15dp; margin-bottom: 8dp; }
+        .actions { text-align: center; margin-bottom: 10dp; }
+        .warning { text-align: center; color: #ffb4a4; margin-bottom: 6dp; }
+    </style>
+</head>
+<body data-model="server" data-cancel="close">
+    <div class="window panel-sm frame">
+        <div class="window-header">Pole</div>
+        <div class="state">Gospodarz: {{ owner }} — {{ extent }} · teraz {{ season }}</div>
+        <div class="message fixed">{{ message }}</div>
+        <div class="list squares">
+            <div data-for="l : lines">
+                <div class="line">{{ l.text }}</div>
+            </div>
+        </div>
+        <div class="soft how">E na kwadracie pola: orka (motyka), z nawozem w ręce nawożenie (worek), siew (worek i nasiona), zbiór (sierp albo kosa).</div>
+        <div class="list seeds">
+            <div data-for="s : seeds">
+                <div class="row seed">
+                    <div class="words">
+                        <div>{{ s.name }}</div>
+                        <div class="note" data-class-lacking="!s.now">{{ s.note }}</div>
+                    </div>
+                    <span class="chosen" data-if="s.chosen">siejesz to</span>
+                    <button class="small accept" data-if="s.now && !s.chosen" data-attr-data-action="'seed_' + s.id">Siej to</button>
+                </div>
+            </div>
+            <div class="empty soft" data-if="noSeeds != ''">{{ noSeeds }}</div>
+        </div>
+        <div class="actions" data-if="canRemove && !confirm"><button class="small danger" data-action="remove">Usuń pole</button></div>
+        <div data-if="confirm">
+            <div class="warning">Usunąć pole? To, co na nim rośnie, przepadnie.</div>
+            <div class="actions"><button class="small danger" data-action="remove_confirm">Tak, usuń</button></div>
+        </div>
+        <div class="buttons"><button class="close" data-action="close">Zamknij (Esc)</button></div>
+    </div>
+</body>
+</rml>

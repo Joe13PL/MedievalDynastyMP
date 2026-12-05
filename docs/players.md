@@ -61,7 +61,7 @@ Konto i postać zakładasz w oknach serwera. `/pomoc` w czacie pokazuje komendy.
 | **I** | ekwipunek: jedzenie i picie, ubrania, branie do ręki, dawanie i wyrzucanie rzeczy |
 | **C** | rzemiosło pod ręką (kamienna siekiera i drewniany młotek na początek) |
 | **K** | umiejętności i technologie |
-| **B** | budowanie domów i warsztatów z gry; przycisk **Meble**: łóżka, skrzynie, ogniska, warsztaty, stoły i ozdoby |
+| **B** | budowanie domów i warsztatów z gry; przycisk **Meble**: łóżka, skrzynie, ogniska, warsztaty, stoły i ozdoby; przycisk **Pole**: wytyczanie pola |
 
 - **Budowanie:** miejsce wybierasz duchem budynku (**R** obraca, **Enter** stawia, **Backspace** anuluje). Potem przy
   placu (**E**) donosisz materiały, po trochu. Potrzebny młotek. Gotowa kuźnia, kuchnia, szwalnia i inne budynki
@@ -69,7 +69,13 @@ Konto i postać zakładasz w oknach serwera. `/pomoc` w czacie pokazuje komendy.
 - **Meble** stawiasz duchem, patrząc tam, gdzie mają stanąć. Łóżka, skrzynie i większość warsztatów tylko w twoim
   gotowym domu; ogniska, stoły i ławy też na dworze. Przy łóżku możesz wybrać, że po śmierci wracasz tam. Meble
   można zabrać z powrotem (materiały wracają).
-- **Czego jeszcze nie ma:** walki, zwierząt i NPC, rolnictwa, zadań, mebli wieszanych na ścianach; u innych graczy
+- **Rolnictwo:** **B**, **Pole**, potem **Enter** na pierwszym i drugim rogu (pole od 4 × 4 m; drugi róg wskazujesz
+  kilka metrów od siebie, przy większym polu podejdź w trakcie). Na kwadracie pola **E**: orka (motyka),
+  z nawozem w ręce nawożenie, siew (worek i nasiona, w odpowiedniej porze roku), zbiór (sierp albo kosa). Praca idzie
+  sama na sąsiednie kwadraty; odejście ją przerywa. Co i kiedy rośnie, pokazuje okno pola (**E** przy tabliczce w jego
+  rogu). Dojrzałe zbierz w tej samej porze roku, bo przepadnie. Motykę, worek i sierp na początek zrobisz pod ręką
+  (**C**) albo kupisz worek u kupca, tam też są ziarno i nasiona.
+- **Czego jeszcze nie ma:** walki, zwierząt i NPC, sadów, zadań, mebli wieszanych na ścianach; u innych graczy
   widać tylko chodzenie i bieganie, bez animacji pracy.
 
 ## Zgłaszanie błędów

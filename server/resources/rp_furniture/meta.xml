@@ -16,8 +16,9 @@
     <include resource="rp_building" />
     <include resource="rp_crafting" />
     <setting name="technology" value="true" />    <!-- the game's technology points are asked for; false: any may make all -->
-    <setting name="farmingTechnology" value="building" />  <!-- what the farm pieces ask instead of farming points:
-                                                            nothing gives those yet (building, survival, crafting, farming) -->
+    <setting name="farmingTechnology" value="farming" />  <!-- what the farm pieces ask: farming points, which work on
+                                                           a field gives (without fields: building points), or building,
+                                                           survival, crafting -->
     <setting name="maxPerPlayer" value="60" />    <!-- pieces of one character -->
     <setting name="maxPerServer" value="1500" />  <!-- ... and of all of them together (with buildings at most 4000) -->
     <setting name="reach" value="700" />          <!-- how far from the character a piece may be put, in centimetres -->

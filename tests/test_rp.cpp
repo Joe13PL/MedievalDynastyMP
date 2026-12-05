@@ -1984,7 +1984,7 @@ void TestBuilding() {
         CHECK(b.Last(Type::UiShow, kBuildMenu)->modal);
         CHECK(b.Shows(kBuildMenu, "Domy") && b.Shows(kBuildMenu, "Dom prosty") && !b.Shows(kBuildMenu, "Studnia"));
         CHECK(!b.Shows(kBuildMenu, "Stodoła"));
-        // a farm building asks for building points: nothing gives farming ones yet
+        // without fields a farm building asks for building points: nothing else gives farming ones
         b.client.UiEvent(kBuildMenu, "group_farm");
         CHECK(w.Until([&] { return b.Shows(kBuildMenu, "Kurnik"); }));
         b.client.UiEvent(kBuildMenu, "select_HenHouse");
@@ -2310,6 +2310,279 @@ bool Interact(World& w, Player& p, uint32_t object, const std::string& window) {
 // ... a piece's: its place is shown again only once the server knows the character is near it
 bool Use(World& w, Player& p, float x, float y, const std::string& says, const std::string& window) {
     return w.Until([&] { return PromptAt(p, x, y, says) != 0; }) && Interact(w, p, PromptAt(p, x, y, says), window);
+}
+
+// ---- farming (rp_farming), with made-up plants ----
+const char* const kFarmItems = R"JSON({"format":1,"items":[
+{"id":"woodenhoe","row":"WoodenHoe","name":"Motyka","weight":2000,"category":"tools","tool":"hoe","wear":20},
+{"id":"simplesack","row":"SimpleSack","name":"Worek","weight":150,"category":"tools","tool":"bag","wear":30},
+{"id":"stonesickle","row":"StoneSickle","name":"Sierp","weight":750,"category":"tools","tool":"scythe","wear":25},
+{"id":"fertilizer","row":"Fertilizer","name":"Nawóz","weight":500,"category":"crafting","model":true},
+{"id":"wheatgrain","row":"WheatGrain","name":"Ziarno pszenicy","weight":10,"category":"crafting"},
+{"id":"wheat","row":"Wheat","name":"Pszenica","weight":60,"category":"crafting"},
+{"id":"ryegrain","row":"RyeGrain","name":"Ziarno żyta","weight":10,"category":"crafting"},
+{"id":"rye","row":"Rye","name":"Żyto","weight":60,"category":"crafting"},
+{"id":"onionseed","row":"OnionSeed","name":"Nasiono cebuli","weight":10,"category":"crafting"},
+{"id":"onion","row":"Onion","name":"Cebula","weight":100,"category":"crafting"},
+{"id":"log","row":"Log","name":"Kłoda","weight":2000,"category":"crafting"},
+{"id":"stick","row":"Stick","name":"Patyk","weight":100,"category":"crafting"},
+{"id":"rock","row":"Rock","name":"Kamień","weight":500,"category":"crafting"},
+{"id":"plank","row":"Plank","name":"Deska","weight":900,"category":"crafting"}]})JSON";
+const char* const kCrops = R"JSON({"format":1,"crops":[
+{"row":"WheatSeed","seed":1,"name":"Pszenica","item":"wheatgrain","plans":[{"season":"spring","stages":[
+ {"stage":1,"gives":[]},{"stage":2,"gives":[]},{"stage":3,"gives":[["wheat",2,2]]},{"stage":4,"gives":[]}]}]},
+{"row":"RyeSeed","seed":3,"name":"Żyto","item":"ryegrain","plans":[{"season":"autumn","stages":[
+ {"stage":10,"gives":[]},{"stage":11,"gives":[]},{"stage":12,"gives":[["rye",1,2]]},{"stage":13,"gives":[]}]}]},
+{"row":"OnionSeed","seed":6,"name":"Cebula","item":"onionseed","plans":[{"season":"spring","stages":[
+ {"stage":25,"gives":[]},{"stage":26,"gives":[["onion",3,3],["onionseed",1,1]]},{"stage":27,"gives":[]}]}]},
+{"row":"Nonsense","seed":99,"name":"Nic","item":"onionseed","plans":[]}]})JSON";
+
+const std::string kFieldWindow = "rp_farming:ui/field.rml";
+// a digit a square of the player's only field: its state
+std::string States(const Player& p) {
+    if (p.fields.size() != 1) return "(" + std::to_string(p.fields.size()) + " fields)";
+    std::string out;
+    for (const mdmp::FieldSquare& square : p.fields.begin()->second.squares) out += static_cast<char>('0' + square.state);
+    return out;
+}
+bool Square(const Player& p, int index, int state, int seed, int stage) {
+    if (p.fields.size() != 1) return false;
+    const auto& squares = p.fields.begin()->second.squares;
+    return squares[index].state == state && squares[index].seed == seed && squares[index].stage == stage;
+}
+// the world's time goes on until that holds
+bool Worked(World& w, const std::function<bool()>& done) {
+    for (int i = 0; i < 80 && !done(); i++) w.Advance(500);
+    return w.Until(done, 1000);
+}
+void Work(World& w, Player& p, int square) {
+    w.For(700);
+    p.client.UseField(p.fields.empty() ? 0 : p.fields.begin()->first, square);
+}
+// B, "Pole": the player is asked to mark a field out
+bool AskField(World& w, Player& p) {
+    w.For(600);
+    p.events.clear();
+    Press(p, "b");
+    if (!w.Until([&] { return p.Open(kBuildMenu); })) return false;
+    p.client.UiEvent(kBuildMenu, "field");
+    return w.Until([&] { return !p.Open(kBuildMenu) && PlacingNow(p) == "Field"; });
+}
+void MarkOut(World& w, Player& p, float x, float y, int across, int along) {
+    w.For(700);
+    p.client.Placed(true, "Field", x, y, -90, 0, across, along);
+}
+
+void TestFarming() {
+    const std::string kFarmer = "Roman Głodny";
+    const fs::path items = g_root / "data" / "rp_inventory" / "items.json";
+    const fs::path buildings = g_root / "data" / "rp_building" / "buildings.json";
+    const fs::path crops = g_root / "data" / "rp_farming" / "crops.json";
+    fs::create_directories(items.parent_path());
+    fs::create_directories(buildings.parent_path());
+    fs::create_directories(crops.parent_path());
+    std::ofstream(items, std::ios::binary | std::ios::trunc) << kFarmItems;
+    std::ofstream(buildings, std::ios::binary | std::ios::trunc) << kBuildings;
+    std::ofstream(crops, std::ios::binary | std::ios::trunc) << kCrops;
+    {  // the world's days from the first (spring) again, and no fields of before
+        mdmp::db::Database database;
+        std::string error;
+        if (mdmp::testdb::OpenGame(database, (g_root / "data" / "game.db").string(), &error))
+            database.Run({"DELETE FROM rp_days", {}});
+    }
+    auto settings = Still();
+    settings["rp_inventory.starterKit"] =
+        "woodenhoe:1 simplesack:1 stonesickle:1 wheatgrain:3 onionseed:1 ryegrain:2 fertilizer:2 coin:5";
+    settings["rp_world.dayMinutes"] = "0";
+    settings["rp_farming.ploughSeconds"] = "2";
+    settings["rp_farming.sowSeconds"] = "1";
+    settings["rp_farming.harvestSeconds"] = "1";
+    settings["rp_farming.maxPerPlayer"] = "1";
+    settings["rp_farming.maxSide"] = "4";
+    settings["rp_farming.maxSquares"] = "6";
+    settings["rp_building.protectValley"] = "5000 0 300";
+    {
+        World w("off", settings);
+        Player r("rolnik");
+        r.Move(700, 0, 0, 0);
+        CHECK(Count("the game's field plants: 3") >= 1);
+        CHECK(Enter(w, r, "Rolnik", "Rolniczy", "Roman"));
+        CHECK(w.Until([&] { return r.Wants("b") && Carried(kFarmer)["wheatgrain"] == 3; }));
+        CHECK(w.Until([&] {
+            const ClientEvent* e = r.Last(Type::FieldPrompts);
+            return e && e->fieldPrompts[1].find("Zaorz") == 0 && e->fieldPrompts[3] == "Zasiej" && e->fieldPrompts[0].empty();
+        }));
+        // farm buildings ask the points the fields give
+        Press(r, "b");
+        CHECK(w.Until([&] { return r.Open(kBuildMenu) && r.Shows(kBuildMenu, "\"fields\":true"); }));
+        r.client.UiEvent(kBuildMenu, "group_farm");
+        r.client.UiEvent(kBuildMenu, "select_HenHouse");
+        CHECK(w.Until([&] { return r.Shows(kBuildMenu, "Za mało punktów technologii (Rolnictwo 30)."); }));
+        r.client.UiEvent(kBuildMenu, "close");
+        CHECK(w.Until([&] { return !r.Open(kBuildMenu); }));
+
+        // ---- marking out: not asked for, too big, in a protected place, then well ----
+        MarkOut(w, r, 1000, -300, 3, 2);
+        w.For(500);
+        CHECK(r.fields.empty() && Counted("SELECT COUNT(*) FROM rp_fields") == 0);
+        CHECK(AskField(w, r));
+        CHECK(r.Last(Type::Placing)->placeFlags & mdmp::kPlaceField);
+        CHECK(w.Until([&] { return r.Shows(kHud, "Wytyczasz pole"); }));
+        MarkOut(w, r, 1000, -300, 5, 2);
+        CHECK(w.Until([&] { return r.Heard("Za duże pole") && !r.Shows(kHud, "Wytyczasz pole"); }));
+        CHECK(AskField(w, r));
+        MarkOut(w, r, 1000, -300, 3, 1);  // one square wide: the platform has no such field, the client does not send it
+        w.For(500);
+        CHECK(PlacingNow(r) == "Field" && r.fields.empty() && Counted("SELECT COUNT(*) FROM rp_fields") == 0);
+        r.client.Placed(false, "Field", 0, 0, 0, 0);
+        CHECK(w.Until([&] { return r.Heard("Wytyczanie anulowane."); }));
+        CHECK(AskField(w, r));
+        MarkOut(w, r, 1000, -300, 4, 2);
+        CHECK(w.Until([&] { return r.Heard("Za duże pole"); }));
+        r.Move(4500, 0, 0, 0);
+        CHECK(AskField(w, r));
+        MarkOut(w, r, 4800, -100, 2, 2);
+        CHECK(w.Until([&] { return r.Heard("Tu nie wolno: to chronione miejsce."); }));
+        r.Move(700, 0, 0, 0);
+        CHECK(AskField(w, r));
+        r.client.Placed(false, "Field", 0, 0, 0, 0);
+        CHECK(w.Until([&] { return r.Heard("Wytyczanie anulowane."); }));
+        CHECK(AskField(w, r));
+        MarkOut(w, r, 1012, -310, 3, 2);  // a corner off the game's grid is taken to it
+        CHECK(w.Until([&] { return States(r) == "111111" && Marked(r, "Pole: Roman Głodny") != 0; }));
+        CHECK(r.fields.size() == 1 && r.fields.begin()->second.x == 1000 && r.fields.begin()->second.y == -300);
+        CHECK(Counted("SELECT COUNT(*) FROM rp_fields") == 1);
+        w.For(600);
+        Press(r, "b");
+        CHECK(w.Until([&] { return r.Open(kBuildMenu); }));
+        r.client.UiEvent(kBuildMenu, "field");
+        CHECK(w.Until([&] { return r.Heard("Masz już najwięcej pól, ile można."); }));
+        // nothing is built on a field
+        CHECK(AskHouse(w, r));
+        Answer(w, r, 1300, -100, 0);
+        CHECK(w.Until([&] { return r.Heard("Tu jest pole."); }));
+        CHECK(r.buildings.empty());
+
+        // ---- another's field ----
+        Player s("sasiad");
+        s.Move(1100, -200, 0, 0);
+        CHECK(Enter(w, s, "Sasiad", "Sasiadek", "Sabina"));
+        CHECK(w.Until([&] { return States(s) == "111111"; }));
+        Work(w, s, 0);
+        CHECK(w.Until([&] { return s.Heard("To pole należy do: Roman Głodny."); }));
+
+        // ---- manuring with fertilizer in the hand, then the hoe: on to the squares within reach ----
+        r.Move(1100, -200, 0, 0);
+        w.For(600);
+        Press(r, "i");
+        CHECK(w.Until([&] { return r.Open(kBag) && !RowId(r, "items", "Nawóz").empty(); }));
+        const std::string fertilizer = RowId(r, "items", "Nawóz");
+        Click(r, "select_" + fertilizer);
+        w.For(300);
+        Click(r, "hold_" + fertilizer);
+        CHECK(w.Until([&] { return Said(r, "held") == "true"; }));
+        Click(r, "close");
+        CHECK(w.Until([&] { return !r.Open(kBag); }));
+        Work(w, r, 0);
+        CHECK(w.Until([&] { return r.Shows(kHud, "Nawozisz"); }));
+        CHECK(Worked(w, [&] { return States(r) == "221111" && !r.Shows(kHud, "Nawozisz"); }));
+        CHECK(!Carried(kFarmer).count("fertilizer"));
+        Work(w, r, 0);
+        CHECK(w.Until([&] { return r.Shows(kHud, "Orzesz"); }));
+        CHECK(Worked(w, [&] { return States(r) == "333311" && !r.Shows(kHud, "Orzesz"); }));
+        CHECK(States(s) == "333311");
+
+        // ---- sowing: two seeds of the season, so one is chosen; one running out starts no other ----
+        Work(w, r, 0);
+        CHECK(w.Until([&] { return r.Open(kFieldWindow) && r.Shows(kFieldWindow, "Wybierz, co siać."); }));
+        CHECK(w.Until([&] { return r.Shows(kFieldWindow, "Cebula (Nasiono cebuli: 1)"); }));
+        CHECK(r.Shows(kFieldWindow, "sieje się jesienią") && r.Shows(kFieldWindow, "Roman Głodny"));
+        r.client.UiEvent(kFieldWindow, "seed_WheatSeed");
+        CHECK(w.Until([&] { return r.Shows(kFieldWindow, "Siejesz: Pszenica."); }));
+        r.client.UiEvent(kFieldWindow, "close");
+        CHECK(w.Until([&] { return !r.Open(kFieldWindow); }));
+        Work(w, r, 0);
+        CHECK(Worked(w, [&] { return States(r) == "444311" && !r.Shows(kHud, "Siejesz"); }));
+        CHECK(Square(r, 0, 4, 1, 1) && !Carried(kFarmer).count("wheatgrain") && Carried(kFarmer)["onionseed"] == 1);
+        r.Move(1300, 0, 0, 0);
+        w.For(600);
+        Work(w, r, 3);
+        CHECK(Worked(w, [&] { return Square(r, 3, 4, 6, 25) && !r.Shows(kHud, "Siejesz"); }));
+        r.Move(1100, -200, 0, 0);
+        w.For(600);
+        Work(w, r, 0);
+        CHECK(w.Until([&] { return r.Heard("Rośnie: Pszenica, zbiór jesienią."); }));
+
+        // ---- a season goes by: the onion is ready, the wheat not yet ----
+        w.server.ChangeGroup("Rolniczy", "admin", true);
+        w.For(600);
+        CHECK(Chat(w, r, "/pora lato"));
+        CHECK(Worked(w, [&] { return Square(r, 0, 4, 1, 2) && Square(r, 3, 5, 6, 26); }));
+        r.Move(1300, 0, 0, 0);
+        w.For(600);
+        Work(w, r, 3);
+        CHECK(Worked(w, [&] { return Square(r, 3, 1, 0, 0); }));
+        CHECK(w.Until([&] { return Carried(kFarmer)["onion"] == 3 && Carried(kFarmer)["onionseed"] == 1; }));
+        // the post by the field tells of it
+        r.Move(850, -450, 0, 0);
+        w.For(600);
+        CHECK(Interact(w, r, Marked(r, "Pole: Roman Głodny"), kFieldWindow));
+        CHECK(w.Until([&] { return r.Shows(kFieldWindow, "3 × Pszenica: rośnie, zbiór jesienią"); }));
+        r.client.UiEvent(kFieldWindow, "close");
+        CHECK(w.lua->Errors() == 0);
+    }
+    // ---- after a restart: the field as it was; autumn, the harvest ----
+    {
+        World w("off", settings);
+        Player r("rolnik2");
+        r.Move(1100, -200, 0, 0);
+        CHECK(w.Join(r, "Rolnik"));
+        CHECK(Account(w, r, "login", "Rolniczy"));
+        r.client.UiEvent(kCharacters, "pick1");
+        CHECK(w.Until([&] { return r.Open(kNeeds); }));
+        CHECK(w.Until([&] { return States(r) == "444111" && Square(r, 0, 4, 1, 2); }));
+        w.server.ChangeGroup("Rolniczy", "admin", true);
+        w.For(600);
+        CHECK(Chat(w, r, "/pora jesien"));
+        CHECK(Worked(w, [&] { return States(r) == "555111" && Square(r, 0, 5, 1, 3); }));
+        Work(w, r, 0);
+        CHECK(Worked(w, [&] { return States(r) == "111111" && !r.Shows(kHud, "Zbierasz"); }));
+        // two squares were manured: half as much again from each
+        CHECK(w.Until([&] { return Carried(kFarmer)["wheat"] == 8; }));
+        CHECK(Counted("SELECT amount FROM rp_progress WHERE kind = 'technology' AND name = 'farming'") > 0);
+        CHECK(Counted("SELECT COUNT(*) FROM rp_squares") == 0);
+
+        // ---- rye, sown in autumn, left on the field until it withers ----
+        r.Move(1300, 0, 0, 0);
+        w.For(600);
+        Work(w, r, 3);
+        CHECK(Worked(w, [&] { return States(r) == "333333"; }));
+        w.For(700);
+        Work(w, r, 3);
+        CHECK(Worked(w, [&] { return States(r) == "343433" && !r.Shows(kHud, "Siejesz"); }));
+        CHECK(Square(r, 3, 4, 3, 10) && !Carried(kFarmer).count("ryegrain"));
+        CHECK(Chat(w, r, "/pora wiosna"));
+        CHECK(Worked(w, [&] { return Square(r, 3, 5, 3, 12); }));
+        CHECK(Chat(w, r, "/pora jesien"));
+        CHECK(Worked(w, [&] { return Square(r, 3, 1, 0, 0); }));
+        CHECK(w.Until([&] { return Counted("SELECT COUNT(*) FROM rp_squares WHERE kind = 'sown'") == 0; }));
+
+        // ---- removing it ----
+        r.Move(850, -450, 0, 0);
+        w.For(600);
+        CHECK(w.Until([&] { return Marked(r, "Pole: Roman Głodny") != 0; }));
+        CHECK(Interact(w, r, Marked(r, "Pole: Roman Głodny"), kFieldWindow));
+        r.client.UiEvent(kFieldWindow, "remove_confirm");  // not without asking first
+        w.For(500);
+        CHECK(r.fields.size() == 1);
+        r.client.UiEvent(kFieldWindow, "remove");
+        CHECK(w.Until([&] { return r.Shows(kFieldWindow, "\"confirm\":true"); }));
+        r.client.UiEvent(kFieldWindow, "remove_confirm");
+        CHECK(w.Until([&] { return r.fields.empty() && !r.Open(kFieldWindow) && Marked(r, "Pole: Roman Głodny") == 0; }));
+        CHECK(Counted("SELECT COUNT(*) FROM rp_fields") == 0 && Counted("SELECT COUNT(*) FROM rp_squares") == 0);
+        CHECK(w.lua->Errors() == 0);
+    }
+    fs::remove(crops);
 }
 
 const char* const kHouseRecipes = R"JSON({"format":1,"recipes":[
@@ -3136,6 +3409,7 @@ int main() {
                                                         {"crafting", TestCrafting},
                                                         {"gathering", TestGathering},
                                                         {"building", TestBuilding},
+                                                        {"farming", TestFarming},
                                                         {"furniture", TestFurniture},
                                                         {"the calendar", TestCalendar},
                                                         {"skills", TestSkills},

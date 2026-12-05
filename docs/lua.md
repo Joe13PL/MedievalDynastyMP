@@ -84,7 +84,7 @@ W zdarzeniach graczy zmienna `source` to gracz. `removeEventHandler(nazwa [, fun
 | `onPlayerMoveViolation` | rodzaj, ile, ile wolno, czy będzie korekta | [sprawdzanie ruchu](#sprawdzanie-ruchu); `cancelEvent()` przepuszcza ruch |
 | `onPlayerInteract` | numer obiektu | gracz użył Twojego obiektu świata i **wolno mu było** ([świat](#świat-obiekty-strefy-wymiary-i-czas)) |
 | `onPlayerUseResource` | warstwa, x, y, z | gracz prosi o drzewo, roślinę lub kamień z Twojej listy, stojąc przy nim ([zasoby świata gry](#zasoby-świata-gry)) |
-| `onPlayerPlace` | nazwa, x, y, z, obrót | gracz postawił duchem gry to, o co prosiłeś ([budynki](#budynki)) |
+| `onPlayerPlace` | nazwa, x, y, z, obrót [, wszerz, wzdłuż] | gracz postawił duchem gry to, o co prosiłeś ([budynki](#budynki), [pola](#pola)) |
 | `onPlayerPlaceCancel` | nazwa | ... albo z tego zrezygnował (także gdy zginął) |
 | `onPlayerEnterZone`, `onPlayerLeaveZone` | numer strefy | wejście i wyjście z Twojej strefy |
 
@@ -362,11 +362,39 @@ end)
 | `destroyBuilding(numer)` | usuwa Twój budynek |
 | `createFurniture(nazwa, x, y, z, obrót)` | **mebel z gry** (wiersz tabeli mebli, np. `SimpleChest`) u wszystkich albo `false`; budynki i meble razem do 4000 |
 | `destroyFurniture(numer)` | usuwa Twój mebel |
-| `setPlayerPlacing(gracz, nazwa\|false [, opcje])` | duch budynku u gracza (z `{ furniture = true }` duch mebla): **R** obraca, **Enter** stawia (gdy duch jest zielony), **Backspace** anuluje; `false` kończy. `terrainOnly`: mebel tylko na ziemi. Odpowiedź przychodzi raz, tylko do zasobu, który poprosił |
+| `setPlayerPlacing(gracz, nazwa\|false [, opcje])` | duch budynku u gracza (z `{ furniture = true }` duch mebla, z `{ field = true }` i nazwą `"Field"` wytyczanie [pola](#pola)): **R** obraca, **Enter** stawia (gdy duch jest zielony), **Backspace** anuluje; `false` kończy. `terrainOnly`: mebel tylko na ziemi. Odpowiedź przychodzi raz, tylko do zasobu, który poprosił |
 
 `onPlayerPlace` przychodzi tylko na Twoją prośbę i tylko z miejsca blisko postaci
 ([co sprawdza serwer](protocol.md#budynki)). Teren i przeszkody ocenił klient, więc nie traktuj tego jak dowodu:
 chronione miejsca i inne budynki sprawdź sam.
+
+## Pola
+
+Pola to **pola samej gry**: kwadraty 2 × 2 m wzdłuż osi świata. Serwer trzyma, co jest w każdym z nich, i pokazuje to
+wszystkim; kto może na nich pracować, czym i co z nich wychodzi, to sprawa skryptu (gamemode `rp` ma
+[rolnictwo](gamemode.md#rolnictwo)).
+
+```lua
+setPlayerPlacing(gracz, "Field", { field = true })           -- gracz wytycza pole duchem gry: Enter, Enter
+addEventHandler("onPlayerPlace", function(nazwa, x, y, z, obrot, wszerz, wzdluz)
+    if nazwa ~= "Field" then return end
+    local pole = createField(x, y, z, wszerz, wzdluz)         -- wszystkie kwadraty niezaorane
+    setFieldSquare(pole, 1, "growing", 1, 1)                  -- kwadrat 1: pszenica, pierwszy etap
+end)
+setFieldPrompts({ unploughed = "Zaorz", ready = "Zbierz plon" })  -- tylko o te stany da się prosić klawiszem E
+addEventHandler("onPlayerUseField", function(pole, kwadrat) end)
+```
+
+| Funkcja | Wynik |
+|---|---|
+| `createField(x, y, z, wszerz, wzdłuż)` | numer pola albo `false` (do 500 pól i 20 000 kwadratów na serwerze). `x`, `y`: róg o najmniejszych współrzędnych (do najbliższych 50 cm), `z`: grunt; boki po 2–16 kwadratów |
+| `setFieldSquare(numer, kwadrat, stan [, nasiono, etap])` | kwadrat od 1: `i * wzdłuż + j + 1` (`i` wzdłuż x, `j` wzdłuż y). Stany: `"uncleared"`, `"unploughed"`, `"fertilized"`, `"ploughed"`, `"growing"`, `"ready"`; nasiono: `ESeeds` gry (0–14), etap: `EPlantStage` (0–127) |
+| `destroyField(numer)` | usuwa Twoje pole |
+| `setFieldPrompts({ stan = napis } \| false)` | napis klawisza `E` na kwadracie w danym stanie (do 64 bajtów); jeden zestaw dla wszystkich pól (ostatni ustawiający) |
+
+`onPlayerUseField(pole, kwadrat)` przychodzi tylko do właściciela pola, gdy serwer sprawdził, że postać żyje, jest
+w świecie przy tym kwadracie i stan ma napis ([co sprawdza serwer](protocol.md#pola)). Wytyczone miejsce ocenił klient
+(teren, przeszkody), jak przy budynkach: chronione miejsca, inne pola i budynki sprawdź sam.
 
 ## Sprawdzanie ruchu
 

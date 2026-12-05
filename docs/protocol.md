@@ -1,4 +1,4 @@
-# Protokół (wersja 14)
+# Protokół (wersja 15)
 
 Jedna paczka ENet = jedna wiadomość: `u8` typ i treść, little-endian. Definicje: [`shared/protocol.h`](../shared/protocol.h).
 Pod ENet wszystko idzie w DTLS 1.2 ([bezpieczeństwo](security.md)); największy datagram ENet ma 1200 bajtów.
@@ -121,8 +121,8 @@ zakresu klient odrzuca w całości.
 | Wiadomość | Treść | Uwagi |
 |---|---|---|
 | serwer: `Buildings` | `0` od nowa, `1` nowe lub zmienione, `2` usunięte; do 100 pozycji: numer i (poza usuniętymi) czy to mebel, nazwa z tabeli budynków albo mebli gry, położenie, obrót, maska zbudowanego (mebel: 0) | cała lista po wejściu, potem zmiany; budynki i meble razem do 4000 na serwerze |
-| serwer: `Placing` | włączone, flagi (1 mebel, 2 tylko na ziemi), nazwa (pusta przy wyłączeniu) | `setPlayerPlacing`; wyłącza też śmierć, nowe wejście do świata i odmowa serwera |
-| klient: `Placed` | potwierdzone, nazwa, x, y, z, obrót | koniec stawiania: duch gry pozwolił postawić albo gracz zrezygnował (same zera) |
+| serwer: `Placing` | włączone, flagi (1 mebel, 2 tylko na ziemi, 4 pole), nazwa (pusta przy wyłączeniu) | `setPlayerPlacing`; wyłącza też śmierć, nowe wejście do świata i odmowa serwera |
+| klient: `Placed` | potwierdzone, nazwa, x, y, z, obrót, wszerz, wzdłuż | koniec stawiania: duch gry pozwolił postawić albo gracz zrezygnował (same zera). Pole: x, y to róg, obrót 0, rozmiar w kwadratach (po 2–16; serwer bierze róg do najbliższych 50 cm); poza polem rozmiar 0 |
 
 Maska: bit 0 to szkielet (belki na fundamencie), bit `1 + s` to moduł w gnieździe `s` (ściany, dach; do 61). Fundament
 stoi od początku. Klient stawia budynek klasą gry z jej wiersza i ukrywa (razem z kolizją i tym, co gra na modułach
@@ -140,6 +140,26 @@ jak biały model). Stawianie mebla to duch mebla gry z dwiema poprawkami na czas
 blokują kanał śledzenia `Landscape`, po którym gra prowadzi ducha (inaczej zapadałby się pod podłogę), a w duchu
 zapisane są zasady z wiersza serwera (bez kosztu materiałów, wymóg terenu według flagi). Wszystko wraca po
 zakończeniu.
+
+## Pola
+
+| Wiadomość | Treść | Uwagi |
+|---|---|---|
+| serwer: `Fields` | `0` od nowa, `1` nowe lub zmienione, `2` usunięte; do 16 pól: numer i (poza usuniętymi) róg x, y, z, wszerz, wzdłuż i po 3 bajty na kwadrat: stan (0–5), nasiono (0–14), etap rośliny (0–127) | cała lista po wejściu, potem zmiany; do 500 pól i 20 000 kwadratów na serwerze |
+| serwer: `FieldPrompts` | 6 napisów klawisza `E`, po stanach kwadratu (do 64 bajtów; pusty: nic) | po wejściu i po zmianie |
+| klient: `UseField` | numer pola, numer kwadratu (`u16`, od 0) | prośba o pracę na kwadracie |
+
+Kwadrat ma 2 × 2 m, pole leży wzdłuż osi świata: kwadrat `i * wzdłuż + j`, `i` wzdłuż x. Boki pola mają od 2 do 16
+kwadratów, a róg leży na siatce 50 cm: polu węższemu niż 2 kwadraty i polu z rogiem poza siatką gra nie daje
+kwadratów. Klient stawia polem gry
+(`BP_Field`), wpisuje w jej dane kwadratów to, co mówi serwer, i każe grze narysować ziemię i rośliny; którego kwadratu
+dotyczy `E`, wybiera sam (tuż przed postacią, inaczej ten pod nią; miejsce serwera ma pierwszeństwo, pole przed
+zasobem świata).
+
+`UseField` serwer przyjmuje, gdy: postać żyje, jest w świecie, w wymiarze 0, jej ruch nie jest korygowany, kwadrat
+istnieje, jego stan ma napis, środek kwadratu jest do 2,5 m + 1 m w poziomie od przyjętego położenia i do 15 m
+w pionie, nie za często (ten sam kwadrat co 0,5 s). Dopiero wtedy pyta skrypt (`onPlayerUseField`), który sprawdza
+właściciela, narzędzia, nasiona i porę roku. Wytyczone miejsce (teren, przeszkody) ocenił klient, jak przy budynkach.
 
 ## Wygląd innych graczy
 

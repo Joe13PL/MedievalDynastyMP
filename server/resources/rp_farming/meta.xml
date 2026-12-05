@@ -1,0 +1,39 @@
+<!-- Roleplay: farming, with the game's own fields. A field is marked out from the building window (B, then Pole) with
+     the game's ghost of one: squares of 2 x 2 m. On a square, E does the work it is ready for: with a hoe it is
+     ploughed (with fertilizer in the hand it is manured first), with a sack sown, with a sickle or scythe harvested;
+     the work goes on by itself to the squares within reach. What is sown grows a stage with every season of the world.
+     The server keeps every field and what is in each square; everybody sees it. The player's game judges the ground
+     where a field is marked out (the server has no map); the server judges what it knows: sizes, limits, the other
+     fields and buildings, the protected places, tools, seeds and seasons. What grows, when it is sown and harvested and
+     what it gives are the game's (data/rp_farming/crops.json, made from the owner's copy of the game by
+     tools/make_items.py): without it there is no farming. Orchards are not part of it. -->
+<meta autostart="false">
+    <include resource="rp_theme" />
+    <include resource="rp_characters" />
+    <include resource="rp_inventory" />
+    <include resource="rp_chat" />
+    <include resource="rp_ui" />
+    <include resource="rp_skills" />
+    <include resource="rp_world" />      <!-- the seasons -->
+    <include resource="rp_gathering" />  <!-- what grows wild under a field goes -->
+    <include resource="rp_building" />   <!-- its window offers fields; fields and buildings keep out of each other -->
+    <setting name="maxSide" value="8" />         <!-- squares of 2 m: the longest side of a field (2 to 16) -->
+    <setting name="maxSquares" value="36" />     <!-- ... and the most squares of one -->
+    <setting name="maxPerPlayer" value="2" />    <!-- fields of one character -->
+    <setting name="maxPerServer" value="100" />  <!-- ... and of all of them together -->
+    <setting name="anyoneWorks" value="false" /> <!-- true: not only its owner works on a field -->
+    <setting name="ploughSeconds" value="3" />   <!-- the time of the work on one square -->
+    <setting name="fertilizeSeconds" value="1" />
+    <setting name="sowSeconds" value="1" />
+    <setting name="harvestSeconds" value="2" />
+    <setting name="workWear" value="1" />        <!-- how much a square wears the hoe, the sack, the sickle -->
+    <setting name="seedsPerSquare" value="1" />
+    <setting name="fertilizerPerSquare" value="1" />
+    <setting name="fertilizerBonus" value="50" />  <!-- percent more of what a manured square gives -->
+    <setting name="skillPerWork" value="1" />      <!-- farming experience of one square -->
+    <setting name="techPerWork" value="0.5" />     <!-- farming technology points of one square -->
+    <setting name="workReach" value="300" />       <!-- cm from a square's middle: how near the work goes on -->
+    <export function="removeField" />
+    <script src="main.lua" />
+    <file src="ui/field.rml" />
+</meta>

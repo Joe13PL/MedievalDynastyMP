@@ -173,9 +173,11 @@ local function total()
     return count
 end
 
+-- farming points are given only by work on a field (rp_farming): without fields the farm pieces ask for others
 local function technologyOf(entry)
     if entry.tech ~= "farming" then return entry.tech end
     local instead = tostring(get("farmingTechnology"))
+    if instead == "farming" and not exports.rp_building:fieldsOpen() then return "building" end
     return exports.rp_skills:technologyName(instead) and instead or "building"
 end
 

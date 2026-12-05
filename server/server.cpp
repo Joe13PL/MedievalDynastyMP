@@ -91,6 +91,10 @@ struct Server::Session {
     uint32_t kindsSent = 0;   // the revision of the kinds the client has; 0 = none yet
     bool takenSent = false;   // it has all that is out of the world, and hears of every change
     bool buildingsSent = false;               // ... all the buildings
+    bool fieldsSent = false;                  // ... all the fields
+    uint32_t promptsSent = 0;                 // the revision of the fields' prompts it has; 0 = none yet
+    uint8_t placingFlags = 0;                 // PlaceFlag of what is placed
+    std::map<std::pair<uint32_t, int>, uint32_t> fieldUsedAt;  // the squares asked for lately, and when
     std::string placing, placingOwner;        // the row it places with the game's ghost, and who asked for it
     uint32_t clockRevision = 0, clockSent = 0;
     uint32_t refusedUses = 0, refusedLoggedAt = 0;
@@ -589,7 +593,14 @@ void Server::HandleMessage(Session& s, Msg type, Reader& r) {
         const uint8_t confirmed = r.U8();
         const std::string row = r.Str(kMaxGameName);
         const float x = r.F32(), y = r.F32(), z = r.F32(), yaw = r.F32();
-        if (r.Done() && confirmed <= 1) Placed(s, confirmed != 0, row, x, y, z, yaw, now);
+        const int across = r.U8(), along = r.U8();
+        if (r.Done() && confirmed <= 1) Placed(s, confirmed != 0, row, x, y, z, yaw, across, along, now);
+        break;
+    }
+    case Msg::UseField: {
+        const uint32_t field = r.U32();
+        const int square = r.U16();
+        if (r.Done()) UseField(s, field, square, now);
         break;
     }
     case Msg::Spawned: {
@@ -751,6 +762,7 @@ void Server::Poll(uint32_t timeoutMs) {
         FlushKeys(*kv.second);
         FlushResources(*kv.second);
         FlushBuildings(*kv.second);
+        FlushFields(*kv.second);
     }
     FlushManifest();
     UpdateWorld(now);
@@ -1113,6 +1125,7 @@ bool Server::SetPlacing(PlayerId id, const std::string& owner, const std::string
         if (!s) return false;
         s->placing = row;
         s->placingOwner = owner;
+        s->placingFlags = flags;
     }
     return net::Send(s->peer, net::kChanEvents, PlacingPacket(row, flags));
 }
@@ -1121,14 +1134,14 @@ void Server::EndPlacing(Session& s, bool tellClient) {
     if (s.placing.empty()) return;
     const std::string row = std::exchange(s.placing, {}), owner = std::exchange(s.placingOwner, {});
     if (tellClient) net::Send(s.peer, net::kChanEvents, PlacingPacket({}));
-    if (hooks.placed) hooks.placed(s.player.serial, false, row, 0, 0, 0, 0, owner);
+    if (hooks.placed) hooks.placed(s.player.serial, false, row, 0, 0, 0, 0, 0, 0, owner);
 }
 
 // A client's game decides whether the ground and the world's things let a building stand there: the server has no map.
 // What it knows it checks here (it asked for this placing, the character is alive and near the place), and the scripts
 // check the rest (other buildings, protected places, what the character may build).
 void Server::Placed(Session& s, bool confirmed, const std::string& row, float x, float y, float z, float yaw,
-                    uint32_t now) {
+                    int across, int along, uint32_t now) {
     if (s.placing.empty() || row != s.placing) return;  // not asked for, or ended meanwhile
     const Player& p = s.player;
     const auto refuse = [&](const char* why) {
@@ -1141,16 +1154,139 @@ void Server::Placed(Session& s, bool confirmed, const std::string& row, float x,
         if (p.correcting) return refuse("the movement is being corrected");
         if (p.dimension != 0) return refuse("another dimension");
         if (!IsBuildingPlace(x, y, z, yaw)) return refuse("not a place");
-        const float dx = x - p.state.x, dy = y - p.state.y;
+        // a field's place is its corner, and all of it may lie to one side: its nearest point is what counts
+        float dx = x - p.state.x, dy = y - p.state.y;
+        if (s.placingFlags & kPlaceField) {
+            if (!IsFieldSize(across, along) || yaw != 0) return refuse("not a field");
+            x = OnFieldGrid(x);
+            y = OnFieldGrid(y);
+            dx = std::max({x - p.state.x, 0.0f, p.state.x - (x + across * kFieldSquare)});
+            dy = std::max({y - p.state.y, 0.0f, p.state.y - (y + along * kFieldSquare)});
+        } else if (across || along) {
+            return refuse("not a building");
+        }
         if (dx * dx + dy * dy > kMaxPlaceDistance * kMaxPlaceDistance || std::abs(z - p.state.z) > kMaxPlaceHeight)
             return refuse("a building too far");
     } else {
         x = y = z = yaw = 0;
+        across = along = 0;
     }
     const std::string owner = s.placingOwner;
     s.placing.clear();
     s.placingOwner.clear();
-    if (hooks.placed) hooks.placed(p.serial, confirmed, row, x, y, z, yaw, owner);
+    if (hooks.placed) hooks.placed(p.serial, confirmed, row, x, y, z, yaw, across, along, owner);
+}
+
+void Server::SendFields(ENetPeer* peer, BuildingOp op, const std::vector<Field>& fields) {
+    for (size_t from = 0; from < fields.size() || (op == BuildingOp::Reset && !from); from += kFieldsPerMessage) {
+        const size_t count = std::min(kFieldsPerMessage, fields.size() - std::min(from, fields.size()));
+        Writer w(Msg::Fields);
+        w.U8(static_cast<uint8_t>(op == BuildingOp::Reset && from ? BuildingOp::Set : op));
+        w.U8(static_cast<uint8_t>(count));
+        for (size_t i = from; i < from + count; i++) {
+            const Field& f = fields[i];
+            w.U32(f.id);
+            if (op == BuildingOp::Remove) continue;
+            for (const float v : {f.x, f.y, f.z}) w.F32(v);
+            w.U8(f.across);
+            w.U8(f.along);
+            for (const FieldSquare& square : f.squares) {
+                w.U8(square.state);
+                w.U8(square.seed);
+                w.U8(square.stage);
+            }
+        }
+        net::Send(peer, net::kChanEvents, w.Data());
+        if (fields.empty()) break;
+    }
+}
+
+void Server::ShareField(BuildingOp op, const Field& field) {
+    for (auto& kv : sessions_)
+        if (kv.second->fieldsSent) SendFields(kv.second->peer, op, {field});
+}
+
+std::vector<uint8_t> Server::PromptsPacket() const {
+    Writer w(Msg::FieldPrompts);
+    for (int state = 0; state < kFieldStates; state++)
+        w.Str(fieldPrompts_.empty() ? std::string() : fieldPrompts_.back().second[state]);
+    return w.Data();
+}
+
+void Server::FlushFields(Session& s) {
+    if (s.promptsSent != promptsRevision_) {
+        // nothing is said to a player who has heard of no prompts while there are none
+        if (s.promptsSent || !fieldPrompts_.empty()) net::Send(s.peer, net::kChanEvents, PromptsPacket());
+        s.promptsSent = promptsRevision_;
+    }
+    if (s.fieldsSent) return;
+    s.fieldsSent = true;
+    if (fields_.Count()) SendFields(s.peer, BuildingOp::Reset, fields_.All());
+}
+
+uint32_t Server::CreateField(const std::string& owner, const Field& field) {
+    const uint32_t id = fields_.Add(owner, field);
+    if (id) ShareField(BuildingOp::Set, *fields_.Find(id));
+    return id;
+}
+
+bool Server::SetFieldSquare(const std::string& owner, uint32_t id, size_t square, const FieldSquare& to) {
+    bool changed = false;
+    const Field* field = fields_.SetSquare(owner, id, square, to, &changed);
+    if (!field) return false;
+    if (changed) ShareField(BuildingOp::Set, *field);
+    return true;
+}
+
+bool Server::DestroyField(const std::string& owner, uint32_t id) {
+    if (!fields_.Remove(owner, id)) return false;
+    Field gone;
+    gone.id = id;
+    ShareField(BuildingOp::Remove, gone);
+    return true;
+}
+
+bool Server::SetFieldPrompts(const std::string& owner, const std::array<std::string, kFieldStates>& prompts) {
+    bool any = false;
+    for (const std::string& prompt : prompts) {
+        if (prompt.size() > kMaxFieldPrompt) return false;
+        any = any || !prompt.empty();
+    }
+    const auto found = std::find_if(fieldPrompts_.begin(), fieldPrompts_.end(),
+                                    [&](const auto& one) { return one.first == owner; });
+    if (found != fieldPrompts_.end()) {
+        if (any && found->second == prompts) return true;
+        fieldPrompts_.erase(found);
+    } else if (!any) {
+        return true;
+    }
+    if (any) fieldPrompts_.emplace_back(owner, prompts);
+    promptsRevision_++;
+    return true;
+}
+
+// As with the things of the game's world, a client only asks: whether the square is there and near enough is decided
+// here; what is done with it, by the script that made the field.
+void Server::UseField(Session& s, uint32_t id, int square, uint32_t now) {
+    const Player& p = s.player;
+    const auto refuse = [&](const char* why) { RefuseUse(s, why, now); };
+    if (!s.uses.Take(now)) return refuse("too often");
+    if (!p.spawned || p.dead || !p.hasPos) return refuse("not in the world, or dead");
+    if (p.correcting) return refuse("the movement is being corrected");
+    if (p.dimension != 0) return refuse("another dimension");
+    std::string owner;
+    const Field* field = fields_.Find(id, &owner);
+    if (!field || square < 0 || static_cast<size_t>(square) >= field->squares.size()) return refuse("no such field");
+    if (fieldPrompts_.empty() || fieldPrompts_.back().second[field->squares[square].state].empty())
+        return refuse("nothing to do there");
+    const FieldMiddle middle = SquareMiddle(*field, square);
+    const float reach = kFieldReach + core::kUseSlack;
+    const float dx = middle.x - p.state.x, dy = middle.y - p.state.y;
+    if (dx * dx + dy * dy > reach * reach || std::abs(field->z - p.state.z) > kFieldHeight) return refuse("too far");
+    for (auto it = s.fieldUsedAt.begin(); it != s.fieldUsedAt.end();)
+        it = now - it->second >= kUseAgainMs ? s.fieldUsedAt.erase(it) : std::next(it);
+    if (!s.fieldUsedAt.emplace(std::make_pair(id, square), now).second) return refuse("again too soon");
+    if (hooks.fieldUsed) hooks.fieldUsed(p.serial, id, square, owner);
 }
 
 void Server::UseResource(Session& s, const std::string& layer, float x, float y, float z, uint32_t now) {
@@ -1540,6 +1676,12 @@ void Server::RemoveOwner(const std::string& owner) {
         }
     }
     if (!back.empty()) ShareResource(ResourceOp::Restore, back);
+    for (const uint32_t id : fields_.RemoveOwner(owner)) {
+        Field gone;
+        gone.id = id;
+        ShareField(BuildingOp::Remove, gone);
+    }
+    SetFieldPrompts(owner, {});
     for (const uint32_t id : buildings_.RemoveOwner(owner)) {
         Building gone;
         gone.id = id;

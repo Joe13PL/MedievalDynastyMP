@@ -37,7 +37,10 @@ struct PlaceAnswer {
     bool confirmed = false;
     std::string row;
     float x = 0, y = 0, z = 0, yaw = 0;
+    int across = 0, along = 0;  // a field: its size in squares (x, y: its corner of the least of both)
 };
+// why the game's ghost says no (its BuildingWarningType), in words
+const char* WhyNot(uint8_t warning);
 
 class WorldBuildings {
 public:

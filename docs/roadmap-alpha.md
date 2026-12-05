@@ -11,7 +11,7 @@ postacie, HUD, potrzeby, temperatura i pory roku, ekwipunek, rzemiosło, zbieran
 skrzynie, łóżka, warsztaty; bez wieszanych na ścianach), umiejętności, ekonomia, frakcje, prace, administracja, Lua i
 RmlUi dla twórców ([spis funkcji](lua-reference.md)).
 
-Nie ma: walki, rolnictwa, zwierząt i NPC, zadań. Animacje innych graczy są proste.
+Nie ma: walki, sadów, zwierząt i NPC, zadań. Animacje innych graczy są proste.
 
 ## P0 — pierwsze dni alphy (to może zepsuć granie)
 
@@ -31,7 +31,7 @@ Nie ma: walki, rolnictwa, zwierząt i NPC, zadań. Animacje innych graczy są pr
 |---|---|---|
 | 8 | **Meble na ścianach i animacje mebli** | meble na podłodze i na dworze są od 0.15.0 ([opis](gamemode.md#meble)); do zrobienia: półki, lampy i trofea na ścianach (gra odrzuca je jako przeszkodę), siadanie i spanie |
 | 9 | ~~Warsztaty z postawionych budynków~~ | **zrobione** (po 0.15.1, [opis](gamemode.md#budowanie)): gotowy budynek jest warsztatem tego, co wytwarza w nim rzemieślnik gry; w grze sprawdzona kuźnia (opis w menu, **E**, trzy warsztaty, nóż wykuty na kowadle), pozostałe budynki tylko na liście serwera z danych gry |
-| 10 | **Rolnictwo** (N9) | pola, uprawy, pory roku; wtedy budynki rolnicze wracają do punktów rolnictwa (`farmingTechnology farming`), tkanina do produkcji. **Próba techniczna udana: da się polami gry** ([wynik](plan-v2.md#rolnictwo-n9-próba-techniczna)); sama funkcja jeszcze niezrobiona |
+| 10 | ~~Rolnictwo~~ (N9) | **zrobione** w kodzie ([opis](gamemode.md#rolnictwo), [sprawdzone w grze](plan-v2.md#rolnictwo-gotowe-sprawdzone-w-grze)), jeszcze niewydane (serwer alpha ma 0.15.1). Do sprawdzenia: dwóch graczy, nawóz, inne rośliny, duże pole; sadów nie ma |
 | 11 | **Animacje czynności** | ścinanie, budowanie, siadanie widoczne u innych; bez tego świat wygląda martwo |
 | 12 | **Uprawnienia do budynków** | współwłaściciele, zamykanie, kto może rozbierać i budować; ulepszenia i naprawy |
 | 13 | **Oxbow i Backwood** | katalogi zbierania i miejsca gamemode'u na pozostałych mapach |

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "../core/client.h"
+#include "../game/fields.h"
 #include "../game/game_ui.h"
 #include "../game/own_windows.h"
 #include "../game/resources.h"
@@ -48,14 +49,16 @@ public:
         }
     }
 
-    // useTarget: the place of the world the interaction key is about now (0 = none); resource: else the tree, plant or
-    // stone it is about (on = false: none). While there is either, the key is watched too, and pressing it asks the
-    // server for it.
-    void UseTarget(uint32_t useTarget, const game::WorldResources::Target& resource) {
-        const bool before = useTarget_ || resource_.on;
+    // useTarget: the place of the world the interaction key is about now (0 = none); field: else the square of a field
+    // it is about; resource: else the tree, plant or stone (on = false: none). While there is any, the key is watched
+    // too, and pressing it asks the server for it.
+    void UseTarget(uint32_t useTarget, const game::WorldFields::Target& field,
+                   const game::WorldResources::Target& resource) {
+        const bool before = Targeting();
         useTarget_ = useTarget;
+        field_ = field;
         resource_ = resource;
-        if ((useTarget_ || resource_.on) != before) Watch();
+        if (Targeting() != before) Watch();
     }
 
     // While the game places a building with its ghost, these keys are the placing's: R turns it, Enter puts it there,
@@ -76,6 +79,9 @@ public:
             if (key.down && key.key == kInteractKey && useTarget_) {
                 log_("use of the place " + std::to_string(useTarget_));
                 client.Interact(useTarget_);
+            } else if (key.down && key.key == kInteractKey && field_.on) {
+                log_("use of square " + std::to_string(field_.square) + " of field " + std::to_string(field_.field));
+                client.UseField(field_.field, field_.square);
             } else if (key.down && key.key == kInteractKey && resource_.on) {
                 log_("use of " + resource_.layer + " at " + std::to_string(static_cast<int>(resource_.x)) + " " +
                      std::to_string(static_cast<int>(resource_.y)));
@@ -96,6 +102,7 @@ public:
     void ServerGone(bool ownWindow) {
         serverKeys_.clear();
         useTarget_ = 0;
+        field_ = {};
         resource_ = {};
         windows_.SetKeys({});
         windows_.ShowProblems(false);
@@ -105,10 +112,11 @@ public:
 
 private:
     static bool IsPlaceKey(const std::string& key) { return key == "r" || key == "enter" || key == "backspace"; }
+    bool Targeting() const { return useTarget_ || field_.on || resource_.on; }
     void Watch() {
         std::set<std::string> watched = serverKeys_;
         if (placing_) watched.insert({"r", "enter", "backspace"});
-        if (useTarget_ || resource_.on) watched.insert(kInteractKey);
+        if (Targeting()) watched.insert(kInteractKey);
         windows_.SetKeys(std::vector<std::string>(watched.begin(), watched.end()));
     }
 
@@ -116,6 +124,7 @@ private:
     bool placing_ = false;
     std::function<void(const std::string&)> pressed_;
     uint32_t useTarget_ = 0;
+    game::WorldFields::Target field_;
     game::WorldResources::Target resource_;
     game::GameUi& windows_;
     std::function<void(const std::string&)> log_;

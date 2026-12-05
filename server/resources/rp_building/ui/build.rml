@@ -27,7 +27,10 @@
 <body data-model="server" data-cancel="close">
     <div class="window panel-sm frame">
         <div class="window-header">Budowanie</div>
-        <div class="tabs" data-if="furniture"><button class="small" data-action="furniture">Meble</button></div>
+        <div class="tabs" data-if="furniture || fields">
+            <button class="small" data-if="furniture" data-action="furniture">Meble</button>
+            <button class="small" data-if="fields" data-action="field">Pole</button>
+        </div>
         <div class="message fixed">{{ message }}</div>
         <div class="columns">
             <div class="list groups">

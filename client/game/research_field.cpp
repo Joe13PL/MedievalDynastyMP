@@ -388,6 +388,12 @@ void FieldResearch::Order(Unreal& unreal, const LocalPlayer& player, const Playe
         call.Set("Location", place).Set("load", false);
         log(Text("field: %s %s", function, call.Valid() && unreal.Invoke(ghost, call) ? "done" : "refused"));
         Describe(unreal, ghost, "the ghost after it", log);
+    } else if (name == "flag") {
+        // the ghost's IsFirstCorner, which the game's own click would set
+        const uintptr_t ghost = Ghost(unreal, objects);
+        if (!ghost) return log("field: there is no ghost");
+        log(Text("field: IsFirstCorner %s",
+                 unreal.SetBool(ghost, "IsFirstCorner", number(0, 1) != 0) ? "written" : "not written"));
     } else if (name == "confirm") {
         // how the player's placing ends: the character's CreateFieldServer with the ghost
         const uintptr_t ghost = Ghost(unreal, objects);
