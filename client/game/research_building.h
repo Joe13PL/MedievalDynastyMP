@@ -22,6 +22,13 @@
 //                                  build itself)
 //     do building.remove 0         the last one goes: 0 what hangs on it first, then K2_DestroyActor; 1 the game's
 //                                  DestroyBuilding(Cheat) alone (it leaves the doors standing)
+// Doors (docs/plan-v2.md, "Drzwi u wszystkich"): can an unseen body moved by us open them, as another player's would?
+//     do building.doors 0          logs the doors near the player: where, how turned, how they collide
+//     do building.pusher 2         an unseen capsule the size of the character that blocks only objects of the doors'
+//                                  channel; the number: its own channel (2 = a pawn, as a character)
+//     do building.push 300 2000    the capsule goes from the player 300 cm forward in 2000 ms; the nearest door's turn is
+//                                  logged on the way and for a while after
+//     do building.nopusher 0       the capsule goes
 #pragma once
 #ifdef MDMP_RESEARCH
 #include <cstdint>
@@ -39,7 +46,11 @@ public:
     using Log = std::function<void(const std::string&)>;
     void Order(Unreal& unreal, const LocalPlayer& player, const PlayerObjects& objects, const std::string& name,
                const std::vector<int64_t>& arguments, const Log& log);
-    void Forget() { spawned_.clear(); }  // another world: they went with the old one
+    void Forget() {  // another world: they went with the old one
+        spawned_.clear();
+        pusher_ = door_ = ObjectRef{};
+        pushStart_ = 0;
+    }
     // every frame: while the game places a building, where its ghost is and whether it may stand there
     void Tick(Unreal& unreal, const LocalPlayer& player, const PlayerObjects& objects, const Log& log);
 
@@ -63,6 +74,15 @@ private:
     void Limit(Unreal& unreal, int limit, const Log& log);
     void Stop(Unreal& unreal, const PlayerObjects& objects, const Log& log);
 
+    void Doors(Unreal& unreal, const LocalPlayer& player, const Log& log);
+    uintptr_t NearestDoor(Unreal& unreal, float x, float y, float z);
+    void Pusher(Unreal& unreal, const LocalPlayer& player, const PlayerObjects& objects, int channel, const Log& log);
+    void Push(Unreal& unreal, const LocalPlayer& player, float distance, uint64_t time, const Log& log);
+    void PushTick(Unreal& unreal, const LocalPlayer& player, const Log& log);
+
+    ObjectRef pusher_, door_;
+    float from_[3]{}, along_[2]{}, pushDistance_ = 0, doorYaw_ = 0;
+    uint64_t pushStart_ = 0, pushTime_ = 0, pushSaid_ = 0;
     GameData data_;
     bool placing_ = false;
     uint64_t watched_ = 0, said_ = 0;

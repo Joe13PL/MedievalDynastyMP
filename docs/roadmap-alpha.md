@@ -22,7 +22,7 @@ Nie ma: walki, sadów, zwierząt i NPC, zadań. Animacje innych graczy są prost
 | 3 | **Kopie zapasowe bazy na VPS** | postacie i budynki graczy | skrypt i próba odtworzenia **gotowe** ([releasing.md](releasing.md#kopie-zapasowe)); włączenie na VPS; kopie poza VPS |
 | 4 | **Antywirusy i SmartScreen** | launcher ładuje DLL do gry, co antywirusy lubią blokować; niepodpisany exe | Windows Defender nie zgłosił nic w plikach 0.14.0-alpha (skan lokalny, 2026-11-29); opisane w instrukcji gracza. Jeszcze: czysty komputer i SmartScreen; certyfikat podpisywania kodu |
 | 5 | **Stabilność serwera** | jeden proces dla wszystkich | automatyczny restart (jest w usłudze), log awarii, próba obciążenia botami na VPS |
-| 6 | **Drzwi w budynkach u wszystkich** | otwierają się tylko u tego, kto wchodzi: inni mogą widzieć gracza przechodzącego przez zamknięte | najpierw próba: stan drzwi na serwerze albo drzwi zawsze otwarte |
+| 6 | **Drzwi w budynkach u wszystkich** | otwierają się tylko u tego, kto wchodzi: inni mogą widzieć gracza przechodzącego przez zamknięte | **próba udana** ([plan-v2](plan-v2.md#drzwi-u-wszystkich-próba-techniczna)): niewidzialne ciało przy postaci innego gracza popycha drzwi; do wbudowania i sprawdzenia z drugim graczem |
 | 7 | **Nowe wersje gry** | aktualizacja gry w Steam zablokuje klienta (sprawdzane są tylko znane wersje) | procedura: sprawdzić nową wersję, dopisać sumę, wydać aktualizację launcherem |
 
 ## P1 — to, czego gracze będą chcieli od razu

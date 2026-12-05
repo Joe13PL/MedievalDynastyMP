@@ -48,7 +48,178 @@ int Flag(Unreal& unreal, uintptr_t object, const char* property) {
     return unreal.GetBool(object, property, &value) ? value : -1;
 }
 
+// one call of a function of the object's, found by its name; `fill` sets the inputs, `read` takes what came back
+template <class Fill, class Read>
+bool Run(Unreal& unreal, uintptr_t object, const char* name, Fill fill, Read read) {
+    if (!object) return false;
+    const Function description = unreal.Describe(unreal.FindFunction(object, name));
+    Call call(description);
+    fill(call);
+    if (!call.Valid() || !unreal.Invoke(object, call)) return false;
+    read(call);
+    return true;
+}
+
+struct Place3 {
+    float x = 0, y = 0, z = 0;
+};
+
+Place3 Where(Unreal& unreal, uintptr_t component) {
+    Place3 at{};
+    Run(unreal, component, "K2_GetComponentLocation", [](Call&) {}, [&](Call& c) { at = c.Get<Place3>("ReturnValue"); });
+    return at;
+}
+
+float TurnOf(Unreal& unreal, uintptr_t component) {  // the yaw in the world
+    Place3 turn{0, -999, 0};  // pitch, yaw, roll
+    Run(unreal, component, "K2_GetComponentRotation", [](Call&) {}, [&](Call& c) { turn = c.Get<Place3>("ReturnValue"); });
+    return turn.y;
+}
+
+int ByteOf(Unreal& unreal, uintptr_t component, const char* function, int channel = -1) {
+    uint8_t value = 255;
+    Run(unreal, component, function,
+        [&](Call& c) {
+            if (channel >= 0) c.Set("Channel", static_cast<uint8_t>(channel));
+        },
+        [&](Call& c) { value = c.Get<uint8_t>("ReturnValue"); });
+    return value;
+}
+
+std::string Collision(Unreal& unreal, uintptr_t component) {
+    bool simulates = false;
+    Run(unreal, component, "IsSimulatingPhysics", [](Call& c) { c.Set("BoneName", uint64_t{0}); },
+        [&](Call& c) { simulates = c.Get<bool>("ReturnValue"); });
+    return Text("simulates=%d enabled=%d channel=%d, answers WorldDynamic=%d Pawn=%d PhysicsBody=%d", simulates,
+                ByteOf(unreal, component, "GetCollisionEnabled"), ByteOf(unreal, component, "GetCollisionObjectType"),
+                ByteOf(unreal, component, "GetCollisionResponseToChannel", 1),
+                ByteOf(unreal, component, "GetCollisionResponseToChannel", 2),
+                ByteOf(unreal, component, "GetCollisionResponseToChannel", 5));
+}
+
 }  // namespace
+
+uintptr_t BuildingResearch::NearestDoor(Unreal& unreal, float x, float y, float z) {
+    uintptr_t best = 0;
+    float least = 1e12f;
+    for (const uintptr_t one : unreal.FindSubclassInstances("BP_FurnitureActivity_Door_A_C")) {
+        const Place3 at = Where(unreal, unreal.Member(one, "Door"));
+        const float away = (at.x - x) * (at.x - x) + (at.y - y) * (at.y - y) + (at.z - z) * (at.z - z);
+        if (away < least) least = away, best = one;
+    }
+    return best;
+}
+
+void BuildingResearch::Doors(Unreal& unreal, const LocalPlayer& player, const Log& log) {
+    int listed = 0;
+    const auto doors = unreal.FindSubclassInstances("BP_FurnitureActivity_Door_A_C");
+    for (const uintptr_t one : doors) {
+        const uintptr_t leaf = unreal.Member(one, "Door"), hinge = unreal.Member(one, "Hinge");
+        const Place3 at = Where(unreal, leaf), pin = Where(unreal, hinge);
+        const float dx = at.x - player.x, dy = at.y - player.y;
+        if (dx * dx + dy * dy > 3000.0f * 3000.0f || listed >= 6) continue;
+        listed++;
+        Place3 origin{}, extent{};
+        Run(unreal, one, "GetActorBounds",
+            [](Call& c) { c.Set("bOnlyCollidingComponents", false); },
+            [&](Call& c) { origin = c.Get<Place3>("Origin"), extent = c.Get<Place3>("BoxExtent"); });
+        log(Text("door %d: %s leaf at %.0f %.0f %.0f yaw %.1f, hinge at %.0f %.0f %.0f yaw %.1f; bounds %.0f %.0f %.0f +- "
+                 "%.0f %.0f %.0f",
+                 listed, unreal.ClassName(one).c_str(), at.x, at.y, at.z, TurnOf(unreal, leaf), pin.x, pin.y, pin.z,
+                 TurnOf(unreal, hinge), origin.x, origin.y, origin.z, extent.x, extent.y, extent.z));
+        log(Text("door %d: leaf %s", listed, Collision(unreal, leaf).c_str()));
+    }
+    log(Text("door: %d within 30 m, %zu in the world; player at %.0f %.0f %.0f", listed, doors.size(), player.x, player.y,
+             player.z));
+}
+
+void BuildingResearch::Pusher(Unreal& unreal, const LocalPlayer& player, const PlayerObjects& objects, int channel,
+                              const Log& log) {
+    if (unreal.Alive(pusher_)) {
+        Destroy(unreal, pusher_.object);
+        pusher_ = ObjectRef{};
+    }
+    const uintptr_t own = unreal.Member(objects.pawn, "CapsuleComponent");
+    float radius = 30, half = 90;
+    unreal.GetFloat(own, "CapsuleRadius", &radius);
+    unreal.GetFloat(own, "CapsuleHalfHeight", &half);
+    log(Text("pusher: the character's capsule %.0f x %.0f, %s", radius, half, Collision(unreal, own).c_str()));
+    const uintptr_t door = NearestDoor(unreal, player.x, player.y, player.z);
+    const int doors = door ? ByteOf(unreal, unreal.Member(door, "Door"), "GetCollisionObjectType") : 5;
+    const uintptr_t actorClass = unreal.FindObjects({{"TriggerCapsule", "/Script/Engine"}})[0];
+    if (!actorClass) return log("pusher: the engine has no TriggerCapsule");
+    Transform where{{0, 0, 0, 1}, {player.x, player.y, player.z, 0}, {1, 1, 1, 0}};
+    Call begin(begin_);
+    begin.Set("WorldContextObject", objects.world).Set("ActorClass", actorClass).Set("SpawnTransform", where)
+        .Set("CollisionHandlingOverride", kAlwaysSpawn);
+    if (!unreal.Invoke(statics_, begin)) return log("pusher: spawning was refused");
+    const uintptr_t actor = begin.Get<uintptr_t>("ReturnValue");
+    Call finish(finish_);
+    finish.Set("Actor", actor).Set("SpawnTransform", where);
+    if (!actor || !unreal.Invoke(statics_, finish)) return log("pusher: it did not begin");
+    pusher_ = unreal.Reference(actor);
+    const uintptr_t body = unreal.Member(actor, "CollisionComponent");
+    const auto nothing = [](Call&) {};
+    const bool moves = Run(unreal, body, "SetMobility", [](Call& c) { c.Set("NewMobility", uint8_t{2}); }, nothing);
+    const bool sized = Run(unreal, body, "SetCapsuleSize",
+                           [&](Call& c) { c.Set("InRadius", radius).Set("InHalfHeight", half).Set("bUpdateOverlaps", false); },
+                           nothing);
+    const bool typed = Run(unreal, body, "SetCollisionObjectType",
+                           [&](Call& c) { c.Set("Channel", static_cast<uint8_t>(channel)); }, nothing);
+    const bool deaf = Run(unreal, body, "SetCollisionResponseToAllChannels",
+                          [](Call& c) { c.Set("NewResponse", uint8_t{0}); }, nothing);
+    const bool hears = Run(unreal, body, "SetCollisionResponseToChannel",
+                           [&](Call& c) { c.Set("Channel", static_cast<uint8_t>(doors)).Set("NewResponse", uint8_t{2}); },
+                           nothing);
+    const bool solid = Run(unreal, body, "SetCollisionEnabled", [](Call& c) { c.Set("NewType", uint8_t{3}); }, nothing);
+    log(Text("pusher: %s made; mobility %d size %d channel %d ignore %d block %d (channel %d) enabled %d; now %s",
+             unreal.ClassName(actor).c_str(), moves, sized, typed, deaf, hears, doors, solid,
+             Collision(unreal, body).c_str()));
+}
+
+void BuildingResearch::Push(Unreal& unreal, const LocalPlayer& player, float distance, uint64_t time, const Log& log) {
+    if (!unreal.Alive(pusher_)) return log("pusher: there is none (do building.pusher 2)");
+    const float turn = player.yaw * 3.14159265f / 180;
+    from_[0] = player.x, from_[1] = player.y, from_[2] = player.z;
+    along_[0] = std::cos(turn), along_[1] = std::sin(turn);
+    pushDistance_ = distance;
+    pushTime_ = std::max<uint64_t>(time, 100);
+    const uintptr_t door = NearestDoor(unreal, player.x + along_[0] * distance / 2, player.y + along_[1] * distance / 2,
+                                       player.z);
+    door_ = door ? unreal.Reference(door) : ObjectRef{};
+    doorYaw_ = door ? TurnOf(unreal, unreal.Member(door, "Door")) : 0;
+    pushStart_ = GetTickCount64();
+    pushSaid_ = 0;
+    log(Text("push: from %.0f %.0f %.0f, %.0f cm along yaw %.0f in %llu ms; door yaw now %.1f", from_[0], from_[1], from_[2],
+             distance, player.yaw, pushTime_, doorYaw_));
+}
+
+void BuildingResearch::PushTick(Unreal& unreal, const LocalPlayer& player, const Log& log) {
+    if (!pushStart_) return;
+    const uint64_t passed = GetTickCount64() - pushStart_;
+    if (!unreal.Alive(pusher_)) {
+        pushStart_ = 0;
+        return log("push: the capsule is gone");
+    }
+    bool moved = true;
+    if (passed <= pushTime_ + 100) {
+        const float part = std::min(1.0f, static_cast<float>(passed) / static_cast<float>(pushTime_));
+        const Place3 to{from_[0] + along_[0] * pushDistance_ * part, from_[1] + along_[1] * pushDistance_ * part, from_[2]};
+        // not a teleport: the body is moved there, and what it meets on the way is pushed
+        moved = Run(unreal, pusher_.object, "K2_SetActorLocation",
+                    [&](Call& c) { c.Set("NewLocation", to).Set("bSweep", false).Set("bTeleport", false); }, [](Call&) {});
+    }
+    if (passed < pushSaid_ + 250 && moved) return;
+    pushSaid_ = passed;
+    const Place3 at = Where(unreal, unreal.Member(pusher_.object, "CollisionComponent"));
+    const float now = unreal.Alive(door_) ? TurnOf(unreal, unreal.Member(door_.object, "Door")) : 0;
+    float swung = now - doorYaw_;
+    while (swung > 180) swung -= 360;
+    while (swung < -180) swung += 360;
+    log(Text("push: %4llu ms capsule at %.0f %.0f%s; door yaw %.1f (swung %.1f); player at %.0f %.0f", passed, at.x, at.y,
+             moved ? "" : " (not moved)", now, swung, player.x, player.y));
+    if (passed > pushTime_ + 6000 || !moved) pushStart_ = 0;
+}
 
 bool BuildingResearch::Prepare(Unreal& unreal, const Log& log) {
     if (statics_) return true;
@@ -261,6 +432,7 @@ void BuildingResearch::Place(Unreal& unreal, const PlayerObjects& objects, int w
 }
 
 void BuildingResearch::Tick(Unreal& unreal, const LocalPlayer& player, const PlayerObjects& objects, const Log& log) {
+    PushTick(unreal, player, log);
     if (!placing_) return;
     const uint64_t now = GetTickCount64();
     if (now - watched_ < 200) return;
@@ -415,6 +587,17 @@ void BuildingResearch::Order(Unreal& unreal, const LocalPlayer& player, const Pl
         Build(unreal, spawned_.back().object, log);
     } else if (name == "remove") {
         Remove(unreal, first != 0, log);
+    } else if (name == "doors") {
+        Doors(unreal, player, log);
+    } else if (name == "pusher") {
+        Pusher(unreal, player, objects, std::clamp(first, 0, 31), log);
+    } else if (name == "push") {
+        const int time = arguments.size() > 1 ? std::clamp(static_cast<int>(arguments[1]), 100, 30000) : 2000;
+        Push(unreal, player, static_cast<float>(std::clamp(first, -2000, 2000)), static_cast<uint64_t>(time), log);
+    } else if (name == "nopusher") {
+        if (unreal.Alive(pusher_)) Destroy(unreal, pusher_.object);
+        pusher_ = ObjectRef{};
+        log("pusher: gone");
     } else {
         log("order building." + name + " is not known");
     }

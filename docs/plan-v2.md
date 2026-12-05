@@ -285,8 +285,33 @@ uruchomieniu gry, Oxbow i Backwood, wiele budynków naraz (wydajność), budynek
 
 **Ograniczenia:**
 - **Drzwi są lokalne:** otwierają się tylko u tego, kto w nie wchodzi, więc u innych jego postać przeszłaby przez
-  zamknięte (niesprawdzone na dwóch grach).
+  zamknięte (niesprawdzone na dwóch grach). Da się to naprawić: [próba niżej](#drzwi-u-wszystkich-próba-techniczna).
 - Serwer nie zna geometrii: przechodzenia przez ściany nie wykryje, a teren ocenia gra gracza.
+
+### Drzwi u wszystkich: próba techniczna
+
+**Wynik: da się, bez serwera i bez zmian w protokole.** (Valley, gra 2.7.0.5, jeden komputer, 2026-12-06, dom prosty
+z drzwiami `BP_FurnitureActivity_Door_A`; polecenia `do building.doors|pusher|push|nopusher` w kliencie badawczym.)
+Zamiast przesyłać stan drzwi, każda gra może dać postaciom innych graczy niewidzialne ciało, które popycha drzwi tak
+jak własna postać.
+
+| Pytanie | Odpowiedź |
+|---|---|
+| Czym są drzwi? | Skrzydło (`Door`) to ciało z symulacją fizyki na zawiasie: kanał PhysicsBody, blokuje kanał Pawn (postacie), ignoruje WorldDynamic i PhysicsBody. Kapsuła postaci ma 30 × 90 cm |
+| Czy ciało od nas je otworzy? | Tak: aktor silnika `TriggerCapsule`, ruchomy, 30 × 90, własny kanał Pawn, ignoruje wszystko poza PhysicsBody, przesuwany co klatkę `K2_SetActorLocation` bez przeciągania i **bez teleportu** |
+| Wejście z zewnątrz (450 cm w 2 s) | skrzydło odchyliło się o 135°, odbiło i po ok. 7 s stało znów zamknięte |
+| Powolne przejście (600 cm w 30 s) | otwierało się stopniowo do 74°, otwarte drzwi widać było na ekranie, zamknęły się po przejściu |
+| Wyjście od środka (450 cm w 1,5 s) | otworzyły się w drugą stronę o 86° i zamknęły |
+| Czy przeszkadza własnej postaci? | Nie: przy żadnym przejściu postać się nie ruszyła, także gdy ciało startowało z jej miejsca |
+
+**Projekt:** `client/game/avatars.cpp` daje każdej postaci innego gracza takie ciało, przesuwa je razem z nią i usuwa
+z nią. Przy skoku (teleport, korekta serwera, pojawienie się) ciało trzeba przenieść teleportem, żeby niczym nie
+rzuciło. Serwer nie dostaje nic nowego do wierzenia: drzwi to tylko obraz ruchu, który już zaakceptował. Kąt skrzydła
+każda gra liczy sama, więc w trakcie ruchu może się lekko różnić. Takie ciało popchnie też inne luźne przedmioty fizyki,
+tak jak zrobiłaby to własna postać.
+
+**Niesprawdzone:** z prawdziwą postacią innego gracza (bot albo druga gra), ruch przy opóźnieniach, ktoś stojący
+w drzwiach, inne rodzaje drzwi (domy z drewna i kamienia, budynki warsztatowe, wioski), inne przedmioty fizyki obok.
 - Ozdobna trawa i rośliny spoza katalogu zbierania mogą zostać wewnątrz. Znaczniki gamemode'u widać przez ściany.
 - Brak mebli, ulepszeń, zmiany ścian, napraw, niszczenia i własności z gry; postawione warsztaty nie działają jeszcze
   jako warsztaty rzemiosła.
