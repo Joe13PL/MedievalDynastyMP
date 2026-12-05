@@ -8,7 +8,7 @@ rzeczy z „najpierw próba” mogą się okazać niemożliwe albo droższe, ni�
 
 Jest: serwer dedykowany bez gry (Windows i Linux), launcher z automatycznymi podpisanymi aktualizacjami, konta,
 postacie, HUD, potrzeby, temperatura i pory roku, ekwipunek, rzemiosło, zbieranie, budowanie, meble (od 0.15.0:
-skrzynie, łóżka, warsztaty; bez wieszanych na ścianach), umiejętności, ekonomia, frakcje, prace, administracja, Lua i
+skrzynie, łóżka, warsztaty; bez wieszanych na ścianach), rolnictwo (od 0.16.0), umiejętności, ekonomia, frakcje, prace, administracja, Lua i
 RmlUi dla twórców ([spis funkcji](lua-reference.md)).
 
 Nie ma: walki, sadów, zwierząt i NPC, zadań. Animacje innych graczy są proste.
@@ -31,7 +31,7 @@ Nie ma: walki, sadów, zwierząt i NPC, zadań. Animacje innych graczy są prost
 |---|---|---|
 | 8 | **Meble na ścianach i animacje mebli** | meble na podłodze i na dworze są od 0.15.0 ([opis](gamemode.md#meble)); do zrobienia: półki, lampy i trofea na ścianach (gra odrzuca je jako przeszkodę), siadanie i spanie |
 | 9 | ~~Warsztaty z postawionych budynków~~ | **zrobione** (po 0.15.1, [opis](gamemode.md#budowanie)): gotowy budynek jest warsztatem tego, co wytwarza w nim rzemieślnik gry; w grze sprawdzona kuźnia (opis w menu, **E**, trzy warsztaty, nóż wykuty na kowadle), pozostałe budynki tylko na liście serwera z danych gry |
-| 10 | ~~Rolnictwo~~ (N9) | **zrobione** w kodzie ([opis](gamemode.md#rolnictwo), [sprawdzone w grze](plan-v2.md#rolnictwo-gotowe-sprawdzone-w-grze)), jeszcze niewydane (serwer alpha ma 0.15.1). Do sprawdzenia: dwóch graczy, nawóz, inne rośliny, duże pole; sadów nie ma |
+| 10 | ~~Rolnictwo~~ (N9) | **zrobione** w kodzie ([opis](gamemode.md#rolnictwo), [sprawdzone w grze](plan-v2.md#rolnictwo-gotowe-sprawdzone-w-grze)), wydane w 0.16.0-alpha (2026-12-05: serwer alpha i aktualizacja launcherem). Do sprawdzenia: dwóch graczy, nawóz, inne rośliny, duże pole; sadów nie ma |
 | 11 | **Animacje czynności** | ścinanie, budowanie, siadanie widoczne u innych; bez tego świat wygląda martwo |
 | 12 | **Uprawnienia do budynków** | współwłaściciele, zamykanie, kto może rozbierać i budować; ulepszenia i naprawy |
 | 13 | **Oxbow i Backwood** | katalogi zbierania i miejsca gamemode'u na pozostałych mapach |

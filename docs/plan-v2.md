@@ -432,6 +432,12 @@ Co próba w grze zmieniła w stosunku do [próby technicznej](#rolnictwo-n9-pró
 **Niesprawdzone w grze:** dwóch graczy, nawożenie, inne rośliny niż pszenica, pole większe niż 4 × 4 m wytyczone
 duchem, pole na zboczu, wiele pól (wydajność), Oxbow i Backwood. Sadów nie ma.
 
+**Wydane w 0.16.0-alpha (2026-12-05).** Spakowany serwer Windows z danymi gry przeszedł z botem drogę nowego gracza
+od zera do plonu (motyka i sierp spod ręki, worek i ziarno od kupca, pole, orka, siew, jesień ustawiona przez
+właściciela z konsoli, zbiór). Za monety na start starcza na worek i jedno ziarno, czyli jeden kwadrat. Na VPS
+sprawdzone: start serwera z 9 roślinami polowymi, bot przez internet dochodzi do logowania, kopia launchera 0.15.1
+sama się zaktualizowała. Samego rolnictwa na serwerze alpha nikt jeszcze nie grał.
+
 ## N6 i dalej: mechaniki z singla
 
 Dane gry (przedmioty, receptury, budynki, meble, kupcy, zadania: `gamedata/`, 311 tabel) są podstawą. Każdy etap
