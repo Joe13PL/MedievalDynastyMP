@@ -22,6 +22,7 @@
 //   field X Y Z ACROSS ALONG  ... a field: its corner of the least x and y, and its size in squares
 //   work FIELD SQUARE         asks to work on a square (from 0) of a field the server told of
 //   place cancel              ... or gives it up
+//   walk X Y Z SPEED          walks there from where it stands, SPEED cm/s (with --stand 1, as `at`)
 // --follow 1 walks a circle (--radius cm, default 250) around the first other player it sees, to be seen in the game
 // (the server needs movement_check off: it jumps there).
 // --gaits 1 (with --follow) takes turns every 8 s: stand (facing the player), walk, run, sprint, walk backwards.
@@ -47,6 +48,7 @@ int main(int argc, char** argv) {
     bool watch = false, follow = false, gaits = false, obey = true;
     int corrections = 0;
     float cheatX = 0;
+    float walkX = 0, walkY = 0, walkZ = 0, pace = 0;  // the command walk: where to, and how fast (0 = it stands)
     uint32_t jumped = 0;
     int phase = -1;
     uint32_t lastWatch = 0;
@@ -110,6 +112,9 @@ int main(int argc, char** argv) {
             entry.y = y;
             entry.z = z;
             entry.yaw = yaw;
+            pace = 0;
+        } else if (float toX = 0, toY = 0, toZ = 0, speed = 0; what == "walk" && (in >> toX >> toY >> toZ >> speed)) {
+            walkX = toX, walkY = toY, walkZ = toZ, pace = speed;
         } else if (std::string one; what == "key" && (in >> one)) {
             client.Key(one, true);
             client.Key(one, false);
@@ -372,6 +377,18 @@ int main(int argc, char** argv) {
                 s.z = entry.z;
                 s.vx = cheat == "speed" ? 2000.0f : 0.0f;
             } else if (stand) {
+                if (pace > 0) {
+                    const float dx = walkX - entry.x, dy = walkY - entry.y, dz = walkZ - entry.z;
+                    const float left = std::sqrt(dx * dx + dy * dy + dz * dz), step = pace * passed;
+                    if (left <= step) {
+                        entry.x = walkX, entry.y = walkY, entry.z = walkZ;
+                        pace = 0;
+                    } else {
+                        entry.x += dx / left * step, entry.y += dy / left * step, entry.z += dz / left * step;
+                        entry.yaw = std::atan2(dy, dx) * 57.2958f;
+                        s.vx = dx / left * pace, s.vy = dy / left * pace;
+                    }
+                }
                 s.x = entry.x;
                 s.y = entry.y;
                 s.z = entry.z;

@@ -27,6 +27,12 @@ static_assert(sizeof(Transform) == 48);
 constexpr uint8_t kAlwaysSpawn = 1;   // ESpawnActorCollisionHandlingMethod::AlwaysSpawn
 constexpr uint8_t kSnapToTarget = 2;  // EAttachmentRule::SnapToTarget
 constexpr uint8_t kMovable = 2;       // EComponentMobility::Movable
+// the unseen body beside an avatar (ECollisionChannel, ECollisionResponse, ECollisionEnabled)
+constexpr uint8_t kPawnChannel = 2, kPhysicsChannel = 5;  // a character is a pawn; doors and loose things are physics bodies
+constexpr uint8_t kIgnore = 0, kBlock = 2, kQueryAndPhysics = 3;
+// farther than this in one frame is no walk (a teleport, a correction, a long stall): the body is not swept through
+// what lies between, which would throw it about
+constexpr float kPushJump = 100.0f;
 // the local character's parts, as properties of the pawn: the first one is the body that carries the others
 constexpr const char* kParts[] = {"Mesh", "Torso", "Hair", "Hat", "Beard"};
 // the creator's face: the renderer of the game's creator, made far under the world for a moment
@@ -115,6 +121,10 @@ bool Avatars::Prepare(Unreal& unreal, std::string* why) {
     setStaticMesh_ = unreal.Describe(more[2]);
     setRelative_ = unreal.Describe(more[3]);
     setHidden_ = unreal.Describe(unreal.FindObjects({{"SetActorHiddenInGame", "Actor"}})[0]);
+    // doors for other players: without these they open only for whoever walks into them
+    const auto bodies = unreal.FindObjects({{"TriggerCapsule", "/Script/Engine"}, {"K2_SetActorLocation", "Actor"}});
+    place_ = unreal.Describe(bodies[1]);
+    capsuleClass_ = place_.object ? bodies[0] : 0;
     std::string problem;
     dressing_ = data_.Prepare(unreal, &problem);
     return true;
@@ -470,6 +480,66 @@ void Avatars::Hold(Unreal& unreal, const PlayerObjects& objects, Avatar& avatar,
     if (!unreal.Invoke(actor, set)) log("in a hand: " + avatar.held + " could not be turned as the game holds it");
 }
 
+void Avatars::MakePusher(Unreal& unreal, const PlayerObjects& objects, Avatar& avatar, const MoveState& state,
+                         const Log& log) {
+    if (!capsuleClass_ || !unreal.CallsEnabled()) return;
+    // the size of the local character's own capsule
+    float radius = 30, half = 90;
+    if (const uintptr_t own = unreal.Member(objects.pawn, "CapsuleComponent")) {
+        float r = 0, h = 0;
+        if (unreal.GetFloat(own, "CapsuleRadius", &r) && r >= 15 && r <= 60) radius = r;
+        if (unreal.GetFloat(own, "CapsuleHalfHeight", &h) && h >= 40 && h <= 130) half = h;
+    }
+    const Transform where = MakeTransform(state.x, state.y, state.z, 0);
+    Call begin(begin_);
+    begin.Set("WorldContextObject", objects.world).Set("ActorClass", capsuleClass_).Set("SpawnTransform", where)
+        .Set("CollisionHandlingOverride", kAlwaysSpawn);
+    if (!unreal.Invoke(gameplayStatics_, begin)) return log("doors: the unseen body could not be made");
+    const uintptr_t actor = begin.Get<uintptr_t>("ReturnValue");
+    const uintptr_t body = actor ? unreal.Member(actor, "CollisionComponent") : 0;
+    const auto set = [&](const char* function, auto fill) {
+        if (!body || !unreal.CallsEnabled()) return false;
+        const Function description = unreal.Describe(unreal.FindFunction(body, function));
+        Call call(description);
+        fill(call);
+        return call.Valid() && unreal.Invoke(body, call);
+    };
+    // all of it before the actor begins: it is never in the world as the trigger the class makes it
+    const bool made =
+        set("SetMobility", [](Call& c) { c.Set("NewMobility", kMovable); }) &&
+        set("SetCapsuleSize",
+            [&](Call& c) { c.Set("InRadius", radius).Set("InHalfHeight", half).Set("bUpdateOverlaps", false); }) &&
+        set("SetCollisionResponseToAllChannels", [](Call& c) { c.Set("NewResponse", kIgnore); }) &&
+        set("SetCollisionResponseToChannel",
+            [](Call& c) { c.Set("Channel", kPhysicsChannel).Set("NewResponse", kBlock); }) &&
+        set("SetCollisionObjectType", [](Call& c) { c.Set("Channel", kPawnChannel); }) &&
+        set("SetCollisionEnabled", [](Call& c) { c.Set("NewType", kQueryAndPhysics); });
+    if (!actor || !unreal.CallsEnabled()) return log("doors: the unseen body could not be made");
+    Call finish(finish_);
+    finish.Set("Actor", actor).Set("SpawnTransform", where);
+    if (!unreal.Invoke(gameplayStatics_, finish)) return log("doors: the unseen body did not begin");
+    avatar.pusher = unreal.Reference(actor);
+    avatar.pushed[0] = state.x, avatar.pushed[1] = state.y, avatar.pushed[2] = state.z;
+    if (!made) {
+        // as a trigger with other settings it might stand in someone's way
+        log("doors: the unseen body did not take its settings; there is none");
+        Remove(unreal, avatar.pusher);
+    }
+}
+
+void Avatars::Push(Unreal& unreal, Avatar& avatar, const MoveState& state) {
+    if (!unreal.Alive(avatar.pusher)) return;
+    const float dx = state.x - avatar.pushed[0], dy = state.y - avatar.pushed[1], dz = state.z - avatar.pushed[2];
+    const float way = dx * dx + dy * dy + dz * dz;
+    if (way < 0.01f) return;
+    Call move(place_);
+    // moved, not teleported, unless it jumps: only a moved body pushes what it meets
+    move.Set("NewLocation", Vector{state.x, state.y, state.z}).Set("bSweep", false)
+        .Set("bTeleport", way > kPushJump * kPushJump);
+    if (unreal.Invoke(avatar.pusher.object, move))
+        avatar.pushed[0] = state.x, avatar.pushed[1] = state.y, avatar.pushed[2] = state.z;
+}
+
 bool Avatars::Move(Unreal& unreal, const Avatar& avatar, const MoveState& state) {
     if (avatar.parts.empty() || !unreal.Alive(avatar.parts[0])) return false;
     Call move(setLocation_);
@@ -490,6 +560,7 @@ void Avatars::Remove(Unreal& unreal, ObjectRef& actor) {
 
 void Avatars::Destroy(Unreal& unreal, Avatar& avatar) {
     Remove(unreal, avatar.inHand);
+    Remove(unreal, avatar.pusher);
     for (auto it = avatar.parts.rbegin(); it != avatar.parts.rend(); ++it) Remove(unreal, *it);
     avatar.parts.clear();
 }
@@ -521,6 +592,7 @@ void Avatars::Update(Unreal& unreal, const PlayerObjects& objects, const std::ma
             if (Spawn(unreal, objects, remote, &avatar, log)) {
                 Animate(unreal, avatar, remote.state, log);
                 if (!remote.look.held.empty()) Hold(unreal, objects, avatar, remote, log);
+                MakePusher(unreal, objects, avatar, remote.state, log);
                 avatars_.emplace(id, std::move(avatar));
             } else {
                 failed_.insert(id);
@@ -532,6 +604,7 @@ void Avatars::Update(Unreal& unreal, const PlayerObjects& objects, const std::ma
             avatars_.erase(found);
             failed_.insert(id);
         } else {
+            Push(unreal, found->second, remote.state);
             if (found->second.held != remote.look.held) Hold(unreal, objects, found->second, remote, log);
             Animate(unreal, found->second, remote.state, log);
         }

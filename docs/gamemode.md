@@ -290,7 +290,7 @@ trzeba: technologii z gry (same punkty, bez schematu), materiałów razem i ile 
   `technology false` otwiera wszystko od razu.
 - **Budować może każdy** (także pomagać innym), **rozebrać** tylko właściciel albo administracja (przycisk w oknie,
   z potwierdzeniem, albo `/rozbierz`). Materiały z rozebranego przepadają.
-- Gotowe domy mają **drzwi z gry** (otwierają się po wejściu w nie).
+- Gotowe domy mają **drzwi z gry** (otwierają się po wejściu w nie, także gdy wchodzi inny gracz).
 - **Gotowy budynek jest warsztatem** tego, co w nim w grze wytwarza jego rzemieślnik: **E**, potem przycisk w
   „Pracuj w tym budynku”. Każdy może w nim pracować. Menu budowania mówi to przy wyborze. Z danymi gry 2.7.0.5:
 

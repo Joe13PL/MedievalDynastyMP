@@ -284,9 +284,13 @@ chowanie drzew i kamieni pod budynkiem (tylko testy), rozbiórka przyciskiem w o
 uruchomieniu gry, Oxbow i Backwood, wiele budynków naraz (wydajność), budynek postawiony na innej postaci.
 
 **Ograniczenia:**
-- **Drzwi są lokalne:** otwierają się tylko u tego, kto w nie wchodzi, więc u innych jego postać przeszłaby przez
-  zamknięte (niesprawdzone na dwóch grach). Da się to naprawić: [próba niżej](#drzwi-u-wszystkich-próba-techniczna).
+- **Drzwi były lokalne:** otwierały się tylko u tego, kto w nie wchodzi, więc u innych jego postać przechodziła
+  przez zamknięte. Naprawione po wydaniu 0.16.0: [próba](#drzwi-u-wszystkich-próba-techniczna),
+  [wbudowane](#drzwi-u-wszystkich-wbudowane).
 - Serwer nie zna geometrii: przechodzenia przez ściany nie wykryje, a teren ocenia gra gracza.
+- Ozdobna trawa i rośliny spoza katalogu zbierania mogą zostać wewnątrz. Znaczniki gamemode'u widać przez ściany.
+- Brak mebli, ulepszeń, zmiany ścian, napraw, niszczenia i własności z gry; postawione warsztaty nie działają jeszcze
+  jako warsztaty rzemiosła.
 
 ### Drzwi u wszystkich: próba techniczna
 
@@ -310,11 +314,26 @@ rzuciło. Serwer nie dostaje nic nowego do wierzenia: drzwi to tylko obraz ruchu
 każda gra liczy sama, więc w trakcie ruchu może się lekko różnić. Takie ciało popchnie też inne luźne przedmioty fizyki,
 tak jak zrobiłaby to własna postać.
 
-**Niesprawdzone:** z prawdziwą postacią innego gracza (bot albo druga gra), ruch przy opóźnieniach, ktoś stojący
-w drzwiach, inne rodzaje drzwi (domy z drewna i kamienia, budynki warsztatowe, wioski), inne przedmioty fizyki obok.
-- Ozdobna trawa i rośliny spoza katalogu zbierania mogą zostać wewnątrz. Znaczniki gamemode'u widać przez ściany.
-- Brak mebli, ulepszeń, zmiany ścian, napraw, niszczenia i własności z gry; postawione warsztaty nie działają jeszcze
-  jako warsztaty rzemiosła.
+Próba nie obejmowała prawdziwej postaci innego gracza; to sprawdzone niżej.
+
+### Drzwi u wszystkich: wbudowane
+
+Każda postać innego gracza ma w kliencie takie ciało (ruch o ponad 1 m w jednej klatce przenosi je teleportem).
+Sprawdzone 2026-12-06 w jednej grze z botem jako drugim graczem (komenda bota `walk`), na tym samym domu; serwer
+testowy lokalny, z wyłączonym egzekwowaniem ruchu.
+
+| Co zrobił bot | Co było w grze |
+|---|---|
+| Wszedł do domu (1,2 m/s) | skrzydło odchyliło się o 73°, odbiło i po ok. 5 s stało zamknięte |
+| Wyszedł powoli (0,45 m/s) | drzwi otworzyły się na zewnątrz (do 80°), na ekranie widać było wychodzącą postać; potem się zamknęły |
+| Stanął w progu | drzwi stały otwarte (ok. 50°) i nie drgały |
+| Rozłączył się, stojąc w progu | postać zniknęła, drzwi zamknęły się w ok. 4 s |
+| Przeskoczył na drugą stronę drzwi (6,6 m, jak teleport) | raz skrzydło drgnęło o 27° i wróciło, drugi raz ani drgnęło (skok krótszy niż 10 m jest u innych wygładzany, więc ciało może przejść kawałek bez teleportu) |
+
+Własna postać przez cały czas stała w miejscu, w logu klienta nie było błędów.
+
+**Niesprawdzone:** dwie prawdziwe gry, ruch przy opóźnieniach i stratach przez internet, inne rodzaje drzwi (domy
+z drewna i kamienia, budynki warsztatowe, wioski), inne przedmioty fizyki obok, wiele postaci naraz.
 
 ## Meble: gotowe (0.15.0)
 
@@ -473,7 +492,7 @@ kończy się próbą w grze.
 | N5 | rzemiosło i warsztaty (receptury 1:1) | transakcje: składniki → produkt, czas po stronie serwera | realne |
 | N6 | zbieranie: drzewa, kamienie, rośliny | serwer pamięta, co ścięte i kiedy odrośnie; klient pokazuje i prosi | próba udana ([wyżej](#n6-zbieranie-próba-techniczna)) |
 | N7 | umiejętności i doświadczenie, potrzeby, temperatura, pory roku, pogoda | liczby i czas na serwerze | realne |
-| N8 | budowanie i meble | budynek jako obiekt serwera, stawiany u wszystkich | budowanie **zrobione** ([wyżej](#budowanie-w-grze-gotowe)); meble nie, drzwi tylko lokalne |
+| N8 | budowanie i meble | budynek jako obiekt serwera, stawiany u wszystkich | budowanie **zrobione** ([wyżej](#budowanie-w-grze-gotowe)); meble [od 0.15.0](#meble-gotowe-0150); drzwi dla innych graczy [wbudowane](#drzwi-u-wszystkich-wbudowane), jeszcze niewydane |
 | N9 | rolnictwo i zwierzęta gospodarskie | wzrost i stan na serwerze | rolnictwo **zrobione** ([wyżej](#rolnictwo-gotowe-sprawdzone-w-grze)); sady i zwierzęta nie |
 | N10 | walka między graczami | trafienia sprawdzane na serwerze | trudne: serwer nie zna geometrii; uczciwość przy lagu |
 | N11 | handel z kupcami, zadania, podatki, wieś i dynastia | Lua na danych gry | dużo pracy, mało ryzyka technicznego |

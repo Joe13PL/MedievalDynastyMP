@@ -1,5 +1,7 @@
 // How other players look in this game: one engine SkeletalMeshActor per body part, without logic, AI or collision, and
-// a StaticMeshActor for what they hold. A player the server dressed (shared/protocol.h, PlayerLook) is built from the
+// a StaticMeshActor for what they hold. Beside them goes an unseen body, a TriggerCapsule of the character's size, that
+// collides with loose physics things only: so the doors of buildings open for another player here as they do for this
+// one (docs/plan-v2.md, "Drzwi u wszystkich"). A player the server dressed (shared/protocol.h, PlayerLook) is built from the
 // game's own villager modules, with the head, hair and beard of the game's character creator when the look has its
 // choices; any other copies the local player's own meshes. It plays one of the game's own locomotion
 // animations (idle, walk, run, sprint, backwards, a man's or a woman's), without blending between them.
@@ -50,6 +52,8 @@ private:
         bool female = false;           // which animations and which place in the hand
         std::string held;              // what was put into the hand, also when that could not be done
         ObjectRef inHand;              // its actor
+        ObjectRef pusher;              // the unseen body that pushes doors
+        float pushed[3]{};             // where it was put last
         Gait gait = Gait::Count;       // Count = no animation set yet
         float rate = 1.0f;
     };
@@ -69,6 +73,9 @@ private:
     // Puts what the avatar is to hold into its hand, or takes it away.
     void Hold(Unreal& unreal, const PlayerObjects& objects, Avatar& avatar, const Remote& remote, const Log& log);
     bool Move(Unreal& unreal, const Avatar& avatar, const MoveState& state);
+    // The unseen body of an avatar: made with it, and moved to where it is every frame.
+    void MakePusher(Unreal& unreal, const PlayerObjects& objects, Avatar& avatar, const MoveState& state, const Log& log);
+    void Push(Unreal& unreal, Avatar& avatar, const MoveState& state);
     void Remove(Unreal& unreal, ObjectRef& actor);
     void Destroy(Unreal& unreal, Avatar& avatar);
 
@@ -107,6 +114,8 @@ private:
     Function begin_, finish_, setLocation_, destroy_, setCollision_, setMesh_, setMasterPose_, attach_, numMaterials_, getMaterial_,
         setMaterial_;
     Function setMobility_, setStaticMesh_, setRelative_;  // for what is held
+    uintptr_t capsuleClass_ = 0;  // engine's TriggerCapsule; 0 = no unseen bodies
+    Function place_;              // Actor.K2_SetActorLocation
 };
 
 }  // namespace mdmp::game

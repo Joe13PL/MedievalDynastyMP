@@ -221,6 +221,24 @@ void BuildingResearch::PushTick(Unreal& unreal, const LocalPlayer& player, const
     if (passed > pushTime_ + 6000 || !moved) pushStart_ = 0;
 }
 
+void BuildingResearch::WatchTick(Unreal& unreal, const LocalPlayer& player, const Log& log) {
+    if (!watchUntil_) return;
+    const uint64_t now = GetTickCount64();
+    if (now > watchUntil_ || !unreal.Alive(watchedDoor_)) {
+        watchUntil_ = 0;
+        return log(Text("watch: over; the door swung at most %.1f", watchMost_));
+    }
+    const float yaw = TurnOf(unreal, unreal.Member(watchedDoor_.object, "Door"));
+    float swung = yaw - watchStart_;
+    while (swung > 180) swung -= 360;
+    while (swung < -180) swung += 360;
+    if (std::fabs(swung) > std::fabs(watchMost_)) watchMost_ = swung;
+    if (std::fabs(yaw - watchYaw_) < 3 || now < watchSaid_ + 200) return;
+    watchYaw_ = yaw;
+    watchSaid_ = now;
+    log(Text("watch: door yaw %.1f (swung %.1f); player at %.0f %.0f", yaw, swung, player.x, player.y));
+}
+
 bool BuildingResearch::Prepare(Unreal& unreal, const Log& log) {
     if (statics_) return true;
     std::string why;
@@ -433,6 +451,7 @@ void BuildingResearch::Place(Unreal& unreal, const PlayerObjects& objects, int w
 
 void BuildingResearch::Tick(Unreal& unreal, const LocalPlayer& player, const PlayerObjects& objects, const Log& log) {
     PushTick(unreal, player, log);
+    WatchTick(unreal, player, log);
     if (!placing_) return;
     const uint64_t now = GetTickCount64();
     if (now - watched_ < 200) return;
@@ -594,6 +613,14 @@ void BuildingResearch::Order(Unreal& unreal, const LocalPlayer& player, const Pl
     } else if (name == "push") {
         const int time = arguments.size() > 1 ? std::clamp(static_cast<int>(arguments[1]), 100, 30000) : 2000;
         Push(unreal, player, static_cast<float>(std::clamp(first, -2000, 2000)), static_cast<uint64_t>(time), log);
+    } else if (name == "watch") {
+        const uintptr_t door = NearestDoor(unreal, player.x, player.y, player.z);
+        if (!door) return log("watch: there is no door");
+        watchedDoor_ = unreal.Reference(door);
+        watchStart_ = watchYaw_ = TurnOf(unreal, unreal.Member(door, "Door"));
+        watchMost_ = 0;
+        watchUntil_ = GetTickCount64() + static_cast<uint64_t>(std::clamp(first, 1000, 600000));
+        log(Text("watch: door yaw %.1f", watchStart_));
     } else if (name == "nopusher") {
         if (unreal.Alive(pusher_)) Destroy(unreal, pusher_.object);
         pusher_ = ObjectRef{};

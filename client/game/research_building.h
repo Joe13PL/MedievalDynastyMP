@@ -29,6 +29,7 @@
 //     do building.push 300 2000    the capsule goes from the player 300 cm forward in 2000 ms; the nearest door's turn is
 //                                  logged on the way and for a while after
 //     do building.nopusher 0       the capsule goes
+//     do building.watch 60000      for so long, logs the nearest door's turn whenever it changes (someone else's body)
 #pragma once
 #ifdef MDMP_RESEARCH
 #include <cstdint>
@@ -48,8 +49,8 @@ public:
                const std::vector<int64_t>& arguments, const Log& log);
     void Forget() {  // another world: they went with the old one
         spawned_.clear();
-        pusher_ = door_ = ObjectRef{};
-        pushStart_ = 0;
+        pusher_ = door_ = watchedDoor_ = ObjectRef{};
+        pushStart_ = watchUntil_ = 0;
     }
     // every frame: while the game places a building, where its ghost is and whether it may stand there
     void Tick(Unreal& unreal, const LocalPlayer& player, const PlayerObjects& objects, const Log& log);
@@ -79,6 +80,11 @@ private:
     void Pusher(Unreal& unreal, const LocalPlayer& player, const PlayerObjects& objects, int channel, const Log& log);
     void Push(Unreal& unreal, const LocalPlayer& player, float distance, uint64_t time, const Log& log);
     void PushTick(Unreal& unreal, const LocalPlayer& player, const Log& log);
+    void WatchTick(Unreal& unreal, const LocalPlayer& player, const Log& log);
+
+    ObjectRef watchedDoor_;
+    uint64_t watchUntil_ = 0, watchSaid_ = 0;
+    float watchStart_ = 0, watchYaw_ = 0, watchMost_ = 0;
 
     ObjectRef pusher_, door_;
     float from_[3]{}, along_[2]{}, pushDistance_ = 0, doorYaw_ = 0;
