@@ -376,6 +376,7 @@ ma płynny ruch, ubranie z kreatora, imię nad głową, przedmiot w ręce i kło
 - **Nie ma jeszcze:** terenu (postać idzie przez podane wysokości, więc trasy to punkty zebrane przez gracza),
   rozmowy i handlu z postacią (miejsce `[E]` przy niej), harmonogramu dnia, zwierząt, walki. Nie sprawdzone: animacja
   nóg przy chodzie postaci serwera i wygląd z daleka przy wielu postaciach naraz.
+- **Teren dolinki zeskanowany (2026-12-06):** wersja badawcza klienta (`do terrain.scan`, `client/game/research_terrain.h`) prowadzi z góry linie w dół po siatce co 2,5 m i zapisuje wysokość gruntu (kanał „Landscape”), pierwszą rzecz na linii (drzewo, skała, budynek) i wynik nawigacji gry. Mapa `Map_Persistent` (dolinka) ma kolizję całego terenu naraz: x od -1045 do 1067 m, y od -1015 do 1015 m, wysokości od -12,5 do 181,5 m, 661 tys. komórek terenu. **Gra nie ma siatki nawigacyjnej** w świecie klienta (`K2_ProjectPointToNavigation` nic nie znajduje), więc „patchfinding” trzeba liczyć u nas. `tools/make_terrain_grid.py` robi z zrzutu siatkę dla serwera (`gamedata/grid_valley.bin`, nie do repozytorium): wysokość oraz flagi „zajęte”, „stromo (>40°)”, „droga/rzeka”, „brzeg mapy”; 94% terenu da się przejść. Podgląd: `tools/terrain_view.py`. Nie ma jeszcze: wody (jeziora i rzeki mają dno w siatce) i innych map (`oxbow`, `backwood`).
 - **Następne kroki (propozycja):** miejsce interakcji przyczepione do postaci (rozmowa, kupiec, zadania: N11), trasy
   z danych (zapisane przejścia graczy), harmonogram dnia, potem proste zwierzęta jako ta sama lista z innym modelem.
 

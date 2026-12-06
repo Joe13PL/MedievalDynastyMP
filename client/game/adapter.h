@@ -24,6 +24,7 @@
 #include "marks.h"
 #include "player_control.h"
 #include "research_foliage.h"
+#include "research_terrain.h"
 #include "research_building.h"
 #include "research_field.h"
 #include "research_furniture.h"
@@ -136,6 +137,7 @@ private:
     PlayerControl& control_;
 #ifdef MDMP_RESEARCH
     FoliageResearch foliage_;
+    TerrainResearch terrain_;
     ToolsResearch tools_;
     BuildingResearch buildings_;
     FurnitureResearch furniture_;
