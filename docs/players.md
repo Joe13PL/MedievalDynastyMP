@@ -57,8 +57,10 @@ Konto i postać zakładasz w oknach serwera. `/pomoc` w czacie pokazuje komendy.
 | Klawisz | Co |
 |---|---|
 | **T** | czat (`/me`, `/do`, krzyk i szept: `/pomoc`) |
-| **E** | użycie: zbieranie (patyki, kamienie, rośliny, drzewa siekierą), warsztaty, skrzynie, łóżka, kupiec, bank, studnia |
-| **I** | ekwipunek: jedzenie i picie, ubrania, branie do ręki, dawanie i wyrzucanie rzeczy |
+| **E** | użycie: zbieranie (patyki, kamienie, rośliny; drzewa siekierą, skały kilofem), warsztaty, skrzynie, łóżka, kupiec, bank, studnia |
+| **I** | ekwipunek: jedzenie i picie, ubrania, branie do ręki, szybkie sloty, dawanie i wyrzucanie rzeczy |
+| **1–8** | szybkie sloty (pasek u dołu): zjada, zakłada albo wyjmuje do ręki; sloty przypinasz w ekwipunku |
+| **Backspace** | przerywa pracę (zbieranie, ścinanie, budowanie, pole); w czasie pracy postać stoi |
 | **C** | rzemiosło pod ręką (kamienna siekiera i drewniany młotek na początek) |
 | **K** | umiejętności i technologie |
 | **B** | budowanie domów i warsztatów z gry; przycisk **Meble**: łóżka, skrzynie, ogniska, warsztaty, stoły i ozdoby; przycisk **Pole**: wytyczanie pola |

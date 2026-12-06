@@ -37,7 +37,7 @@ struct WorldPlace {
 struct ClientEvent {
     enum class Type {
         Welcome, Rejected, Disconnected, PlayerJoined, PlayerLeft, Snapshot, AssetsReady, UiShow, UiHide, UiData, Policy,
-        EnterWorld, Keys, Correct, Life, ObjectAdd, ObjectRemove, Clock, Look, Creator, ResourceKinds, Resources, Buildings, Placing, Fields, FieldPrompts, Error
+        EnterWorld, Keys, Correct, Life, ObjectAdd, ObjectRemove, Clock, Look, Creator, ResourceKinds, Resources, Buildings, Placing, Fields, FieldPrompts, Frozen, Hand, Error
     };
     Type type;
     uint16_t id = 0;        // Welcome (own id), PlayerJoined / PlayerLeft, Look (whose)
@@ -51,6 +51,8 @@ struct ClientEvent {
     std::string data;       // UiShow / UiData: JSON from the server
     bool modal = false;     // UiShow
     bool alive = true;      // Life
+    bool frozen = false;    // Frozen
+    bool swing = false;     // ... and working with the tool in its hand
     WorldPlace object;      // ObjectAdd; ObjectRemove: only its id
     bool clockOn = false;   // Clock
     float seconds = 0, rate = 0;  // Clock: the time of day now, game seconds in a real one

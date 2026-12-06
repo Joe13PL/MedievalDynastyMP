@@ -402,6 +402,23 @@ void Session() {
                 tell(std::move(command));
                 break;
             }
+            case Type::Frozen: {
+                log.Line(e.swing    ? "the server: the character stands still and works"
+                         : e.frozen ? "the server: the character stands still"
+                                    : "the server: the character may move again");
+                mdmp::game::Command command{mdmp::game::Command::Kind::Frozen};
+                command.frozen = e.frozen;
+                command.swing = e.swing;
+                tell(std::move(command));
+                break;
+            }
+            case Type::Hand: {
+                log.Line(e.text.empty() ? "the server: nothing in the hand" : "the server: in the hand: " + e.text);
+                mdmp::game::Command command{mdmp::game::Command::Kind::Hand};
+                command.row = e.text;
+                tell(std::move(command));
+                break;
+            }
             case Type::Creator: {
                 if (!e.creatorOn) log.Line("the server: the character creator's preview is off");
                 mdmp::game::Command command{mdmp::game::Command::Kind::Creator};
@@ -453,10 +470,13 @@ void Session() {
             }
             case Type::Resources: {
                 std::lock_guard<std::mutex> lock(link.mutex);
-                if (e.resourceOp == mdmp::ResourceOp::Reset) link.taken.clear();
+                if (e.resourceOp == mdmp::ResourceOp::Reset) link.taken.clear(), link.falling.clear();
                 for (const mdmp::ResourceRef& thing : e.things) {
-                    if (e.resourceOp == mdmp::ResourceOp::Restore) link.taken.erase(thing);
-                    else if (link.taken.size() < mdmp::kMaxTakenResources) link.taken.insert(thing);
+                    if (e.resourceOp == mdmp::ResourceOp::Restore) link.taken.erase(thing), link.falling.erase(thing);
+                    else if (link.taken.size() < mdmp::kMaxTakenResources) {
+                        link.taken.insert(thing);
+                        if (e.resourceOp == mdmp::ResourceOp::Fell && link.falling.size() < 64) link.falling.insert(thing);
+                    }
                 }
                 link.takenRevision++;
                 break;

@@ -101,6 +101,9 @@ struct Server::Session {
     std::map<std::string, std::set<std::string>> keys;  // key -> the owners that want to hear it
     std::set<std::string> keysDown;                     // the ones the scripts were told are held
     bool keysDirty = false;                             // the client is to be told which keys are wanted
+    std::map<std::string, bool> freezers;               // the owners that keep the character where it stands -> swing
+    uint8_t frozenSent = 0;                             // what the client was told last: 0 free, 1 held, 2 swinging
+    std::string handSent;                               // what its own hand was said to hold
     Bucket excess{20, 600};  // messages over the limit that are forgiven; a client that goes on is removed
     std::map<std::string, std::string> shown;  // document id -> asset path
     std::set<std::string> authDocuments;       // the shown ones that are login windows
@@ -320,6 +323,40 @@ std::vector<std::string> Server::Features(PlayerId id) const {
     if (it != sessions_.end())
         for (const auto& [feature, owners] : it->second->features) on.push_back(feature);
     return on;
+}
+
+bool Server::SetFrozen(PlayerId id, const std::string& owner, bool frozen, bool swing) {
+    Session* s = Find(id);
+    if (!s) return false;
+    if (frozen) s->freezers[owner] = swing;
+    else s->freezers.erase(owner);
+    return true;
+}
+
+bool Server::IsFrozen(PlayerId id) const {
+    const auto it = sessions_.find(id);
+    return it != sessions_.end() && !it->second->freezers.empty();
+}
+
+void Server::FlushFrozen(Session& s) {
+    uint8_t frozen = s.freezers.empty() ? 0 : 1;
+    for (const auto& [owner, swing] : s.freezers)
+        if (swing) frozen = 2;
+    if (frozen == s.frozenSent) return;
+    s.frozenSent = frozen;
+    Writer w(Msg::Frozen);
+    w.U8(frozen ? 1 : 0);
+    w.U8(frozen == 2 ? 1 : 0);
+    net::Send(s.peer, net::kChanEvents, w.Data());
+}
+
+// what the player's own character holds: those who see it hear that with its look (SendSnapshots)
+void Server::FlushHand(Session& s) {
+    if (s.player.look.held == s.handSent) return;
+    s.handSent = s.player.look.held;
+    Writer w(Msg::Hand);
+    w.Str(s.handSent);
+    net::Send(s.peer, net::kChanEvents, w.Data());
 }
 
 void Server::SendLife(Session& s) {
@@ -760,6 +797,8 @@ void Server::Poll(uint32_t timeoutMs) {
     for (auto& kv : sessions_) {
         FlushPolicy(*kv.second);
         FlushKeys(*kv.second);
+        FlushFrozen(*kv.second);
+        FlushHand(*kv.second);
         FlushResources(*kv.second);
         FlushBuildings(*kv.second);
         FlushFields(*kv.second);
@@ -977,7 +1016,7 @@ bool Server::SetResourceKinds(const std::string& owner, std::vector<ResourceKind
     return true;
 }
 
-bool Server::SetResourceTaken(const std::string& owner, const ResourceRef& thing, bool taken) {
+bool Server::SetResourceTaken(const std::string& owner, const ResourceRef& thing, bool taken, bool fell) {
     if (!IsResourceLayer(thing.layer) || std::abs(static_cast<float>(thing.x)) > kMaxResourceCoordinate ||
         std::abs(static_cast<float>(thing.y)) > kMaxResourceCoordinate)
         return false;
@@ -986,7 +1025,7 @@ bool Server::SetResourceTaken(const std::string& owner, const ResourceRef& thing
         if (found != taken_.end()) return found->second == owner;
         if (taken_.size() >= kMaxTakenResources) return false;
         taken_.emplace(thing, owner);
-        ShareResource(ResourceOp::Take, {thing});
+        ShareResource(fell ? ResourceOp::Fell : ResourceOp::Take, {thing});
         return true;
     }
     if (found == taken_.end() || found->second != owner) return false;
@@ -1699,6 +1738,7 @@ void Server::RemoveOwner(const std::string& owner) {
     const std::string prefix = owner + ":";
     for (auto& kv : sessions_) {
         Session& session = *kv.second;
+        session.freezers.erase(owner);
         for (auto it = session.features.begin(); it != session.features.end();) {
             if (it->second.erase(owner) && it->second.empty()) {
                 it = session.features.erase(it);

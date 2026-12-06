@@ -31,6 +31,9 @@ public:
     // time), and, when `usable`, says what the player means by looking (looked for a few times a second).
     Target Tick(Unreal& unreal, const PlayerObjects& objects, const std::vector<ResourceKind>& kinds,
                 const std::set<ResourceRef>& taken, uint32_t takenRevision, bool usable, const Log& log);
+    // These of what is about to be taken were just felled: a tree among them that is near falls first, as in the game,
+    // and lies for a few seconds.
+    void Fall(const std::set<ResourceRef>& things) { falling_.insert(things.begin(), things.end()); }
     // The world is gone (or another): what was done to it went with it.
     void Forget();
 
@@ -53,7 +56,11 @@ private:
     void Index(Unreal& unreal, const std::set<std::string>& wanted, const Log& log);
     bool CurrentPlace(Unreal& unreal, const Component& component, int32_t index, float* x, float* y, float* z) const;
     bool Move(Unreal& unreal, Moved& moved, bool out, const Log& log);
-    void Apply(Unreal& unreal, const std::set<ResourceRef>& taken, uint32_t revision, const Log& log);
+    void Apply(Unreal& unreal, const PlayerObjects& objects, const std::set<ResourceRef>& taken, uint32_t revision,
+               const Log& log);
+    // The game's falling tree in the place of that instance, which is still there. False: it is no such thing.
+    bool Topple(Unreal& unreal, const PlayerObjects& objects, const ResourceSpot& spot, const Log& log);
+    void ClearFallen(Unreal& unreal);
     bool Camera(Unreal& unreal, const PlayerObjects& objects, float* place, float* way);
 
     uintptr_t world_ = 0;
@@ -64,6 +71,12 @@ private:
     ResourceGrid grid_;                               // a spot's layer is its component's number here
     std::map<ResourceRef, std::vector<Moved>> out_;   // what this client has taken out, also nothing found of it
     std::vector<ResourceRef> toTake_, toRestore_;
+    std::set<ResourceRef> falling_;
+    struct Fallen {
+        ObjectRef actor;
+        uint64_t until;
+    };
+    std::vector<Fallen> fallen_;  // the falling trees made here, until they are taken away
     uint32_t revision_ = 0;
     Target target_;
     uint64_t nextPick_ = 0, nextCheck_ = 0;

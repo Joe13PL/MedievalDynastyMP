@@ -50,7 +50,6 @@ const std::map<std::string, std::string> kNotByRp = {
     {"removeEventHandler", "rp's handlers live as long as their resource"},
     {"set", "rp's settings are the operator's: no script changes them"},
     {"sleep", "rp waits with timers"},
-    {"unbindKey", "a key goes with the player or the resource; what it opens is checked when it is pressed"},
     {"onPlayerAuthRequest", "in the example anybody may make an account and log in"},
     {"onPlayerRegister", "after registering comes onPlayerLogin, and rp acts on that"},
 };

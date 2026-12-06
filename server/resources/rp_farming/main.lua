@@ -613,22 +613,21 @@ local function actionFor(player, field, index, stacks)
     return action
 end
 
+-- the bar at the bottom of the screen (nil: none); false when the character is busy with something else
 local function say(player, job)
-    local what = ""
-    if job then
-        what = ACTIONS[job.action].doing .. (job.action == "sow" and ": " .. job.crop.name or "") .. " (" .. job.left ..
-            " s)"
-    end
-    exports.rp_ui:setTask(player, cut(what, 200))
+    if not job then return exports.rp_ui:endWork(player, "farming") end
+    return exports.rp_ui:startWork(player, "farming",
+        cut(ACTIONS[job.action].doing .. (job.action == "sow" and ": " .. job.crop.name or ""), 200), job.left)
 end
 
-local function stopJob(player, why)
+-- going: the work goes on to another square, and the bar stays for it
+local function stopJob(player, why, going)
     local job = jobs[player]
     if not job then return end
     jobs[player] = nil
     if job.field.claimed[job.square] == player then job.field.claimed[job.square] = nil end
     if not isElement(player) then return end
-    say(player, nil)
+    if not going then say(player, nil) end
     if why then tell(player, why) end
 end
 
@@ -639,7 +638,7 @@ local function begin(player, field, index, action, crop)
         started = true }
     jobs[player] = job
     field.claimed[index] = player
-    say(player, job)
+    if not say(player, job) then stopJob(player, "Najpierw skończ to, co robisz.", true) end
 end
 
 -- the nearest square within reach that asks for the same work (when sowing: of the same seed, so that one running out
@@ -733,16 +732,20 @@ local function complete(player, job, stacks)
             print("cannot work on a field: " .. problem)
         end
         if jobs[player] ~= job then return refreshWindows(field) end
-        stopJob(player, not ok and (WHY[problem] or "Nie udało się.") or nil)
+        local more = ok and able(player) and fields[field.number] == field
+        stopJob(player, not ok and (WHY[problem] or "Nie udało się.") or nil, more)
         refreshWindows(field)
-        if not ok or not able(player) or fields[field.number] ~= field then return end
+        if not more then return end
         -- on to the next square within reach, with what is carried now
         getContainerItems(key, function(read, now)
-            if not read or jobs[player] or windows[player] or not able(player) or fields[field.number] ~= field then
-                return
+            if jobs[player] or not isElement(player) then return end
+            local following = read and not windows[player] and able(player) and fields[field.number] == field and
+                nextSquare(player, field, action, job.crop, now)
+            if following then
+                begin(player, field, following, action, job.crop)
+            else
+                say(player, nil)
             end
-            local following = nextSquare(player, field, action, job.crop, now)
-            if following then begin(player, field, following, action, job.crop) end
         end)
     end)
 end
@@ -846,6 +849,13 @@ addEventHandler("onPlayerUIEvent", function(file, action)
     end
 end)
 
+addEventHandler("rp:workCancelled", function(kind)
+    local job = jobs[source]
+    if kind ~= "farming" then return end
+    if not job then return say(source, nil) end
+    if not job.writing then stopJob(source, "Przerywasz pracę.") end
+end)
+
 -- once a second: the work goes on; who steps away gives it up
 setTimer(function()
     local going = {}
@@ -861,9 +871,7 @@ setTimer(function()
                 stopJob(player, "Odchodzisz: praca przerwana.")
             else
                 job.left = job.left - 1
-                if job.left > 0 then
-                    say(player, job)
-                else
+                if job.left <= 0 then
                     job.writing = true
                     getContainerItems(keyOf(player), function(ok, stacks)
                         if jobs[player] ~= job or not isElement(player) then return end

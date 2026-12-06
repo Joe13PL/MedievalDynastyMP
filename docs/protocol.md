@@ -1,4 +1,4 @@
-# Protokół (wersja 15)
+# Protokół (wersja 16)
 
 Jedna paczka ENet = jedna wiadomość: `u8` typ i treść, little-endian. Definicje: [`shared/protocol.h`](../shared/protocol.h).
 Pod ENet wszystko idzie w DTLS 1.2 ([bezpieczeństwo](security.md)); największy datagram ENet ma 1200 bajtów.
@@ -91,6 +91,16 @@ Klient kładzie postać (bezwładny upadek z gry), trzyma ją tak i ignoruje jej
 Statystyk (zdrowie, głód ...) serwer klientowi nie wysyła: pokazują je okna gamemode'u. Klient nie ma wiadomości,
 którą mógłby je zmienić.
 
+## Własna postać
+
+| Wiadomość | Treść | Uwagi |
+|---|---|---|
+| serwer: `Frozen` | włączone, macha (`u8`; macha tylko, gdy włączone) | `setPlayerFrozen`: postać stoi (nie chodzi i nie skacze, rozgląda się), a z „macha” uderza przy tym narzędziem z ręki, ciosem z gry; po każdej zmianie |
+| serwer: `Hand` | wiersz z tabeli przedmiotów gry (do 64 bajtów; pusty: nic) | `setPlayerHeldItem`: co własna postać ma wyjąć do ręki; po każdej zmianie |
+
+Obie są poleceniami dla gry klienta, nie dowodem: zamrożenie nie zastępuje sprawdzania po stronie serwera, a przedmiot
+w ręce nie istnieje w żadnym pojemniku.
+
 ## Świat
 
 | Wiadomość | Treść | Uwagi |
@@ -100,7 +110,7 @@ którą mógłby je zmienić.
 | klient: `Interact` | numer | prośba o użycie; serwer sprawdza ją [tak](lua.md#świat-obiekty-strefy-wymiary-i-czas) i dopiero wtedy mówi skryptowi |
 | serwer: `Clock` | czy czas należy do serwera, sekunda doby, sekundy gry na sekundę; pora roku (`u8`: 0–3 od wiosny, 255 = kalendarz gry), rodzaj dnia (`u8`, 0–15), dzień pory (`u16`) i rok (`u16`) | po zmianie i co 30 s |
 | serwer: `ResourceKinds` | warstwy zasobów świata gry: nazwa, podpowiedź, zasięg | po wejściu i po zmianie; zawsze cała lista |
-| serwer: `Resources` | `0` od nowa, `1` zabierz, `2` przywróć; do 400 razy (warstwa, x, y) | cała lista zabranych po wejściu, potem zmiany |
+| serwer: `Resources` | `0` od nowa, `1` zabierz, `2` przywróć, `3` zabierz ścięte; do 400 razy (warstwa, x, y) | cała lista zabranych po wejściu (zawsze `0`), potem zmiany |
 | klient: `UseResource` | warstwa, x, y, z | prośba o obiekt świata gry; serwer sprawdza ją [tak](lua.md#zasoby-świata-gry) |
 
 Serwer patrzy na obiekty i strefy co 200 ms. Gracz dostaje najwyżej 64 obiekty naraz (najbliższe); raz pokazany
@@ -109,6 +119,10 @@ znika dopiero 10% za zasięgiem, żeby nie migał na granicy.
 Zabrane obiekty klient przesuwa 10 km pod świat (tak robi też gra; znika obraz i kolizja), a przywrócone stawia z
 powrotem. Którego obiektu dotyczy `E`, wybiera sam: patrzy po miejscach obiektów wymienionych warstw, wczytanych
 raz do siatki, i bierze ten przed kamerą. Miejsce serwera (obiekt z `ObjectAdd`) ma pierwszeństwo.
+
+Przy `3` klient, który ma to drzewo do 150 m od kamery, najpierw każe grze utworzyć w jego miejscu **padające drzewo**
+(to samo, co w singlu), po 9 s je usuwa, a stojące zabiera jak przy `1`. Ciosy machającej postaci nie niszczą drzew
+w grze klienta: funkcja, którą narzędzie je uszkadza, jest zablokowana razem z walką.
 
 Klient rysuje znaczniki nad miejscami (własne okno pod oknami serwera, położenie z rzutu kamery gry, o klatkę
 spóźnione przy szybkim obracaniu) i sam wybiera, którego miejsca dotyczy `E`: najbliższego w zasięgu. Klawisz `E`

@@ -13,6 +13,7 @@
 #include <string>
 
 #include "features.h"
+#include "game_data.h"
 #include "unreal.h"
 
 namespace mdmp::game {
@@ -51,7 +52,22 @@ public:
     void KeepTime(Unreal& unreal, bool on, double seconds, const Calendar& date, const Log& log);
     // Turns the view (degrees).
     bool Look(Unreal& unreal, const PlayerObjects& objects, float pitch, float yaw, const Log& log);
-    void Freeze(bool frozen) { frozen_ = frozen; }
+    // `swing`: while held, it works with the tool in its hand: the game's own swing, again and again (only while the
+    // feature "combat" is off: then the hit leaves the world as it is, client/game/features.h).
+    void Freeze(bool frozen, bool swing = false) {
+        frozen_ = frozen;
+        swing_ = frozen && swing;
+    }
+    // What the server says is in the character's hand (a row of the game's table of items; empty: nothing). It is taken
+    // out as the game does it, from its first quick slot: the game's inventory then holds that one thing. Kept up by
+    // Tick while the inventory is not a feature the server turned on (then the player's hands are the player's).
+    void Hold(const std::string& item) {
+        if (item != hand_) handFailures_ = 0;
+        hand_ = item;
+    }
+#ifdef MDMP_RESEARCH
+    void KeepItems(bool keep) { keepItems_ = keep; }  // research_tools: what it put in stays
+#endif
     // The server says the character died, or lives again. A dead one falls as the game's characters do after a hard
     // landing (its ragdoll), cannot move, and stays down until the server brings it back. Kept up by Tick.
     void SetDead(bool dead) { dead_ = dead; }
@@ -67,6 +83,27 @@ private:
     void KeepFrozen(Unreal& unreal, uintptr_t pawn, uintptr_t controller, const Log& log);
     void KeepRunning(Unreal& unreal, uintptr_t world, const Log& log);
     void KeepInventoryEmpty(Unreal& unreal, uintptr_t pawn, const Log& log);
+    void KeepHand(Unreal& unreal, uintptr_t pawn, const Log& log);
+    void KeepSwinging(Unreal& unreal, uintptr_t pawn, const Log& log);
+    bool swing_ = false;
+    uint64_t nextSwing_ = 0;
+    int swings_ = 0;           // of this work: which of the tool's swings is next
+    bool swingsNone_ = false;  // this tool has no swing: said once
+    bool TakeOut(Unreal& unreal, uintptr_t pawn, const Log& log);  // hand_ into the quick slot and drawn
+    // "" = the bare hands, or nothing is there
+    std::string HeldClass(Unreal& unreal, uintptr_t pawn);
+    void EmptyHand(Unreal& unreal, uintptr_t pawn, const Log& log);  // the slot and the inventory cleared
+    enum class Hand { Free, Out, PuttingAway };
+    std::string hand_;       // what the server wants held
+    std::string out_;        // what was taken out
+    Hand handState_ = Hand::Free;
+    ObjectRef handPawn_;     // the character it was done on
+    uint64_t handNext_ = 0;  // when it is looked at again
+    uint64_t handSince_ = 0;  // PuttingAway: since when
+    int handFailures_ = 0;   // how often hand_ did not come out
+    static constexpr int kHandTries = 3;
+    GameData names_;         // for the game's names
+    bool namesReady_ = false;
     void KeepDead(Unreal& unreal, uintptr_t pawn, uintptr_t controller, const Log& log);
     bool dead_ = false;
     ObjectRef deadPawn_;       // the character laid down, and the controller that holds its moving
@@ -87,6 +124,7 @@ private:
     Calendar dateShown_;        // ... and the calendar
     const FeatureSwitches& features_;
     bool frozen_ = false;
+    bool keepItems_ = false;      // research only: the inventory is not emptied
     bool sprintStopped_ = false;  // the sprint that ran when the block came has been ended
     uint64_t nextCheck_ = 0;
     ObjectRef state_;           // the player state whose switches were set

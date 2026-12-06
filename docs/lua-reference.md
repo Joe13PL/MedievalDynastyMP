@@ -5,7 +5,7 @@ Wszystko, co serwer MDMP daje skryptom. Plik tworzy `python tools/lua_reference.
 [sdk](../sdk/README.md)). Jak to działa i przykłady: [lua.md](lua.md); od czego zacząć:
 [creators.md](creators.md).
 
-108 funkcji i 23 zdarzeń. Skrypty działają **tylko na serwerze**; `[x]` to argument
+110 funkcji i 23 zdarzeń. Skrypty działają **tylko na serwerze**; `[x]` to argument
 opcjonalny, `g` / `player` to gracz.
 
 ## Spis
@@ -140,6 +140,8 @@ Pola tabel:
 | `getPlayerStat(player, name)` | number\|false, number | Wartość i maksimum statystyki. |
 | `killPlayer(player, [reason])` | boolean | Postać umiera (`onPlayerWasted`); wraca przez `spawnPlayer`. |
 | `isPlayerDead(player)` | boolean | Czy postać nie żyje. |
+| `setPlayerFrozen(player, frozen, [swing])` | boolean | Trzyma postać w miejscu (rozgląda się, ale nie chodzi i nie skacze), dopóki któryś zasób tak chce. Z `swing` macha przy tym narzędziem w ręce, jak w grze. To zachowanie gry gracza: co zależy od stania w miejscu, skrypt sprawdza sam. |
+| `isPlayerFrozen(player)` | boolean | Czy któryś zasób trzyma postać w miejscu. |
 
 ## Wygląd, nick, przedmiot w ręce, kreator
 
@@ -150,7 +152,7 @@ Pola tabel:
 | `getPlayerAppearance(player)` | mdmp.Appearance\|false | Ustawiony wygląd. |
 | `setPlayerNametag(player, text, [options])` | boolean | Napis nad głową: tekst, kolor, zasięg widoczności. |
 | `getPlayerNametag(player)` | string\|false, string, number | Napis, kolor i zasięg. |
-| `setPlayerHeldItem(player, gameItem)` | boolean | Model przedmiotu z gry w ręce postaci (tylko obraz dla innych). |
+| `setPlayerHeldItem(player, gameItem)` | boolean | Przedmiot z gry w ręce postaci: inni widzą model, własna postać wyciąga go jak w grze (tylko obraz). |
 | `getPlayerHeldItem(player)` | string\|false | Przedmiot w ręce. |
 
 Pola tabel:
@@ -168,7 +170,7 @@ Pola tabel:
 | `setWorldSeason(season, [weather], [day], [year])` | boolean | Pora roku i pogoda dla wszystkich (kalendarz świata). |
 | `getWorldSeason()` | "spring"\|"summer"\|"autumn"\|"winter"\|false, integer?, integer?, integer? | Pora roku, pogoda, dzień i rok. |
 | `setResourceKinds(kinds)` | boolean | Które warstwy drzew, roślin i kamieni świata gracze mogą zbierać (`onPlayerUseResource`). |
-| `setResourceTaken(layer, x, y, [taken])` | boolean | Zabiera drzewo, roślinę lub kamień ze świata wszystkich graczy albo przywraca. |
+| `setResourceTaken(layer, x, y, [taken], [fell])` | boolean | Zabiera drzewo, roślinę lub kamień ze świata wszystkich graczy albo przywraca. Z `fell` drzewo zabierane teraz przewraca się przed tymi, którzy są obok. |
 | `createBuilding(row, x, y, z, yaw, [built])` | integer\|false | Budynek z gry (wiersz `DT_ListOfBuildings`) u wszystkich, z tym, co już zbudowane (maska). |
 | `setBuildingBuilt(id, built)` | boolean | Co z budynku jest zbudowane (bit 0 szkielet, bit 1 + s moduł w gnieździe s). |
 | `destroyBuilding(id)` | boolean | Usuwa budynek. |

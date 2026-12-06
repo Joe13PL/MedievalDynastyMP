@@ -211,19 +211,48 @@ uintptr_t Unreal::FindEngine() {
     return engine;
 }
 
+// An FName is its text's place and a number: "Name_12" is "Name" with 13 (the number plus one; 0: none).
+bool Unreal::Matches(uintptr_t object, const std::string& text, const std::string& wanted) {
+    if (text == wanted) return true;
+    const size_t at = text.size();
+    if (!at || wanted.size() < at + 2 || wanted.size() > at + 10 || wanted[at] != '_' || wanted.compare(0, at, text) != 0 ||
+        wanted.find_first_not_of("0123456789", at + 1) != std::string::npos)
+        return false;
+    return Value<uint32_t>(object + kObjectName + 4) == static_cast<uint32_t>(std::stoul(wanted.substr(at + 1))) + 1;
+}
+
 std::vector<uintptr_t> Unreal::FindObjects(const std::vector<std::pair<std::string, std::string>>& wanted) {
     std::vector<uintptr_t> found(wanted.size(), 0);
     size_t missing = wanted.size();
     ForEachObject([&](uintptr_t object) {
         const std::string name = ObjectName(object);
         for (size_t i = 0; i < wanted.size(); i++)
-            if (!found[i] && name == wanted[i].first && ObjectName(Pointer(object + kObjectOuter)) == wanted[i].second) {
+            if (!found[i] && Matches(object, name, wanted[i].first) &&
+                ObjectName(Pointer(object + kObjectOuter)) == wanted[i].second) {
                 found[i] = object;
                 missing--;
             }
         return missing != 0;
     });
     return found;
+}
+
+std::vector<uintptr_t> Unreal::Made(uintptr_t cls, const std::function<void()>& make) {
+    std::vector<uintptr_t> before;
+    before.reserve(static_cast<size_t>(std::max(0, ObjectCount())));
+    ForEachObject([&](uintptr_t object) {
+        before.push_back(object);
+        return true;
+    });
+    make();
+    std::sort(before.begin(), before.end());
+    std::vector<uintptr_t> made;
+    ForEachObject([&](uintptr_t object) {
+        if (!std::binary_search(before.begin(), before.end(), object) && Pointer(object + kObjectClass) == cls)
+            made.push_back(object);
+        return made.size() < 16;
+    });
+    return made;
 }
 
 std::vector<uintptr_t> Unreal::NewObjects() {

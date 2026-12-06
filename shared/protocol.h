@@ -12,6 +12,9 @@
 namespace mdmp {
 
 constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
+// 16: the server holds a character where it stands, as for the length of a work, with its tool swinging if it says so
+//     (Frozen), lets a felled tree fall (ResourceOp::Fell), and tells a player what its
+// own character takes into its hand (Hand).
 // 15: fields: the game's own, in every player's world with what is in each of their squares (Fields, FieldPrompts), a
 //     player's marking out of one (Placing's kPlaceField, Placed with its size) and their asking to work on a square
 //     (UseField).
@@ -30,8 +33,8 @@ constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
 // 5: the keys a server's scripts want to hear about (Keys, Key).
 // 4: the way in is the gamemode's (Policy, EnterWorld, Spawned), moves carry the entry they belong to, no chat.
 // 3: Welcome names the map. 2: every movement state carries the time its sender measured it.
-constexpr uint16_t kProtocolVersion = 15;
-constexpr const char* kClientVersion = "0.16.0-alpha";  // of this client (the DLL, the launcher and the bot)
+constexpr uint16_t kProtocolVersion = 16;
+constexpr const char* kClientVersion = "0.17.0-alpha";  // of this client (the DLL, the launcher and the bot)
 constexpr size_t kMaxVersion = 32;
 constexpr size_t kMaxMapName = 32;
 // The maps a server can choose, and their number in the game's own list (E_Map).
@@ -247,6 +250,10 @@ enum class Msg : uint8_t {
     Fields,         // u8 op (BuildingOp), u8 count, count * (u32 id, and unless removed f32 x, y, z, u8 across, u8 along,
                     // across * along * (u8 state, u8 seed, u8 stage)): the server's fields in the player's world
     FieldPrompts,   // kFieldStates * str: what the interaction key does on a square in each state; empty: nothing
+    Frozen,         // u8 on, u8 swing: the character is held where it stands (it may look about), or free again; held
+                    // with swing, it works with the tool in its hand: the game's own swing, again and again
+    Hand,           // str item: what the player's own character takes into its hand, a row of the game's table of
+                    // items; empty: nothing any more
 };
 
 // The world's calendar, as the game counts it: seasons from spring, the weather of the day as one of the season's day
@@ -271,6 +278,7 @@ enum class ResourceOp : uint8_t {
     Reset = 0,    // these are all of them now: what was taken before comes back first (more may follow with Take)
     Take = 1,     // these are taken out too
     Restore = 2,  // these come back
+    Fell = 3,     // these are taken out too, and a tree among them falls before whoever is near, as in the game
 };
 
 // The game's resource layers are named by their classes in the game ("BP_ResourceFoliage_Pine_c_C"); a thing of one is

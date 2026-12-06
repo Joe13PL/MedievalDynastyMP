@@ -1,5 +1,6 @@
 <!-- Roleplay: what characters carry. I opens the window: eating and drinking, taking something into the hand
-     (others see it), giving things to someone nearby, dropping them on the ground, where E picks them up. The items are
+     (others see it), giving things to someone nearby, dropping them on the ground, where E picks them up. Eight quick
+     slots, as in the game: their number keys eat, wear or draw what they keep. The items are
      the server's, and every change is a transaction (docs/lua.md): nothing is lost or doubled. With the game's catalog
      (items.lua; docs/gamemode.md) there is every item of the game: food and drink, tools that wear out, portions and
      things that go off, and clothes are worn: they keep from cold and heat (rp_needs). -->
@@ -30,4 +31,5 @@
     <script src="items.lua" />
     <script src="main.lua" />
     <file src="ui/inventory.rml" />
+    <file src="ui/quick.rml" />
 </meta>

@@ -335,6 +335,27 @@ Własna postać przez cały czas stała w miejscu, w logu klienta nie było bł�
 **Niesprawdzone:** dwie prawdziwe gry, ruch przy opóźnieniach i stratach przez internet, inne rodzaje drzwi (domy
 z drewna i kamienia, budynki warsztatowe, wioski), inne przedmioty fizyki obok, wiele postaci naraz.
 
+## Ekwipunek, praca i ścinanie jak w grze (0.17.0, jeszcze niewydane)
+
+Protokół 16. [Opis dla graczy](players.md), [zasady](gamemode.md#praca).
+
+- **Ekwipunek:** miejsca na ubranie jak na postaci i **8 szybkich slotów** (klawisze 1–8, pasek u dołu, zapis w bazie).
+  Narzędzie i broń własna postać **wyjmuje grą** (przez pierwszy szybki slot gry), a klawisze slotów i chowania
+  z gry są zablokowane, dopóki ekwipunek należy do serwera.
+- **Praca:** pasek na środku u dołu z napisem i sekundami, postać stoi, Backspace przerywa (`setPlayerFrozen`).
+- **Ścinanie:** przy ścinaniu, wydobywaniu i drewnie u drwala postać **macha narzędziem** ciosem z gry, a ścięte
+  drzewo **przewraca się** u wszystkich w pobliżu i po 9 s znika. Funkcja, którą narzędzie uszkadza drzewa i skały
+  w grze klienta, jest zablokowana razem z walką.
+
+| Sprawdzenie | Co |
+|---|---|
+| Testy | wszystkie 18 zestawów; nowe sprawdziły machanie, upadek i zwolnienie postaci po pracy (i znalazły dwa błędy, poprawione) |
+| W grze (2026-12-06, Valley 2.7.0.5, serwer testowy, **tylko według logów**) | 60 z 60 blokad; postać dostała siekierę i 12 s „pracowała”: stała w miejscu, 5 ciosów doszło do zablokowanej funkcji, sosna przewróciła się (powstał 1 aktor), postać została puszczona; wyjmowanie narzędzia przez grę sprawdzone wcześniej w próbie |
+| Okna | ekwipunek, pasek slotów i pasek pracy obejrzane na renderze bez gry |
+
+**Niesprawdzone:** wygląd machania, upadku i nowych okien na ekranie gry, klawisze 1–8 naciskane w grze, kilof na
+skale w grze, upadek drzewa widziany przez drugiego gracza, dwie prawdziwe gry. Machania nie widzą inni gracze.
+
 ## Meble: gotowe (0.15.0)
 
 Meble działają jako część gamemode'u ([opis](gamemode.md#meble)): `rp_furniture`, katalog z gry

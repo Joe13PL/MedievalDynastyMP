@@ -1,0 +1,30 @@
+<rml>
+<head>
+    <title>Szybkie sloty</title>
+    <link type="text/rcss" href="../../rp_theme/kit/rcss/kuznia-ui.rcss" />
+    <link type="text/rcss" href="../../rp_theme/theme.rcss" />
+    <style>
+        body { font-size: 13dp; color: #ead9bc; }
+        .quickbar { position: absolute; left: 50%; margin-left: -254dp; bottom: 22dp; width: 508dp; display: flex; }
+        .holder { width: 60dp; margin-right: 4dp; }
+        .holder.last { margin-right: 0; }
+        .slot { position: relative; box-sizing: border-box; width: 60dp; height: 60dp; padding: 0; }
+        .slot .icon { position: absolute; left: 12dp; top: 12dp; width: 36dp; height: 36dp; }
+        .slot.disabled .icon { opacity: 0.35; }
+        .key { position: absolute; left: 7dp; top: 3dp; font-weight: bold; color: #ffd892; }
+        .amount { position: absolute; right: 7dp; bottom: 3dp; font-weight: bold; color: #f4e2c2; }
+    </style>
+</head>
+<!-- the eight quick slots at the bottom of the screen, as in the game: their number keys use what they keep -->
+<body data-model="server">
+    <div class="quickbar">
+        <div class="holder" data-for="s : slots" data-class-last="s.n == 8">
+            <div class="slot" data-class-selected="s.used" data-class-disabled="s.missing">
+                <div data-attr-class="'icon ' + s.icon"></div>
+                <div class="key">{{ s.n }}</div>
+                <div class="amount">{{ s.amount }}</div>
+            </div>
+        </div>
+    </div>
+</body>
+</rml>

@@ -542,6 +542,100 @@ void TestKeys() {
     CHECK(w.lua->Errors() == 0);
 }
 
+// ---- holding a character where it stands ----
+const char* const kStillScript = R"LUA(
+addEventHandler("onPlayerReady", function() showUI(source, "ui/still.rml", { modal = false }) end)
+addEventHandler("onPlayerUIEvent", function(file, action)
+    if action == "grab" or action == "drop" then
+        setPlayerHeldItem(source, action == "grab" and "StoneAxe" or false)
+    elseif action == "hold" or action == "free" or action == "work" then
+        print(action .. " " .. tostring(setPlayerFrozen(source, action ~= "free", action == "work")))
+    elseif action == "ask" then
+        print("held " .. tostring(isPlayerFrozen(source)))
+    end
+end)
+)LUA";
+
+void TestFrozen() {
+    const fs::path resources = g_root / "still";
+    Make(resources, "still", "type=\"gamemode\"", kStillScript, {"ui/still.rml"});
+    Make(resources, "grip", "autostart=\"false\"",
+         "addEventHandler(\"onPlayerReady\", function() setPlayerFrozen(source, true) end)");
+    World w(resources);
+    Player a("still");
+    CHECK(w.Join(a, "Anna"));
+    CHECK(w.Until([&] { return a.Find(Type::UiShow, "still:ui/still.rml") != nullptr; }));
+    auto held = [&] {
+        const ClientEvent* e = a.Last(Type::Frozen);
+        return e && e->frozen;
+    };
+    auto told = [&] {
+        int n = 0;
+        for (const auto& e : a.events)
+            if (e.type == Type::Frozen) n++;
+        return n;
+    };
+    auto send = [&](const char* action) { a.client.UiEvent("still:ui/still.rml", action, {}); };
+    CHECK(told() == 0);  // nobody holds a newcomer, and nothing is said about it
+
+    send("hold");
+    send("hold");
+    send("ask");
+    CHECK(w.Until([&] { return held() && Logged("held true"); }));
+    w.For(100);
+    CHECK(told() == 1);  // told once
+
+    // another resource holds too: the character stands until both have let go, or are gone
+    CHECK(w.lua->StartResource("grip"));
+    w.For(100);
+    send("free");
+    send("ask");
+    CHECK(w.Until([&] { return Count("held true") == 2; }));
+    CHECK(held() && told() == 1);
+    CHECK(w.lua->StopResource("grip"));
+    CHECK(w.Until([&] { return !held(); }));
+    CHECK(told() == 2);
+
+    // held at work, it swings what it holds, as long as any resource wants that
+    auto swinging = [&] {
+        const ClientEvent* e = a.Last(Type::Frozen);
+        return e && e->swing;
+    };
+    send("work");
+    CHECK(w.Until([&] { return held() && swinging(); }));
+    CHECK(w.lua->StartResource("grip"));  // holds it too, with nothing about work
+    w.For(100);
+    CHECK(swinging() && told() == 3);
+    send("hold");  // the one that wanted the work only holds now
+    CHECK(w.Until([&] { return held() && !swinging(); }));
+    send("free");
+    CHECK(w.lua->StopResource("grip"));
+    CHECK(w.Until([&] { return !held(); }));
+    CHECK(told() == 5);
+
+    // what its own hand holds: told to the player itself, once for each change
+    auto hands = [&] {
+        std::string out;
+        for (const auto& e : a.events)
+            if (e.type == Type::Hand) out += "[" + e.text + "]";
+        return out;
+    };
+    send("grab");
+    send("grab");
+    CHECK(w.Until([&] { return hands() == "[StoneAxe]"; }));
+    send("drop");
+    CHECK(w.Until([&] { return hands() == "[StoneAxe][]"; }));
+
+    // a resource that is restarted lets go of what it held
+    send("hold");
+    CHECK(w.Until(held));
+    CHECK(w.lua->RestartResource("still"));
+    CHECK(w.Until([&] { return !held(); }));
+    send("ask");
+    CHECK(w.Until([&] { return Logged("held false"); }));
+    CHECK(w.lua->Errors() == 0);
+}
+
 // ---- stats and death ----
 const char* const kLifeScript = R"LUA(
 addEventHandler("onPlayerReady", function()
@@ -685,6 +779,7 @@ int main() {
                                                         {"client rules", TestRules},
                                                         {"into the world and back", TestEntry},
                                                         {"keys", TestKeys},
+                                                        {"frozen", TestFrozen},
                                                         {"stats and death", TestLife}};
     for (const auto& [name, test] : tests) {
         std::printf("== %s\n", name);

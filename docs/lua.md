@@ -205,9 +205,27 @@ dopóki gracz jest na serwerze, także przez restarty zasobów. Na stałe zapisu
 [`rp_needs`](gamemode.md#potrzeby-i-śmierć)). Martwa postać leży, nie rusza się i inni jej nie widzą; wraca
 `spawnPlayer`.
 
+## Trzymanie w miejscu
+
+```lua
+setPlayerFrozen(gracz, true, true)   -- np. na czas ścinania drzewa: stoi i macha tym, co ma w ręce
+setPlayerFrozen(gracz, false)
+```
+
+| Funkcja | Wynik |
+|---|---|
+| `setPlayerFrozen(g, trzymać [, macha])` | `false`, gdy gracz wyszedł; `macha`: postać uderza narzędziem z ręki (najpierw `setPlayerHeldItem`) |
+| `isPlayerFrozen(g)` | czy któryś zasób trzyma postać |
+
+Postać stoi, dopóki chce tego **którykolwiek** zasób: każdy puszcza tylko swoje, a zatrzymanie zasobu puszcza je samo.
+Gracz dalej się rozgląda i obsługuje okna, ale nie chodzi i nie skacze. To zachowanie **jego gry**; serwer pozycji
+przez to nie sprawdza, więc co zależy od stania w miejscu (praca przy drzewie), skrypt sprawdza sam. Machanie to
+cios z samej gry (z dźwiękiem), powtarzany, dopóki któryś zasób go chce; nic nie niszczy i nie widzą go inni.
+Przykład: [`rp_ui`](gamemode.md) i jego pasek pracy.
+
 ## Wygląd, nick i przedmiot w ręce
 
-Jak gracza widzą **inni**:
+Jak gracza widzą **inni** (przedmiot w ręce widzi też on sam):
 
 ```lua
 setPlayerAppearance(gracz, { body = "female", head = 1, hair = 2, torso = 0, legs = 0, feet = 0 })
@@ -228,6 +246,9 @@ Numery modułów to pozycje w wierszach `Male` i `Female` tabeli mieszkańców g
 [`tools/export_data.py`](../tools/export_data.py)). Numer spoza tabeli albo pusty wpis nic nie pokazuje. Serwer nie
 zna tych tabel: nazwy i numery sprawdza dopiero gra widza, a czego nie ma, tego nie pokazuje (wpis w jego
 `client.log`). Przedmiot w ręce to **tylko obraz**: nie ma go w żadnym pojemniku i nic nim nie można zrobić.
+**Własna postać** dostaje go tak, jak wyjmuje się go w grze: klient kładzie jedną sztukę do pustego ekwipunku gry,
+przypina do pierwszego szybkiego slotu i wyciąga animacją gry, a przy zmianie chowa i zabiera. Lewy przycisk
+(uderzenie) i klawisze slotów gry są zablokowane. Przy włączonej funkcji `inventory` klient własnej ręki nie rusza.
 Wygląd zostaje, dopóki gracz jest na serwerze, także przez restarty zasobów; na stałe zapisuje go skrypt.
 Przykład: [`rp_characters`](gamemode.md#wygląd-i-nick).
 
@@ -331,7 +352,7 @@ end)
 | Funkcja | Wynik |
 |---|---|
 | `setResourceKinds({ warstwa = { prompt, reach } })` | warstwy, o które gracze mogą prosić, z tym, co mówi podpowiedź (`[E] …`), i zasięgiem w cm (domyślnie 300, do 1000); zastępuje poprzednią listę tego zasobu. Do 128 warstw razem. `false`: za dużo |
-| `setResourceTaken(warstwa, x, y [, zabrany])` | `true` (domyślnie): znika u wszystkich graczy, także tych, którzy wejdą później; `false`: wraca. Cofnąć może tylko zasób, który zabrał. Do 100 000 naraz |
+| `setResourceTaken(warstwa, x, y [, zabrany [, ścięte]])` | `true` (domyślnie): znika u wszystkich graczy, także tych, którzy wejdą później; `false`: wraca. `ścięte`: drzewo, które właśnie znika, najpierw przewraca się przed tymi, którzy są obok. Cofnąć może tylko zasób, który zabrał. Do 100 000 naraz |
 
 Gra klienta pokazuje podpowiedź przy obiekcie, na który patrzy kamera, a po `E` tylko **prosi**. Zdarzenie przychodzi
 dopiero, gdy serwer sprawdzi: postać jest w świecie, żyje, jej ruch nie jest korygowany, jest w wymiarze 0, warstwa

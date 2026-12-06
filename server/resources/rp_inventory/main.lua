@@ -3,11 +3,24 @@
 -- at once or the server is killed. The window only asks; who may do what is decided here, and whether the things are
 -- there, inside the transaction. Clothes are worn where they are, one at each place on the body: what is worn keeps
 -- from cold and heat (rp_needs), and is worn no more once it is not among the character's things.
+-- As in the game, eight quick slots lie at the bottom of the screen: a slot keeps a kind of thing, and its number key
+-- eats it, puts it on or takes it into the hand (and back).
 local WINDOW = "ui/inventory.rml"
-local WORN = { head = true, hood = true, chest = true, gloves = true, legs = true, feet = true }
+local QUICKBAR = "ui/quick.rml"
+local QUICK = 8
+-- the places on the body, in the order the window shows them
+local PLACES = { { slot = "head", label = "Głowa", icon = "helmet" }, { slot = "hood", label = "Kaptur", icon = "helmet" },
+    { slot = "chest", label = "Tułów", icon = "shirt" }, { slot = "gloves", label = "Dłonie", icon = "shield" },
+    { slot = "legs", label = "Nogi", icon = "shirt" }, { slot = "feet", label = "Stopy", icon = "boot" } }
+local WORN = {}
+for _, place in ipairs(PLACES) do WORN[place.slot] = true end
+-- the picture of a tool, by what it works as
+local TOOL_ICONS = { axe = "axe", pickaxe = "pickaxe", hammer = "hammer", torch = "fire", knife = "sword", spear = "sword",
+    blunt = "sword", fishingspear = "sword", bow = "combat", crossbow = "combat", hoe = "gather", shovel = "gather",
+    scythe = "gather", scissors = "gather", bag = "backpack", waterskin = "water", bucket = "water", rock = "weight" }
 
 -- player -> { id, key, open, selected, items = id -> stack, offered = id -> player, busy, message, holding, shownInHand,
---             worn = place on the body -> the stack's number }
+--             worn = place on the body -> the stack's number, quick = slot 1..8 -> kind of item, barShown }
 -- holding: the kind of item the player took into the hand; shownInHand: a model another part of the gamemode puts there
 -- for a while (a job's tool), over it
 local playing = {}
@@ -30,6 +43,8 @@ dbMigrate({
         `character` INTEGER NOT NULL, note TEXT NOT NULL)]],
     "CREATE TABLE rp_worn(`character` INTEGER NOT NULL, slot VARCHAR(16) NOT NULL, stack BIGINT NOT NULL, " ..
         "PRIMARY KEY(`character`, slot))",
+    "CREATE TABLE rp_quick(`character` INTEGER NOT NULL, slot INTEGER NOT NULL, item VARCHAR(64) NOT NULL, " ..
+        "PRIMARY KEY(`character`, slot))",
 })
 
 -- ---- for the rest of the gamemode ----
@@ -48,7 +63,7 @@ function describeItems()
     for name, item in pairs(ITEMS) do
         out[name] = { name = item.name, weight = item.weight, stack = item.stack, category = item.category,
             price = item.price, game = item.game, tool = item.tool, wear = item.wear, broken = item.broken,
-            portions = item.portions, exhausted = item.exhausted }
+            portions = item.portions, exhausted = item.exhausted, model = item.model }
     end
     return out
 end
@@ -198,13 +213,72 @@ local function forget(bag, slot)
     dbQuery("DELETE FROM rp_worn WHERE `character` = ? AND slot = ?", { bag.id, slot })
 end
 
+-- ---- quick slots ----
+-- the picture of a thing in a slot (the kit's icons)
+local function iconOf(item)
+    local known = ITEMS[item]
+    if item == "coin" then return "coin" end
+    if not known then return "backpack" end
+    if known.tool then return TOOL_ICONS[known.tool] or "hammer" end
+    if known.hunger or known.thirst then
+        return (known.thirst or 0) > (known.hunger or 0) and "water" or "food"
+    end
+    if known.health then return "potion" end
+    if WORN[known.slot] then
+        return known.slot == "feet" and "boot" or (known.slot == "head" or known.slot == "hood") and "helmet" or "shirt"
+    end
+    return known.category == "crafting" and "anvil" or "backpack"
+end
+
+-- the eight quick slots as they are shown, from what the character carries now
+local function quickRows(bag, stacks)
+    local rows = {}
+    for n = 1, QUICK do
+        local item = bag.quick[n]
+        local amount, worn = 0, false
+        for _, stack in ipairs(item and stacks or {}) do
+            if stack.item == item then
+                amount = amount + stack.amount
+                worn = worn or isWorn(bag, stack)
+            end
+        end
+        rows[n] = { n = n, filled = item ~= nil, icon = item and iconOf(item) or "", name = item and nameOf(item) or "",
+            amount = amount > 1 and tostring(amount) or "", missing = item ~= nil and amount == 0,
+            used = item ~= nil and (bag.holding == item or worn) }
+    end
+    return rows
+end
+
+local function described(list)
+    local parts = {}
+    for i, one in ipairs(list) do
+        parts[i] = table.concat({ tostring(one.filled), one.icon, one.name, one.amount, tostring(one.missing),
+            tostring(one.used) }, "/")
+    end
+    return table.concat(parts, "|")
+end
+
+-- the bar at the bottom of the screen
+local function showBar(player, bag, stacks)
+    if not isElement(player) then return end
+    local rows = quickRows(bag, stacks)
+    local now = described(rows)
+    if now == bag.barShown then return end
+    if bag.barShown then
+        setUIData(player, QUICKBAR, { slots = rows })
+    else
+        showUI(player, QUICKBAR, { modal = false, data = { slots = rows } })
+    end
+    bag.barShown = now
+end
+
 -- What is held goes back, and what is worn comes off, when the character no longer has it: given, eaten, sold, traded
--- or thrown away.
+-- or thrown away. The quick bar says what there is of each slot's thing.
 local function checkHand(player, bag)
-    local item = bag.holding
-    if not item and not next(bag.worn) then return end
+    if not bag.ready then return end
     getContainerItems(bag.key, function(ok, stacks)
         if not ok or playing[player] ~= bag then return end
+        local item = bag.holding
         local there, found = {}, false
         for _, stack in ipairs(stacks) do
             if isWorn(bag, stack) then there[placeOf(stack)] = true end
@@ -221,6 +295,7 @@ local function checkHand(player, bag)
             showHand(player, bag)
             if bag.shown then setUIData(player, WINDOW, { inHand = "" }) end
         end
+        showBar(player, bag, stacks)
     end)
 end
 
@@ -255,7 +330,7 @@ local function people(player, bag)
     return list
 end
 
-local function described(list)
+local function listed(list)
     local parts = {}
     for i, person in ipairs(list) do parts[i] = person.id .. " " .. person.name end
     return table.concat(parts, "|")
@@ -309,11 +384,20 @@ local function refresh(player, bag, checked)
         end
         local data = selection(bag)
         data.items, data.used, data.slots = rows, #stacks, info.slots
+        data.quick = quickRows(bag, stacks)
+        data.body = {}
+        for i, place in ipairs(PLACES) do
+            local name = ""
+            for _, stack in ipairs(stacks) do
+                if bag.worn[place.slot] == stack.id then name = nameOf(stack.item) end
+            end
+            data.body[i] = { slot = place.slot, label = place.label, icon = place.icon, name = name, filled = name ~= "" }
+        end
         data.categories, data.category = CATEGORIES, bag.category
         data.weight, data.capacity = kilograms(info.weight), info.capacity > 0 and kilograms(info.capacity) or "∞"
         data.message = bag.message or ""
         local list = people(player, bag)
-        data.people, bag.shownPeople = list, described(list)
+        data.people, bag.shownPeople = list, listed(list)
         if bag.shown then
             setUIData(player, WINDOW, data)
         else
@@ -337,7 +421,9 @@ local function toggle(player)
     refresh(player, bag)
 end
 
+-- in the window while it is open, else in the chat
 local function say(player, bag, message)
+    if not bag.open then return exports.rp_chat:notice(player, message) end
     bag.message = message
     if bag.shown then setUIData(player, WINDOW, { message = message }) end
 end
@@ -379,10 +465,17 @@ local function dress(player, bag)
         for _, row in ipairs(rows) do
             if WORN[row.slot] then bag.worn[row.slot] = row.stack end
         end
-        getContainerItems(bag.key, function(read, stacks)
-            if not read or playing[player] ~= bag or not isElement(player) then return end
-            protect(player, bag, stacks)
-            checkHand(player, bag)   -- what is not there any more comes off
+        dbQuery("SELECT slot, item FROM rp_quick WHERE `character` = ?", { bag.id }, function(read, kept)
+            if not read then return print("cannot read the quick slots: " .. kept) end
+            if playing[player] ~= bag or not isElement(player) then return end
+            for _, row in ipairs(kept) do
+                if row.slot >= 1 and row.slot <= QUICK and ITEMS[row.item] then bag.quick[row.slot] = row.item end
+            end
+            getContainerItems(bag.key, function(there, stacks)
+                if not there or playing[player] ~= bag or not isElement(player) then return end
+                protect(player, bag, stacks)
+                checkHand(player, bag)   -- what is not there any more comes off
+            end)
         end)
     end)
 end
@@ -419,6 +512,76 @@ local function use(player, bag, id)
             or "Tego już nie masz.")
         refresh(player, bag)
     end)
+end
+
+-- ---- the quick slots' keys ----
+-- what a slot can keep: what is eaten or drunk, held in the hand or worn
+local function slottable(item)
+    local known = ITEMS[item]
+    return known ~= nil and (usable(item) or known.model ~= nil or WORN[known.slot] == true)
+end
+
+local function forgetSlot(bag, n)
+    bag.quick[n] = nil
+    dbQuery("DELETE FROM rp_quick WHERE `character` = ? AND slot = ?", { bag.id, n })
+end
+
+-- a kind of thing into a slot (it leaves any other), or the slot emptied (item nil)
+local function assign(bag, n, item)
+    if not item then return forgetSlot(bag, n) end
+    for other = 1, QUICK do
+        if other ~= n and bag.quick[other] == item then forgetSlot(bag, other) end
+    end
+    bag.quick[n] = item
+    dbQuery("INSERT INTO rp_quick(`character`, slot, item) VALUES(?, ?, ?) " ..
+        "ON CONFLICT(`character`, slot) DO UPDATE SET item = excluded.item", { bag.id, n, item })
+end
+
+-- into the hand, or back out of it
+local function take(player, bag, item)
+    bag.holding = item
+    if bag.open then bag.message = "" end
+    showHand(player, bag)
+    refresh(player, bag)
+end
+
+-- a slot's number key: its thing is eaten or drunk, put on or off, or taken into the hand or back
+local function quickUse(player, bag, n)
+    local item = bag.quick[n]
+    if not item or bag.busy or not able(player) then return end
+    if isPlayerFrozen(player) then return exports.rp_chat:notice(player, "Najpierw skończ to, co robisz.") end
+    getContainerItems(bag.key, function(ok, stacks)
+        if not ok or playing[player] ~= bag or not isElement(player) or not able(player) or bag.busy then return end
+        local found, worn
+        for _, stack in ipairs(stacks) do
+            if stack.item == item then
+                if isWorn(bag, stack) then worn = stack end
+                if not found or spoiled(found) then found = stack end
+            end
+        end
+        if not found then
+            exports.rp_chat:notice(player, "Nie masz już: " .. nameOf(item) .. ".")
+            return refresh(player, bag)
+        end
+        local place = placeOf(found)
+        if place then
+            if not bag.open then
+                exports.rp_chat:notice(player, (worn and "Zdejmujesz: " or "Zakładasz: ") .. nameOf(item) .. ".")
+            end
+            return wear(player, bag, place, not worn and found or nil)
+        end
+        if usable(item) then
+            bag.items[tostring(found.id)] = found
+            return use(player, bag, tostring(found.id))
+        end
+        if ITEMS[item].model then take(player, bag, bag.holding ~= item and item or nil) end
+    end)
+end
+
+local function quickKey(player, key)
+    local bag = playing[player]
+    local n = math.tointeger(tonumber(key))
+    if bag and bag.ready and n then quickUse(player, bag, n) end
 end
 
 -- ---- tools in use ----
@@ -707,14 +870,31 @@ addEventHandler("onPlayerUIEvent", function(file, action, values)
         local stack = bag.items[id]
         local known = stack and ITEMS[stack.item]
         if not known or not known.model or not able(source) then return end
-        bag.holding, bag.message = stack.item, ""
-        showHand(source, bag)
+        return take(source, bag, stack.item)
+    end
+    if action == "unhold" then return take(source, bag, nil) end
+    -- a click on a quick slot: the chosen thing goes in (or, if it is there already, out); with nothing chosen the
+    -- slot is emptied
+    local slot = math.tointeger(tonumber(action:match("^slot_(%d)$")))
+    if slot and slot >= 1 and slot <= QUICK then
+        local stack = bag.selected and bag.items[bag.selected]
+        bag.message = ""
+        if stack and bag.quick[slot] ~= stack.item then
+            if not slottable(stack.item) then return say(source, bag, "Tego nie da się trzymać pod ręką.") end
+            assign(bag, slot, stack.item)
+        elseif bag.quick[slot] then
+            assign(bag, slot, nil)
+        end
         return refresh(source, bag)
     end
-    if action == "unhold" then
-        bag.holding, bag.message = nil, ""
-        showHand(source, bag)
-        return refresh(source, bag)
+    -- a click on a place of the body: what is worn there comes off, or the chosen thing goes on
+    local place = action:match("^body_(%a+)$")
+    if place then
+        if not WORN[place] or not able(source) then return end
+        if bag.worn[place] then return wear(source, bag, place, nil) end
+        local stack = bag.selected and bag.items[bag.selected]
+        if stack and placeOf(stack) == place then return wear(source, bag, place, stack) end
+        return
     end
     id = action:match("^wear_(%d+)$")
     if id then
@@ -757,7 +937,7 @@ setTimer(function()
     for player, bag in pairs(playing) do
         if bag.shown then
             local list = people(player, bag)
-            local now = described(list)
+            local now = listed(list)
             if now ~= bag.shownPeople then
                 bag.shownPeople = now
                 setUIData(player, WINDOW, { people = list })
@@ -795,13 +975,14 @@ end
 
 local function start(player, id)
     if not id or (playing[player] and playing[player].id == id) then return end
-    local bag = { id = id, key = "rp:character:" .. id, items = {}, offered = {}, category = "all", worn = {} }
+    local bag = { id = id, key = "rp:character:" .. id, items = {}, offered = {}, category = "all", worn = {}, quick = {} }
     playing[player] = bag
     createContainer(bag.key, limits(), function(ok, why)
         if not ok then return print("cannot make an inventory: " .. why) end
         if playing[player] ~= bag or not isElement(player) then return end
         bag.ready = true
         bindKey(player, "i", "down", toggle)
+        for n = 1, QUICK do bindKey(player, tostring(n), "down", quickKey) end
         starterKit(player, bag)
         dress(player, bag)
     end)
@@ -822,6 +1003,7 @@ addEventHandler("onPlayerWasted", function()
     bag.holding = nil
     showHand(source, bag)
     if bag.open then close(source, bag) end
+    checkHand(source, bag)
 end)
 
 -- what this resource put into hands goes with it

@@ -20,6 +20,8 @@ struct Command {  // network -> game
         Enter,       // be in the world there (EnterWorld)
         Correct,     // put the character back there (the server did not accept its movement)
         Life,        // the character died, or lives again
+        Frozen,      // the character is held where it stands, or free again
+        Hand,        // the character takes `row` into its hand; empty: nothing any more
         ServerGone,  // there is no server any more
         Creator,     // the character creator's preview: on or off, with these choices
         Placing,     // place a building of the row `row` with the game's ghost; empty: no longer
@@ -27,6 +29,8 @@ struct Command {  // network -> game
     Kind kind;
     std::set<std::string> features{};
     bool alive = true;
+    bool frozen = false;
+    bool swing = false;
     uint32_t epoch = 0;
     SpawnPlace place{};
     bool creatorOn = false;

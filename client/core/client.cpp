@@ -299,6 +299,22 @@ void Client::Handle(const uint8_t* data, size_t size) {
         if (r.Done()) Push(std::move(e));  // at once: it is about the world the player is in
         break;
     }
+    case Msg::Frozen: {
+        ClientEvent e{ClientEvent::Type::Frozen};
+        const uint8_t frozen = r.U8(), swing = r.U8();
+        if (r.Done() && frozen <= 1 && swing <= frozen) {
+            e.frozen = frozen != 0;
+            e.swing = swing != 0;
+            Push(std::move(e));
+        }
+        break;
+    }
+    case Msg::Hand: {
+        ClientEvent e{ClientEvent::Type::Hand};
+        e.text = r.Str(kMaxGameName);
+        if (r.Done() && (e.text.empty() || IsGameName(e.text))) Push(std::move(e));
+        break;
+    }
     case Msg::ObjectAdd: {
         ClientEvent e{ClientEvent::Type::ObjectAdd};
         WorldPlace& place = e.object;
@@ -410,7 +426,7 @@ void Client::Handle(const uint8_t* data, size_t size) {
         ClientEvent e{ClientEvent::Type::Resources};
         const uint8_t op = r.U8();
         const uint16_t count = r.U16();
-        if (op > static_cast<uint8_t>(ResourceOp::Restore) || count > kResourcesPerMessage) return;
+        if (op > static_cast<uint8_t>(ResourceOp::Fell) || count > kResourcesPerMessage) return;
         e.resourceOp = static_cast<ResourceOp>(op);
         for (uint16_t i = 0; i < count && r.Ok(); i++) {
             ResourceRef thing;

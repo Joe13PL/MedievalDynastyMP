@@ -15,7 +15,7 @@ local taken = {}       -- "layer x y" -> { layer, x, y, regrow = the day it grow
 local ready = false    -- what was taken before has been read
 local covered = {}     -- "layer x y" -> { layer, x, y, by = how many cover it }: under buildings
 local covers = {}      -- the coverer's name -> { "layer x y", ... }
-local working = {}     -- player -> { entry, x, y, z, left, from = { x, y, z }, writing }
+local working = {}     -- player -> { entry, x, y, z, left, from = { x, y, z }, model, shown, writing }
 
 dbMigrate({
     [[CREATE TABLE rp_gathered(
@@ -170,9 +170,10 @@ local function growsBack(entry)
     return today + entry.regrow * seasonDays()
 end
 
-local function takeOut(layer, x, y, regrow)
+-- fell: it was just felled, and falls before those who see it
+local function takeOut(layer, x, y, regrow, fell)
     taken[keyOfThing(layer, x, y)] = { layer = layer, x = x, y = y, regrow = regrow }
-    if not setResourceTaken(layer, x, y) then print("too much of the world is gone to take more out of it") end
+    if not setResourceTaken(layer, x, y, true, fell) then print("too much of the world is gone to take more out of it") end
 end
 
 local function putBack(thing)
@@ -267,16 +268,32 @@ setTimer(function()
 end, 5000, 0)
 
 -- ---- the work ----
+local DOING = { fell = "Ścinasz: ", mine = "Wydobywasz: ", pick = "Zbierasz: " }
+
+-- the bar at the bottom of the screen, and the work's tool in the hand: with an axe or a pickaxe the character swings
+-- it. false: the character is busy with something else
 local function show(player, job)
-    local what = job and (job.entry.use == "fell" and "Ścinasz: " or job.entry.use == "mine" and "Wydobywasz: " or
-        "Zbierasz: ") .. nameOf(job.entry) .. " (" .. job.left .. " s)" or ""
-    exports.rp_ui:setTask(player, what)
+    local use = job.entry.use
+    if not exports.rp_ui:startWork(player, "gathering", DOING[use] .. nameOf(job.entry), job.left,
+        use ~= "pick" and job.model ~= nil) then
+        return false
+    end
+    if job.model then job.shown = exports.rp_inventory:showInHand(player, job.model) end
+    return true
+end
+
+-- the picture of a work that is over, or given up
+local function hide(player, job)
+    exports.rp_ui:endWork(player, "gathering")
+    if job.shown then exports.rp_inventory:showInHand(player, false) end
+    job.shown = false
 end
 
 local function finish(player, why)
-    if not working[player] then return end
+    local job = working[player]
+    if not job then return end
     working[player] = nil
-    if isElement(player) then show(player, nil) end
+    if isElement(player) then hide(player, job) end
     if why then tell(player, why) end
 end
 
@@ -369,11 +386,11 @@ local function complete(player, job, stacks)
     inventoryTransaction(operations, statements, function(ok, why)
         for _, made in ipairs(piles) do exports.rp_inventory:pileDone(made, ok) end
         if ok and isElement(player) then exports.rp_skills:rewarded(player, id, taught.parts) end
-        if ok and regrow then takeOut(entry.layer, job.x, job.y, regrow) end
+        if ok and regrow then takeOut(entry.layer, job.x, job.y, regrow, entry.use == "fell") end
         if not ok and not WHY[why] and not why:find("rp_gathered", 1, true) then print("cannot gather: " .. why) end
         if working[player] == job then
             working[player] = nil
-            if isElement(player) then show(player, nil) end
+            if isElement(player) then hide(player, job) end
         end
         if not isElement(player) then return end
         if ok then
@@ -413,11 +430,13 @@ addEventHandler("onPlayerUseResource", function(layer, x, y, z)
             print("cannot read the things for gathering: " .. stacks)
             return finish(player, "Nie udało się.")
         end
-        if entry.tool and not toolIn(stacks, entry.tool, exports.rp_inventory:heldItem(player) or nil) then
-            return finish(player, "Potrzebujesz " .. (TOOL_NAMES[entry.tool] or entry.tool) .. ".")
+        if entry.tool then
+            local tool = toolIn(stacks, entry.tool, exports.rp_inventory:heldItem(player) or nil)
+            if not tool then return finish(player, "Potrzebujesz " .. (TOOL_NAMES[entry.tool] or entry.tool) .. ".") end
+            job.model = ITEMS[tool.item].model
         end
+        if not show(player, job) then return finish(player, "Najpierw skończ to, co robisz.") end
         job.started = true
-        show(player, job)
     end)
 end)
 
@@ -437,9 +456,7 @@ setTimer(function()
                     finish(player, "Odchodzisz: praca przerwana.")
                 else
                     job.left = job.left - 1
-                    if job.left > 0 then
-                        show(player, job)
-                    else
+                    if job.left <= 0 then
                         job.writing = true
                         getContainerItems("rp:character:" .. exports.rp_characters:getCharacterId(player),
                             function(ok, stacks)
@@ -460,10 +477,14 @@ setTimer(function()
 end, 1000, 0)
 
 addEventHandler("onPlayerWasted", function() finish(source, "Praca przerwana.") end)
+addEventHandler("rp:workCancelled", function(kind)
+    local job = working[source]
+    if kind == "gathering" and job and not job.writing then finish(source, "Przerywasz pracę.") end
+end)
 addEventHandler("onPlayerQuit", function() working[source] = nil end)
 addEventHandler("onResourceStop", function()
-    for player in pairs(working) do
-        if isElement(player) then show(player, nil) end
+    for player, job in pairs(working) do
+        if isElement(player) then hide(player, job) end
     end
 end)
 

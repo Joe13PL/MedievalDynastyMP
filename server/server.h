@@ -195,6 +195,13 @@ public:
     // The character in the world (or on its way there) dies. False: no such player, not in the world, or dead already.
     bool Kill(PlayerId id, const std::string& reason);
 
+    // Holds the character where it stands (it may look about) while any owner wants it so; a character is free when
+    // the player joins, and an owner's hold goes with it (RemoveOwner). With `swing` it works with the tool in its hand
+    // meanwhile (while any owner that holds it wants that). Only the client's picture of the rule: what depends on the
+    // character staying put is checked by whoever asked for it. False: no such player.
+    bool SetFrozen(PlayerId id, const std::string& owner, bool frozen, bool swing = false);
+    bool IsFrozen(PlayerId id) const;
+
     // ---- how the others see a player ----
     // The player's appearance, name tag and what they hold, from now on. Others hear it while they see the player. False:
     // no such player, or not a look (IsLook).
@@ -234,7 +241,8 @@ public:
     bool SetResourceKinds(const std::string& owner, std::vector<ResourceKind> kinds);
     // Takes a thing out of every player's world (and keeps it out for those who join), or puts it back. Only the owner
     // that took it can put it back. False: not one that can be, too many out already, or not the owner's.
-    bool SetResourceTaken(const std::string& owner, const ResourceRef& thing, bool taken);
+    // `fell`: a tree taken now falls before the players who are there (those who join later find it gone).
+    bool SetResourceTaken(const std::string& owner, const ResourceRef& thing, bool taken, bool fell = false);
     bool IsResourceTaken(const ResourceRef& thing) const { return taken_.count(thing) != 0; }
 
     // ---- buildings (shared/protocol.h; server/core/world.h). They go with their owner. ----
@@ -315,6 +323,8 @@ private:
     void Move(Session& s, uint32_t sentAt, MoveState state, uint32_t now);
     void Correct(Session& s, uint32_t now);  // puts the character back where it was last accepted
     void SendLife(Session& s);
+    void FlushFrozen(Session& s);
+    void FlushHand(Session& s);  // tells the client when it is to be held, or free again
     // Reports a movement outside the limits (at most once a second a player). False: it is let stand.
     bool Violation(PlayerId id, const core::MoveViolation& violation, bool corrects, uint32_t now);
     void Reject(ENetPeer* peer, RejectReason reason, const std::string& text);

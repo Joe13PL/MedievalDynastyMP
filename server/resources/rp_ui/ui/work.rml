@@ -1,0 +1,23 @@
+<rml>
+<head>
+    <title>Praca</title>
+    <link type="text/rcss" href="../../rp_theme/kit/rcss/kuznia-ui.rcss" />
+    <link type="text/rcss" href="../../rp_theme/theme.rcss" />
+    <style>
+        body { font-size: 18dp; color: #ead9bc; }
+        /* above the quick slots (rp_inventory/ui/quick.rml) */
+        .work { position: absolute; left: 50%; margin-left: -256dp; bottom: 102dp; width: 480dp; text-align: center; }
+        .what { font-family: Cinzel; font-size: 19dp; font-weight: bold; color: #f4e2c2; margin-bottom: 4dp; }
+        progress.bar-track { display: block; width: 100%; height: 28dp; margin: 0; }
+        .hint { margin-top: 4dp; font-size: 13dp; }
+    </style>
+</head>
+<!-- the bar of a work that takes its time: what is done, how far it is and how to give it up; the character stands -->
+<body data-model="server">
+    <div class="work tooltip">
+        <div class="what">{{ label }}</div>
+        <progress class="bar-track food" max="1" data-attr-value="done"></progress>
+        <div class="hint">jeszcze {{ left }} s · Backspace — przerwij</div>
+    </div>
+</body>
+</rml>

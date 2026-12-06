@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <string>
 #include <unordered_map>
@@ -109,9 +110,15 @@ public:
     // ---- calling the game (game thread only) ----
     // Finds objects by (name, name of the outer object); one pass over all objects. A result is 0 when not found.
     std::vector<uintptr_t> FindObjects(const std::vector<std::pair<std::string, std::string>>& wanted);
+    // Whether the object, whose ObjectName is `text`, is meant by `wanted`. Also for a wanted name ending in "_12" whose
+    // number the engine keeps apart from the text, as in the functions of the keys
+    // (InpActEvt_QuickSlot1_K2Node_InputActionEvent_46).
+    bool Matches(uintptr_t object, const std::string& text, const std::string& wanted);
     // The objects that appeared since the last call (a slot of the object array holds another pointer than then). The first
     // call only remembers what is there. Cheap: it compares pointers, a few milliseconds at most.
     std::vector<uintptr_t> NewObjects();
+    // The objects of exactly that class that appeared while `make` ran. Apart from NewObjects; a few milliseconds.
+    std::vector<uintptr_t> Made(uintptr_t cls, const std::function<void()>& make);
     // Every object whose class has this name (not the class default object), at most 64 of them; one pass over all objects.
     std::vector<uintptr_t> FindInstances(const std::string& className);
     // Every object whose class is this one or comes from it (no class default objects), at most 4096 of them; one pass

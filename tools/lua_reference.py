@@ -73,12 +73,16 @@ FUNCTIONS = {
     "getPlayerStat": "Wartość i maksimum statystyki.",
     "killPlayer": "Postać umiera (`onPlayerWasted`); wraca przez `spawnPlayer`.",
     "isPlayerDead": "Czy postać nie żyje.",
+    "setPlayerFrozen": "Trzyma postać w miejscu (rozgląda się, ale nie chodzi i nie skacze), dopóki któryś zasób tak chce. "
+                       "Z `swing` macha przy tym narzędziem w ręce, jak w grze. "
+                       "To zachowanie gry gracza: co zależy od stania w miejscu, skrypt sprawdza sam.",
+    "isPlayerFrozen": "Czy któryś zasób trzyma postać w miejscu.",
     "setPlayerAppearance": "Jak inni widzą postać (części mieszkańców gry albo twarz z kreatora).",
     "setPlayerCreator": "Pokazuje graczowi podgląd kreatora postaci z gry za oknami serwera; `false` chowa.",
     "getPlayerAppearance": "Ustawiony wygląd.",
     "setPlayerNametag": "Napis nad głową: tekst, kolor, zasięg widoczności.",
     "getPlayerNametag": "Napis, kolor i zasięg.",
-    "setPlayerHeldItem": "Model przedmiotu z gry w ręce postaci (tylko obraz dla innych).",
+    "setPlayerHeldItem": "Przedmiot z gry w ręce postaci: inni widzą model, własna postać wyciąga go jak w grze (tylko obraz).",
     "getPlayerHeldItem": "Przedmiot w ręce.",
     "createWorldObject": "Miejsce w świecie ze znacznikiem i podpowiedzią `[E]` (`onPlayerInteract`).",
     "destroyWorldObject": "Usuwa miejsce.",
@@ -87,7 +91,8 @@ FUNCTIONS = {
     "setWorldSeason": "Pora roku i pogoda dla wszystkich (kalendarz świata).",
     "getWorldSeason": "Pora roku, pogoda, dzień i rok.",
     "setResourceKinds": "Które warstwy drzew, roślin i kamieni świata gracze mogą zbierać (`onPlayerUseResource`).",
-    "setResourceTaken": "Zabiera drzewo, roślinę lub kamień ze świata wszystkich graczy albo przywraca.",
+    "setResourceTaken": "Zabiera drzewo, roślinę lub kamień ze świata wszystkich graczy albo przywraca. Z `fell` drzewo "
+                        "zabierane teraz przewraca się przed tymi, którzy są obok.",
     "createBuilding": "Budynek z gry (wiersz `DT_ListOfBuildings`) u wszystkich, z tym, co już zbudowane (maska).",
     "setBuildingBuilt": "Co z budynku jest zbudowane (bit 0 szkielet, bit 1 + s moduł w gnieździe s).",
     "destroyBuilding": "Usuwa budynek.",

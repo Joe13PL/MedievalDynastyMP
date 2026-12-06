@@ -108,7 +108,15 @@ i chłodzących potraw, deszczu moczącego ubranie, ogniska, które grzeje, i da
 ## Ekwipunek
 
 `I` otwiera okno z tym, co postać niesie, jego wagą i liczbą miejsc (domyślnie 100 miejsc i 30 kg); **Esc** zamyka.
-Kategorie (Jedzenie, Narzędzia, Ubrania, Surowce, Różne) są takie jak w grze. Po zaznaczeniu rzeczy:
+Kategorie (Jedzenie, Narzędzia, Ubrania, Surowce, Różne) są takie jak w grze. Po lewej są **miejsca na ciele**
+(głowa, kaptur, tułów, rękawice, nogi, stopy): klik zdejmuje to, co tam jest, albo zakłada zaznaczone ubranie. Pod
+listą jest **osiem szybkich slotów**, jak w grze: zaznacz rzecz (jedzenie, ubranie, narzędzie i wszystko, co da się
+trzymać) i kliknij slot; klik bez zaznaczenia go opróżnia. Slot pamięta rodzaj rzeczy (zapisany w bazie, jeden slot
+na rodzaj) i widać go stale na pasku u dołu ekranu, z liczbą sztuk; wyszarzony, gdy postać nic z niego nie ma. Klawisze
+**1–8** używają slotu: jedzenie i picie się zjada, ubranie zakłada albo zdejmuje, narzędzie wyjmuje albo chowa.
+W czasie [pracy](#praca) klawisze slotów nic nie robią.
+
+Po zaznaczeniu rzeczy:
 
 - **Użyj** (jedzenie i woda): znika jedna sztuka, a rosną sytość lub nawodnienie. Bez
   [katalogu z gry](#wszystkie-przedmioty-z-gry): chleb +25 sytości, jabłko +8 i +7 nawodnienia, porcja wody +35
@@ -117,8 +125,9 @@ Kategorie (Jedzenie, Narzędzia, Ubrania, Surowce, Różne) są takie jak w grze
   musi mieć miejsce i udźwignąć rzeczy.
 - **Wyrzuć na ziemię:** wybrana liczba sztuk leży tam, gdzie stoi postać, ze znacznikiem. Każdy, kto podejdzie,
   podnosi je klawiszem `E` (całą stertę naraz). Gdy po jedno sięgnie dwóch jednocześnie, dostaje je jeden.
-- **Weź do ręki / Schowaj:** inni widzą tę rzecz w twojej ręce (wszystko poza monetami). Gdy postać przestanie ją
-  mieć (zje, wyrzuci, odda, sprzeda, wymieni) albo umrze, ręka jest pusta. Po ponownym wejściu na serwer też.
+- **Weź do ręki / Schowaj:** postać wyciąga tę rzecz animacją gry, a inni widzą ją w jej ręce (wszystko poza
+  monetami). Gdy postać przestanie ją mieć (zje, wyrzuci, odda, sprzeda, wymieni) albo umrze, ręka jest pusta. Po
+  ponownym wejściu na serwer też. To tylko obraz: lewym przyciskiem nic nie uderzysz.
 
 Każda nowa postać dostaje raz zestaw startowy: 3 chleby, 2 jabłka, 3 porcje wody i 20 monet. Rzeczy zostają przy
 postaci po śmierci i po restarcie serwera, a rzeczy na ziemi leżą dalej po restarcie. Martwa postać nic z nimi nie
@@ -234,6 +243,16 @@ i doświadczeniem oraz **punkty technologii** czterech rodzajów (Budownictwo, P
   z [pracy na polu](#rolnictwo). Prace gamemode'u
   (kurier, drwal, warta) nie uczą.
 
+## Praca
+
+Każda praca, która trwa (zbieranie, ścinanie i wydobywanie, budowanie, pole, drewno u drwala), pokazuje **pasek
+na środku u dołu** z napisem, co postać robi, i ile jeszcze sekund. Na ten czas postać **stoi**: nie chodzi i nie
+skacze, ale się rozgląda. **Backspace** przerywa. Przy ścinaniu, wydobywaniu i drewnie u drwala postać ma w ręce
+narzędzie i **macha nim jak w grze** (ten sam cios i dźwięk). Kto robi pracę, pilnuje po swojej stronie czasu i zasad
+(serwer); `rp_ui` daje tylko pasek i unieruchomienie: `exports.rp_ui:startWork(gracz, rodzaj, napis, sekundy [,
+macha])` (`false`, gdy trwa praca innego rodzaju), `endWork(gracz, rodzaj)`, a Backspace to zdarzenie
+`rp:workCancelled` (`source` gracz, argument rodzaj). Zatrzymanie `rp_ui` puszcza wszystkich.
+
 ## Zbieranie
 
 Gdy gracz patrzy na patyk, kamień, grzyb, zioło, krzak jagód, sadzonkę, drzewo albo skałę z bliska (do `reach`, 3 m),
@@ -243,13 +262,15 @@ widzi „[E] Zbierz: *nazwa*”, „[E] Zetnij: *drzewo*” albo „[E] Wydobywa
 - **Ręką** (patyki, kamienie, grzyby, zioła, jagody, sadzonki): `pickSeconds` (2 s). Co i ile daje, według gry, dla
   [pory roku świata](#świat); czego w tej porze nie ma, tego nie da się zebrać. Ustawienie `season` (`auto`) pozwala
   to przypiąć do jednej pory (`spring`, `summer`, `autumn`, `winter`).
-- **Drzewo:** trzeba **siekiery** (najpierw ta w ręce), `fellSeconds` (12 s); zużywa ją o `fellWear` (10). Gałęzie,
+- **Drzewo:** trzeba **siekiery** (najpierw ta w ręce), `fellSeconds` (12 s); zużywa ją o `fellWear` (10). Postać
+  bierze ją do ręki i rąbie, a ścięte drzewo **przewraca się** (widzą to wszyscy w pobliżu) i po chwili znika. Gałęzie,
   pióra, korę i sadzonki dostaje się od razu, a **kłody leżą obok pnia**, każda osobno (są ciężkie), do podniesienia
   `E`.
 - **Skała (złoże):** **kilofem**, `mineSeconds` (6 s), kamień i wapień; złoże się nie kończy, kilof się zużywa
   (`mineWear`).
-- Pracę przerywa odejście dalej niż `moveAway` (1,5 m) i śmierć. Wynik, zużycie narzędzia i zapis „zebrane” to
-  **jedna transakcja**; gdy po to samo sięgnie dwóch, dostaje jeden.
+- Przez całą pracę postać [stoi](#praca); przerywa ją **Backspace**, śmierć i (gdyby gra gracza pozwoliła odejść)
+  odejście dalej niż `moveAway` (1,5 m). Wynik, zużycie narzędzia i zapis „zebrane” to **jedna transakcja**; gdy po
+  to samo sięgnie dwóch, dostaje jeden.
 - **Zebrane znika u wszystkich** (także po ponownym wejściu i restarcie serwera) i **odrasta** po tylu sezonach, ile
   mówi gra (sezon = `daysPerSeason` dni świata z `rp_inventory`): patyki i kamienie po 3, jagody i zioła po 1,
   grzyby po 4, drzewa po 7.
@@ -257,8 +278,9 @@ widzi „[E] Zbierz: *nazwa*”, „[E] Zetnij: *drzewo*” albo „[E] Wydobywa
 **O tym, co gdzie stoi, wie serwer** (katalog świata): klient wskazuje cel i tylko prosi. Prośby o coś, czego tam nie
 ma, serwer nic nie robi. Ilości kłód i gałęzi są z gry; czasy i zużycie narzędzi to zasady gamemode'u.
 
-**Inaczej niż w singlu:** nie ma animacji, ciosów ani padającego drzewa, drzewo po prostu znika; nie ma pniaka (więc
-i kopania go łopatą) ani noszenia kłody na ramieniu.
+**Inaczej niż w singlu:** drzewo pada po czasie, nie po liczbie i miejscu ciosów; nie ma pniaka (więc i kopania go
+łopatą), obróbki leżącego pnia ani noszenia kłody na ramieniu; zbieranie ręką jest bez animacji, a inni gracze nie
+widzą machania.
 
 ## Budowanie
 
@@ -551,9 +573,9 @@ od `/`, do [`executeCommand`](lua.md#wejście-do-świata-i-zasady-klienta), wię
 | `rp_policy` | [funkcje gry](lua.md#funkcje-gry) graczy i [ruch](#ruch) | `features` (domyślnie `sprint`), `movement`, `walkSpeed`, `sprintSpeed`, `riseSpeed`, `fallSpeed`, `kickAfter` |
 | `rp_auth` | okno logowania i rejestracji; haseł skrypt nie widzi | |
 | `rp_characters` | postacie, ich wygląd i nick, wejście do świata, zapis pozycji | `maxCharacters` (1–3), `saveSeconds` (5–600), `nametagRange` (cm), `startValley`, `startOxbow`, `startBackwood`; wygląd w `looks.lua` |
-| `rp_ui` | HUD | `title` |
+| `rp_ui` | HUD i [pasek pracy](#praca) | `title` |
 | `rp_needs` | zdrowie, sytość, nawodnienie, [pogoda](#temperatura-i-ubrania), śmierć i odrodzenie | `hungerMinutes`, `thirstMinutes`, `starveMinutes`, `regenMinutes`, `respawnSeconds`, `saveSeconds`, `temperature`, `comfortLow`, `comfortHigh`, `coldPerProtection`, `heatPerProtection`, `severeDegrees`, `exposureMinutes` |
-| `rp_inventory` | ekwipunek: jedzenie, picie, porcje, psucie się, narzędzia, przekazywanie, rzeczy na ziemi i w ręce; [katalog z gry](#wszystkie-przedmioty-z-gry) | `slots`, `capacity` (kg), `giveRange` (cm), `maxPiles`, `daysPerSeason`, `spoilSeconds`, `starterKit` (`przedmiot:ile ...`) |
+| `rp_inventory` | ekwipunek: miejsca na ciele, szybkie sloty, jedzenie, picie, porcje, psucie się, narzędzia, przekazywanie, rzeczy na ziemi i w ręce; [katalog z gry](#wszystkie-przedmioty-z-gry) | `slots`, `capacity` (kg), `giveRange` (cm), `maxPiles`, `daysPerSeason`, `spoilSeconds`, `starterKit` (`przedmiot:ile ...`) |
 | `rp_skills` | [umiejętności i technologie](#umiejętności-i-technologie), okno `K`, kupione schematy | `rate` |
 | `rp_crafting` | [rzemiosło](#rzemiosło): receptury z gry, pod ręką i w warsztatach | `workshopsValley` (`rodzaj x y z; ...`, tak samo dla `Oxbow`, `Backwood`), `workshopRange`, `handRange` (cm), `maxBatch`, `locks` |
 | `rp_gathering` | [zbieranie](#zbieranie) tego, co rośnie i leży w świecie gry | `season`, `pickSeconds`, `fellSeconds`, `mineSeconds`, `fellWear`, `mineWear`, `reach`, `moveAway` (cm) |
@@ -581,7 +603,7 @@ zdarzenie `rp:characterEntered` (`source` to gracz, argument to nazwisko) mówi,
 `exports.rp_chat:mayTalk(gracz, rodzaj, tekst)` pyta przed własnym czatem, czy wolno. Zdarzenie
 `rp:chatMessage` (`source` gracz; rodzaj, tekst) można zawetować `cancelEvent(powód)`, tak działa wyciszenie,
 a w `rp:help` zasób dopisuje swoje komendy do `/pomoc`. `exports.rp_ui:setPlace(gracz, nazwa)` ustawia
-„Okolica: …” na HUD, `setTask(gracz, tekst)` zadanie pod nią. `exports.rp_factions:getFaction(gracz)` daje
+„Okolica: …” na HUD, `setTask(gracz, tekst)` zadanie pod nią, `startWork`/`endWork` [pasek pracy](#praca). `exports.rp_factions:getFaction(gracz)` daje
 `{ key, name, rank, rankName, leader }` albo `false`. `exports.rp_economy:audit(gracz)` sprawdza pieniądze,
 `exports.rp_economy:grant(gracz, ile, kto, opis)` dodaje monety (z wpisem do księgi). `exports.rp_inventory`:
 `describeItems()`, `ledgerStatement(...)`, `changed(gracz)` (odśwież po zmianie rzeczy: okno i rękę),

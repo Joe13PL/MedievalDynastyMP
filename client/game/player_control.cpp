@@ -257,12 +257,156 @@ void PlayerControl::KeepInventoryEmpty(Unreal& unreal, uintptr_t pawn, const Log
         return;
     }
     if (entries == 0) return;
+    if (handState_ != Hand::Free && entries == 1) return;  // what is in the hand
+    handState_ = Hand::Free;  // more than that came in: all of it goes, and the hand is filled anew
     CallOn(unreal, inventory, "ClearArmorSlot", [](Call& call) { call.Set("ArmorSlot", kTorchSlot); }, log);
     if (!CallOn(unreal, inventory, "ClearInventory_BPI", [](Call& call) { call.Set("JustClearInventoryMap", true); }, log)) return;
     if (unreal.Read(inventory + at + sizeof(uintptr_t), &entries, sizeof(entries)) && entries == 0)
         log("player control: the game's inventory was emptied");
     else
         Problem("the inventory is not empty after the game's own ClearInventory_BPI", log);
+}
+
+std::string PlayerControl::HeldClass(Unreal& unreal, uintptr_t pawn) {
+    const uintptr_t held = unreal.Member(pawn, "HeldItem");
+    const std::string name = held ? unreal.ClassName(held) : std::string();
+    return name.find("_Hands") == std::string::npos ? name : std::string();
+}
+
+bool PlayerControl::TakeOut(Unreal& unreal, uintptr_t pawn, const Log& log) {
+    const uintptr_t inventory = unreal.Member(pawn, "InventoryComponent");
+    if (!namesReady_) {
+        std::string why;
+        namesReady_ = names_.Prepare(unreal, &why);
+        if (!namesReady_) Problem("in the hand: " + why, log);
+    }
+    const uint64_t row = namesReady_ && inventory ? names_.MakeName(unreal, hand_) : 0;
+    if (!row) return false;
+    if (!CallOn(unreal, inventory, "ClearInventory_BPI", [](Call& c) { c.Set("JustClearInventoryMap", true); }, log)) return false;
+    const bool given = CallOn(unreal, inventory, "AddItemToInventory_BPI", [row](Call& c) {
+        c.Set("Server", true).Set("ItemId", row).Set("Count", int32_t{1}).Set("PassCondition", false)
+            .Set("CurrentHP", 0.0f).Set("MaxHP", 0.0f).Set("Capacity", int32_t{0}).Set("Freshness", 1.0f)
+            .Set("Ownership", uint8_t{0}).Set("DisplayNotification", false).Set("UpdateInventory", true)
+            .Set("CountAsPickUp", false).Set("NotificationDelay", 0.0f);
+    }, log);
+    return given &&
+           CallOn(unreal, inventory, "AssignToQuickSlot_NoSplit", [row](Call& c) {
+               c.Set("QuickSlotID", int32_t{0}).Set("ItemName", row).Set("ArrayID", int32_t{0});
+           }, log) &&
+           CallOn(unreal, pawn, "SelectQuickSlot",
+                  [](Call& c) { c.Set("SelectedQuickSlotID", int32_t{0}).Set("DrawWeapon?", true); }, log);
+}
+
+void PlayerControl::EmptyHand(Unreal& unreal, uintptr_t pawn, const Log& log) {
+    handState_ = Hand::Free;
+    const uintptr_t inventory = unreal.Member(pawn, "InventoryComponent");
+    if (!inventory) return;
+    CallOn(unreal, inventory, "ClearQuickSlot", [](Call& c) { c.Set("QuickSlotID", int32_t{0}); }, log);
+    CallOn(unreal, inventory, "ClearInventory_BPI", [](Call& c) { c.Set("JustClearInventoryMap", true); }, log);
+}
+
+// The server's thing in the hand, drawn and put away with the game's own animations.
+void PlayerControl::KeepHand(Unreal& unreal, uintptr_t pawn, const Log& log) {
+    const uint64_t now = GetTickCount64();
+    if (handPawn_.object != pawn || !unreal.Alive(handPawn_)) {
+        handPawn_ = unreal.Reference(pawn);  // another character (another world): nothing was taken out on it
+        handState_ = Hand::Free;
+        handFailures_ = 0;
+        handNext_ = now + 1000;
+    }
+    if (features_.On("inventory")) {
+        handState_ = Hand::Free;
+        return;
+    }
+    switch (handState_) {
+    case Hand::Free:
+        if (hand_.empty() || dead_ || handFailures_ >= kHandTries || now < handNext_) return;
+        if (TakeOut(unreal, pawn, log)) {
+            out_ = hand_;
+            handState_ = Hand::Out;
+        } else {
+            handFailures_++;
+        }
+        handNext_ = now + 1500;  // the drawing takes a moment
+        return;
+    case Hand::Out:
+        if (hand_ != out_) {
+            if (!HeldClass(unreal, pawn).empty()) CallOn(unreal, pawn, "PressedInput_HolsterHoldableItem", {}, log);
+            handState_ = Hand::PuttingAway;
+            handSince_ = now;
+            handNext_ = now + 200;
+            return;
+        }
+        if (now < handNext_) return;
+        handNext_ = now + 1500;
+        if (!HeldClass(unreal, pawn).empty()) {
+            handFailures_ = 0;
+            return;
+        }
+        // it did not come out, or something put it away
+        if (++handFailures_ >= kHandTries) {
+            log("player control: " + out_ + " cannot be taken into the hand in this game");
+            EmptyHand(unreal, pawn, log);
+            return;
+        }
+        CallOn(unreal, pawn, "SelectQuickSlot",
+               [](Call& c) { c.Set("SelectedQuickSlotID", int32_t{0}).Set("DrawWeapon?", true); }, log);
+        return;
+    case Hand::PuttingAway:
+        if (now < handNext_) return;
+        handNext_ = now + 200;
+        if (!HeldClass(unreal, pawn).empty()) {
+            if (now - handSince_ < 3000) return;
+            CallOn(unreal, pawn, "DestroyHeldItem", {}, log);
+        }
+        EmptyHand(unreal, pawn, log);
+        handNext_ = now + 200;
+        return;
+    }
+}
+
+// A swing is one of the held tool's first combo swings, played as an animation. Its hit comes with it, as in the game,
+// with its sound; what it would do to the tree or rock is blocked (BP_MasterFoliage_C.ToolInteract).
+void PlayerControl::KeepSwinging(Unreal& unreal, uintptr_t pawn, const Log& log) {
+    const uint64_t now = GetTickCount64();
+    if (!swing_ || dead_ || features_.On("combat")) {
+        swings_ = 0;
+        swingsNone_ = false;
+        nextSwing_ = now + 300;
+        return;
+    }
+    // once the tool is out
+    if (handState_ != Hand::Out || hand_ != out_ || HeldClass(unreal, pawn).empty()) {
+        if (nextSwing_ < now + 600) nextSwing_ = now + 600;
+        return;
+    }
+    if (now < nextSwing_) return;
+    nextSwing_ = now + 2000;
+    const uintptr_t held = unreal.Member(pawn, "HeldItem");
+    uintptr_t montage = 0;
+    for (const char* list : {"InitialComboMontages_Male_FP", "InitialComboMontages_Female_FP"}) {
+        const int32_t at = held ? unreal.PropertyOffset(held, list) : -1;
+        uintptr_t data = 0;
+        int32_t count = 0;
+        if (at < 0 || !unreal.Read(held + at, &data, sizeof(data)) ||
+            !unreal.Read(held + at + sizeof(uintptr_t), &count, sizeof(count)) || !data || count <= 0 || count > 16)
+            continue;
+        if (unreal.Read(data + sizeof(uintptr_t) * static_cast<size_t>(swings_ % count), &montage, sizeof(montage)) && montage)
+            break;
+    }
+    if (!montage) {
+        if (!swingsNone_) log("player control: " + out_ + " has no swing");
+        swingsNone_ = true;
+        return;
+    }
+    const Function play = unreal.Describe(unreal.FindFunction(pawn, "PlayAnimMontage"));
+    Call call(play);
+    call.Set("AnimMontage", montage).Set("InPlayRate", 1.0f).Set("StartSectionName", uint64_t{0});
+    if (!call.Valid() || !unreal.Invoke(pawn, call)) return Problem("the swing was refused", log);
+    const float seconds = call.Get<float>("ReturnValue");
+    if (seconds > 0.2f && seconds < 10) nextSwing_ = now + static_cast<uint64_t>(seconds * 1000) + 200;
+    if (!swings_) log("player control: working with " + out_);
+    swings_++;
 }
 
 namespace {
@@ -389,6 +533,8 @@ void PlayerControl::Tick(Unreal& unreal, const PlayerObjects& objects, const Log
     const uintptr_t controller = unreal.Member(objects.pawn, "Controller");
     if (!controller) return;
     if (frozen_ || frozenPawn_.object) KeepFrozen(unreal, objects.pawn, controller, log);  // every frame while it matters
+    if (!hand_.empty() || handState_ != Hand::Free) KeepHand(unreal, objects.pawn, log);
+    if (swing_ || swings_ || swingsNone_) KeepSwinging(unreal, objects.pawn, log);
     if (dead_ || deadPawn_.object) KeepDead(unreal, objects.pawn, controller, log);
     if (features_.On("sprint")) {
         sprintStopped_ = false;
@@ -402,7 +548,7 @@ void PlayerControl::Tick(Unreal& unreal, const PlayerObjects& objects, const Log
     if (now < nextCheck_) return;
     nextCheck_ = now + kCheckEveryMs;
     if (const uintptr_t state = unreal.Member(controller, "PlayerState")) KeepSimulationOff(unreal, state, log);
-    if (!features_.On("inventory")) KeepInventoryEmpty(unreal, objects.pawn, log);
+    if (!features_.On("inventory") && !keepItems_) KeepInventoryEmpty(unreal, objects.pawn, log);
     if (const uintptr_t hud = unreal.Member(controller, "UI_PlayerHUDReference")) KeepHud(unreal, hud, log);
 }
 

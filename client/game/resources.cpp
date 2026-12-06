@@ -14,6 +14,8 @@ constexpr uint64_t kPickEveryMs = 100;
 constexpr uint64_t kCheckEveryMs = 5000;  // whether the layers are all still there
 constexpr int32_t kMostInstances = 2000000;
 constexpr size_t kInstanceBytes = 64;     // FInstancedStaticMeshInstanceData: a matrix, its last row the place
+constexpr float kFallRange = 15000;       // cm: a tree farther from the camera is only gone
+constexpr uint64_t kLiesMs = 9000;        // a felled tree falls within a few seconds, then lies this long altogether
 
 struct Vector3 {
     float x, y, z;
@@ -35,8 +37,51 @@ void WorldResources::Forget() {
     out_.clear();
     toTake_.clear();
     toRestore_.clear();
+    falling_.clear();
     revision_ = 0;
     target_ = {};
+}
+
+bool WorldResources::Topple(Unreal& unreal, const PlayerObjects& objects, const ResourceSpot& spot, const Log& log) {
+    const Component& component = components_[spot.layer];
+    if (!unreal.Alive(component.ref) || !objects.pawn) return false;
+    const uintptr_t object = component.ref.object;
+    const uintptr_t stage = unreal.Member(object, "StageClass");  // only trees have one: the falling tree
+    if (!stage) return false;
+    float eye[3], way[3];
+    if (!Camera(unreal, objects, eye, way)) return false;
+    const float dx = spot.x - eye[0], dy = spot.y - eye[1];
+    if (dx * dx + dy * dy > kFallRange * kFallRange) return false;
+    const Function spawn = unreal.Describe(unreal.FindFunction(object, "SpawnActorFromMasterFoliage(SERVERONLY)"));
+    Call call(spawn);
+    call.Set("InstanceIndex", spot.index).Set("BaseCharacter", objects.pawn);
+    if (!call.Valid()) {
+        log("resources: the game's falling of a tree is not as expected");
+        return false;
+    }
+    bool done = false;
+    const auto made = unreal.Made(stage, [&] { done = unreal.Invoke(object, call); });
+    const uint64_t until = GetTickCount64() + kLiesMs;
+    for (const uintptr_t actor : made)
+        if (fallen_.size() < 64) fallen_.push_back({unreal.Reference(actor), until});
+    log("resources: a tree falls (" + std::to_string(made.size()) + (done ? ")" : ", refused)"));
+    return done;
+}
+
+void WorldResources::ClearFallen(Unreal& unreal) {
+    const uint64_t now = GetTickCount64();
+    for (size_t i = 0; i < fallen_.size();) {
+        if (now < fallen_[i].until && unreal.Alive(fallen_[i].actor)) {
+            i++;
+            continue;
+        }
+        if (unreal.Alive(fallen_[i].actor)) {
+            const Function end = unreal.Describe(unreal.FindFunction(fallen_[i].actor.object, "K2_DestroyActor"));
+            Call call(end);
+            if (call.Valid()) unreal.Invoke(fallen_[i].actor.object, call);
+        }
+        fallen_.erase(fallen_.begin() + static_cast<ptrdiff_t>(i));
+    }
 }
 
 bool WorldResources::FindLayers(Unreal& unreal, const Log& log) {
@@ -148,7 +193,8 @@ bool WorldResources::Move(Unreal& unreal, Moved& moved, bool out, const Log& log
     return write.Valid() && unreal.Invoke(object, write) && write.Get<bool>("ReturnValue");
 }
 
-void WorldResources::Apply(Unreal& unreal, const std::set<ResourceRef>& taken, uint32_t revision, const Log& log) {
+void WorldResources::Apply(Unreal& unreal, const PlayerObjects& objects, const std::set<ResourceRef>& taken,
+                           uint32_t revision, const Log& log) {
     if (revision != revision_) {
         revision_ = revision;
         toTake_.clear();
@@ -158,7 +204,7 @@ void WorldResources::Apply(Unreal& unreal, const std::set<ResourceRef>& taken, u
         for (const auto& [thing, moved] : out_)
             if (!taken.count(thing)) toRestore_.push_back(thing);
     }
-    if (toTake_.empty() && toRestore_.empty()) return;
+    if (toTake_.empty() && toRestore_.empty()) return falling_.clear();
     if (!FindLayers(unreal, log)) return;
     size_t left = kMovesPerFrame;
     while (!toRestore_.empty() && left) {
@@ -180,11 +226,13 @@ void WorldResources::Apply(Unreal& unreal, const std::set<ResourceRef>& taken, u
         const ResourceRef thing = toTake_.back();
         toTake_.pop_back();
         std::vector<Moved>& moved = out_[thing];
+        bool falls = falling_.erase(thing) != 0;
         grid_.At(static_cast<float>(thing.x), static_cast<float>(thing.y), [&](const ResourceSpot& spot) {
             if (layers_[components_[spot.layer].layer].name != thing.layer) return;
             float x, y, z;
             // still where it was read: what the game moved itself is left as it is
             if (!CurrentPlace(unreal, components_[spot.layer], spot.index, &x, &y, &z) || std::fabs(z - spot.z) > 1) return;
+            if (falls && Topple(unreal, objects, spot, log)) falls = false;  // while it still stands where it grew
             Moved one{spot.layer, spot.index, {}};
             if (Move(unreal, one, true, log)) moved.push_back(std::move(one));
         });
@@ -238,7 +286,8 @@ WorldResources::Target WorldResources::Tick(Unreal& unreal, const PlayerObjects&
                 break;
             }
     }
-    Apply(unreal, taken, takenRevision, log);
+    ClearFallen(unreal);
+    Apply(unreal, objects, taken, takenRevision, log);
     if (!usable || kinds.empty()) return target_ = {};
     if (now < nextPick_) return target_;
     nextPick_ = now + kPickEveryMs;

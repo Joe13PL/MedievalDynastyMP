@@ -534,7 +534,12 @@ void TestRoleplay() {
         "categories":[{"id":"all","label":"Wszystko"},{"id":"food","label":"Jedzenie"}],"category":"all",
         "weight":"1,3","capacity":"30,0","used":2,"slots":20,"selected":"","selectedName":"","selectedAmount":0,"usable":false,
         "selectedState":"","selectedAbout":"","holdable":false,"held":false,"inHand":"","people":{},"message":"",
-        "wearable":false,"worn":false,"protection":""})"));
+        "wearable":false,"worn":false,"protection":"",
+        "body":[{"slot":"head","label":"Głowa","icon":"icon-helmet","name":"","filled":false},
+        {"slot":"chest","label":"Tułów","icon":"icon-armor","name":"Płaszcz","filled":true}],
+        "quick":[{"n":1,"filled":true,"icon":"icon-axe","name":"Siekiera","amount":"","missing":false,"used":true},
+        {"n":2,"filled":true,"icon":"icon-bread","name":"Chleb","amount":"3","missing":true,"used":false},
+        {"n":3,"filled":false,"icon":"","name":"","amount":"","missing":false,"used":false}]})"));
     auto seen = [&](const char* selector) {
         Rml::ElementList found;
         h.ui.Document(bag)->QuerySelectorAll(found, selector);
@@ -543,6 +548,14 @@ void TestRoleplay() {
         return visible;
     };
     CHECK(seen(".row") == 2 && seen(".empty") == 0 && seen(".details") == 0 && h.Text(bag, ".message").empty());
+    // the places on the body and the quick slots under the list: a click says which
+    CHECK(seen(".body .place") == 2 && seen(".quickrow .slot") == 3);
+    CHECK(h.Click(".place[data-action=body_chest]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "body_chest");
+    CHECK(h.Click(".slot[data-action=slot_2]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "slot_2");
     // where the list begins does not change when something is said
     const float listTop = h.Find(bag, ".list")->GetAbsoluteOffset(Rml::BoxArea::Border).y;
     CHECK(h.Text(bag, ".totals") == "Ciężar: 1,3 z 30,0 kg. Miejsca: 2 z 20.");
@@ -620,6 +633,15 @@ void TestRoleplay() {
           h.Text(bag, ".message") == "Przekazano: 3 × Chleb.");
     CHECK(h.Find(bag, ".list")->GetAbsoluteOffset(Rml::BoxArea::Border).y == listTop);
     CHECK(h.ui.Hide(bag));
+
+    // the quick slots at the bottom of the screen
+    const std::string quick = "rp_inventory:ui/quick.rml";
+    CHECK(h.Show(quick, "rp_inventory/ui/quick.rml",
+                 R"({"slots":[{"n":1,"filled":true,"icon":"icon-axe","name":"Siekiera","amount":"","missing":false,"used":true},
+        {"n":8,"filled":false,"icon":"","name":"","amount":"","missing":false,"used":false}]})"));
+    h.ui.Update();
+    CHECK(h.Count(quick, ".slot") == 2 && h.Count(quick, ".slot.selected") == 1);
+    CHECK(h.ui.Hide(quick));
 
     // crafting: a category, a recipe, how many; while the work goes on it can be given up
     const std::string craft = "rp_crafting:ui/crafting.rml";

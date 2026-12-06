@@ -30,10 +30,24 @@ inline constexpr FeatureBlock kFeatureBlocks[] = {
     {"sprint", "BP_PlayerCharacter_C", "PressedInput_Sprint"},
     {"inventory", "PC_Player_C", "EventToggleInventory"},  // the whole book: inventory, map, skills, journal
     {"inventory", "BP_MasterItem_C", "PickUpItem"},        // nothing can be picked up without somewhere to put it
+    // the game's own quick slots (1 to 8, their wheel) and putting away: what is in the hand is the server's
+    // (player_control.h, Hold), and the number keys are the gamemode's
+    {"inventory", "PC_Player_C", "InpActEvt_QuickSlot1_K2Node_InputActionEvent_46"},
+    {"inventory", "PC_Player_C", "InpActEvt_QuickSlot2_K2Node_InputActionEvent_49"},
+    {"inventory", "PC_Player_C", "InpActEvt_QuickSlot3_K2Node_InputActionEvent_51"},
+    {"inventory", "PC_Player_C", "InpActEvt_QuickSlot4_K2Node_InputActionEvent_53"},
+    {"inventory", "PC_Player_C", "InpActEvt_QuickSlot5_K2Node_InputActionEvent_47"},
+    {"inventory", "PC_Player_C", "InpActEvt_QuickSlot6_K2Node_InputActionEvent_48"},
+    {"inventory", "PC_Player_C", "InpActEvt_QuickSlot7_K2Node_InputActionEvent_50"},
+    {"inventory", "PC_Player_C", "InpActEvt_QuickSlot8_K2Node_InputActionEvent_52"},
+    {"inventory", "PC_Player_C", "InpActEvt_QuickslotMenu_K2Node_InputActionEvent_58"},
+    {"inventory", "PC_Player_C", "InpActEvt_HolsterHoldableItem_K2Node_InputActionEvent_39"},
     {"interaction", "BP_PlayerCharacter_C", "PressedInput_InteractAction"},
     {"building", "BP_PlayerCharacter_C", "PressedInput_ChoiceMenu"},  // Q: building and crafting
     {"combat", "BP_PlayerCharacter_C", "PressedInput_LeftAction"},
     {"combat", "BP_PlayerCharacter_C", "PressedInput_RightAction"},
+    // a tool's hit on the world's trees, rocks and plants: the swing of a work (player_control.h) leaves them alone
+    {"combat", "BP_MasterFoliage_C", "ToolInteract"},
     // villagers, bandits and traders are made by these two (the second on Oxbow's kind of map, which does not go through
     // the first: found in the game on 2026-11-26); those left out stay out until the world is loaded again
     {"npcs", "BP_NPC_Manager_C", "SpawnNPC"},

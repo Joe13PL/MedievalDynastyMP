@@ -38,9 +38,11 @@ end
 -- what somebody at work holds, as the game's own items
 local TOOLS = { wood = "StoneAxe", watch = "SimpleTorch" }
 
+-- nil: the work is over, and so is its bar, if it had one
 local function show(player, job)
     exports.rp_ui:setTask(player, job and described(job) or "")
     exports.rp_inventory:showInHand(player, job and TOOLS[job.kind] or false)
+    if not job then exports.rp_ui:endWork(player, "job") end
 end
 
 local function cool(player, kind)
@@ -158,6 +160,10 @@ end
 local function work(player, kind, spot, seconds)
     if not mayStart(player, kind) then return end
     begin(player, { kind = kind, left = seconds, spot = spot })
+    -- chopping wood is a work of the hands: it has its bar and the character stands; a watch is walked about
+    if kind == "wood" and not exports.rp_ui:startWork(player, "job", "Rąbiesz drewno", seconds, true) then
+        return finish(player, "Najpierw skończ to, co robisz.")
+    end
     tell(player, "Praca trwa " .. seconds .. " s. Nie odchodź.")
 end
 
@@ -204,6 +210,13 @@ local function completeWork(player, job)
     local yield = number("woodYield", 1, 100, 3)
     pay(player, job, { { "add", "rp:character:" .. id, "wood", yield } }, nil, "Masz drewno: " .. yield .. " szt.")
 end
+
+addEventHandler("rp:workCancelled", function(kind)
+    local job = jobs[source]
+    if kind ~= "job" or not job then return end
+    cool(source, job.kind)
+    finish(source, "Zadanie porzucone.")
+end)
 
 -- once a second: the work goes on, the clocks of the jobs count down, those who cannot do them give them up
 setTimer(function()

@@ -204,10 +204,99 @@ void FoliageResearch::Hide(Unreal& unreal, bool hide, const Log& log) {
              picked_.index, done ? "done" : "refused by the engine"));
 }
 
+void FoliageResearch::Falls(Unreal& unreal, bool destroy, const Log& log) {
+    log(Text("foliage: %zu falling tree(s) made here", fallen_.size()));
+    for (const ObjectRef& one : fallen_) {
+        if (!unreal.Alive(one)) {
+            log("foliage:   one is gone");
+            continue;
+        }
+        const Function where = unreal.Describe(unreal.FindFunction(one.object, "K2_GetActorLocation"));
+        const Function turned = unreal.Describe(unreal.FindFunction(one.object, "K2_GetActorRotation"));
+        Call place(where), turn(turned);
+        if (!unreal.Invoke(one.object, place) || !unreal.Invoke(one.object, turn)) continue;
+        const Vector3 at = place.Get<Vector3>("ReturnValue");
+        const Rotator r = turn.Get<Rotator>("ReturnValue");
+        bool notFalling = false;
+        unreal.GetBool(one.object, "NotFalling", &notFalling);
+        log(Text("foliage:   %s at %.0f %.0f %.0f turned pitch %.0f yaw %.0f roll %.0f notFalling=%d",
+                 unreal.ClassName(one.object).c_str(), at.x, at.y, at.z, r.pitch, r.yaw, r.roll, notFalling));
+        if (destroy) {
+            const Function end = unreal.Describe(unreal.FindFunction(one.object, "K2_DestroyActor"));
+            Call call(end);
+            log(Text("foliage:   destroyed: %d", unreal.Invoke(one.object, call)));
+        }
+    }
+    if (destroy) fallen_.clear();
+}
+
+void FoliageResearch::Fall(Unreal& unreal, const PlayerObjects& objects, float reach, const Log& log) {
+    Vector3 from, way;
+    if (!Camera(unreal, objects, &from, &way)) return log("foliage: no camera");
+    const Layer* best = nullptr;
+    int32_t index = -1;
+    float nearest = reach * reach, bx = 0, by = 0, bz = 0;
+    std::vector<InstanceData> block;
+    for (const Layer& layer : layers_) {
+        if (!unreal.Alive(layer.component) || layer.className.find("Empty") != std::string::npos) continue;
+        const uintptr_t component = layer.component.object;
+        if (!unreal.Member(component, "StageClass")) continue;  // no stage after it: no tree that falls
+        const int32_t offset = unreal.PropertyOffset(component, "PerInstanceSMData");
+        uintptr_t data = 0;
+        int32_t count = 0;
+        if (offset < 0 || !unreal.Read(component + offset, &data, 8) || !unreal.Read(component + offset + 8, &count, 4)) continue;
+        if (!data || count <= 0 || count > 2000000) continue;
+        for (int32_t first = 0; first < count; first += 4096) {
+            const int32_t some = std::min(4096, count - first);
+            block.resize(static_cast<size_t>(some));
+            if (!unreal.Read(data + sizeof(InstanceData) * static_cast<size_t>(first), block.data(), sizeof(InstanceData) * block.size()))
+                break;
+            for (int32_t i = 0; i < some; i++) {
+                const float dx = block[i].m[12] - from.x, dy = block[i].m[13] - from.y, dz = block[i].m[14] - from.z;
+                if (std::fabs(dz) > 800 || dx * dx + dy * dy >= nearest) continue;
+                nearest = dx * dx + dy * dy;
+                best = &layer;
+                index = first + i;
+                bx = block[i].m[12], by = block[i].m[13], bz = block[i].m[14];
+            }
+        }
+    }
+    if (!best) return log("foliage: no tree that falls is near");
+    const uintptr_t component = best->component.object;
+    uint8_t tool = 255;
+    if (const int32_t at = unreal.PropertyOffset(component, "ToolType"); at >= 0) unreal.Read(component + at, &tool, 1);
+    log(Text("foliage: nearest %s id %s #%d at %.0f %.0f %.0f (%.0f cm), tool %d, stage %s", best->className.c_str(),
+             best->id.c_str(), index, bx, by, bz, std::sqrt(nearest), tool,
+             unreal.ObjectName(unreal.Member(component, "StageClass")).c_str()));
+    const Function spawn = unreal.Describe(unreal.FindFunction(component, "SpawnActorFromMasterFoliage(SERVERONLY)"));
+    if (!spawn.object) return log("foliage: the function is not there");
+    Call call(spawn);
+    std::string names;
+    for (const auto& [name, param] : spawn.params) {
+        names += " " + name + ":" + std::to_string(param.size);
+        if (name == "InstanceIndex") call.Set(name.c_str(), index);
+        else if (param.size == 8) call.Set(name.c_str(), objects.pawn);
+    }
+    log("foliage: its parameters:" + names);
+    const std::vector<uintptr_t> before = unreal.FindSubclassInstances("BP_MasterSpawnedFoliage_C");
+    if (!call.Valid() || !unreal.Invoke(component, call)) return log("foliage: the call was refused");
+    for (const uintptr_t actor : unreal.FindSubclassInstances("BP_MasterSpawnedFoliage_C"))
+        if (std::find(before.begin(), before.end(), actor) == before.end()) fallen_.push_back(unreal.Reference(actor));
+    InstanceData now{};
+    if (const int32_t offset = unreal.PropertyOffset(component, "PerInstanceSMData"); offset >= 0) {
+        uintptr_t data = 0;
+        if (unreal.Read(component + offset, &data, 8))
+            unreal.Read(data + sizeof(InstanceData) * static_cast<size_t>(index), &now, sizeof(now));
+    }
+    log(Text("foliage: %zu new actor(s); the instance is now at %.0f %.0f %.0f", fallen_.size(), now.m[12], now.m[13], now.m[14]));
+    Falls(unreal, false, log);
+}
+
 void FoliageResearch::Order(Unreal& unreal, const PlayerObjects& objects, const std::string& name,
                             const std::vector<int64_t>& arguments, const Log& log) {
     const int64_t first = arguments.empty() ? 0 : arguments[0];
-    if (name == "pick" || name == "look") {
+    if (name == "falls" || name == "fell") return Falls(unreal, name == "fell", log);
+    if (name == "pick" || name == "look" || name == "fall") {
         if (world_ != objects.world || layers_.empty()) {
             world_ = objects.world;
             picked_ = {};
@@ -219,6 +308,8 @@ void FoliageResearch::Order(Unreal& unreal, const PlayerObjects& objects, const 
                 log(Text("foliage: camera at %.0f %.0f %.0f looking %.2f %.2f %.2f", from.x, from.y, from.z, way.x, way.y, way.z));
             return;
         }
+        if (name == "fall")
+            return Fall(unreal, objects, static_cast<float>(std::clamp<int64_t>(first ? first : 3000, 100, 20000)), log);
         return Pick(unreal, objects, static_cast<float>(std::clamp<int64_t>(first ? first : 300, 50, 2000)), log);
     }
     if (name == "hide") return Hide(unreal, first != 0, log);

@@ -238,7 +238,7 @@ const char* const kActions[] = {
     "login",   "register", "pick1",     "pick2",   "pick3",     "create",   "done",   "cancel",  "close",   "random",
     "next_body", "tab_",        "next_",  "prev_",    "ban",     "bring",     "goto_",    "heal",   "kick",    "mute",
     "unmute",  "revive",   "deposit",   "withdraw", "transfer", "treasury_deposit",      "treasury_withdraw",
-    "select_", "use_",     "drop_",     "give_",   "hold_",     "unhold",   "buy_",   "sell_",   "add_",    "remove_",
+    "select_", "use_",     "drop_",     "give_",   "hold_",     "unhold",  "slot_",  "body_",   "buy_",   "sell_",   "add_",    "remove_",
     "ready_",  "accept_",  "unready",   "respawn", "hello",     "send"};
 const char* const kCommands[] = {"kick",   "ban",    "banip",  "unban",     "bany",       "mute",     "unmute",     "tp",
                                  "tphere", "heal",   "ozyw",   "daj",       "ustawfrakcje", "grupa",  "uprawnienie",
@@ -315,7 +315,7 @@ struct WindowActions {
     std::vector<const char*> actions;
 };
 const WindowActions kWindows[] = {
-    {"inventory.rml", {"select_", "use_", "drop_", "give_", "hold_", "unhold", "category_", "close"}},
+    {"inventory.rml", {"select_", "use_", "drop_", "give_", "hold_", "unhold", "slot_", "body_", "category_", "close"}},
     {"bank.rml", {"deposit", "withdraw", "transfer", "treasury_deposit", "treasury_withdraw", "close"}},
     {"shop.rml", {"buy_", "sell_", "close"}},
     {"trade.rml", {"add_", "remove_", "ready_", "unready", "accept_", "cancel", "close"}},

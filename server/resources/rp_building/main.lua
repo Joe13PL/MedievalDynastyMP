@@ -694,7 +694,7 @@ local function stopJob(player, why)
     jobs[player] = nil
     if job.site.claimed[job.part.bit] == player then job.site.claimed[job.part.bit] = nil end
     if not isElement(player) then return end
-    exports.rp_ui:setTask(player, "")
+    exports.rp_ui:endWork(player, "building")
     if why then
         tell(player, why)
         local state = windows[player]
@@ -809,9 +809,12 @@ local function startPart(player, state, index)
     end
     state.message, state.confirm = "", false
     local seconds = math.floor(number("partSeconds", 1, 600, 3))
+    if not exports.rp_ui:startWork(player, "building", cut("Budujesz: " .. part.name, 200), seconds) then
+        state.message = "Najpierw skończ to, co robisz."
+        return refreshSite(player, state)
+    end
     jobs[player] = { site = site, part = part, left = seconds }
     site.claimed[part.bit] = player
-    exports.rp_ui:setTask(player, cut("Pracujesz: " .. part.name .. " (" .. seconds .. " s)", 200))
     refreshSite(player, state)
 end
 
@@ -959,6 +962,11 @@ addEventHandler("onPlayerUIEvent", function(file, action)
     end
 end)
 
+addEventHandler("rp:workCancelled", function(kind)
+    local job = jobs[source]
+    if kind == "building" and job and not job.writing then stopJob(source, "Przerywasz pracę.") end
+end)
+
 -- once a second: the work goes on; who steps away gives it up
 setTimer(function()
     local going = {}
@@ -973,7 +981,6 @@ setTimer(function()
             else
                 job.left = job.left - 1
                 if job.left > 0 then
-                    exports.rp_ui:setTask(player, cut("Pracujesz: " .. job.part.name .. " (" .. job.left .. " s)", 200))
                     local state = windows[player]
                     if state and state.shown then setUIData(player, SITE, siteData(player, state)) end
                 else
@@ -1026,6 +1033,9 @@ addEventHandler("onPlayerQuit", function()
 end)
 
 addEventHandler("onResourceStop", function()
+    for player in pairs(jobs) do
+        if isElement(player) then exports.rp_ui:endWork(player, "building") end
+    end
     for _, site in pairs(sites) do exports.rp_gathering:uncover("building " .. site.number) end
 end)
 

@@ -251,8 +251,8 @@ void GameRules::Guard(Unreal& unreal, const Log& log) {
                 retries_ = 2;
             }
             for (size_t i = 0; i < active_.size(); i++)
-                if (!done_[i] && IsHook(active_[i].kind) && active_[i].name == name && unreal.ClassName(object) == "Function" &&
-                    unreal.OuterName(object) == active_[i].owner)
+                if (!done_[i] && IsHook(active_[i].kind) && unreal.Matches(object, name, active_[i].name) &&
+                    unreal.ClassName(object) == "Function" && unreal.OuterName(object) == active_[i].owner)
                     AddPending(unreal, i, object, "it has just appeared");
         }
     }

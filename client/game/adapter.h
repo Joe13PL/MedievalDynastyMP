@@ -28,6 +28,7 @@
 #include "research_field.h"
 #include "research_furniture.h"
 #include "research_season.h"
+#include "research_tools.h"
 #include "resources.h"
 #include "unreal.h"
 
@@ -55,6 +56,7 @@ struct Link {
     // every change of `taken`
     std::vector<ResourceKind> resourceKinds;
     std::set<ResourceRef> taken;
+    std::set<ResourceRef> falling;  // of those, the ones just felled, until the game thread has seen them
     uint32_t takenRevision = 0;
     // game -> network: the tree, plant or stone the key is about when no place is (guarded by `mutex`)
     WorldResources::Target resourceTarget;
@@ -134,6 +136,7 @@ private:
     PlayerControl& control_;
 #ifdef MDMP_RESEARCH
     FoliageResearch foliage_;
+    ToolsResearch tools_;
     BuildingResearch buildings_;
     FurnitureResearch furniture_;
     FieldResearch field_;

@@ -4,6 +4,10 @@
 //     do foliage.pick 300       what the camera looks at, up to 300 cm: by the engine's line and by the instances' places
 //     do foliage.hide 1         takes the picked one out of the world (0: puts it back)
 //     do foliage.look 0         logs the camera's place and way
+//     do foliage.fall 3000      the nearest tree within that many cm becomes the game's falling one
+//                               (SpawnActorFromMasterFoliage)
+//     do foliage.falls 0        logs the falling trees made: where and how they lie
+//     do foliage.fell 0         takes them out of the world again
 #pragma once
 #ifdef MDMP_RESEARCH
 #include <cstdint>
@@ -41,6 +45,9 @@ private:
     void Pick(Unreal& unreal, const PlayerObjects& objects, float reach, const Log& log);
     void TraceLine(Unreal& unreal, const PlayerObjects& objects, const Vector3& from, const Vector3& to, const Log& log);
     void Hide(Unreal& unreal, bool hide, const Log& log);
+    void Fall(Unreal& unreal, const PlayerObjects& objects, float reach, const Log& log);
+    void Falls(Unreal& unreal, bool destroy, const Log& log);
+    std::vector<ObjectRef> fallen_;
 
     std::vector<Layer> layers_;
     uintptr_t systemLibrary_ = 0, statics_ = 0;

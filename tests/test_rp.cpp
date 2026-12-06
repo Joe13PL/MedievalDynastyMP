@@ -1,6 +1,8 @@
 // The Roleplay gamemode (server/resources/rp and its parts), as shipped, from a new account to the world: logging in,
 // characters, the HUD and the chat between two players, positions that outlive a restart of the server, and parts that
 // are restarted while players are in the world. The clients are the client's own core, without a game.
+#include <cstring>
+
 #include "rp_harness.h"
 
 namespace {
@@ -1149,6 +1151,7 @@ void TestLooks() {
         CHECK(w.Until([&] { return Said(jola, "holdable") == "true" && Said(jola, "held") == "false"; }));
         Click(jola, "hold_" + bread);
         CHECK(w.Until([&] { return held() == "RyeBread" && Said(jola, "inHand") == "\"Chleb\""; }));
+        CHECK(w.Until([&] { return jola.Hand() == "RyeBread"; }));  // her own game is told too
         CHECK(Said(jola, "held") == "true" && Said(jola, "holdable") == "false");
         CHECK(w.Until([&] { return Told(zeno, her) && Told(zeno, her)->held == "RyeBread"; }));
         // money has no model; a stack that is not there is none
@@ -1157,7 +1160,7 @@ void TestLooks() {
         w.For(400);
         CHECK(held() == "RyeBread");
         Click(jola, "unhold");
-        CHECK(w.Until([&] { return held().empty() && Said(jola, "inHand") == "\"\""; }));
+        CHECK(w.Until([&] { return held().empty() && Said(jola, "inHand") == "\"\"" && jola.Hand().empty(); }));
         // what one no longer has goes out of the hand: thrown away
         Click(jola, "hold_" + bread);
         CHECK(w.Until([&] { return held() == "RyeBread"; }));
@@ -1183,6 +1186,22 @@ void TestLooks() {
         CHECK(w.Until([&] { return jola.Shows(kDeath, "\"ready\":true"); }, 15000));
         jola.client.UiEvent(kDeath, "respawn");
         CHECK(w.Until([&] { return !jola.Open(kDeath) && held().empty(); }));
+        // ---- the quick slots: a thing is put into one in the window, its number key uses it ----
+        CHECK(w.Until([&] { return jola.Wants("1") && jola.Wants("8") && jola.Open(kBar); }));
+        Press(jola, "i");
+        CHECK(w.Until([&] { return jola.Open(kBag) && !RowId(jola, "items", "Porcja wody").empty(); }));
+        Click(jola, "select_" + RowId(jola, "items", "Porcja wody"));
+        Click(jola, "slot_3");
+        CHECK(w.Until([&] { return jola.Shows(kBar, "Porcja wody") && jola.Shows(kBag, "Porcja wody"); }));
+        for (const char* forged : {"slot_0", "slot_9", "slot_x", "body_tail", "body_head"}) Click(jola, forged);
+        Press(jola, "i");
+        CHECK(w.Until([&] { return !jola.Open(kBag); }));
+        const int64_t waters = Carried(kJola)["water"];
+        Press(jola, "3");
+        CHECK(w.Until([&] { return Carried(kJola)["water"] == waters - 1 && jola.Heard("Użyto: Porcja wody"); }));
+        Press(jola, "5");  // an empty slot
+        w.For(300);
+        CHECK(Carried(kJola)["water"] == waters - 1 && held().empty());
         // ---- parts restarted: what they put into hands goes, how a character looks stays ----
         CHECK(w.Until([&] { return jola.Wants("i"); }));
         Press(jola, "i");
@@ -1190,7 +1209,8 @@ void TestLooks() {
         Click(jola, "hold_" + RowId(jola, "items", "Porcja wody"));
         CHECK(w.Until([&] { return held() == "Waterskin"; }));
         CHECK(w.lua->RestartResource("rp_inventory"));
-        CHECK(w.Until([&] { return held().empty(); }));
+        CHECK(w.Until([&] { return held().empty() && jola.Hand().empty(); }));
+        CHECK(w.Until([&] { return jola.Shows(kBar, "Porcja wody"); }));  // the slots are kept
         CHECK(w.lua->RestartResource("rp_characters"));
         CHECK(w.Until([&] { return jola.Wants("i") && w.Named("Jola")->look.tag == kJola; }));
         w.For(500);
@@ -1334,8 +1354,10 @@ void TestCatalog() {
         w.For(600);
         kuba.client.Interact(Marked(kuba, "Drwalnia"));
         CHECK(w.Until([&] { return kuba.Heard("Praca trwa"); }));
+        CHECK(w.Until([&] { return kuba.Frozen() && kuba.Swinging() && kuba.Hand() == "StoneAxe"; }));
         w.Advance(6000);
         CHECK(w.Until([&] { return kuba.Heard("Masz drewno"); }));
+        CHECK(w.Until([&] { return !kuba.Frozen() && kuba.Hand().empty(); }));
         Press(kuba, "i");
         CHECK(w.Until([&] { return RowState(kuba, "Siekiera") == "stan 34%"; }));  // 2 of 6
         Click(kuba, "close");
@@ -1655,9 +1677,9 @@ const char* const kGatherItems = R"JSON({"format":1,"items":[
 {"id":"log","row":"Log","name":"Kłoda","weight":9000,"category":"crafting","model":true},
 {"id":"feather","row":"Feather","name":"Pióro","weight":10,"category":"crafting"},
 {"id":"morel","row":"Morel","name":"Smardz","weight":50,"category":"food","food":0.1},
-{"id":"stoneaxe","row":"StoneAxe","name":"Kamienna siekiera","weight":2000,"category":"tools","tool":"axe","wear":25},
+{"id":"stoneaxe","row":"StoneAxe","name":"Kamienna siekiera","weight":2000,"category":"tools","tool":"axe","wear":25,"model":true},
 {"id":"stonepickaxe","row":"StonePickaxe","name":"Kamienny kilof","weight":2000,"category":"tools","tool":"pickaxe",
- "wear":4,"broken":[["stick",1]]}]})JSON";
+ "wear":4,"broken":[["stick",1]],"model":true}]})JSON";
 const char* const kGatherLayers = R"JSON({"format":1,"cell":20000,"layers":[
 {"layer":"T_Stick_C","use":"pick","label":"Patyk","regrow":3,"forever":false,
  "skill":["survival",2],"tech":[["survival",0.1]],
@@ -1740,9 +1762,10 @@ void TestGathering() {
 
         // ---- picking a stick up ----
         z.client.UseResource("T_Stick_C", 1100, 0, -90);
-        CHECK(w.Until([&] { return z.Shows(kHud, "Zbierasz: Patyk (2 s)"); }));
+        CHECK(w.Until([&] { return z.Shows(kWork, "Zbierasz: Patyk") && z.Shows(kWork, "\"left\":2"); }));
         w.For(300);
         CHECK(!Carried(kZbych).count("stick"));  // the work takes its time
+        CHECK(z.Frozen() && !z.Swinging() && z.Hand().empty());  // picking: it only stands
         w.Advance(2500);
         CHECK(w.Until([&] { return Gone(z, "T_Stick_C", 1100, 0) && z.Heard("Zebrano: 1 × Patyk."); }));
         CHECK(Carried(kZbych)["stick"] == 1 && GatheredRows() == 1);
@@ -1755,10 +1778,20 @@ void TestGathering() {
         w.Advance(3000);
         CHECK(Carried(kZbych)["stick"] == 1 && GatheredRows() == 1);
 
-        // ---- stepping away gives the work up ----
+        // ---- while it works the character stands; Backspace gives the work up ----
         w.For(600);
         z.client.UseResource("T_Stick_C", 1300, 50, -90);
-        CHECK(w.Until([&] { return z.Shows(kHud, "Zbierasz: Patyk"); }));
+        CHECK(w.Until([&] { return z.Open(kWork) && z.Frozen() && z.Wants("backspace"); }));
+        z.client.Key("backspace", true);
+        z.client.Key("backspace", false);
+        CHECK(w.Until([&] { return z.Heard("Przerywasz pracę.") && !z.Open(kWork) && !z.Frozen(); }));
+        w.Advance(3000);
+        CHECK(Carried(kZbych)["stick"] == 1 && !Gone(z, "T_Stick_C", 1300, 50));
+
+        // ---- stepping away gives the work up (a game that does not hold the character: the server looks itself) ----
+        w.For(600);
+        z.client.UseResource("T_Stick_C", 1300, 50, -90);
+        CHECK(w.Until([&] { return z.Shows(kWork, "Zbierasz: Patyk"); }));
         z.Move(1000, 400, 0, 0);
         w.For(400);
         w.Advance(3000);
@@ -1774,27 +1807,44 @@ void TestGathering() {
         w.For(500);
         CHECK(Chat(w, z, "/daj " + std::to_string(w.Named("Zbych")->wireId) + " axe 1"));
         CHECK(w.Until([&] { return Carried(kZbych).count("axe"); }));
+        // the axe under a number key, and out of it into the hand
+        Press(z, "i");
+        CHECK(w.Until([&] { return z.Open(kBag) && !RowId(z, "items", "Siekiera").empty(); }));
+        Click(z, "select_" + RowId(z, "items", "Siekiera"));
+        Click(z, "slot_2");
+        CHECK(w.Until([&] { return z.Shows(kBar, "Siekiera"); }));
+        Press(z, "i");
+        CHECK(w.Until([&] { return !z.Open(kBag); }));
+        Press(z, "2");
+        CHECK(w.Until([&] { return z.Hand() == "StoneAxe" && w.Named("Zbych")->look.held == "StoneAxe"; }));
         w.For(600);
         z.client.UseResource("T_Pine_C", 1500, 0, -90);
-        CHECK(w.Until([&] { return z.Shows(kHud, "Ścinasz: Świerk (5 s)"); }));
+        CHECK(w.Until([&] { return z.Shows(kWork, "Ścinasz: Świerk") && z.Swinging() && z.Hand() == "StoneAxe"; }));
+        Press(z, "2");  // nothing is changed in the middle of a work
+        CHECK(w.Until([&] { return z.Heard("Najpierw skończ to, co robisz."); }));
+        CHECK(z.Hand() == "StoneAxe");
         w.Advance(6000);
         CHECK(w.Until([&] { return Gone(z, "T_Pine_C", 1500, 0); }));
-        CHECK(w.Until([&] { return z.Heard("Kłody (2) leżą obok pnia."); }));
+        CHECK(z.fell.size() == 1 && z.fell.count({"T_Pine_C", 1500, 0}));  // a tree falls; a stick is only gone
+        CHECK(w.Until([&] { return z.Heard("Kłody (2) leżą obok pnia.") && !z.Open(kWork) && !z.Frozen(); }));
         CHECK(Carried(kZbych)["stick"] == 6 && !Carried(kZbych).count("wood"));
         CHECK(StacksOf(kZbych, "axe") == "15x1 ");  // the tree wore it by 10 of its 25
         CHECK(w.Until([&] { return AllMarked(z, "Drewno × 1").size() == 2; }));  // the logs are ours: "wood"
         w.For(700);
         z.client.Interact(AllMarked(z, "Drewno × 1")[0]);
         CHECK(w.Until([&] { return Carried(kZbych)["wood"] == 1; }));
+        Press(z, "2");  // and the axe is put away
+        CHECK(w.Until([&] { return z.Hand().empty(); }));
 
         // ---- a deposit gives again and again, until the pickaxe breaks ----
         z.Move(1800, 0, 0, 0);
         w.For(600);
         for (int turn = 1; turn <= 2; turn++) {
             z.client.UseResource("T_Stone_C", 1900, 0, -90);
-            CHECK(w.Until([&] { return z.Shows(kHud, "Wydobywasz: Skała"); }));
+            CHECK(w.Until([&] { return z.Shows(kWork, "Wydobywasz: Skała") && z.Swinging() && z.Hand() == "StonePickaxe"; }));
             w.Advance(3000);
             CHECK(w.Until([&] { return Carried(kZbych)["rock"] == 2 * turn; }));
+            CHECK(w.Until([&] { return !z.Frozen() && z.Hand().empty(); }));  // the pickaxe is put away with the work
             w.For(600);
         }
         CHECK(!Carried(kZbych).count("stonepickaxe") && Carried(kZbych)["stick"] == 7);  // broken: it left a stick
@@ -1806,7 +1856,7 @@ void TestGathering() {
         z.Move(24900, 100, 0, 0);
         w.For(600);
         z.client.UseResource("T_Stick_C", 25000, 100, -90);
-        CHECK(w.Until([&] { return z.Shows(kHud, "Zbierasz: Patyk"); }));
+        CHECK(w.Until([&] { return z.Shows(kWork, "Zbierasz: Patyk"); }));
         w.Advance(3000);
         CHECK(w.Until([&] { return Gone(z, "T_Stick_C", 25000, 100); }));
 
@@ -1815,7 +1865,7 @@ void TestGathering() {
         late.Move(1000, 0, 0, 0);
         CHECK(Enter(w, late, "Pozny", "Spozniony", "Pozny"));
         CHECK(w.Until([&] { return late.gone.size() == 3 && late.kinds.size() == 3; }));
-        CHECK(Gone(late, "T_Pine_C", 1500, 0) && Gone(late, "T_Stick_C", 1100, 0));
+        CHECK(Gone(late, "T_Pine_C", 1500, 0) && Gone(late, "T_Stick_C", 1100, 0) && late.fell.empty());
         CHECK(w.lua->Errors() == 0);
         w.Leave(late);
         w.Leave(z);
@@ -2080,7 +2130,7 @@ void TestBuilding() {
         CHECK(w.Until([&] { return SiteSays(b, "message") == "\"Najpierw szkielet.\""; }));
         b.client.UiEvent(kSite, "build_9");
         b.client.UiEvent(kSite, "build_1");
-        CHECK(w.Until([&] { return b.Shows(kHud, "Pracujesz: Fundament i szkielet (2 s)"); }));
+        CHECK(w.Until([&] { return b.Shows(kWork, "Budujesz: Fundament i szkielet") && b.Frozen(); }));
         w.For(300);
         CHECK(Carried(kBogdan)["wood"] == 1 && Brought() == 0);  // it takes its time
         w.Advance(3000);
@@ -2484,12 +2534,12 @@ void TestFarming() {
         Click(r, "close");
         CHECK(w.Until([&] { return !r.Open(kBag); }));
         Work(w, r, 0);
-        CHECK(w.Until([&] { return r.Shows(kHud, "Nawozisz"); }));
-        CHECK(Worked(w, [&] { return States(r) == "221111" && !r.Shows(kHud, "Nawozisz"); }));
+        CHECK(w.Until([&] { return r.Shows(kWork, "Nawozisz"); }));
+        CHECK(Worked(w, [&] { return States(r) == "221111" && !r.Shows(kWork, "Nawozisz"); }));
         CHECK(!Carried(kFarmer).count("fertilizer"));
         Work(w, r, 0);
-        CHECK(w.Until([&] { return r.Shows(kHud, "Orzesz"); }));
-        CHECK(Worked(w, [&] { return States(r) == "333311" && !r.Shows(kHud, "Orzesz"); }));
+        CHECK(w.Until([&] { return r.Shows(kWork, "Orzesz"); }));
+        CHECK(Worked(w, [&] { return States(r) == "333311" && !r.Shows(kWork, "Orzesz"); }));
         CHECK(States(s) == "333311");
 
         // ---- sowing: two seeds of the season, so one is chosen; one running out starts no other ----
@@ -2502,12 +2552,12 @@ void TestFarming() {
         r.client.UiEvent(kFieldWindow, "close");
         CHECK(w.Until([&] { return !r.Open(kFieldWindow); }));
         Work(w, r, 0);
-        CHECK(Worked(w, [&] { return States(r) == "444311" && !r.Shows(kHud, "Siejesz"); }));
+        CHECK(Worked(w, [&] { return States(r) == "444311" && !r.Shows(kWork, "Siejesz"); }));
         CHECK(Square(r, 0, 4, 1, 1) && !Carried(kFarmer).count("wheatgrain") && Carried(kFarmer)["onionseed"] == 1);
         r.Move(1300, 0, 0, 0);
         w.For(600);
         Work(w, r, 3);
-        CHECK(Worked(w, [&] { return Square(r, 3, 4, 6, 25) && !r.Shows(kHud, "Siejesz"); }));
+        CHECK(Worked(w, [&] { return Square(r, 3, 4, 6, 25) && !r.Shows(kWork, "Siejesz"); }));
         r.Move(1100, -200, 0, 0);
         w.For(600);
         Work(w, r, 0);
@@ -2546,7 +2596,7 @@ void TestFarming() {
         CHECK(Chat(w, r, "/pora jesien"));
         CHECK(Worked(w, [&] { return States(r) == "555111" && Square(r, 0, 5, 1, 3); }));
         Work(w, r, 0);
-        CHECK(Worked(w, [&] { return States(r) == "111111" && !r.Shows(kHud, "Zbierasz"); }));
+        CHECK(Worked(w, [&] { return States(r) == "111111" && !r.Shows(kWork, "Zbierasz"); }));
         // two squares were manured: half as much again from each
         CHECK(w.Until([&] { return Carried(kFarmer)["wheat"] == 8; }));
         CHECK(Counted("SELECT amount FROM rp_progress WHERE kind = 'technology' AND name = 'farming'") > 0);
@@ -2559,7 +2609,7 @@ void TestFarming() {
         CHECK(Worked(w, [&] { return States(r) == "333333"; }));
         w.For(700);
         Work(w, r, 3);
-        CHECK(Worked(w, [&] { return States(r) == "343433" && !r.Shows(kHud, "Siejesz"); }));
+        CHECK(Worked(w, [&] { return States(r) == "343433" && !r.Shows(kWork, "Siejesz"); }));
         CHECK(Square(r, 3, 4, 3, 10) && !Carried(kFarmer).count("ryegrain"));
         CHECK(Chat(w, r, "/pora wiosna"));
         CHECK(Worked(w, [&] { return Square(r, 3, 5, 3, 12); }));
@@ -3381,7 +3431,7 @@ void TestTemperature() {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {  // with a word: only the parts whose name has it
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     g_root = fs::temp_directory_path() / ("mdmp_rp_" + std::to_string(enet_time_get()) + "_" +
                                           std::to_string(reinterpret_cast<uintptr_t>(&g_checks)));
@@ -3415,6 +3465,7 @@ int main() {
                                                         {"skills", TestSkills},
                                                         {"the temperature", TestTemperature}};
     for (const auto& [name, test] : tests) {
+        if (argc > 1 && !std::strstr(name, argv[1])) continue;
         std::printf("== %s\n", name);
         const size_t from = g_log.size();
         const int before = g_failures;

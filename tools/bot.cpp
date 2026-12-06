@@ -204,6 +204,8 @@ int main(int argc, char** argv) {
                 }
                 break;
             case Type::Life: std::printf(e.alive ? "alive again\n" : "died\n"); break;
+            case Type::Frozen: std::printf(e.swing ? "frozen, working\n" : e.frozen ? "frozen\n" : "free again\n"); break;
+            case Type::Hand: std::printf("in the hand: %s\n", e.text.empty() ? "nothing" : e.text.c_str()); break;
             case Type::AssetsReady:
                 std::printf("files ready: %zu, downloaded %llu bytes\n", client.Files().size(), static_cast<unsigned long long>(client.DownloadedBytes()));
                 break;

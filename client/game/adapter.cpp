@@ -67,8 +67,12 @@ void Adapter::TakeCommands() {
             if (!command.alive) correction_.reset();  // a dead character is not moved about
             control_.SetDead(!command.alive);
             break;
+        case Command::Kind::Frozen: control_.Freeze(command.frozen, command.swing); break;
+        case Command::Kind::Hand: control_.Hold(command.row); break;
         case Command::Kind::ServerGone:
             entry_.ServerGone();
+            control_.Freeze(false);  // nobody is there to let it go
+            control_.Hold({});
             creator_.Hide();
             marksShown_ = false;  // its windows are all gone
             break;
@@ -171,14 +175,16 @@ void Adapter::Tick() {
 
 void Adapter::Resources(const PlayerObjects& objects) {
     std::vector<ResourceKind> kinds;
-    std::set<ResourceRef> taken;
+    std::set<ResourceRef> taken, falling;
     uint32_t revision;
     {
         std::lock_guard<std::mutex> lock(link_.mutex);
         kinds = link_.resourceKinds;
         revision = link_.takenRevision;
         taken = link_.taken;
+        falling.swap(link_.falling);
     }
+    resources_.Fall(falling);
     // nothing is looked for through a window of the server, or by the dead
     resourceTarget_ = resources_.Tick(unreal_, objects, kinds, taken, revision, alive_ && !windows_.InputTaken(), log_);
 }
@@ -338,6 +344,10 @@ void Adapter::ControlPlayer(const LocalPlayer& player, const PlayerObjects& obje
         }
         if (order.owner == "field" && player.inWorld) {
             field_.Order(unreal_, player, objects, order.name, order.arguments, log_);
+            continue;
+        }
+        if (order.owner == "tools" && player.inWorld) {
+            tools_.Order(unreal_, objects, control_, order.name, order.arguments, log_);
             continue;
         }
         if (order.owner == "foliage" && player.inWorld) {

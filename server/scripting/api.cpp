@@ -633,6 +633,27 @@ int getPlayerHeldItem(lua_State* L) {
     return 1;
 }
 
+// setPlayerFrozen(player, frozen [, swing = false]) -> true, or false when the player left. While any resource keeps
+// it so, the character stands where it is: the player may look about, but not walk or jump. With swing, it works with
+// the tool in its hand meanwhile (the game's own swing; what it hits is left alone). This resource's hold goes with it.
+// What must not happen when a player moves all the same is for the script to check (getPlayerPosition).
+int setPlayerFrozen(lua_State* L) {
+    CheckPlayer(L, 1);
+    luaL_checktype(L, 2, LUA_TBOOLEAN);
+    const bool frozen = lua_toboolean(L, 2) != 0;
+    const bool swing = !lua_isnoneornil(L, 3) && lua_toboolean(L, 3);
+    const std::string owner = Current(L)->name;
+    const Player* p = CheckPlayer(L, 1);
+    if (!p) return Bool(L, false);
+    return Bool(L, Self(L)->server.SetFrozen(p->serial, owner, frozen, swing));
+}
+
+// isPlayerFrozen(player) -> whether some resource keeps the character where it stands
+int isPlayerFrozen(lua_State* L) {
+    const Player* p = CheckPlayer(L, 1);
+    return Bool(L, p && Self(L)->server.IsFrozen(p->serial));
+}
+
 // createWorldObject(x, y, z [, { label =, prompt =, useRange =, showRange =, dimension =, fallback = }]) -> id, or
 // false when there are too many. Players near it see it marked; with a prompt they can use it (onPlayerInteract, here).
 // fallback: only when no other place is in reach. It goes when this resource stops.
@@ -701,8 +722,9 @@ int setResourceKinds(lua_State* L) {
     }
     return Bool(L, Self(L)->server.SetResourceKinds(Current(L)->name, std::move(kinds)));
 }
-// setResourceTaken(layer, x, y [, taken = true]): takes that tree, plant or stone out of every player's world, or puts
-// it back (only what this resource took). False: not one that can be, too many out, or another resource's.
+// setResourceTaken(layer, x, y [, taken = true [, fell = false]]): takes that tree, plant or stone out of every
+// player's world, or puts it back (only what this resource took). With fell, a tree taken now falls before the players
+// who are there, as in the game. False: not one that can be, too many out, or another resource's.
 int setResourceTaken(lua_State* L) {
     ResourceRef thing;
     thing.layer = Text(L, 1);
@@ -712,7 +734,8 @@ int setResourceTaken(lua_State* L) {
     thing.x = static_cast<int32_t>(std::lround(x));
     thing.y = static_cast<int32_t>(std::lround(y));
     const bool taken = lua_isnoneornil(L, 4) || lua_toboolean(L, 4);
-    return Bool(L, Self(L)->server.SetResourceTaken(Current(L)->name, thing, taken));
+    const bool fell = !lua_isnoneornil(L, 5) && lua_toboolean(L, 5);
+    return Bool(L, Self(L)->server.SetResourceTaken(Current(L)->name, thing, taken, fell));
 }
 
 // ---- buildings ----
@@ -1316,7 +1339,7 @@ const luaL_Reg* LuaHost::Impl::Api() {
         MDMP_API(getPlayerPosition), MDMP_API(getPlayerRotation), MDMP_API(isPlayerReady), MDMP_API(kickPlayer), MDMP_API(showUI), MDMP_API(hideUI),
         MDMP_API(setUIData), MDMP_API(bindKey), MDMP_API(unbindKey), MDMP_API(setPlayerMovementLimits),
         MDMP_API(getPlayerMovementLimits), MDMP_API(setPlayerStat), MDMP_API(getPlayerStat), MDMP_API(killPlayer),
-        MDMP_API(isPlayerDead),
+        MDMP_API(isPlayerDead), MDMP_API(setPlayerFrozen), MDMP_API(isPlayerFrozen),
         // how the others see a player
         MDMP_API(setPlayerAppearance), MDMP_API(getPlayerAppearance), MDMP_API(setPlayerCreator),MDMP_API(setPlayerNametag),
         MDMP_API(getPlayerNametag), MDMP_API(setPlayerHeldItem), MDMP_API(getPlayerHeldItem),

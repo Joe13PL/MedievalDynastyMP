@@ -5,28 +5,43 @@
     <link type="text/rcss" href="../../rp_theme/theme.rcss" />
     <style>
         body { font-size: 17dp; }
-        .window { top: 60dp; width: 900dp; margin-left: -476dp; }
+        .window { top: 40dp; width: 1080dp; margin-left: -566dp; }
         .top { display: flex; margin-bottom: 8dp; }
         .categories { margin-bottom: 8dp; }
         .categories button { margin-right: 4dp; padding: 0 10dp; }
-        .row .state { width: 150dp; text-align: right; color: #c4ad86; font-size: 15dp; }
+        .row .state { width: 130dp; text-align: right; color: #c4ad86; font-size: 15dp; }
         .selectedstate { color: #ffd892; margin-bottom: 8dp; }
         .protection { font-size: 15dp; color: #cdf0a6; margin-bottom: 8dp; }
-        .about { font-size: 15dp; color: #b9a78c; margin-bottom: 10dp; max-height: 90dp; overflow: auto; }
+        .about { font-size: 15dp; color: #b9a78c; margin-bottom: 10dp; max-height: 76dp; overflow: auto; }
         .totals { flex: 1; color: #d6c096; }
-        .columns { display: flex; margin-bottom: 12dp; }
-        .list { width: 570dp; height: 400dp; }
+        .columns { display: flex; margin-bottom: 8dp; }
+        .body { width: 190dp; margin-right: 16dp; }
+        .place { display: flex; align-items: center; height: 60dp; }
+        .place .slot { position: relative; box-sizing: border-box; width: 56dp; height: 56dp; padding: 0; }
+        .place .icon { position: absolute; left: 13dp; top: 13dp; width: 30dp; height: 30dp; opacity: 0.3; }
+        .place.worn .icon { opacity: 1; }
+        .placename { flex: 1; margin-left: 8dp; font-size: 13dp; color: #b9a78c; }
+        .placename .what { color: #f4e2c2; }
+        .list { width: 540dp; height: 360dp; }
         .row .name { flex: 1; }
-        .row .amount { width: 90dp; text-align: right; }
-        .row .weight { width: 80dp; text-align: right; color: #c4ad86; }
+        .row .amount { width: 70dp; text-align: right; }
+        .row .weight { width: 70dp; text-align: right; color: #c4ad86; }
         .empty { padding: 10dp; }
-        .details { width: 306dp; margin-left: 20dp; }
-        .hands { margin-bottom: 12dp; }
+        .details { width: 300dp; margin-left: 18dp; }
+        .hands { margin-bottom: 10dp; }
         .hands button { margin-right: 6dp; }
         .inhand { color: #ffd892; }
         .field input.text { width: 90dp; }
-        .drop { display: block; margin-bottom: 12dp; }
+        .drop { display: block; margin-bottom: 10dp; }
         .person button { display: block; width: 100%; margin-bottom: 6dp; }
+        .quickrow { display: flex; align-items: center; margin-bottom: 10dp; }
+        .quickrow .holder { margin-right: 4dp; }
+        .quickrow .slot { position: relative; box-sizing: border-box; width: 60dp; height: 60dp; padding: 0; }
+        .quickrow .icon { position: absolute; left: 12dp; top: 12dp; width: 36dp; height: 36dp; }
+        .quickrow .slot.disabled .icon { opacity: 0.35; }
+        .key { position: absolute; left: 7dp; top: 3dp; font-size: 13dp; font-weight: bold; color: #ffd892; }
+        .count { position: absolute; right: 7dp; bottom: 3dp; font-size: 13dp; font-weight: bold; color: #f4e2c2; }
+        .how { flex: 1; margin-left: 14dp; font-size: 14dp; color: #b9a78c; }
     </style>
 </head>
 <!-- on the body, so that Escape closes it wherever the focus is -->
@@ -45,6 +60,15 @@
         </div>
         <div class="message fixed">{{ message }}</div>
         <div class="columns">
+            <!-- the places on the body: a click takes off what is there, or puts the chosen thing on -->
+            <div class="body">
+                <div data-for="b : body">
+                    <div class="place pick" data-attr-data-action="'body_' + b.slot" data-class-worn="b.filled">
+                        <div class="slot" data-class-selected="b.filled"><div data-attr-class="'icon ' + b.icon"></div></div>
+                        <div class="placename"><div>{{ b.label }}</div><div class="what">{{ b.name }}</div></div>
+                    </div>
+                </div>
+            </div>
             <div class="list">
                 <!-- what the row says about its item is on an element inside the repeated one: when the list gets
                      shorter, RmlUi has then removed it before it would ask about an item that is gone -->
@@ -79,6 +103,17 @@
                     <div class="nobody" data-if="people.size == 0">Nikogo nie ma w pobliżu.</div>
                 </div>
             </div>
+        </div>
+        <!-- the quick slots: a click puts the chosen thing in, or empties the slot -->
+        <div class="quickrow">
+            <div class="holder" data-for="q : quick">
+                <div class="slot pick" data-attr-data-action="'slot_' + q.n" data-class-selected="q.used" data-class-disabled="q.missing">
+                    <div data-attr-class="'icon ' + q.icon"></div>
+                    <div class="key">{{ q.n }}</div>
+                    <div class="count">{{ q.amount }}</div>
+                </div>
+            </div>
+            <div class="how">Zaznacz rzecz i kliknij slot, by mieć ją pod klawiszem. Klik bez zaznaczenia opróżnia slot.</div>
         </div>
         <div class="buttons"><button class="close" data-action="close">Zamknij (Esc)</button></div>
     </div>

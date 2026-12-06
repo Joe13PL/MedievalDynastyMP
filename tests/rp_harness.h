@@ -52,11 +52,13 @@ const std::string kLogin = "rp_auth:ui/login.rml";
 const std::string kCharacters = "rp_characters:ui/characters.rml";
 const std::string kLook = "rp_characters:ui/look.rml";
 const std::string kHud = "rp_ui:ui/hud.rml";
+const std::string kWork = "rp_ui:ui/work.rml";  // the bar of a work that takes its time
 const std::string kChat = "rp_chat:ui/chat.rml";
 const std::string kInput = "rp_chat:ui/input.rml";
 const std::string kNeeds = "rp_needs:ui/needs.rml";
 const std::string kDeath = "rp_needs:ui/death.rml";
 const std::string kBag = "rp_inventory:ui/inventory.rml";
+const std::string kBar = "rp_inventory:ui/quick.rml";  // the quick slots
 
 struct Player {
     mdmp::Client client;
@@ -67,6 +69,7 @@ struct Player {
     std::map<uint32_t, mdmp::WorldPlace> places;  // of the world, as the client has been told of them
     std::vector<mdmp::ResourceKind> kinds;        // of the game's resources it may use, as told last
     std::set<mdmp::ResourceRef> gone;             // what is out of its world
+    std::set<mdmp::ResourceRef> fell;             // of those, the ones it saw falling
     std::map<uint32_t, mdmp::Building> buildings;  // in its world, as told
     std::map<uint32_t, mdmp::Field> fields;        // ... and its fields
     explicit Player(const std::string& name) : client(g_root / "clients" / name / "cache", g_root / "clients" / name / "known.txt") {}
@@ -101,10 +104,12 @@ struct Player {
                     else fields[one.id] = one;
             }
             if (e.type == Type::Resources) {
-                if (e.resourceOp == mdmp::ResourceOp::Reset) gone.clear();
-                for (const mdmp::ResourceRef& thing : e.things)
-                    if (e.resourceOp == mdmp::ResourceOp::Restore) gone.erase(thing);
+                if (e.resourceOp == mdmp::ResourceOp::Reset) gone.clear(), fell.clear();
+                for (const mdmp::ResourceRef& thing : e.things) {
+                    if (e.resourceOp == mdmp::ResourceOp::Restore) gone.erase(thing), fell.erase(thing);
                     else gone.insert(thing);
+                    if (e.resourceOp == mdmp::ResourceOp::Fell) fell.insert(thing);
+                }
             }
             if (e.type == Type::Correct) {  // and back where it was, as the game's character would be
                 corrections++;
@@ -139,6 +144,21 @@ struct Player {
         for (const ClientEvent& e : events)
             if (e.doc == kChat && e.data.find(part) != std::string::npos) return true;
         return false;
+    }
+    // whether the server keeps the character where it stands, as the client was told last
+    bool Frozen() const {
+        const ClientEvent* e = Last(Type::Frozen);
+        return e && e->frozen;
+    }
+    // ... and works with the tool in its hand while it stands
+    bool Swinging() const {
+        const ClientEvent* e = Last(Type::Frozen);
+        return e && e->swing;
+    }
+    // what the server said the character's own hand holds, last; "" = nothing
+    std::string Hand() const {
+        const ClientEvent* e = Last(Type::Hand);
+        return e ? e->text : std::string();
     }
     bool Wants(const std::string& key) const {
         const ClientEvent* e = Last(Type::Keys);

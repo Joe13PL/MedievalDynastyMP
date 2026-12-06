@@ -248,6 +248,18 @@ function killPlayer(player, reason) end
 ---@return boolean
 function isPlayerDead(player) end
 
+---Holds the character where it stands (it may look about, but not walk or jump) while any resource keeps it so; this
+---resource's hold goes with it. It is what the player's game does: check yourself what depends on it.
+---@param player mdmp.Player
+---@param frozen boolean
+---@param swing? boolean it swings the tool in its hand meanwhile, as in the game
+---@return boolean
+function setPlayerFrozen(player, frozen, swing) end
+
+---@param player mdmp.Player
+---@return boolean
+function isPlayerFrozen(player) end
+
 -- ---- how the others see a player ----
 
 ---@class mdmp.Appearance
@@ -385,8 +397,9 @@ function setResourceKinds(kinds) end
 ---@param x number
 ---@param y number
 ---@param taken? boolean true by default
+---@param fell? boolean a tree taken now falls before those who see it
 ---@return boolean
-function setResourceTaken(layer, x, y, taken) end
+function setResourceTaken(layer, x, y, taken, fell) end
 
 ---One of the game's buildings in every player's world, with what is built of it; it goes with this resource.
 ---@param row string a row of the game's table of buildings ("House1")
