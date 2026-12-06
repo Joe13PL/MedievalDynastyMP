@@ -63,7 +63,7 @@ def main():
                 px[x * 3:x * 3 + 3] = bytes((0, 0, 0))
                 continue
             v = int(40 + 200 * (g - lo) / max(1, hi - lo))
-            name = head["kinds"][kind[i]] if 0 < kind[i] <= len(head["kinds"]) else ""
+            name = head["kinds"][kind[i]] if kind[i] < len(head["kinds"]) else ""
             color = (v, v, v)
             if nav[i] != NONE:
                 color = (v // 2, v, v // 2)

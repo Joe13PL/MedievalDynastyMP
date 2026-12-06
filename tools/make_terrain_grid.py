@@ -39,7 +39,7 @@ def main():
         if g == NONE:
             continue
         x, y = i % w, i // w
-        name_of = kinds[kind[i] - 1] if 0 < kind[i] <= len(kinds) else ""
+        name_of = kinds[kind[i]] if kind[i] < len(kinds) else ""
         if top[i] != NONE and top[i] - g > HIGH and "Landscape" not in name_of:
             flags[i] |= BLOCKED
         if "SplineMesh" in name_of:

@@ -372,7 +372,7 @@ map valley: 1033 x 833 cells`. To dane gry, więc nigdy nie idą do repozytorium
 python -I tools/make_items.py GAMEDATA SERVER      # kopiuje GAMEDATA/grid_<mapa>.bin do SERVER/data/terrain/<mapa>.bin
 ```
 
-Siatkę robi się z zrzutu wersji badawczej klienta (`tools/make_terrain_grid.py`, opis w `docs/plan-v2.md`).
+Siatkę robi się z zrzutu wersji badawczej klienta (`tools/make_terrain_grid.py`, opis w `docs/plan-v2.md`). Dla `valley` i `oxbow` właściciel gry może ją zrobić sam; `backwood` wymaga gry z tym DLC.
 
 | Funkcja | Wynik |
 |---|---|
