@@ -722,6 +722,70 @@ int walkNpc(lua_State* L) {
     return Bool(L, Self(L)->server.WalkNpc(id, x, y, z, speed));
 }
 
+// getGroundZ(x, y) -> the height of the ground there, or false: the server has no ground of this map (the grid file
+// <data>/terrain/<map>.bin, see docs/lua.md), or the place is off the map. A character stands 110 above it.
+int getGroundZ(lua_State* L) {
+    float z;
+    const float x = static_cast<float>(luaL_checknumber(L, 1)), y = static_cast<float>(luaL_checknumber(L, 2));
+    if (!Self(L)->server.Ground().Ground(x, y, &z)) return Bool(L, false);
+    lua_pushnumber(L, z);
+    return 1;
+}
+
+// isWalkable(x, y) -> whether a person can stand there (ground, not steep, nothing built or grown on it); false also when
+// the server has no ground of this map
+int isWalkable(lua_State* L) {
+    return Bool(L, Self(L)->server.Ground().Walkable(static_cast<float>(luaL_checknumber(L, 1)),
+                                                     static_cast<float>(luaL_checknumber(L, 2))));
+}
+
+// findPath(x1, y1, x2, y2) -> { {x, y, z}, ... } the places to walk through (the goal last; z is the ground's height), or
+// false and why: no ground of this map, a place off the map or without walkable ground near it, no way, or one too long.
+// A place that is not walkable is moved to the nearest one that is (within 6 cells of 2.5 m). Roads are preferred.
+int findPath(lua_State* L) {
+    std::string why;
+    const auto path = Self(L)->server.Ground().Path(
+        static_cast<float>(luaL_checknumber(L, 1)), static_cast<float>(luaL_checknumber(L, 2)),
+        static_cast<float>(luaL_checknumber(L, 3)), static_cast<float>(luaL_checknumber(L, 4)), &why);
+    if (path.empty() && !why.empty()) return Failed(L, why.c_str());
+    lua_createtable(L, static_cast<int>(path.size()), 0);
+    int i = 1;
+    for (const auto& p : path) {
+        lua_createtable(L, 0, 3);
+        lua_pushnumber(L, p.x);
+        lua_setfield(L, -2, "x");
+        lua_pushnumber(L, p.y);
+        lua_setfield(L, -2, "y");
+        lua_pushnumber(L, p.z);
+        lua_setfield(L, -2, "z");
+        lua_rawseti(L, -2, i++);
+    }
+    return 1;
+}
+
+// walkNpcTo(npc, x, y [, speed = 140]) -> true, or false and why. The figure finds its own way over the ground of the map
+// (findPath) and walks it, standing on the ground all along; onNpcArrive comes when it is there. Needs the ground of the map.
+int walkNpcTo(lua_State* L) {
+    const PlayerId id = CheckSerial(L, 1);
+    const float x = static_cast<float>(luaL_checknumber(L, 2)), y = static_cast<float>(luaL_checknumber(L, 3)),
+                speed = static_cast<float>(luaL_optnumber(L, 4, 140));
+    luaL_argcheck(L, speed > 0 && speed <= 1000, 4, "a speed from 0 (not including) to 1000");
+    Impl* self = Self(L);
+    const Player* p = self->server.Get(id);
+    if (!p || !self->server.IsNpc(id)) return Bool(L, false);
+    std::string why;
+    const auto path = self->server.Ground().Path(p->state.x, p->state.y, x, y, &why);
+    if (path.empty()) {
+        if (why.empty()) {  // already there
+            return Bool(L, self->server.WalkNpc(id, x, y, p->state.z, speed));
+        }
+        return Failed(L, why.c_str());
+    }
+    std::vector<std::array<float, 3>> points;
+    for (const auto& q : path) points.push_back({q.x, q.y, q.z});
+    return Bool(L, self->server.WalkNpcPath(id, points, speed));
+}
+
 // setNpcPosition(npc, x, y, z [, yaw]) -> true, or false when it is not a figure. At once, standing; keeps the way it faced
 // without a yaw.
 int setNpcPosition(lua_State* L) {
@@ -1451,7 +1515,7 @@ const luaL_Reg* LuaHost::Impl::Api() {
         MDMP_API(getPlayerNametag), MDMP_API(setPlayerHeldItem), MDMP_API(getPlayerHeldItem),
         MDMP_API(setPlayerCarry), MDMP_API(getPlayerCarry),
         // figures the server moves
-        MDMP_API(createNpc), MDMP_API(destroyNpc), MDMP_API(isNpc), MDMP_API(getNpcs), MDMP_API(walkNpc),
+        MDMP_API(createNpc), MDMP_API(destroyNpc), MDMP_API(isNpc), MDMP_API(getNpcs), MDMP_API(walkNpc), MDMP_API(walkNpcTo), MDMP_API(getGroundZ), MDMP_API(isWalkable), MDMP_API(findPath),
         MDMP_API(setNpcPosition), MDMP_API(stopNpc),
         // the world
         MDMP_API(createWorldObject), MDMP_API(destroyWorldObject), MDMP_API(createZone), MDMP_API(destroyZone),

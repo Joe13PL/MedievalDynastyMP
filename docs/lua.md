@@ -357,9 +357,33 @@ addEventHandler("onNpcArrive", function() print(getPlayerName(source) .. " dosze
 - Nie ma ich w `getPlayers()`, nie dostają zdarzeń graczy i niczego nie słyszą; najwyżej 200. Znikają razem
   z zasobem, który je zrobił.
 - `onNpcArrive` (źródło: postać) słyszy tylko zasób, który ją zrobił.
-- **Teren:** serwer go nie zna, więc postać idzie **po prostej przez podane wysokości**. Długą drogę tnij na krótkie
-  odcinki, najlepiej po punktach, którymi przeszedł gracz (`getPlayerPosition`).
+- **Teren:** bez [terenu mapy](#teren-mapy) postać idzie **po prostej przez podane wysokości** (długą drogę tnij na
+  krótkie odcinki). Z terenem: `walkNpcTo` sama szuka drogi, a `walkNpc` zna tylko x i y; stoi zawsze na gruncie.
 - Wzór: zasób `rp_npc` gamemode `rp` (trzech mieszkańców Rozstajów chodzących po trasach z przerwami).
+
+## Teren mapy
+
+Serwer nie ma gry, więc nie zna terenu. Właściciel może mu go dać jako **siatkę** zrobioną ze swojej kopii gry: wysokość
+gruntu co 2,5 m i flagi „zajęte” (budynek, drzewo, skała), „stromo” (ponad 40°), „droga lub rzeka” i „brzeg mapy”. Plik
+`<data>/terrain/<mapa>.bin` (np. `data/terrain/valley.bin`) serwer wczytuje przy starcie zasobów; w logu: `the ground of
+map valley: 1033 x 833 cells`. To dane gry, więc nigdy nie idą do repozytorium ani do paczek.
+
+```
+python -I tools/make_items.py GAMEDATA SERVER      # kopiuje GAMEDATA/grid_<mapa>.bin do SERVER/data/terrain/<mapa>.bin
+```
+
+Siatkę robi się z zrzutu wersji badawczej klienta (`tools/make_terrain_grid.py`, opis w `docs/plan-v2.md`).
+
+| Funkcja | Wynik |
+|---|---|
+| `getGroundZ(x, y)` | wysokość gruntu, albo `false` (bez terenu mapy lub poza mapą); stojąca postać jest **110 wyżej** |
+| `isWalkable(x, y)` | czy da się tam stanąć |
+| `findPath(x1, y1, x2, y2)` | lista `{x, y, z}` punktów drogi (cel ostatni), drogi (spline) są łatwiejsze; `false` i powód, gdy jej nie ma |
+| `walkNpcTo(npc, x, y [, prędkość])` | postać sama szuka drogi i idzie nią, `onNpcArrive` na końcu |
+
+Miejsce, na którym nie da się stanąć, jest przesuwane do najbliższego dobrego (do 15 m). Szukanie drogi ma limit
+(300 tys. sprawdzonych komórek): bardzo długa droga lub taka, której nie ma, kończy się `false`. Bez pliku te funkcje
+zwracają `false`, a postacie chodzą po prostej, więc zasób powinien sobie z tym radzić (jak `rp_npc`).
 
 ## Zasoby świata gry
 

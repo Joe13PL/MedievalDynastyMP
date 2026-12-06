@@ -369,6 +369,17 @@ LuaHost::~LuaHost() {
 int LuaHost::StartAll(const std::string& resourcesDirectory) {
     Impl& s = *impl_;
     s.directory = fs::path(resourcesDirectory);
+    {  // the ground of the map, when the owner made it (docs/lua.md): figures walk over it
+        const fs::path grid = fs::path(s.options.dataDirectory) / "terrain" / (s.server.Config().map + ".bin");
+        std::string why;
+        if (fs::exists(grid)) {
+            if (s.server.LoadTerrain(grid.string(), &why))
+                s.Out("[lua] the ground of map " + s.server.Config().map + ": " + std::to_string(s.server.Ground().Width()) + " x " +
+                      std::to_string(s.server.Ground().Height()) + " cells");
+            else
+                s.Out("[lua] the ground of the map " + grid.string() + " cannot be read: " + why);
+        }
+    }
     s.Scan();
     if (s.resources.empty()) s.Out("[lua] no resources in " + resourcesDirectory);
     std::vector<std::string> plain, gamemodes;

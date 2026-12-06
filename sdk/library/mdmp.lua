@@ -387,8 +387,8 @@ function isNpc(element) end
 ---@return mdmp.Player[]
 function getNpcs() end
 
----It walks in a straight line and stands where it ends (onNpcArrive). The server knows no ground: the height is the one
----given, so cut a long way into short ones.
+---It walks in a straight line and stands where it ends (onNpcArrive). With the ground of the map (getGroundZ) only x and y
+---count and it stands on the ground; without it the height is the one given, so cut a long way into short ones.
 ---@param npc mdmp.Player
 ---@param x number
 ---@param y number
@@ -396,6 +396,39 @@ function getNpcs() end
 ---@param speed? number units of the game a second, 140 (default) walks, 400 runs; at most 1000
 ---@return boolean
 function walkNpc(npc, x, y, z, speed) end
+
+---The figure finds its own way over the ground of the map (findPath) and walks it, standing on the ground all along; onNpcArrive
+---comes when it is there. Needs the ground of the map.
+---@param npc mdmp.Player
+---@param x number
+---@param y number
+---@param speed? number units of the game a second, 140 (default) walks; at most 1000
+---@return boolean ok
+---@return string? why
+function walkNpcTo(npc, x, y, speed) end
+
+---The height of the ground there, or false when the server has no ground of this map (<data>/terrain/<map>.bin) or the place is
+---off the map. A standing character is 110 above it.
+---@param x number
+---@param y number
+---@return number|false
+function getGroundZ(x, y) end
+
+---Whether a person can stand there: ground, not steep, nothing built or grown on it. False also without the ground of the map.
+---@param x number
+---@param y number
+---@return boolean
+function isWalkable(x, y) end
+
+---The places to walk through from one place to another (the goal last, z is the ground's height), found over the ground of the
+---map; roads are preferred. A place that cannot be stood on is moved to the nearest one that can (within 15 m).
+---@param x1 number
+---@param y1 number
+---@param x2 number
+---@param y2 number
+---@return table[]|false path { {x=, y=, z=}, ... }
+---@return string? why
+function findPath(x1, y1, x2, y2) end
 
 ---At once, standing.
 ---@param npc mdmp.Player

@@ -20,6 +20,7 @@
 #include "../shared/secure_transport.h"
 #include "core/accounts.h"
 #include "core/movement.h"
+#include "core/terrain.h"
 #include "core/world.h"
 
 namespace mdmp {
@@ -225,7 +226,14 @@ public:
     std::vector<PlayerId> Npcs() const;
     // A figure walks in a straight line to the place at `speed` (units a second; 0 to 1000), then stops (hooks.npcArrived).
     // There is no ground under the server: a walk goes through the heights it is given, so a long one is cut into short ones.
+    // With the ground of the map (LoadTerrain) the figure walks over it instead: only x and y are followed, and it stands on
+    // the ground's height (core::Terrain::kStand above it) wherever it is.
     bool WalkNpc(PlayerId id, float x, float y, float z, float speed);
+    // The same through several places one after the other; hooks.npcArrived only after the last.
+    bool WalkNpcPath(PlayerId id, const std::vector<std::array<float, 3>>& points, float speed);
+    // The ground of the map, from a grid file (core/terrain.h); false, with why, when it cannot be read.
+    bool LoadTerrain(const std::string& path, std::string* why) { return terrain_.Load(path, why); }
+    const core::Terrain& Ground() const { return terrain_; }
     bool PlaceNpc(PlayerId id, float x, float y, float z, float yaw);  // at once, standing
     bool StopNpc(PlayerId id);  // where it is now
 
@@ -367,7 +375,9 @@ private:
         std::string owner;
         bool walking = false;
         float tx = 0, ty = 0, tz = 0, speed = 0;
+        std::deque<std::array<float, 3>> rest;  // the places to go to after that one
     };
+    core::Terrain terrain_;
     std::map<PlayerId, Npc> npcs_;
     uint32_t lastNpcStep_ = 0;
     void StepNpcs(uint32_t now);

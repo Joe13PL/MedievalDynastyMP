@@ -1,6 +1,7 @@
--- Villagers of the crossroads (Rozstaje): each has a route of points on the ground the players went along, and a pause at
--- each. The server does not know the ground, so the routes are short and flat; to add one, walk it and write down the points
--- (getPlayerPosition). Heights are the ones written here.
+-- Villagers of the crossroads (Rozstaje): each has a route of points and a pause at each. With the ground of the map
+-- (docs/lua.md, "Teren mapy") they find their own way between the points and stand on the ground; without it they walk
+-- in straight lines at the heights written here, so then the routes are short and flat (to add one, walk it and write
+-- down the points with getPlayerPosition). A villager with `wander` has no route: it goes to places near its first point.
 local ROUTES = {
     {
         name = "Starszy Wędrowiec", body = "male", age = 58, speed = 95, pause = { 4, 9 }, tag = "#c9b27c",
@@ -14,6 +15,10 @@ local ROUTES = {
         name = "Młody Pastuch", body = "male", age = 18, speed = 220, pause = { 1, 3 }, tag = "#c9b27c",
         route = { { 39480, 11960, 6796 }, { 39620, 11990, 6796 }, { 39500, 12090, 6796 } },
     },
+    {
+        name = "Stara Zielarka", body = "female", age = 63, speed = 85, pause = { 5, 12 }, tag = "#c9b27c",
+        route = { { 39400, 12100, 6796 } }, wander = 4000,
+    },
 }
 
 local figures = {}   -- npc -> { spec = , at = index of the point it walks to }
@@ -25,9 +30,30 @@ end
 local function go(npc)
     local figure = figures[npc]
     if not figure then return end
-    figure.at = figure.at % #figure.spec.route + 1
-    local p = figure.spec.route[figure.at]
-    walkNpc(npc, p[1], p[2], p[3], figure.spec.speed)
+    local spec = figure.spec
+    local p
+    if spec.wander and getGroundZ(spec.route[1][1], spec.route[1][2]) then
+        for _ = 1, 20 do  -- a place near the home that can be stood on
+            local angle, far = math.random() * 2 * math.pi, 500 + math.random() * (spec.wander - 500)
+            local x, y = spec.route[1][1] + math.cos(angle) * far, spec.route[1][2] + math.sin(angle) * far
+            if isWalkable(x, y) then
+                p = { x, y }
+                break
+            end
+        end
+    end
+    if not p then
+        figure.at = figure.at % #spec.route + 1
+        p = spec.route[figure.at]
+    end
+    if getGroundZ(p[1], p[2]) then
+        local ok, why = walkNpcTo(npc, p[1], p[2], spec.speed)
+        if not ok then  -- no way there: try another point after the pause
+            setTimer(function() if figures[npc] then go(npc) end end, pause(spec), 1)
+        end
+    else
+        walkNpc(npc, p[1], p[2], p[3] or 6796, spec.speed)
+    end
 end
 
 addEventHandler("onNpcArrive", function()
@@ -44,7 +70,8 @@ local function start()
     local range = math.max(0, math.min(10000, tonumber(get("nametagRange")) or 1500))
     for _, spec in ipairs(ROUTES) do
         local first = spec.route[1]
-        local npc, why = createNpc(spec.name, first[1], first[2], first[3], 0)
+        local ground = getGroundZ(first[1], first[2])
+        local npc, why = createNpc(spec.name, first[1], first[2], ground and ground + 110 or first[3], 0)
         if npc then
             figures[npc] = { spec = spec, at = 1 }
             exports.rp_characters:dress(npc, { body = spec.body, creator = { age = spec.age } })

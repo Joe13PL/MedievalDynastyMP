@@ -11,7 +11,8 @@ writes SERVER_FOLDER/data/rp_inventory/items.json, SERVER_FOLDER/data/rp_craftin
 SERVER_FOLDER/data/rp_skills/skills.json, SERVER_FOLDER/data/rp_building/buildings.json,
 SERVER_FOLDER/data/rp_furniture/furniture.json,
 SERVER_FOLDER/data/rp_farming/crops.json and
-SERVER_FOLDER/data/rp_world/seasons.json, and for every
+SERVER_FOLDER/data/rp_world/seasons.json, SERVER_FOLDER/data/terrain/<map>.bin for every ground grid in GAMEDATA_FOLDER
+(grid_<map>.bin, made by make_terrain_grid.py from a scan of the research client), and for every
 world exported into GAMEDATA_FOLDER (python -I export_world.py gamedata valley, with the game in that world)
 SERVER_FOLDER/data/rp_gathering/<map>/; restart the server (or those resources) to take them.
 """
@@ -20,6 +21,7 @@ import json
 import math
 import os
 import re
+import shutil
 import sys
 
 # The values of the game's enums, as it shows them (read in the running game, 2.7.0.5). The export names them by their
@@ -649,6 +651,18 @@ def write(server, resource, name, value):
     return f"{target} ({len(text.encode()) // 1024} KB)"
 
 
+def write_terrain(source, server):
+    """The ground of every scanned map, for the server's figures (docs/lua.md, "Teren mapy"): the file is copied as it is."""
+    for name in ("valley", "oxbow", "backwood"):
+        path = os.path.join(source, f"grid_{name}.bin")
+        if not os.path.isfile(path):
+            continue
+        folder = os.path.join(server, "data", "terrain")
+        os.makedirs(folder, exist_ok=True)
+        shutil.copyfile(path, os.path.join(folder, f"{name}.bin"))
+        print(f"{name}: the ground of the map -> {os.path.join(folder, name + '.bin')}")
+
+
 def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__)
@@ -666,6 +680,7 @@ def main():
     print(f"{len(made)} recipes in {len(categories)} categories ({sum(1 for r in made if 'tool' in r)} take a tool) "
           f"-> {target}")
     write_gathering(source, server, items)
+    write_terrain(source, server)
     write_seasons(source, server)
     write_skills(source, server)
     write_buildings(source, server, items)

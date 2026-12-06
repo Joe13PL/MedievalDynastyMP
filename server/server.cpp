@@ -967,6 +967,17 @@ bool Server::WalkNpc(PlayerId id, float x, float y, float z, float speed) {
     npc.ty = y;
     npc.tz = z;
     npc.speed = speed;
+    npc.rest.clear();
+    return true;
+}
+
+bool Server::WalkNpcPath(PlayerId id, const std::vector<std::array<float, 3>>& points, float speed) {
+    if (points.empty() || points.size() > 512) return false;
+    for (const auto& p : points)
+        if (!std::isfinite(p[0]) || !std::isfinite(p[1]) || !std::isfinite(p[2])) return false;
+    if (!WalkNpc(id, points[0][0], points[0][1], points[0][2], speed)) return false;
+    Npc& npc = npcs_.find(id)->second;
+    npc.rest.assign(points.begin() + 1, points.end());
     return true;
 }
 
@@ -975,6 +986,7 @@ bool Server::PlaceNpc(PlayerId id, float x, float y, float z, float yaw) {
     if (it == npcs_.end() || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(yaw)) return false;
     Npc& npc = it->second;
     npc.walking = false;
+    npc.rest.clear();
     npc.player.state = MoveState{x, y, z, 0, 0, 0, yaw, 0};
     npc.player.stateTime = enet_time_get();
     return true;
@@ -985,6 +997,7 @@ bool Server::StopNpc(PlayerId id) {
     if (it == npcs_.end()) return false;
     Npc& npc = it->second;
     npc.walking = false;
+    npc.rest.clear();
     npc.player.state.vx = npc.player.state.vy = npc.player.state.vz = 0;
     return true;
 }
@@ -1002,21 +1015,39 @@ void Server::StepNpcs(uint32_t now) {
         MoveState& s = npc.player.state;
         npc.player.stateTime = now;  // the picture of it stays fresh also while it stands
         if (!npc.walking) continue;
-        const float dx = npc.tx - s.x, dy = npc.ty - s.y, dz = npc.tz - s.z;
+        // with the ground of the map, only x and y are walked: the height is the ground's
+        const bool onGround = terrain_.Ready();
+        const float dx = npc.tx - s.x, dy = npc.ty - s.y, dz = onGround ? 0.0f : npc.tz - s.z;
         const float distance = std::sqrt(dx * dx + dy * dy + dz * dz), step = npc.speed * seconds;
+        const auto stand = [&](float x, float y) {
+            float ground;
+            return onGround && terrain_.Ground(x, y, &ground) ? ground + core::Terrain::kStand : s.z;
+        };
         if (distance <= step || distance < 0.01f) {
-            s.x = npc.tx, s.y = npc.ty, s.z = npc.tz;
+            s.x = npc.tx, s.y = npc.ty, s.z = onGround ? stand(s.x, s.y) : npc.tz;
             s.vx = s.vy = s.vz = 0;
+            if (!npc.rest.empty()) {  // on to the next place
+                const auto next = npc.rest.front();
+                npc.rest.pop_front();
+                npc.tx = next[0], npc.ty = next[1], npc.tz = next[2];
+                continue;
+            }
             npc.walking = false;
             arrived.emplace_back(id, npc.owner);
             continue;
         }
         s.vx = dx / distance * npc.speed;
         s.vy = dy / distance * npc.speed;
-        s.vz = dz / distance * npc.speed;
         s.x += s.vx * seconds;
         s.y += s.vy * seconds;
-        s.z += s.vz * seconds;
+        if (onGround) {
+            const float z = stand(s.x, s.y);
+            s.vz = seconds > 0 ? (z - s.z) / seconds : 0;
+            s.z = z;
+        } else {
+            s.vz = dz / distance * npc.speed;
+            s.z += s.vz * seconds;
+        }
         if (dx != 0 || dy != 0) s.yaw = std::atan2(dy, dx) * 57.29578f;
     }
     for (const auto& [id, owner] : arrived)

@@ -37,6 +37,7 @@ const std::map<std::string, std::string> kNotByRp = {
     {"destroyZone", "rp's zones live as long as their resource, and go when it stops"},
     {"destroyNpc", "rp_npc's villagers live as long as their resource, and go when it stops"},
     {"getNpcs", "rp_npc keeps its own villagers"},
+    {"findPath", "rp_npc's villagers find their way with walkNpcTo; findPath is for scripts that want the places themselves"},
     {"isNpc", "rp_npc keeps its own villagers"},
     {"setNpcPosition", "rp_npc's villagers start at their route's first point (createNpc) and walk from there"},
     {"stopNpc", "rp_npc's villagers walk on and wait with timers"},

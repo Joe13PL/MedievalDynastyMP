@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "../client/core/client.h"
+#include "../server/core/terrain.h"
 #include "../server/scripting/lua_host.h"
 #include "../server/server.h"
 
@@ -1005,6 +1006,70 @@ end)
     borys.Disconnect();
 }
 
+// The ground of the map (server/core/terrain.h): a small grid with a wall that has a gap, made into the file a server reads.
+void TestTerrain() {
+    fs::remove_all(g_root / "resources");
+    constexpr int kW = 40, kH = 30;
+    std::vector<int16_t> heights(kW * kH);
+    std::vector<uint8_t> flags(kW * kH, mdmp::core::Terrain::kGround);
+    for (int y = 0; y < kH; y++)
+        for (int x = 0; x < kW; x++) {
+            heights[y * kW + x] = static_cast<int16_t>(1000 + x * 10);
+            if (x == 0 || y == 0 || x == kW - 1 || y == kH - 1) flags[y * kW + x] |= mdmp::core::Terrain::kEdge;
+            if (x == 20 && y <= 24) flags[y * kW + x] |= mdmp::core::Terrain::kBlocked;  // a wall with a gap at y 25 to 28
+        }
+    {
+        const fs::path file = g_root / "data" / "terrain" / "valley.bin";
+        fs::create_directories(file.parent_path());
+        std::ofstream out(file, std::ios::binary);
+        out << "{\"map\": \"valley\", \"x0\": 0, \"y0\": 0, \"step\": 250, \"width\": 40, \"height\": 30}\n";
+        out.write(reinterpret_cast<const char*>(heights.data()), static_cast<std::streamsize>(heights.size() * 2));
+        out.write(reinterpret_cast<const char*>(flags.data()), static_cast<std::streamsize>(flags.size()));
+    }
+    // the same without a server
+    mdmp::core::Terrain ground;
+    std::string why;
+    CHECK(!ground.Ready() && !ground.Load((g_root / "data" / "terrain" / "nothing.bin").string(), &why) && !why.empty());
+    CHECK(ground.Load((g_root / "data" / "terrain" / "valley.bin").string(), &why) && ground.Ready());
+    float z = 0;
+    CHECK(ground.Ground(1000, 1000, &z) && std::fabs(z - 1040) < 0.5f);
+    CHECK(ground.Ground(1125, 1000, &z) && std::fabs(z - 1045) < 0.5f);  // between two cells
+    CHECK(!ground.Ground(-500, 0, &z) && !ground.Ground(0, 99999, &z));
+    CHECK(ground.Walkable(2000, 2500) && !ground.Walkable(5000, 2500) && !ground.Walkable(0, 0) && !ground.Walkable(-5, 2500));
+    const auto way = ground.Path(2000, 2500, 8000, 2500, &why);
+    CHECK(!way.empty() && way.back().x == 8000 && way.back().y == 2500);
+    bool gap = false;
+    for (const auto& p : way) gap = gap || p.y >= 6000;
+    CHECK(gap);
+    why.clear();
+    CHECK(ground.Path(2000, 2500, 9999999, 0, &why).empty() && !why.empty());
+    // and for scripts
+    Make("lay", kExpect + R"LUA(
+assert(math.abs(getGroundZ(1000, 1000) - 1040) < 1 and getGroundZ(-500, 0) == false)
+assert(isWalkable(2000, 2500) and not isWalkable(5000, 2500))
+local path = assert(findPath(2000, 2500, 8000, 2500))
+local through = false
+for _, p in ipairs(path) do through = through or p.y >= 6000 end
+assert(through and path[#path].x == 8000 and path[#path].y == 2500)
+local nothing, why = findPath(2000, 2500, 99999999, 0)
+assert(nothing == false and type(why) == "string")
+refused("number expected", findPath, "x", 0, 0, 0)
+addEventHandler("onNpcArrive", function()
+    local x, y, z = getPlayerPosition(source)
+    print("lay arrived " .. math.floor(x) .. " " .. math.floor(y) .. " " .. math.floor(z))
+end)
+local npc = assert(createNpc("Kowal", 4000, 5000, 0))
+assert(walkNpcTo(npc, 6000, 5000, 1000))
+print("lay walking")
+)LUA", "", "type=\"gamemode\"");
+    Platform p;
+    CHECK(Logged("the ground of map valley: 40 x 30 cells"));
+    CHECK(p.Until([&] { return Logged("lay walking"); }));
+    CHECK(p.lua->Errors() == 0);
+    CHECK(p.Until([&] { return Logged("lay arrived 6000 5000 1350"); }, 12000));
+    CHECK(p.lua->Errors() == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -1032,6 +1097,8 @@ int main() {
     TestLooks();
     std::printf("== %s\n", "TestNpcs");
     TestNpcs();
+    std::printf("== %s\n", "TestTerrain");
+    TestTerrain();
     std::error_code ec;
     fs::remove_all(g_root, ec);
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
