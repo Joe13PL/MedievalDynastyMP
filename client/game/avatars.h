@@ -122,12 +122,19 @@ private:
     // models made at run time (client/game/research_model.cpp)
     void RunModelOrders(Unreal& unreal, const PlayerObjects& objects, const Log& log);
     void SpawnCube(Unreal& unreal, const PlayerObjects& objects, float size, int material, int slot, const Log& log);
+    // the picture of model_test.png on material `material` of model.materials, texture parameter `slot`, of `component`
+    void PutTexture(Unreal& unreal, const PlayerObjects& objects, uintptr_t component, int material, int slot, const Log& log);
+    // a skeletal mesh of the engine made at run time (client/game/research_skin.cpp)
+    void SkinBones(Unreal& unreal, const PlayerObjects& objects, const Log& log);
+    void SpawnSkin(Unreal& unreal, const PlayerObjects& objects, int bone, float size, int material, int slot, const Log& log);
     std::vector<std::pair<std::string, std::vector<int64_t>>> modelOrders_;
     struct ModelResearch {
         bool ready = false;
         uintptr_t meshClass = 0, rendering = 0;
         Function section, importBuffer, dynamic, setTexture, collide;
         std::vector<ObjectRef> materials, spawned;
+        Function spawnObject;           // GameplayStatics.SpawnObject
+        uintptr_t skeletalMeshClass = 0;
     } model_;
 #endif
 

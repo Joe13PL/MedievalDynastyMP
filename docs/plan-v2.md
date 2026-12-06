@@ -395,12 +395,41 @@ Pytanie: czy twórca serwera może dodać własne modele (budynki, meble, ubrani
   oświetloną jak reszta świata.
 - **Pobieranie już jest:** pliki zasobów idą do klienta i leżą w pamięci podręcznej po SHA-256 (do 16 MB plik, 256 MB
   razem). Wystarczy dopuścić typ pliku modelu (np. `.glb`) i wczytać go w DLL.
-- **Ubrania są trudniejsze:** ubranie musi się zginać razem z ciałem (siatka szkieletowa), a takiej siatki gra nie zbuduje
-  z danych w czasie gry. Da się bez paczek: rzeczy sztywne przypięte do kości (czapki, tarcze, pasy, plecaki), nowe
-  tekstury i kolory dla ubrań gry; nowe kształty ubrań nie.
+- **Ubrania:** ubranie musi się zginać razem z ciałem (siatka szkieletowa). Przez refleksję silnika takiej siatki się nie
+  zbuduje, ale przez funkcje silnika z pliku symboli gry już tak (następna sekcja).
 
-Wniosek: budynki, meble, ozdoby i rzeczy w ręce z serwera są możliwe (glTF/GLB + PNG, statyczne, z kolizją), ubrania
-tylko jako przypinane rzeczy sztywne albo nowe tekstury ubrań gry.
+Wniosek: budynki, meble, ozdoby i rzeczy w ręce z serwera są możliwe (glTF/GLB + PNG, statyczne, z kolizją), a ubrania
+i zbroje jako prawdziwe siatki szkieletowe (następna sekcja).
+
+## Ubrania i zbroje z Blendera: siatka szkieletowa w czasie gry (2026-12-07)
+
+Sprawdzone w grze (`client/game/research_skin.cpp`, tylko klient badawczy; `do model.bones 0`, `do model.skin 37 30 7 0`):
+sześcian zbudowany w locie jako **`USkeletalMesh` silnika**, z wagami na kości `head`, z teksturą z pliku PNG na materiale
+ubrań gry (`M_BaseFabric`, przez instancję `M_Item_SimpleShoes`, parametr `Diffuse`), rusza się z głową przy chodzeniu
+i z kłodą na barku, oświetlony jak reszta postaci. Bez paczek, bez edytora UE.
+
+- **Skąd adresy i układy:** gra ma w katalogu pełny plik symboli `Medieval_Dynasty-Win64-Shipping.pdb` (795 MB), z typami
+  i polami. Narzędzie DIA2Dump (przykład z DIA SDK w Build Tools) daje z niego rozmiary i przesunięcia pól
+  (`USkeletalMesh`, `FSkeletalMeshRenderData`, `FSkeletalMeshLODRenderData`, `FSkelMeshRenderSection`, bufory) i adresy
+  funkcji (`FMemory::Malloc`, konstruktory, `FPositionVertexBuffer::Init`, `FStaticMeshVertexBuffer::Init`,
+  `FSkinWeightVertexBuffer::operator=`, `FMultiSizeIndexContainer::RebuildIndexBuffer`, `FReferenceSkeleton::operator=`,
+  `USkeletalMesh::CalculateInvRefMatrices`, `USkeletalMesh::InitResources`). Kodu gry nie zmieniamy, tylko go wywołujemy.
+- **Droga (jak glTFRuntime):** pusty `USkeletalMesh` z `GameplayStatics.SpawnObject`, szkielet, materiał i granice
+  skopiowane z ciała postaci, jeden LOD z jedną sekcją zbudowany ręcznie (pozycje, styczne, UV w pełnej precyzji, wagi do
+  4 kości, indeksy, `DuplicatedVerticesBuffer` z jednym elementem, bo pusty bufor GPU jest odrzucany), `NeverStream`,
+  potem `InitResources`. Pokazuje ją `SkeletalMeshActor` przypięty do ciała z `SetMasterPoseComponent`.
+- **Bezpieczeństwo wersji:** przed pierwszym wywołaniem klient sprawdza, że exe to dokładnie ta wersja gry (GUID i wiek
+  pliku symboli z nagłówka exe, `4a4425c4-...-3f26daf059ae`, 1) i że każdy adres to początek funkcji (przed nim `int3`).
+  Inna wersja gry: nic nie jest wywoływane. Po aktualizacji gry adresy trzeba odczytać ponownie z nowego .pdb (narzędzie
+  w repo, tabela kluczowana GUID-em).
+- **Materiał:** materiały roślin (`MI_Flax`) nie mają włączonego użycia z siatkami szkieletowymi, więc silnik rysuje
+  zastępczą szachownicę; materiały ubrań i skóry postaci (`M_BaseFabric`, `M_Skin`) działają.
+- **Szkielet postaci:** 150 kości (`Root`, `Pelvis`, `spine_01..03`, `head`, ręce, palce, twarz, `skirt_*`), ten sam dla
+  części postaci. Szablon dla Blendera to ten szkielet z pozą odniesienia.
+
+Dalej (do zrobienia): czytnik GLB w DLL (siatka, UV, `JOINTS_0`/`WEIGHTS_0` po nazwach kości), `.glb` na liście typów
+zasobów, materiał i tekstury z serwera, API Lua (`setPlayerClothing` albo podobne) i widok u innych graczy, narzędzie do
+odczytu adresów z .pdb do tabeli, szablon szkieletu w GLB dla Blendera (eksport z gry) i dodatek do Blendera z eksportem.
 
 ## Kłody na barku (0.17.0)
 

@@ -5,7 +5,10 @@
 //     do model.materials 0      logs the loaded material instances that take a texture, numbered for model.cube
 //     do model.cube 200 N P     a cube of 200 cm, 4 m in front of the character, with material N of model.materials (-1:
 //                               the engine's default), the picture as its texture parameter number P (0: the first) and %LOCALAPPDATA%\MDMP\model_test.png on it; it collides
-//     do model.remove 0         the cubes go
+//     do model.remove 0         the cubes (and the skins of model.skin) go
+//     do model.bones 0          logs the bones of the character's body (client/game/research_skin.cpp)
+//     do model.skin B S [N P]   a cube of S cm made as a skeletal mesh of the engine, weighted to bone B of the body and
+//                               following its pose; with N P the picture on it as for model.cube
 #include "avatars.h"
 
 #ifdef MDMP_RESEARCH
@@ -73,6 +76,9 @@ void Avatars::RunModelOrders(Unreal& unreal, const PlayerObjects& objects, const
         model_.setTexture = unreal.Describe(found[5]);
         model_.collide = unreal.Describe(found[6]);
         model_.ready = true;
+        const auto skin = unreal.FindObjects({{"SpawnObject", "GameplayStatics"}, {"SkeletalMesh", "/Script/Engine"}});
+        model_.spawnObject = unreal.Describe(skin[0]);
+        model_.skeletalMeshClass = skin[1];
         std::string params;
         for (const auto& [n, p] : model_.section.params) params += " " + n + ":" + p.type;
         log("model: CreateMeshSection takes" + params);
@@ -97,6 +103,11 @@ void Avatars::RunModelOrders(Unreal& unreal, const PlayerObjects& objects, const
         } else if (name == "remove") {
             for (ObjectRef& one : model_.spawned) Remove(unreal, one);
             model_.spawned.clear();
+        } else if (name == "bones") {
+            SkinBones(unreal, objects, log);
+        } else if (name == "skin" && a.size() >= 2) {
+            SpawnSkin(unreal, objects, static_cast<int>(a[0]), static_cast<float>(a[1]), a.size() > 3 ? static_cast<int>(a[2]) : -1,
+                      a.size() > 3 ? static_cast<int>(a[3]) : 0, log);
         } else if (name == "cube" && a.size() >= 2) {
             SpawnCube(unreal, objects, static_cast<float>(a[0]), static_cast<int>(a[1]), a.size() > 2 ? static_cast<int>(a[2]) : 0, log);
         } else {
@@ -164,6 +175,10 @@ void Avatars::SpawnCube(Unreal& unreal, const PlayerObjects& objects, float size
     unreal.Invoke(actor, collide);
     log("model: a cube of " + std::to_string(static_cast<int>(size)) + " cm, " + std::to_string(triangles.size() / 3) + " triangles");
 
+    PutTexture(unreal, objects, mesh, material, slot, log);
+}
+
+void Avatars::PutTexture(Unreal& unreal, const PlayerObjects& objects, uintptr_t mesh, int material, int slot, const Log& log) {
     if (material < 0 || material >= static_cast<int>(model_.materials.size()) || !unreal.Alive(model_.materials[material])) return;
     const uintptr_t mic = model_.materials[material].object;
     const int32_t at = unreal.PropertyOffset(mic, "TextureParameterValues");
