@@ -22,6 +22,7 @@ struct Command {  // network -> game
         Life,        // the character died, or lives again
         Frozen,      // the character is held where it stands, or free again
         Hand,        // the character takes `row` into its hand; empty: nothing any more
+        Carry,       // the character carries `count` of `row` on its shoulder; empty: nothing any more
         ServerGone,  // there is no server any more
         Creator,     // the character creator's preview: on or off, with these choices
         Placing,     // place a building of the row `row` with the game's ghost; empty: no longer
@@ -37,6 +38,7 @@ struct Command {  // network -> game
     uint8_t camera = 0;  // a number in kCreatorCameras
     CreatorLook creator{};
     std::string row{};
+    uint8_t count = 0;       // Carry
     uint8_t placeFlags = 0;  // Placing: what is to be placed (PlaceFlag)
 };
 

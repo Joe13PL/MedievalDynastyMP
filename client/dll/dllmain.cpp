@@ -419,6 +419,15 @@ void Session() {
                 tell(std::move(command));
                 break;
             }
+            case Type::Carry: {
+                log.Line(e.text.empty() ? "the server: nothing on the shoulder"
+                                        : "the server: on the shoulder: " + std::to_string(e.number) + " x " + e.text);
+                mdmp::game::Command command{mdmp::game::Command::Kind::Carry};
+                command.row = e.text;
+                command.count = static_cast<uint8_t>(e.number);
+                tell(std::move(command));
+                break;
+            }
             case Type::Creator: {
                 if (!e.creatorOn) log.Line("the server: the character creator's preview is off");
                 mdmp::game::Command command{mdmp::game::Command::Kind::Creator};
@@ -521,6 +530,8 @@ void Session() {
                 log.Line("player " + std::to_string(e.id) + " looks: " +
                          (e.look.dressed ? std::string(e.look.female ? "a woman" : "a man") : std::string("as usual")) +
                          (e.look.held.empty() ? std::string() : ", holds " + e.look.held) +
+                         (e.look.carried.empty() ? std::string()
+                                                 : ", carries " + std::to_string(e.look.carriedCount) + " x " + e.look.carried) +
                          (e.look.tag.empty() ? std::string() : ", with a name tag"));
                 std::lock_guard<std::mutex> lock(link.mutex);
                 link.looks[e.id] = e.look;

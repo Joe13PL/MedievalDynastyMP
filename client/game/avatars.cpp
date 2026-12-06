@@ -65,6 +65,45 @@ constexpr const char* kAnimationFolders[] = {"/Game/GFX/Characters/Male/Mature/A
                                              "/Game/GFX/Characters/Female/Mature/Animations/"};
 constexpr const char* kGaitNames[] = {"idle", "walk", "run", "sprint", "walk back", "run back"};
 
+// the quaternion of a rotator in degrees, as the engine makes it
+void QuaternionOf(float pitch, float yaw, float roll, float* q) {
+    const float k = 3.14159265f / 360.0f;
+    const float sp = std::sin(pitch * k), cp = std::cos(pitch * k), sy = std::sin(yaw * k), cy = std::cos(yaw * k),
+                sr = std::sin(roll * k), cr = std::cos(roll * k);
+    q[0] = cr * sp * sy - sr * cp * cy;
+    q[1] = -cr * sp * cy - sr * cp * sy;
+    q[2] = cr * cp * sy - sr * sp * cy;
+    q[3] = cr * cp * cy + sr * sp * sy;
+}
+// q * v for a unit quaternion q = (x, y, z, w)
+void Rotate(const float* q, const float* v, float* out) {
+    const float tx = 2 * (q[1] * v[2] - q[2] * v[1]), ty = 2 * (q[2] * v[0] - q[0] * v[2]), tz = 2 * (q[0] * v[1] - q[1] * v[0]);
+    out[0] = v[0] + q[3] * tx + (q[1] * tz - q[2] * ty);
+    out[1] = v[1] + q[3] * ty + (q[2] * tx - q[0] * tz);
+    out[2] = v[2] + q[3] * tz + (q[0] * ty - q[1] * tx);
+}
+// the product a * b of two quaternions: b first, then a
+void Multiply(const float* a, const float* b, float* out) {
+    out[0] = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1];
+    out[1] = a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0];
+    out[2] = a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3];
+    out[3] = a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2];
+}
+// the turn that takes the unit vector `from` to the unit vector `to` the short way
+void ShortestTurn(const float* from, const float* to, float* q) {
+    const float dot = from[0] * to[0] + from[1] * to[1] + from[2] * to[2];
+    if (dot < -0.9999f) {  // opposite: a half turn across
+        q[0] = 0, q[1] = 0, q[2] = 1, q[3] = 0;
+        return;
+    }
+    q[0] = from[1] * to[2] - from[2] * to[1];
+    q[1] = from[2] * to[0] - from[0] * to[2];
+    q[2] = from[0] * to[1] - from[1] * to[0];
+    q[3] = 1 + dot;
+    const float length = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    for (int i = 0; i < 4; i++) q[i] /= length;
+}
+
 Transform MakeTransform(float x, float y, float z, float yawDegrees) {
     const float half = yawDegrees * 3.14159265f / 360.0f;
     return Transform{0, 0, std::sin(half), std::cos(half), x, y, z, 0, 1, 1, 1, 0};
@@ -127,6 +166,19 @@ bool Avatars::Prepare(Unreal& unreal, std::string* why) {
     capsuleClass_ = place_.object ? bodies[0] : 0;
     std::string problem;
     dressing_ = data_.Prepare(unreal, &problem);
+    // carrying: without these a log still lies on the shoulder, but the arm hangs
+    const auto pose = unreal.FindObjects({{"PoseableMeshComponent", "/Script/Engine"},
+                                          {"AddComponentByClass", "Actor"},
+                                          {"CopyPoseFromSkeletalComponent", "PoseableMeshComponent"},
+                                          {"GetBoneTransformByName", "PoseableMeshComponent"},
+                                          {"SetBoneTransformByName", "PoseableMeshComponent"},
+                                          {"SetVisibility", "SceneComponent"}});
+    addComponent_ = unreal.Describe(pose[1]);
+    copyPose_ = unreal.Describe(pose[2]);
+    getBone_ = unreal.Describe(pose[3]);
+    setBone_ = unreal.Describe(pose[4]);
+    setVisible_ = unreal.Describe(pose[5]);
+    poseableClass_ = addComponent_.object && copyPose_.object && getBone_.object && setBone_.object && setVisible_.object ? pose[0] : 0;
     return true;
 }
 
@@ -559,10 +611,287 @@ void Avatars::Remove(Unreal& unreal, ObjectRef& actor) {
 }
 
 void Avatars::Destroy(Unreal& unreal, Avatar& avatar) {
+    for (ObjectRef& one : avatar.logs) Remove(unreal, one);
+    avatar.logs.clear();
+    Remove(unreal, avatar.poseActor);
     Remove(unreal, avatar.inHand);
     Remove(unreal, avatar.pusher);
     for (auto it = avatar.parts.rbegin(); it != avatar.parts.rend(); ++it) Remove(unreal, *it);
     avatar.parts.clear();
+}
+
+// ---- carrying on the shoulder ----
+// The game has no animation for it. A log lies on the upper spine (the game's own Log model, smaller), and the right arm
+// is held up to it: that cannot be an animation, so the body that is seen is a poseable one that copies the animated
+// body every frame and then turns the two bones of the arm, while the animated one, hidden, goes on walking.
+
+void Avatars::CarryOwn(const std::string& item, uint8_t count) {
+    if (own_.item == item && own_.count == count) return;
+    own_.item = item;
+    own_.count = count;
+    own_.dirty = true;
+}
+
+std::vector<ObjectRef> Avatars::PutLogs(Unreal& unreal, const PlayerObjects& objects, const std::string& item, uint8_t count,
+                                        uintptr_t on, const MoveState& state, const Log& log) {
+    std::vector<ObjectRef> made;
+    if (!dressing_ || !staticActorClass_ || !setMobility_.object || !setStaticMesh_.object || !setRelative_.object || !on) return made;
+    Grip grip;
+    if (!data_.Held(unreal, item, &grip, log) || !unreal.Alive(grip.mesh) || !unreal.CallsEnabled()) return made;
+    if (!boneSpine_) {
+        boneSpine_ = data_.MakeName(unreal, "spine_03");
+        boneUpper_ = data_.MakeName(unreal, "upperarm_r");
+        boneFore_ = data_.MakeName(unreal, "lowerarm_r1");
+        boneHand_ = data_.MakeName(unreal, "hand_r");
+    }
+    if (!boneSpine_) return made;
+    for (uint8_t i = 0; i < std::min<uint8_t>(count, kMaxCarried); i++) {
+        const uintptr_t actor = SpawnActor(unreal, objects.world, staticActorClass_, state, log);
+        if (!actor) break;
+        made.push_back(unreal.Reference(actor));
+        Call mobility(setMobility_);
+        mobility.Set("InMobility", kMovable);
+        const uintptr_t component = unreal.Member(actor, "StaticMeshComponent");
+        Call mesh(setStaticMesh_);
+        mesh.Set("NewMesh", grip.mesh.object);
+        if (!unreal.Invoke(actor, mobility) || !component || !unreal.Invoke(component, mesh) ||
+            !Attach(unreal, actor, on, boneSpine_)) {
+            log("carrying: " + item + " could not be put on the shoulder");
+            break;
+        }
+        const CarryTuning::LogPlace& place = tuning_.logs[i];
+        Transform relative{};
+        QuaternionOf(place.pitch, place.yaw, place.roll, &relative.qx);
+        relative.tx = place.up, relative.ty = place.forward, relative.tz = place.right;
+        relative.sx = relative.sy = relative.sz = place.scale;
+        Call set(setRelative_);
+        set.Set("NewRelativeTransform", relative).Set("bSweep", false).Set("bTeleport", true);
+        unreal.Invoke(actor, set);
+    }
+    if (made.size() < std::min<uint8_t>(count, kMaxCarried)) {
+        for (ObjectRef& one : made) Remove(unreal, one);
+        made.clear();
+    }
+    return made;
+}
+
+void Avatars::Carry(Unreal& unreal, const PlayerObjects& objects, Avatar& avatar, const Remote& remote, const Log& log) {
+    avatar.carried = remote.look.carried;
+    avatar.carriedCount = remote.look.carriedCount;
+    avatar.tuned = tuningRevision_;
+    for (ObjectRef& one : avatar.logs) Remove(unreal, one);
+    avatar.logs.clear();
+    if (!avatar.carriedCount || !unreal.Alive(avatar.body)) return DropPose(unreal, avatar);
+    avatar.logs = PutLogs(unreal, objects, avatar.carried, avatar.carriedCount, avatar.body.object, remote.state, log);
+    if (avatar.logs.empty()) return DropPose(unreal, avatar);  // nothing to hold up an arm to
+    if (!unreal.Alive(avatar.poseable) && !MakePose(unreal, objects, avatar, remote.state, log))
+        log("carrying: the arm will hang: no poseable body");
+}
+
+bool Avatars::MakePose(Unreal& unreal, const PlayerObjects& objects, Avatar& avatar, const MoveState& state, const Log& log) {
+    if (!poseableClass_ || !unreal.CallsEnabled() || !unreal.Alive(avatar.body)) return false;
+    const uintptr_t source = avatar.body.object;
+    const uintptr_t mesh = unreal.Member(source, "SkeletalMesh");
+    if (!mesh) return false;
+    const uintptr_t actor = SpawnActor(unreal, objects.world, actorClass_, state, log);
+    if (!actor) return false;
+    avatar.poseActor = unreal.Reference(actor);
+    const Transform identity{0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 1, 0};
+    Call add(addComponent_);
+    add.Set("Class", poseableClass_).Set("bManualAttachment", false).Set("RelativeTransform", identity).Set("bDeferredFinish", false);
+    const uintptr_t component = unreal.Invoke(actor, add) ? add.Get<uintptr_t>("ReturnValue") : 0;
+    if (!component) {
+        Remove(unreal, avatar.poseActor);
+        return false;
+    }
+    Call setMesh(setMesh_);
+    setMesh.Set("NewMesh", mesh).Set("bReinitPose", true);
+    unreal.Invoke(component, setMesh);
+    // the skin of the animated body
+    Call count(numMaterials_);
+    if (unreal.Invoke(source, count)) {
+        const int32_t materials = std::min(count.Get<int32_t>("ReturnValue"), 64);
+        for (int32_t i = 0; i < materials; i++) {
+            Call get(getMaterial_);
+            get.Set("ElementIndex", i);
+            if (!unreal.Invoke(source, get)) break;
+            const uintptr_t material = get.Get<uintptr_t>("ReturnValue");
+            if (!material) continue;
+            Call put(setMaterial_);
+            put.Set("ElementIndex", i).Set("Material", material);
+            if (!unreal.Invoke(component, put)) break;
+        }
+    }
+    // it goes where the animated body goes
+    Attach(unreal, actor, source, 0);
+    avatar.poseable = unreal.Reference(component);
+    // A body that is not drawn stops animating unless it is told to go on (EVisibilityBasedAnimTickOption 0, always).
+    if (const int32_t at = unreal.PropertyOffset(source, "VisibilityBasedAnimTickOption"); at >= 0) {
+        const uint8_t always = 0;
+        unreal.Write(source + at, &always, 1);
+    }
+    Call hide(setVisible_);
+    hide.Set("bNewVisibility", false).Set("bPropagateToChildren", false);
+    unreal.Invoke(source, hide);
+    // hair, hat and beard follow the poseable body now
+    for (size_t i = 1; i < avatar.parts.size(); i++) {
+        if (!unreal.Alive(avatar.parts[i])) continue;
+        const uintptr_t part = unreal.Member(avatar.parts[i].object, "SkeletalMeshComponent");
+        if (!part) continue;
+        Call pose(setMasterPose_);
+        pose.Set("NewMasterBoneComponent", component).Set("bForceUpdate", true);
+        unreal.Invoke(part, pose);
+    }
+    Pose(unreal, avatar);
+    return true;
+}
+
+void Avatars::DropPose(Unreal& unreal, Avatar& avatar) {
+    if (!avatar.poseActor.object) return;
+    Remove(unreal, avatar.poseActor);
+    avatar.poseable = ObjectRef{};
+    if (!unreal.Alive(avatar.body)) return;
+    for (size_t i = 1; i < avatar.parts.size(); i++) {
+        if (!unreal.Alive(avatar.parts[i])) continue;
+        const uintptr_t part = unreal.Member(avatar.parts[i].object, "SkeletalMeshComponent");
+        if (!part) continue;
+        Call pose(setMasterPose_);
+        pose.Set("NewMasterBoneComponent", avatar.body.object).Set("bForceUpdate", true);
+        unreal.Invoke(part, pose);
+    }
+    Call show(setVisible_);
+    show.Set("bNewVisibility", true).Set("bPropagateToChildren", false);
+    unreal.Invoke(avatar.body.object, show);
+}
+
+// the bone's own X axis (along it) turned to `direction`, the short way from what the animation made of it
+void Avatars::Aim(Unreal& unreal, uintptr_t poseable, uint64_t bone, const float* direction) {
+    constexpr uint8_t kComponentSpace = 1;  // EBoneSpaces
+    Call get(getBone_);
+    get.Set("BoneName", bone).Set("BoneSpace", kComponentSpace);
+    if (!unreal.Invoke(poseable, get)) return;
+    Transform now = get.Get<Transform>("ReturnValue");
+    const float along[3] = {1, 0, 0};
+    float where[3], turn[4], result[4];
+    Rotate(&now.qx, along, where);
+    ShortestTurn(where, direction, turn);
+    Multiply(turn, &now.qx, result);
+    now.qx = result[0], now.qy = result[1], now.qz = result[2], now.qw = result[3];
+    Call set(setBone_);
+    set.Set("BoneName", bone).Set("InTransform", now).Set("BoneSpace", kComponentSpace);
+    unreal.Invoke(poseable, set);
+}
+
+// The arm reaches the log: the hand goes where `grip` says on the log, as far as the bones of this body reach, with
+// the elbow towards `pole` (two bones, so the angle at the elbow follows from the lengths).
+void Avatars::Pose(Unreal& unreal, Avatar& avatar) {
+    if (!avatar.poseable.object || !unreal.Alive(avatar.poseable) || !unreal.Alive(avatar.body)) return;
+    Call copy(copyPose_);
+    copy.Set("InComponentToCopy", avatar.body.object);
+    if (!unreal.Invoke(avatar.poseable.object, copy)) return;
+    const uintptr_t poseable = avatar.poseable.object;
+    const auto boneAt = [&](uint64_t bone, Transform* out) {
+        Call get(getBone_);
+        get.Set("BoneName", bone).Set("BoneSpace", uint8_t{1});  // EBoneSpaces: the space of the component
+        if (!unreal.Invoke(poseable, get)) return false;
+        *out = get.Get<Transform>("ReturnValue");
+        return true;
+    };
+    Transform spine, shoulder, elbow, hand;
+    if (!boneAt(boneSpine_, &spine) || !boneAt(boneUpper_, &shoulder) || !boneAt(boneFore_, &elbow) || !boneAt(boneHand_, &hand))
+        return;
+    const auto length = [](const float* v) { return std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); };
+    const auto between = [&](const float* from, const float* to, float* out) {
+        for (int i = 0; i < 3; i++) out[i] = to[i] - from[i];
+    };
+    const float s[3] = {shoulder.tx, shoulder.ty, shoulder.tz}, e[3] = {elbow.tx, elbow.ty, elbow.tz},
+                h[3] = {hand.tx, hand.ty, hand.tz};
+    float arm[3], fore[3];
+    between(s, e, arm);
+    between(e, h, fore);
+    const float upper = length(arm), lower = length(fore);
+    if (upper < 1 || lower < 1) return;
+    // where the hand is to be: the log's middle on the bone of the spine, and the grip from there
+    const float axes[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};  // up the spine, forward, to the right
+    const CarryTuning::LogPlace& place = tuning_.logs[0];
+    const float along[3] = {place.up + tuning_.grip[0], place.forward + tuning_.grip[1], place.right + tuning_.grip[2]};
+    float target[3] = {spine.tx, spine.ty, spine.tz};
+    for (int axis = 0; axis < 3; axis++) {
+        float turned[3];
+        Rotate(&spine.qx, axes[axis], turned);
+        for (int i = 0; i < 3; i++) target[i] += turned[i] * along[axis];
+    }
+    float to[3];
+    between(s, target, to);
+    const float distance = length(to);
+    if (distance < 1) return;
+    float direction[3];
+    for (int i = 0; i < 3; i++) direction[i] = to[i] / distance;
+    const float reach = std::min(std::max(distance, std::fabs(upper - lower) + 0.5f), upper + lower - 0.5f);
+    const float back = (upper * upper - lower * lower + reach * reach) / (2 * reach);
+    const float bend = std::sqrt(std::max(0.0f, upper * upper - back * back));
+    // the elbow's side: `pole` without what points along the arm
+    float side[3] = {tuning_.pole[0], tuning_.pole[1], tuning_.pole[2]};
+    const float along_dot = side[0] * direction[0] + side[1] * direction[1] + side[2] * direction[2];
+    for (int i = 0; i < 3; i++) side[i] -= direction[i] * along_dot;
+    const float sideLength = length(side);
+    if (sideLength < 0.01f) return;
+    float bone[3], newElbow[3], reached[3];
+    for (int i = 0; i < 3; i++) {
+        newElbow[i] = s[i] + direction[i] * back + side[i] / sideLength * bend;
+        reached[i] = s[i] + direction[i] * reach;
+    }
+    between(s, newElbow, bone);
+    float upperDirection[3] = {bone[0] / upper, bone[1] / upper, bone[2] / upper};
+    between(newElbow, reached, bone);
+    const float lowerLength = length(bone);
+    if (lowerLength < 1) return;
+    float lowerDirection[3] = {bone[0] / lowerLength, bone[1] / lowerLength, bone[2] / lowerLength};
+    Aim(unreal, poseable, boneUpper_, upperDirection);
+    Aim(unreal, poseable, boneFore_, lowerDirection);
+    // the fingers bent at the wrist over the log (where `finger` says, in the frame of the spine)
+    float fingerDirection[3] = {lowerDirection[0], lowerDirection[1], lowerDirection[2]};
+    if (boneHand_ && length(tuning_.finger) > 0.01f) {
+        float wanted[3] = {0, 0, 0};
+        for (int axis = 0; axis < 3; axis++) {
+            float turned[3];
+            Rotate(&spine.qx, axes[axis], turned);
+            for (int i = 0; i < 3; i++) wanted[i] += turned[i] * tuning_.finger[axis];
+        }
+        const float size = length(wanted);
+        for (int i = 0; i < 3; i++) fingerDirection[i] = wanted[i] / size;
+        Aim(unreal, poseable, boneHand_, fingerDirection);
+    }
+    if (tuning_.roll != 0 && boneHand_) {
+        // the hand turned about its length, so that its palm lies flat on the log and the thumb is not in it
+        Transform now;
+        if (boneAt(boneHand_, &now)) {
+            const float half = tuning_.roll * 3.14159265f / 360.0f, sine = std::sin(half);
+            const float turn[4] = {fingerDirection[0] * sine, fingerDirection[1] * sine, fingerDirection[2] * sine, std::cos(half)};
+            float result[4];
+            Multiply(turn, &now.qx, result);
+            now.qx = result[0], now.qy = result[1], now.qz = result[2], now.qw = result[3];
+            Call set(setBone_);
+            set.Set("BoneName", boneHand_).Set("InTransform", now).Set("BoneSpace", uint8_t{1});
+            unreal.Invoke(poseable, set);
+        }
+    }
+}
+
+// The player's own character: its logs on the body that is its own (and hidden from its own eyes by the game).
+void Avatars::KeepOwnCarry(Unreal& unreal, const PlayerObjects& objects, const Log& log) {
+    const uintptr_t mesh = objects.pawn ? unreal.Member(objects.pawn, kParts[0]) : 0;
+    bool there = !own_.logs.empty() && own_.mesh.object == mesh && unreal.Alive(own_.mesh);
+    for (const ObjectRef& one : own_.logs) there = there && unreal.Alive(one);
+    if (!own_.dirty && own_.tuned == tuningRevision_ && (own_.count ? there || GetTickCount64() < own_.nextTry : own_.logs.empty())) return;
+    own_.dirty = false;
+    own_.tuned = tuningRevision_;
+    for (ObjectRef& one : own_.logs) Remove(unreal, one);
+    own_.logs.clear();
+    own_.mesh = mesh ? unreal.Reference(mesh) : ObjectRef{};
+    if (!own_.count || !mesh) return;
+    own_.logs = PutLogs(unreal, objects, own_.item, own_.count, mesh, MoveState{}, log);
+    if (own_.logs.empty()) own_.nextTry = GetTickCount64() + 3000;  // not again at once: the game may lack the model
 }
 
 void Avatars::Update(Unreal& unreal, const PlayerObjects& objects, const std::map<uint16_t, Remote>& wanted, const Log& log) {
@@ -571,6 +900,7 @@ void Avatars::Update(Unreal& unreal, const PlayerObjects& objects, const std::ma
         world_ = unreal.Reference(objects.world);
     }
     if (!unreal.CallsEnabled()) return;
+    KeepOwnCarry(unreal, objects, log);
     for (auto it = avatars_.begin(); it != avatars_.end();) {
         const auto still = wanted.find(it->first);
         // another body means another avatar: it is built again
@@ -592,6 +922,7 @@ void Avatars::Update(Unreal& unreal, const PlayerObjects& objects, const std::ma
             if (Spawn(unreal, objects, remote, &avatar, log)) {
                 Animate(unreal, avatar, remote.state, log);
                 if (!remote.look.held.empty()) Hold(unreal, objects, avatar, remote, log);
+                if (remote.look.carriedCount) Carry(unreal, objects, avatar, remote, log);
                 MakePusher(unreal, objects, avatar, remote.state, log);
                 avatars_.emplace(id, std::move(avatar));
             } else {
@@ -606,7 +937,12 @@ void Avatars::Update(Unreal& unreal, const PlayerObjects& objects, const std::ma
         } else {
             Push(unreal, found->second, remote.state);
             if (found->second.held != remote.look.held) Hold(unreal, objects, found->second, remote, log);
+            Avatar& shown = found->second;
+            if (shown.carried != remote.look.carried || shown.carriedCount != remote.look.carriedCount ||
+                (shown.carriedCount && shown.tuned != tuningRevision_))
+                Carry(unreal, objects, shown, remote, log);
             Animate(unreal, found->second, remote.state, log);
+            Pose(unreal, shown);
         }
     }
     if (unreal.CallsEnabled()) MakeHeads(unreal, objects, wanted, log);
@@ -615,6 +951,7 @@ void Avatars::Update(Unreal& unreal, const PlayerObjects& objects, const std::ma
 
 void Avatars::RemoveAll(Unreal& unreal, const Log& log) {
     if (unreal.Alive(world_)) {
+        for (ObjectRef& one : own_.logs) Remove(unreal, one);
         if (job_) Remove(unreal, job_->renderer);
         for (auto& kv : avatars_) Destroy(unreal, kv.second);
     }
@@ -623,6 +960,9 @@ void Avatars::RemoveAll(Unreal& unreal, const Log& log) {
 }
 
 void Avatars::Forget() {
+    own_.logs.clear();
+    own_.mesh = ObjectRef{};
+    own_.dirty = true;
     avatars_.clear();
     failed_.clear();
     job_.reset();

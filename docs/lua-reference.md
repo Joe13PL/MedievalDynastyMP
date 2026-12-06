@@ -5,7 +5,7 @@ Wszystko, co serwer MDMP daje skryptom. Plik tworzy `python tools/lua_reference.
 [sdk](../sdk/README.md)). Jak to działa i przykłady: [lua.md](lua.md); od czego zacząć:
 [creators.md](creators.md).
 
-110 funkcji i 23 zdarzeń. Skrypty działają **tylko na serwerze**; `[x]` to argument
+112 funkcji i 23 zdarzeń. Skrypty działają **tylko na serwerze**; `[x]` to argument
 opcjonalny, `g` / `player` to gracz.
 
 ## Spis
@@ -154,6 +154,8 @@ Pola tabel:
 | `getPlayerNametag(player)` | string\|false, string, number | Napis, kolor i zasięg. |
 | `setPlayerHeldItem(player, gameItem)` | boolean | Przedmiot z gry w ręce postaci: inni widzą model, własna postać wyciąga go jak w grze (tylko obraz). |
 | `getPlayerHeldItem(player)` | string\|false | Przedmiot w ręce. |
+| `setPlayerCarry(player, gameItem, [count])` | boolean | Przedmiot z gry na barku postaci (jedna sztuka, np. kłoda): inni widzą model na ramieniu i pozę z ręką na ładunku (tylko obraz). |
+| `getPlayerCarry(player)` | string\|false, integer? | Przedmiot na barku i ile. |
 
 Pola tabel:
 

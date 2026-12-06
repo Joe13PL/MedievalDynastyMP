@@ -160,6 +160,12 @@ struct Player {
         const ClientEvent* e = Last(Type::Hand);
         return e ? e->text : std::string();
     }
+    // what the server said the character's own shoulder carries, last: "" = nothing; the count in `*count`
+    std::string Carry(int* count = nullptr) const {
+        const ClientEvent* e = Last(Type::Carry);
+        if (count) *count = e ? static_cast<int>(e->number) : 0;
+        return e ? e->text : std::string();
+    }
     bool Wants(const std::string& key) const {
         const ClientEvent* e = Last(Type::Keys);
         return e && std::find(e->keys.begin(), e->keys.end(), key) != e->keys.end();

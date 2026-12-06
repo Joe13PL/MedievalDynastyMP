@@ -176,6 +176,11 @@ Z katalogiem każdy przedmiot ma wagę, nazwę, opis i cenę z gry, a do tego, j
 - **Zużycie narzędzi:** narzędzia mają trwałość z gry. Praca drwala zużywa siekierę, warta pochodnię (`woodWear`,
   `watchWear`, po 5), najpierw tę w ręce; zepsute znikają. Ile zużywa pojedyncze uderzenie w singlu, nie jest
   ustalone: te liczby to zasady gamemode'u.
+- **Noszenie na barku:** drewno (kłody) można wziąć na ramię, jedną (okno ekwipunku: „Weź na ramię”,
+  „Odłóż z barku”), jak w The Forest. Inni widzą kłodę na ramieniu i postać przytrzymującą ją ręką, w trakcie marszu.
+  Ładunek zostaje w ekwipunku (waży tyle samo), ale zajmuje ręce: nic nie można wziąć do ręki, nie da się pracować
+  (`rp_ui`: zbierać, budować, siać, rąbać) ani biegać (`rp_policy`). Zniknięcie drewna z ekwipunku (wyrzucenie,
+  oddanie, sprzedaż), śmierć i zatrzymanie zasobu zdejmują je z barku. Przedmiot ma to w katalogu jako `carry = true`.
 - Chleb, jabłko, drewno, pochodnia i siekiera gamemode'u zachowują swoje nazwy, a resztę biorą z gry. Okna pokazują
   stan, porcje i świeżość, a kupiec płaci za zużyte i nieświeże odpowiednio mniej.
 - Gdy gra ma przedmiot o nazwie zajętej przez gamemode (jej `torch` obok naszego `torch`, który jest jej prostą

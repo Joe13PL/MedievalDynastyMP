@@ -184,6 +184,32 @@ local function showHand(player, bag)
     setPlayerHeldItem(player, bag.shownInHand or (held and held.model) or false)
 end
 
+-- ---- on the shoulder ----
+-- Thick things (the items with carry = true: logs) can be carried on the shoulder, one (the most the protocol
+-- shows). It is a picture and a burden, not a move: the things stay among the character's. The hands are taken by it, so
+-- nothing is held, no work is done (rp_ui) and the character does not sprint (rp_policy) while there is anything there.
+local MAX_CARRY = 1
+
+local function carriedCount(bag)
+    return bag.carried and bag.carriedCount or 0
+end
+
+-- what is carried now (item nil: nothing), to the others' eyes and the burden to the rules
+local function setCarry(player, bag, item, count)
+    count = item and count or 0
+    if count <= 0 then item, count = nil, 0 end
+    bag.carried, bag.carriedCount = item, count
+    if not isElement(player) then return end
+    local known = item and ITEMS[item]
+    if known and known.game then
+        setPlayerCarry(player, known.game, count)
+    else
+        setPlayerCarry(player, false)
+    end
+    exports.rp_ui:setBurden(player, count > 0)
+    exports.rp_policy:setBurden(player, count > 0)
+end
+
 -- ---- what is worn ----
 -- the place on the body a stack is worn at, or nil
 local function placeOf(stack)
@@ -279,11 +305,13 @@ local function checkHand(player, bag)
     getContainerItems(bag.key, function(ok, stacks)
         if not ok or playing[player] ~= bag then return end
         local item = bag.holding
-        local there, found = {}, false
+        local there, found, owned = {}, false, 0
         for _, stack in ipairs(stacks) do
             if isWorn(bag, stack) then there[placeOf(stack)] = true end
             if stack.item == item then found = true end
+            if stack.item == bag.carried then owned = owned + stack.amount end
         end
+        if bag.carried and owned < bag.carriedCount then setCarry(player, bag, bag.carried, owned) end
         local gone = {}
         for slot in pairs(bag.worn) do
             if not there[slot] then gone[#gone + 1] = slot end
@@ -349,6 +377,9 @@ local function selection(bag)
         usable = stack ~= nil and usable(stack.item) and not spoiled(stack),
         holdable = known ~= nil and known.model ~= nil and bag.holding ~= stack.item,
         held = stack ~= nil and bag.holding == stack.item,
+        carryable = stack ~= nil and known.carry == true and (bag.carried == nil or bag.carried == stack.item) and
+            carriedCount(bag) < MAX_CARRY and stack.amount > carriedCount(bag),
+        carried = stack ~= nil and bag.carried == stack.item,
         inHand = bag.holding and nameOf(bag.holding) or "",
         wearable = placeOf(stack) ~= nil and not isWorn(bag, stack),
         worn = stack ~= nil and isWorn(bag, stack),
@@ -539,6 +570,7 @@ end
 
 -- into the hand, or back out of it
 local function take(player, bag, item)
+    if item and carriedCount(bag) > 0 then return say(player, bag, "Masz ręce zajęte tym, co niesiesz na ramieniu.") end
     bag.holding = item
     if bag.open then bag.message = "" end
     showHand(player, bag)
@@ -873,6 +905,27 @@ addEventHandler("onPlayerUIEvent", function(file, action, values)
         return take(source, bag, stack.item)
     end
     if action == "unhold" then return take(source, bag, nil) end
+    -- a thick thing onto the shoulder (a second one beside the first), or all that is carried put down
+    id = action:match("^carry_(%d+)$")
+    if id then
+        local stack = bag.items[id]
+        local known = stack and ITEMS[stack.item]
+        if not known or not known.carry or not able(source) then return end
+        local now = carriedCount(bag)
+        if bag.carried and bag.carried ~= stack.item then return say(source, bag, "Na barku jest już co innego.") end
+        if now >= MAX_CARRY then return say(source, bag, "Na barku zmieści się tylko jedna kłoda.") end
+        if stack.amount <= now then return say(source, bag, "Nie masz tyle, żeby wziąć więcej na ramię.") end
+        bag.message = ""
+        bag.holding = nil
+        showHand(source, bag)
+        setCarry(source, bag, stack.item, now + 1)
+        return refresh(source, bag)
+    end
+    if action == "uncarry" then
+        bag.message = ""
+        setCarry(source, bag, nil, 0)
+        return refresh(source, bag)
+    end
     -- a click on a quick slot: the chosen thing goes in (or, if it is there already, out); with nothing chosen the
     -- slot is emptied
     local slot = math.tointeger(tonumber(action:match("^slot_(%d)$")))
@@ -977,6 +1030,7 @@ local function start(player, id)
     if not id or (playing[player] and playing[player].id == id) then return end
     local bag = { id = id, key = "rp:character:" .. id, items = {}, offered = {}, category = "all", worn = {}, quick = {} }
     playing[player] = bag
+    setCarry(player, bag, nil, 0)
     createContainer(bag.key, limits(), function(ok, why)
         if not ok then return print("cannot make an inventory: " .. why) end
         if playing[player] ~= bag or not isElement(player) then return end
@@ -1002,6 +1056,7 @@ addEventHandler("onPlayerWasted", function()
     if not bag then return end
     bag.holding = nil
     showHand(source, bag)
+    setCarry(source, bag, nil, 0)
     if bag.open then close(source, bag) end
     checkHand(source, bag)
 end)
@@ -1009,7 +1064,14 @@ end)
 -- what this resource put into hands goes with it
 addEventHandler("onResourceStop", function()
     for player in pairs(playing) do
-        if isElement(player) then setPlayerHeldItem(player, false) end
+        if isElement(player) then
+            setPlayerHeldItem(player, false)
+            setPlayerCarry(player, false)
+            pcall(function()
+                exports.rp_ui:setBurden(player, false)
+                exports.rp_policy:setBurden(player, false)
+            end)
+        end
     end
 end)
 

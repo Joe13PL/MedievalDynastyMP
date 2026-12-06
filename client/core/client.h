@@ -37,7 +37,7 @@ struct WorldPlace {
 struct ClientEvent {
     enum class Type {
         Welcome, Rejected, Disconnected, PlayerJoined, PlayerLeft, Snapshot, AssetsReady, UiShow, UiHide, UiData, Policy,
-        EnterWorld, Keys, Correct, Life, ObjectAdd, ObjectRemove, Clock, Look, Creator, ResourceKinds, Resources, Buildings, Placing, Fields, FieldPrompts, Frozen, Hand, Error
+        EnterWorld, Keys, Correct, Life, ObjectAdd, ObjectRemove, Clock, Look, Creator, ResourceKinds, Resources, Buildings, Placing, Fields, FieldPrompts, Frozen, Hand, Carry, Error
     };
     Type type;
     uint16_t id = 0;        // Welcome (own id), PlayerJoined / PlayerLeft, Look (whose)

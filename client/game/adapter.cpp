@@ -69,8 +69,10 @@ void Adapter::TakeCommands() {
             break;
         case Command::Kind::Frozen: control_.Freeze(command.frozen, command.swing); break;
         case Command::Kind::Hand: control_.Hold(command.row); break;
+        case Command::Kind::Carry: avatars_.CarryOwn(command.row, command.count); break;
         case Command::Kind::ServerGone:
             entry_.ServerGone();
+            avatars_.CarryOwn({}, 0);
             control_.Freeze(false);  // nobody is there to let it go
             control_.Hold({});
             creator_.Hide();
@@ -348,6 +350,10 @@ void Adapter::ControlPlayer(const LocalPlayer& player, const PlayerObjects& obje
         }
         if (order.owner == "tools" && player.inWorld) {
             tools_.Order(unreal_, objects, control_, order.name, order.arguments, log_);
+            continue;
+        }
+        if (order.owner == "carry" && player.inWorld) {
+            avatars_.Research(order.name, order.arguments, log_);
             continue;
         }
         if (order.owner == "foliage" && player.inWorld) {

@@ -315,6 +315,14 @@ void Client::Handle(const uint8_t* data, size_t size) {
         if (r.Done() && (e.text.empty() || IsGameName(e.text))) Push(std::move(e));
         break;
     }
+    case Msg::Carry: {
+        ClientEvent e{ClientEvent::Type::Carry};
+        e.text = r.Str(kMaxGameName);
+        e.number = r.U8();
+        if (r.Done() && e.number <= kMaxCarried && e.text.empty() == (e.number == 0) && (e.text.empty() || IsGameName(e.text)))
+            Push(std::move(e));
+        break;
+    }
     case Msg::ObjectAdd: {
         ClientEvent e{ClientEvent::Type::ObjectAdd};
         WorldPlace& place = e.object;

@@ -38,6 +38,7 @@ end
 -- to give it up (the event rp:workCancelled with the work's kind).
 local WORK, STEP = "ui/work.rml", 0.2
 local works = {}   -- player -> { kind, label, seconds, passed }
+local burdened = {}   -- player -> true: carrying on the shoulder, the hands are not free (rp_inventory)
 
 addEvent("rp:workCancelled")
 
@@ -56,6 +57,10 @@ end
 function startWork(player, kind, label, seconds, swing)
     seconds = tonumber(seconds)
     if not isElement(player) or type(kind) ~= "string" or not seconds or seconds <= 0 then return false end
+    if burdened[player] then
+        pcall(function() exports.rp_chat:notice(player, "Z ciężarem na ramieniu nic nie zrobisz. Odłóż go (I).") end)
+        return false
+    end
     local old = works[player]
     if old and old.kind ~= kind then return false end
     local work = { kind = kind, label = tostring(label), seconds = seconds, passed = 0 }
@@ -67,6 +72,13 @@ function startWork(player, kind, label, seconds, swing)
         bindKey(player, "backspace", "down", giveUp)
         showUI(player, WORK, { modal = false, data = progress(work) })
     end
+    return true
+end
+
+-- whether the character carries something on the shoulder: then no work can begin
+function setBurden(player, on)
+    if not isElement(player) then return false end
+    burdened[player] = on == true or nil
     return true
 end
 
@@ -121,6 +133,6 @@ end)
 
 addEventHandler("onPlayerJoin", refresh)
 addEventHandler("onPlayerQuit", function()
-    shown[source], places[source], tasks[source], works[source] = nil, nil, nil, nil
+    shown[source], places[source], tasks[source], works[source], burdened[source] = nil, nil, nil, nil, nil
     setTimer(refresh, 100, 1)   -- while this runs, the leaver is still counted
 end)

@@ -231,6 +231,7 @@ Jak gracza widzą **inni** (przedmiot w ręce widzi też on sam):
 setPlayerAppearance(gracz, { body = "female", head = 1, hair = 2, torso = 0, legs = 0, feet = 0 })
 setPlayerNametag(gracz, "Jan Kowalski", { color = "#7ab4ff", range = 1500 })
 setPlayerHeldItem(gracz, "StoneAxe")          -- false: nic w ręce
+setPlayerCarry(gracz, "log")                  -- kłoda na barku; false: nic
 ```
 
 | Funkcja | Wynik |
@@ -241,6 +242,8 @@ setPlayerHeldItem(gracz, "StoneAxe")          -- false: nic w ręce
 | `getPlayerNametag(g)` | `tekst, "#rrggbb", zasięg` albo `false` |
 | `setPlayerHeldItem(g, nazwa \| false)` | nazwa wiersza z tabeli przedmiotów gry (`DT_ListOfItems`, np. `StoneAxe`, `SimpleTorch`, `RyeBread`): litery, cyfry i `_`, do 64 |
 | `getPlayerHeldItem(g)` | nazwa albo `false` |
+| `setPlayerCarry(g, nazwa \| false [, ile])` | co postać niesie na barku: `ile` to 1 (domyślnie 1; więcej nie mieści się w ręce), nazwa jak wyżej (kłoda to `log`). Inni widzą model na ramieniu i postać z ręką przytrzymującą ładunek; własny ekran nie widzi własnego ciała, więc nosi go tylko dla oka innych. To tylko obraz: ciężar i zakaz biegu oraz pracy to zasady skryptu (`setPlayerMovementLimits`, `setPlayerFeature`) |
+| `getPlayerCarry(g)` | `nazwa, ile` albo `false` |
 
 Numery modułów to pozycje w wierszach `Male` i `Female` tabeli mieszkańców gry (`DT_NPCMeshesGen`; eksport:
 [`tools/export_data.py`](../tools/export_data.py)). Numer spoza tabeli albo pusty wpis nic nie pokazuje. Serwer nie

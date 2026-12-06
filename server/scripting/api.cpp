@@ -633,6 +633,37 @@ int getPlayerHeldItem(lua_State* L) {
     return 1;
 }
 
+// setPlayerCarry(player, gameItem | false [, count = 1]) -> true, or false when the player left. The character carries
+// that many (only 1) of the item on its shoulder, a log as the game's model of it: it is drawn so, for the player and for
+// everyone who sees them, and held so by a pose of the body. It is only a picture: what may be carried, and how much, is
+// the script's to decide.
+int setPlayerCarry(lua_State* L) {
+    CheckPlayer(L, 1);
+    std::string item;
+    lua_Integer count = 0;
+    if (!(lua_isboolean(L, 2) && !lua_toboolean(L, 2))) {
+        item = Text(L, 2);
+        luaL_argcheck(L, IsGameName(item), 2, "a name of an item of the game: letters a-z, digits and _");
+        count = luaL_optinteger(L, 3, 1);
+        luaL_argcheck(L, count >= 1 && count <= kMaxCarried, 3, "1: no more than one is carried on a shoulder");
+    }
+    const Player* p = CheckPlayer(L, 1);
+    if (!p) return Bool(L, false);
+    PlayerLook look = p->look;
+    look.carried = item;
+    look.carriedCount = static_cast<uint8_t>(count);
+    return Bool(L, Self(L)->server.SetLook(p->serial, look));
+}
+
+// getPlayerCarry(player) -> item, count; false when nothing is carried
+int getPlayerCarry(lua_State* L) {
+    const Player* p = CheckPlayer(L, 1);
+    if (!p || p->look.carried.empty()) return Bool(L, false);
+    lua_pushlstring(L, p->look.carried.data(), p->look.carried.size());
+    lua_pushinteger(L, p->look.carriedCount);
+    return 2;
+}
+
 // setPlayerFrozen(player, frozen [, swing = false]) -> true, or false when the player left. While any resource keeps
 // it so, the character stands where it is: the player may look about, but not walk or jump. With swing, it works with
 // the tool in its hand meanwhile (the game's own swing; what it hits is left alone). This resource's hold goes with it.
@@ -1343,6 +1374,7 @@ const luaL_Reg* LuaHost::Impl::Api() {
         // how the others see a player
         MDMP_API(setPlayerAppearance), MDMP_API(getPlayerAppearance), MDMP_API(setPlayerCreator),MDMP_API(setPlayerNametag),
         MDMP_API(getPlayerNametag), MDMP_API(setPlayerHeldItem), MDMP_API(getPlayerHeldItem),
+        MDMP_API(setPlayerCarry), MDMP_API(getPlayerCarry),
         // the world
         MDMP_API(createWorldObject), MDMP_API(destroyWorldObject), MDMP_API(createZone), MDMP_API(destroyZone),
         MDMP_API(setResourceKinds), MDMP_API(setResourceTaken),

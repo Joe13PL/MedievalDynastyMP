@@ -325,6 +325,7 @@ private:
     void SendLife(Session& s);
     void FlushFrozen(Session& s);
     void FlushHand(Session& s);  // tells the client when it is to be held, or free again
+    void FlushCarry(Session& s);  // tells the client what its character carries on its shoulder
     // Reports a movement outside the limits (at most once a second a player). False: it is let stand.
     bool Violation(PlayerId id, const core::MoveViolation& violation, bool corrects, uint32_t now);
     void Reject(ENetPeer* peer, RejectReason reason, const std::string& text);

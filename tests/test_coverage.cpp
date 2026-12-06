@@ -42,6 +42,7 @@ const std::map<std::string, std::string> kNotByRp = {
     {"getPlayerAppearance", "rp_characters keeps how its characters look itself"},
     {"getPlayerNametag", "rp_characters keeps the name over the head itself; rp_factions only gives its colour"},
     {"getPlayerHeldItem", "rp_inventory keeps what it put into the hand itself"},
+    {"getPlayerCarry", "rp_inventory keeps what it put on the shoulder itself"},
     {"getPlayerFeatures", "rp_policy knows what it turned on"},
     {"getPlayerMovementLimits", "rp_policy sets the limits, and nothing asks for them"},
     {"getResourceName", "each resource of rp knows its own name"},

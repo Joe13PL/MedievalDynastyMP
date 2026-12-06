@@ -3,6 +3,7 @@
 -- the game come in.
 local given = {}      -- player -> the features this resource turned on for them
 local put = {}        -- player -> when the corrections of the last minute were
+local burdened = {}   -- player -> true: carries on the shoulder, so does not sprint (rp_inventory)
 
 local function limits(player, sprint)
     local ok, problem = pcall(setPlayerMovementLimits, player, {
@@ -17,6 +18,7 @@ end
 local function apply(player)
     local wanted = {}
     for name in tostring(get("features")):gmatch("%S+") do wanted[name] = true end
+    if burdened[player] then wanted.sprint = nil end
     local on = given[player] or {}
     given[player] = on
     for name in pairs(on) do
@@ -60,6 +62,15 @@ addEventHandler("onPlayerConnect", function(name, address, version, gameHash)
     end
 end)
 
+-- the character carries something on the shoulder (or has put it down): no sprint while it does
+function setBurden(player, on)
+    if not isElement(player) then return false end
+    local was = burdened[player] == true
+    burdened[player] = on == true or nil
+    if was ~= (on == true) and isPlayerReady(player) then apply(player) end
+    return true
+end
+
 addEventHandler("onPlayerReady", function() apply(source) end)
 
 addEventHandler("onSettingChange", function()
@@ -68,4 +79,4 @@ addEventHandler("onSettingChange", function()
     end
 end)
 
-addEventHandler("onPlayerQuit", function() given[source], put[source] = nil, nil end)
+addEventHandler("onPlayerQuit", function() given[source], put[source], burdened[source] = nil, nil, nil end)

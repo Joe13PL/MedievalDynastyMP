@@ -9,6 +9,7 @@
     <export function="setCalendar" />
     <export function="startWork" />
     <export function="endWork" />
+    <export function="setBurden" />
     <script src="main.lua" />
     <file src="ui/hud.rml" />
     <file src="ui/work.rml" />

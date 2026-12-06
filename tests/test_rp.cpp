@@ -1836,6 +1836,55 @@ void TestGathering() {
         Press(z, "2");  // and the axe is put away
         CHECK(w.Until([&] { return z.Hand().empty(); }));
 
+        // ---- a log on the shoulder: one at most, a burden for the hands and the legs ----
+        CHECK(Chat(w, z, "/daj " + std::to_string(w.Named("Zbych")->wireId) + " wood 1"));
+        CHECK(w.Until([&] { return Carried(kZbych)["wood"] == 2; }));
+        w.For(500);
+        Press(z, "i");
+        CHECK(w.Until([&] { return z.Open(kBag) && !RowId(z, "items", "Drewno").empty(); }));
+        const std::string log = RowId(z, "items", "Drewno");
+        Click(z, "select_" + log);
+        CHECK(w.Until([&] { return Said(z, "carryable") == "true" && Said(z, "carried") == "false"; }));
+        auto shoulder = [&] { return w.Named("Zbych")->look.carriedCount; };
+        Click(z, "carry_" + log);
+        CHECK(w.Until([&] { return shoulder() == 1 && w.Named("Zbych")->look.carried == "log" && z.Carry() == "log"; }));
+        CHECK(w.Until([&] { return Said(z, "carryable") == "false" && Said(z, "carried") == "true"; }));
+        Click(z, "carry_" + log);  // a second one does not fit
+        Click(z, "carry_999999");
+        w.For(500);
+        CHECK(shoulder() == 1);
+        {
+            int count = 0;
+            CHECK(z.Carry(&count) == "log" && count == 1);
+        }
+        // the hands are taken: nothing into the hand, no work
+        Click(z, "hold_" + RowId(z, "items", "Siekiera"));
+        w.For(500);
+        CHECK(z.Hand().empty() && w.Named("Zbych")->look.held.empty());
+        Press(z, "i");
+        CHECK(w.Until([&] { return !z.Open(kBag); }));
+        z.Move(1800, 0, 0, 0);
+        w.For(600);
+        z.client.UseResource("T_Stone_C", 1900, 0, -90);
+        CHECK(w.Until([&] { return z.Heard("Z ciężarem na ramieniu nic nie zrobisz. Odłóż go (I)."); }));
+        CHECK(!z.Frozen() && !z.Open(kWork));
+        // thrown away: with one more left among the things it stays on the shoulder; with none it goes
+        Press(z, "i");
+        CHECK(w.Until([&] { return z.Open(kBag); }));
+        Click(z, "select_" + log);
+        Click(z, "drop_" + log, "1");
+        CHECK(w.Until([&] { return Carried(kZbych)["wood"] == 1 && shoulder() == 1; }));
+        Click(z, "drop_" + log, "1");
+        CHECK(w.Until([&] { return !Carried(kZbych).count("wood") && shoulder() == 0 && z.Carry().empty(); }));
+        Click(z, "uncarry");
+        CHECK(w.Until([&] { return shoulder() == 0 && w.Named("Zbych")->look.carried.empty() && z.Carry().empty(); }));
+        Click(z, "hold_" + RowId(z, "items", "Siekiera"));  // the hands are free again
+        CHECK(w.Until([&] { return z.Hand() == "StoneAxe"; }));
+        Click(z, "unhold");
+        CHECK(w.Until([&] { return z.Hand().empty(); }));
+        Press(z, "i");
+        CHECK(w.Until([&] { return !z.Open(kBag); }));
+
         // ---- a deposit gives again and again, until the pickaxe breaks ----
         z.Move(1800, 0, 0, 0);
         w.For(600);

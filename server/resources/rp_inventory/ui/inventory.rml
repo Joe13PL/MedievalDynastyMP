@@ -91,6 +91,8 @@
                     <button class="small use" data-if="usable" data-attr-data-action="'use_' + selected">Użyj</button>
                     <button class="small" data-if="holdable" data-attr-data-action="'hold_' + selected">Weź do ręki</button>
                     <button class="small" data-if="held" data-action="unhold">Schowaj</button>
+                    <button class="small" data-if="carryable" data-attr-data-action="'carry_' + selected">Weź na ramię</button>
+                    <button class="small" data-if="carried" data-action="uncarry">Odłóż z barku</button>
                     <button class="small wear" data-if="wearable" data-attr-data-action="'wear_' + selected">Załóż</button>
                     <button class="small unwear" data-if="worn" data-attr-data-action="'unwear_' + selected">Zdejmij</button>
                 </div>

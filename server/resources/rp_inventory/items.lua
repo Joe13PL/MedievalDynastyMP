@@ -128,6 +128,13 @@ end
 local fromGame = loadCatalog()
 if fromGame > 0 then print("the game's item catalog: " .. fromGame .. " items") end
 
+-- what can be carried on the shoulder (docs/gamemode.md): the game's things by their rows, also when the catalog has
+-- replaced the item's entry; the game has no picture of carrying anything else but a log
+local CARRIED = { log = true }
+for _, item in pairs(ITEMS) do
+    if item.game and CARRIED[item.game] then item.carry = true end
+end
+
 for name, item in pairs(ITEMS) do
     local weight = math.max(0, math.min(1000000, item.weight or 0))
     defineItem(name, { stack = item.stack, weight = weight, uses = item.portions or item.wear or 0,

@@ -359,6 +359,31 @@ gracza, dwie prawdziwe gry. Machania nie widzą inni gracze. Na ekranach 16:10 i
 na dziennik czatu. W oknie ekwipunku klawisz „i” nie zamyka okna, zamyka je Esc lub przycisk (okno modalne przejmuje
 klawiaturę).
 
+## Kłody na barku (0.17.0, jeszcze niewydane)
+
+Kłoda w ręce „w nicości” wyglądała źle, więc: **kłoda na ramieniu** (dwie wchodziły w głowę, więc tylko jedna), postać idzie z nimi dalej normalnym
+krokiem. Gra nie ma animacji noszenia (tylko ręka z pochodnią lub bronią), a Blender ani edytor UE nie były potrzebne:
+
+- **Próba (udana):** ciało z animacją chodu zostaje, ale jest ukryte (`VisibilityBasedAnimTickOption` = 0, inaczej
+  animacja staje). Widoczne jest drugie ciało, `PoseableMeshComponent` dodany w czasie gry
+  (`Actor.AddComponentByClass`), które co klatkę kopiuje pozę ciała z animacją (`CopyPoseFromSkeletalComponent`)
+  i **układa prawe ramię na kłodzie**: dwukościowe IK w przestrzeni komponentu (`upperarm_r`, `lowerarm_r1`; łokieć
+  w stronę `pole`, cel to miejsce na kłodzie `grip`), potem dłoń (`hand_r`) skierowana palcami w górę i lekko do przodu (`finger`) oraz obrócona wokół własnej długości (−71°) (`roll`), żeby leżała płasko, a kciuk nie tkwił w drewnie.
+  Włosy i reszta idą za ciałem. Koszt: około 85 µs na klatkę na noszącego.
+- **Kłoda:** model gry („Log”, wiersz tabeli przedmiotów z `grip.mesh`) przyczepiony do kości `spine_03` ciała z animacją,
+  więc kołysze się razem z chodem. Ułożenie dostrojone na ekranie: kłoda (21, 31, 16) cm wzdłuż kręgosłupa, do przodu
+  i w prawo, obrót yaw 90°, skala 0,38; dłoń w (-9, 16, 12) cm od środka kłody, ustawiona ręcznie
+  przez użytkownika narzędziem `tools/carry_tuner.py` (cudza postać, bot); własna postać z pierwszej osoby i ciało kobiece **niesprawdzone**. Wartości można zmieniać
+  w kliencie badawczym (`hooks.cfg`: `do carry.log|grip|pole|finger|roll …`, plik `client/game/research_carry.cpp`).
+- **Protokół:** `Carry` (przedmiot, ilość) dla własnej postaci i dwa pola w `PlayerLook` dla pozostałych. Protokół
+  zostaje na 16, bo 0.17.0 nie jest wydane.
+- **Zasady po stronie Lua (`rp_inventory`):** „Weź na ramię” / „Odłóż z barku” w oknie ekwipunku, najwyżej jedna, tylko
+  rzeczy z `carry = true` (drewno). Ręce zajęte: nic do ręki, żadnej pracy (`rp_ui:setBurden`), bez biegu
+  (`rp_policy:setBurden`). Wyrzucenie, oddanie lub sprzedaż drewna, śmierć i zatrzymanie zasobu zdejmują ładunek.
+  Serwer jest autorytatywny: klient tylko rysuje to, co usłyszał.
+- Narzędzie strojenia (tylko wersja badawcza): `client/game/research_carry.cpp`, rozkazy `carry.log`, `carry.upper`,
+  `carry.fore` w `hooks.cfg`.
+
 ## Meble: gotowe (0.15.0)
 
 Meble działają jako część gamemode'u ([opis](gamemode.md#meble)): `rp_furniture`, katalog z gry

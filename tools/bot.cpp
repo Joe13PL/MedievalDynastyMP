@@ -206,6 +206,9 @@ int main(int argc, char** argv) {
             case Type::Life: std::printf(e.alive ? "alive again\n" : "died\n"); break;
             case Type::Frozen: std::printf(e.swing ? "frozen, working\n" : e.frozen ? "frozen\n" : "free again\n"); break;
             case Type::Hand: std::printf("in the hand: %s\n", e.text.empty() ? "nothing" : e.text.c_str()); break;
+            case Type::Carry:
+                std::printf("on the shoulder: %s\n", e.text.empty() ? "nothing" : (std::to_string(e.number) + " x " + e.text).c_str());
+                break;
             case Type::AssetsReady:
                 std::printf("files ready: %zu, downloaded %llu bytes\n", client.Files().size(), static_cast<unsigned long long>(client.DownloadedBytes()));
                 break;
@@ -215,9 +218,9 @@ int main(int argc, char** argv) {
                 for (size_t i = 0; i < mdmp::kLookPartCount; i++)
                     if (look.parts[i] != mdmp::kNoPart)
                         parts += std::string(" ") + mdmp::kLookParts[i] + " " + std::to_string(look.parts[i]);
-                std::printf("look of player %u: %s%s, holds '%s', name '%s' colour %06x\n", e.id,
+                std::printf("look of player %u: %s%s, holds '%s', carries %u x '%s', name '%s' colour %06x\n", e.id,
                             !look.dressed ? "not said" : look.female ? "woman" : "man", parts.c_str(), look.held.c_str(),
-                            look.tag.c_str(), look.tagColor);
+                            look.carriedCount, look.carried.c_str(), look.tag.c_str(), look.tagColor);
                 break;
             }
             case Type::ObjectAdd:

@@ -42,6 +42,21 @@ public:
     void Forget();  // without touching the game
     size_t Count() const { return avatars_.size(); }
     bool Shows(uint16_t id) const { return avatars_.count(id) != 0; }
+    // What the player's own character carries on its shoulder: `count` of the item (a row of the game's table of items;
+    // empty and 0: nothing). Only others see the character's body in this game, so its models are put on the body that
+    // is hidden from its own eyes: the player sees the log at the edge of the view, if the game draws that body at all.
+    void CarryOwn(const std::string& item, uint8_t count);
+#ifdef MDMP_RESEARCH
+    // Research (client/game/research_carry.cpp): the places of the carried logs and the turns of the arm, tried while
+    // somebody carries (hooks.cfg):
+    //     do carry.log N x y z p y r s    log N (only 0): up the spine, forward, to the right (cm), rotation (degrees),
+    //                                     scale in percent
+    //     do carry.grip x y z             where the hand is, from the log's middle: up, forward, right (cm)
+    //     do carry.pole dx dy dz          where the elbow points, in hundredths: x = left, y = forward, z = up
+    //     do carry.roll degrees           the hand turned about its own length
+    //     do carry.finger dx dy dz        where the fingers point, in hundredths: up the spine, forward, right (0 0 0: as the forearm)
+    void Research(const std::string& name, const std::vector<int64_t>& arguments, const Log& log);
+#endif
 
 private:
     struct Avatar {
@@ -56,7 +71,38 @@ private:
         float pushed[3]{};             // where it was put last
         Gait gait = Gait::Count;       // Count = no animation set yet
         float rate = 1.0f;
+        std::string carried;           // what was put on the shoulder (also when it could not be done) ...
+        uint8_t carriedCount = 0;      // ... and how many
+        uint32_t tuned = 0;            // the places of the logs it was made with
+        std::vector<ObjectRef> logs;   // their actors
+        ObjectRef poseActor, poseable;  // the body that holds an arm up while carrying: it copies the animated one
     };
+    // ---- carrying on the shoulder ----
+    // Where a log lies on the bone of the upper spine: up the spine, forward, to the right (cm); a turn in degrees; a
+    // scale. The arm is put so that its hand is at `grip` (up, forward, right of the log's middle, cm; the same axes), the
+    // elbow towards `pole` (a direction in the space of the body's mesh: x the body's left, y forward, z up).
+    struct CarryTuning {
+        struct LogPlace {
+            float up, forward, right, pitch, yaw, roll, scale;
+        };
+        // tuned on the screen: the log lies on top of the right shoulder, clear of the arm; the hand lies on it, towards
+        // its front but not at its end (set by hand with tools/carry_tuner.py)
+        LogPlace logs[kMaxCarried] = {{21, 31, 16, 0, 90, 0, 0.38f}};
+        float grip[3] = {-9, 16, 12};
+        float pole[3] = {-0.55f, 0.03f, -1.00f};
+        float finger[3] = {1.00f, 0.07f, -0.16f};  // where the fingers point (spine frame: up, forward, right); zeros: on along the forearm
+        float roll = -71;  // the hand turned about its own length, degrees: the palm flat on the log
+    };
+    void Carry(Unreal& unreal, const PlayerObjects& objects, Avatar& avatar, const Remote& remote, const Log& log);
+    // The models on `on` (a mesh with the bone), as many as are carried; empty when the game has none of this item.
+    std::vector<ObjectRef> PutLogs(Unreal& unreal, const PlayerObjects& objects, const std::string& item, uint8_t count,
+                                   uintptr_t on, const MoveState& state, const Log& log);
+    bool MakePose(Unreal& unreal, const PlayerObjects& objects, Avatar& avatar, const MoveState& state, const Log& log);
+    void DropPose(Unreal& unreal, Avatar& avatar);
+    void Pose(Unreal& unreal, Avatar& avatar);  // every frame while there is a poseable body
+    void Aim(Unreal& unreal, uintptr_t poseable, uint64_t bone, const float* direction);
+    void KeepOwnCarry(Unreal& unreal, const PlayerObjects& objects, const Log& log);
+
     void LoadAnimations(Unreal& unreal, uintptr_t mesh, bool female, const Log& log);
     void Animate(Unreal& unreal, Avatar& avatar, const MoveState& state, const Log& log);
     bool Spawn(Unreal& unreal, const PlayerObjects& objects, const Remote& remote, Avatar* out, const Log& log);
@@ -116,6 +162,22 @@ private:
     Function setMobility_, setStaticMesh_, setRelative_;  // for what is held
     uintptr_t capsuleClass_ = 0;  // engine's TriggerCapsule; 0 = no unseen bodies
     Function place_;              // Actor.K2_SetActorLocation
+
+    // carrying: the game's poseable mesh, which an animated body cannot be turned into, so it copies the animated one
+    uintptr_t poseableClass_ = 0;  // 0 = the game has none: the arm hangs
+    Function addComponent_, copyPose_, getBone_, setBone_, setVisible_;
+    uint64_t boneSpine_ = 0, boneUpper_ = 0, boneFore_ = 0, boneHand_ = 0;  // FNames of spine_03, upperarm_r, lowerarm_r1, hand_r
+    CarryTuning tuning_;
+    uint32_t tuningRevision_ = 1;
+    struct OwnCarry {
+        std::string item;
+        uint8_t count = 0;
+        std::vector<ObjectRef> logs;
+        ObjectRef mesh;      // the body they are on
+        bool dirty = true;   // to be made anew
+        uint32_t tuned = 0;
+        ULONGLONG nextTry = 0;
+    } own_;
 };
 
 }  // namespace mdmp::game

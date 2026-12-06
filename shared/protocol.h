@@ -14,7 +14,8 @@ namespace mdmp {
 constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
 // 16: the server holds a character where it stands, as for the length of a work, with its tool swinging if it says so
 //     (Frozen), lets a felled tree fall (ResourceOp::Fell), and tells a player what its
-// own character takes into its hand (Hand).
+// own character takes into its hand (Hand), and what it carries on its shoulder: up to two logs, as others see it
+//     (PlayerLook's carried and carriedCount) and as it is told itself (Carry).
 // 15: fields: the game's own, in every player's world with what is in each of their squares (Fields, FieldPrompts), a
 //     player's marking out of one (Placing's kPlaceField, Placed with its size) and their asking to work on a square
 //     (UseField).
@@ -112,6 +113,7 @@ constexpr size_t kLookPartCount = sizeof(kLookParts) / sizeof(kLookParts[0]);
 constexpr uint8_t kNoPart = 255;
 constexpr uint8_t kMaxPart = 63;
 constexpr size_t kMaxGameName = 64;
+constexpr uint8_t kMaxCarried = 1;  // logs on a shoulder, at most (the hand holds one; two went into the head)
 constexpr size_t kMaxNameTag = 64;
 constexpr float kDefaultTagRange = 1500, kMaxTagRange = 10000;  // units of the game (cm)
 constexpr uint32_t kDefaultTagColor = 0xF4ECD8;                 // 0xRRGGBB
@@ -162,6 +164,8 @@ struct PlayerLook {
     bool created = false;  // the head is the creator's (`creator`), in place of the parts' head and hair
     CreatorLook creator;
     std::string held;  // what is in the hand: a row of the game's table of items; empty = nothing
+    std::string carried;       // what is carried on the shoulder (a log): a row of the game's table of items; empty = nothing
+    uint8_t carriedCount = 0;  // ... and how many of it, up to kMaxCarried; 0 when nothing is carried
     std::string tag;   // the words over the head; empty = none
     uint32_t tagColor = kDefaultTagColor;
     float tagRange = kDefaultTagRange;  // seen from no further than this
@@ -171,7 +175,7 @@ struct PlayerLook {
                (!created || creator == o.creator);
     }
     bool operator==(const PlayerLook& o) const {
-        return SameBody(o) && held == o.held && tag == o.tag && tagColor == o.tagColor && tagRange == o.tagRange;
+        return SameBody(o) && held == o.held && carried == o.carried && carriedCount == o.carriedCount && tag == o.tag && tagColor == o.tagColor && tagRange == o.tagRange;
     }
     bool operator!=(const PlayerLook& o) const { return !(*this == o); }
 };
@@ -254,6 +258,8 @@ enum class Msg : uint8_t {
                     // with swing, it works with the tool in its hand: the game's own swing, again and again
     Hand,           // str item: what the player's own character takes into its hand, a row of the game's table of
                     // items; empty: nothing any more
+    Carry,          // str item, u8 count (up to kMaxCarried; 0 with an empty item): what the player's own character
+                    // carries on its shoulder
 };
 
 // The world's calendar, as the game counts it: seasons from spring, the weather of the day as one of the season's day
@@ -424,6 +430,9 @@ inline bool IsLook(const PlayerLook& look) {
         if (part > kMaxPart && part != kNoPart) return false;
     if (look.created && !IsCreatorLook(look.creator)) return false;
     if (!look.held.empty() && !IsGameName(look.held)) return false;
+    if (look.carried.empty() != (look.carriedCount == 0) || look.carriedCount > kMaxCarried ||
+        (!look.carried.empty() && !IsGameName(look.carried)))
+        return false;
     if (look.tag.size() > kMaxNameTag) return false;
     for (const unsigned char c : look.tag)
         if (c < 0x20 || c == 0x7F) return false;
@@ -485,12 +494,14 @@ public:
         for (const uint8_t value : look.values) U8(value);
     }
     // u8 flags (1 dressed, 2 female, 4 created), kLookPartCount * u8 part, a creator look when created, str held,
-    // str tag, u32 tagColor, f32 tagRange
+    // str carried, u8 carriedCount, str tag, u32 tagColor, f32 tagRange
     void Look(const PlayerLook& look) {
         U8(static_cast<uint8_t>((look.dressed ? 1 : 0) | (look.female ? 2 : 0) | (look.created ? 4 : 0)));
         for (const uint8_t part : look.parts) U8(part);
         if (look.created) Creator(look.creator);
         Str(look.held);
+        Str(look.carried);
+        U8(look.carriedCount);
         Str(look.tag);
         U32(look.tagColor);
         F32(look.tagRange);
@@ -548,6 +559,8 @@ public:
         for (uint8_t& part : look.parts) part = U8();
         if (look.created) look.creator = Creator();
         look.held = Str(kMaxGameName);
+        look.carried = Str(kMaxGameName);
+        look.carriedCount = U8();
         look.tag = Str(kMaxNameTag);
         look.tagColor = U32();
         look.tagRange = F32();

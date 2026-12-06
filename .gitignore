@@ -19,3 +19,4 @@ session.cfg
 hooks.cfg
 # the game's own data, exported from the owner's copy (tools/export_data.py): never committed
 gamedata/
+tools/carry_values.txt

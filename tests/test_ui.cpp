@@ -533,7 +533,7 @@ void TestRoleplay() {
         {"id":"12","name":"Moneta","amount":20,"weight":"0,1","state":""}],
         "categories":[{"id":"all","label":"Wszystko"},{"id":"food","label":"Jedzenie"}],"category":"all",
         "weight":"1,3","capacity":"30,0","used":2,"slots":20,"selected":"","selectedName":"","selectedAmount":0,"usable":false,
-        "selectedState":"","selectedAbout":"","holdable":false,"held":false,"inHand":"","people":{},"message":"",
+        "selectedState":"","selectedAbout":"","holdable":false,"held":false,"carryable":false,"carried":false,"inHand":"","people":{},"message":"",
         "wearable":false,"worn":false,"protection":"",
         "body":[{"slot":"head","label":"Głowa","icon":"icon-helmet","name":"","filled":false},
         {"slot":"chest","label":"Tułów","icon":"icon-armor","name":"Płaszcz","filled":true}],
@@ -608,6 +608,19 @@ void TestRoleplay() {
     CHECK(h.Click("button[data-action=unhold]"));
     actions = h.Actions();
     CHECK(actions.size() == 1 && actions[0].action == "unhold");
+    // a thick thing goes onto the shoulder, and comes off it
+    CHECK(h.ui.SetData(bag, R"({"held":false,"inHand":"","carryable":true})", &error));
+    h.ui.Update();
+    CHECK(h.Click("button[data-action=carry_7]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "carry_7");
+    CHECK(h.ui.SetData(bag, R"({"carryable":false,"carried":true})", &error));
+    h.ui.Update();
+    CHECK(h.Click("button[data-action=uncarry]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "uncarry");
+    CHECK(h.ui.SetData(bag, R"({"carried":false})", &error));
+    h.ui.Update();
     CHECK(h.Click("button[data-action=drop_7]"));
     actions = h.Actions();
     CHECK(actions.size() == 1 && actions[0].action == "drop_7" && Value(actions[0], "amount") == "1");

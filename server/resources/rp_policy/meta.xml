@@ -15,5 +15,6 @@
     <!-- the builds of the game that may come in: SHA-256 of their exe, spaces between; empty = any. The server's log
          shows a player's on joining. The bot and other clients without a game send none and are then refused. -->
     <setting name="gameBuilds" value="" />
+    <export function="setBurden" />
     <script src="main.lua" />
 </meta>

@@ -84,6 +84,8 @@ FUNCTIONS = {
     "getPlayerNametag": "Napis, kolor i zasięg.",
     "setPlayerHeldItem": "Przedmiot z gry w ręce postaci: inni widzą model, własna postać wyciąga go jak w grze (tylko obraz).",
     "getPlayerHeldItem": "Przedmiot w ręce.",
+    "setPlayerCarry": "Przedmiot z gry na barku postaci (jedna sztuka, np. kłoda): inni widzą model na ramieniu i pozę z ręką na ładunku (tylko obraz).",
+    "getPlayerCarry": "Przedmiot na barku i ile.",
     "createWorldObject": "Miejsce w świecie ze znacznikiem i podpowiedzią `[E]` (`onPlayerInteract`).",
     "destroyWorldObject": "Usuwa miejsce.",
     "createZone": "Strefa: `onPlayerEnterZone` i `onPlayerLeaveZone`.",

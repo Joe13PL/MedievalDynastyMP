@@ -104,6 +104,8 @@ struct Server::Session {
     std::map<std::string, bool> freezers;               // the owners that keep the character where it stands -> swing
     uint8_t frozenSent = 0;                             // what the client was told last: 0 free, 1 held, 2 swinging
     std::string handSent;                               // what its own hand was said to hold
+    std::string carrySent;  // what its own shoulder was said to carry ...
+    uint8_t carryCountSent = 0;  // ... and how many
     Bucket excess{20, 600};  // messages over the limit that are forgiven; a client that goes on is removed
     std::map<std::string, std::string> shown;  // document id -> asset path
     std::set<std::string> authDocuments;       // the shown ones that are login windows
@@ -356,6 +358,18 @@ void Server::FlushHand(Session& s) {
     s.handSent = s.player.look.held;
     Writer w(Msg::Hand);
     w.Str(s.handSent);
+    net::Send(s.peer, net::kChanEvents, w.Data());
+}
+
+// what the player's own character carries on its shoulder: those who see it hear that with its look
+void Server::FlushCarry(Session& s) {
+    const PlayerLook& look = s.player.look;
+    if (look.carried == s.carrySent && look.carriedCount == s.carryCountSent) return;
+    s.carrySent = look.carried;
+    s.carryCountSent = look.carriedCount;
+    Writer w(Msg::Carry);
+    w.Str(s.carrySent);
+    w.U8(s.carryCountSent);
     net::Send(s.peer, net::kChanEvents, w.Data());
 }
 
@@ -799,6 +813,7 @@ void Server::Poll(uint32_t timeoutMs) {
         FlushKeys(*kv.second);
         FlushFrozen(*kv.second);
         FlushHand(*kv.second);
+        FlushCarry(*kv.second);
         FlushResources(*kv.second);
         FlushBuildings(*kv.second);
         FlushFields(*kv.second);

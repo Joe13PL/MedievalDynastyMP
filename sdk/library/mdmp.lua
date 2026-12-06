@@ -347,6 +347,19 @@ function setPlayerHeldItem(player, gameItem) end
 ---@return string|false
 function getPlayerHeldItem(player) end
 
+---Only a picture, as the held item is: what the character carries on its shoulder (a log), seen with the arm that holds it.
+---Whether, how many and what it does to the hands and the legs is the script's rule.
+---@param player mdmp.Player
+---@param gameItem string|false a row of the game's DT_ListOfItems, e.g. "log"; false: nothing
+---@param count? integer 1 (default 1)
+---@return boolean
+function setPlayerCarry(player, gameItem, count) end
+
+---@param player mdmp.Player
+---@return string|false item
+---@return integer? count
+function getPlayerCarry(player) end
+
 -- ---- the world: places, zones, dimensions and time; what a resource put there goes with it ----
 
 ---@param x number
