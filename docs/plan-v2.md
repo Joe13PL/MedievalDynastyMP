@@ -350,11 +350,14 @@ Protokół 16. [Opis dla graczy](players.md), [zasady](gamemode.md#praca).
 | Sprawdzenie | Co |
 |---|---|
 | Testy | wszystkie 18 zestawów; nowe sprawdziły machanie, upadek i zwolnienie postaci po pracy (i znalazły dwa błędy, poprawione) |
-| W grze (2026-12-06, Valley 2.7.0.5, serwer testowy, **tylko według logów**) | 60 z 60 blokad; postać dostała siekierę i 12 s „pracowała”: stała w miejscu, 5 ciosów doszło do zablokowanej funkcji, sosna przewróciła się (powstał 1 aktor), postać została puszczona; wyjmowanie narzędzia przez grę sprawdzone wcześniej w próbie |
-| Okna | ekwipunek, pasek slotów i pasek pracy obejrzane na renderze bez gry |
+| W grze (2026-12-06, Valley 2.7.0.5, serwer testowy, według logów) | 60 z 60 blokad; postać dostała siekierę i 12 s „pracowała”: stała w miejscu, 5 ciosów doszło do zablokowanej funkcji, sosna przewróciła się (powstał 1 aktor), postać została puszczona; wyjmowanie narzędzia przez grę sprawdzone wcześniej w próbie |
+| Na ekranie gry (2026-12-06, ten sam serwer, grę prowadził Claude, jedna postać) | pasek 8 slotów u dołu z siekierą w slocie 1; klawisz 1 wyjmuje siekierę do ręki; okno ekwipunku z miejscami na ciele, listą i slotami (Esc zamyka); pasek „Zbierasz: Patyki” i „Ścinasz: Świerk” na środku u dołu nad paskiem slotów, z postępem; po „E” na sośnie pień się przewrócił, komunikat „Kłody (3) leżą obok pnia”, kłoda do podniesienia; po pracy ręka wolna |
+| Okna | ekwipunek, pasek slotów i pasek pracy obejrzane na renderze bez gry, a potem w grze |
 
-**Niesprawdzone:** wygląd machania, upadku i nowych okien na ekranie gry, klawisze 1–8 naciskane w grze, kilof na
-skale w grze, upadek drzewa widziany przez drugiego gracza, dwie prawdziwe gry. Machania nie widzą inni gracze.
+**Niesprawdzone:** klawisze 2–8 w grze (slot 1 działa), kilof na skale w grze, upadek drzewa widziany przez drugiego
+gracza, dwie prawdziwe gry. Machania nie widzą inni gracze. Na ekranach 16:10 i 4:3 pasek pracy może lekko zachodzić
+na dziennik czatu. W oknie ekwipunku klawisz „i” nie zamyka okna, zamyka je Esc lub przycisk (okno modalne przejmuje
+klawiaturę).
 
 ## Meble: gotowe (0.15.0)
 
