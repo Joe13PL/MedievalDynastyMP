@@ -25,11 +25,38 @@ void Avatars::Research(const std::string& name, const std::vector<int64_t>& a, c
     } else if (name == "pole" && direction(tuning_.pole)) {
     } else if (name == "finger" && a.size() >= 3) {
         if (!direction(tuning_.finger)) tuning_.finger[0] = tuning_.finger[1] = tuning_.finger[2] = 0;
+    } else if (name == "probe") {
+        probe_ = true;
+        return;
     } else {
         return log("order carry." + name + " is not known or lacks arguments");
     }
     tuningRevision_++;
     log("carry: tuned (" + name + ")");
+}
+
+void Avatars::ProbeOwn(Unreal& unreal, const PlayerObjects& objects, const Log& log) {
+    const auto visible = unreal.Describe(unreal.FindObjects({{"IsVisible", "SceneComponent"}})[0]);
+    const char* names[] = {"Mesh", "Torso", "Hair", "Hat", "Beard", "FirstPersonMesh", "FPMesh", "Hands", "Arms", "FP_Mesh", "Legs"};
+    const char* flags[] = {"bVisible", "bHiddenInGame", "bOwnerNoSee", "bOnlyOwnerSee"};
+    for (const char* name : names) {
+        const uintptr_t part = objects.pawn ? unreal.Member(objects.pawn, name) : 0;
+        if (!part) continue;
+        std::string line = std::string("probe ") + name + ":";
+        if (visible.object) {
+            Call ask(visible);
+            line += unreal.Invoke(part, ask) ? (ask.Get<bool>("ReturnValue") ? " visible" : " hidden") : " ?";
+        }
+        for (const char* flag : flags) {
+            const int32_t at = unreal.PropertyOffset(part, flag);
+            uint8_t byte = 0;
+            char text[64];
+            if (at >= 0 && unreal.Read(part + at, &byte, 1)) std::snprintf(text, sizeof(text), " %s@%d=0x%02x", flag, at, byte);
+            else std::snprintf(text, sizeof(text), " %s=-", flag);
+            line += text;
+        }
+        log(line);
+    }
 }
 
 }  // namespace mdmp::game

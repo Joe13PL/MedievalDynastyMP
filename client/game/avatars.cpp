@@ -172,12 +172,14 @@ bool Avatars::Prepare(Unreal& unreal, std::string* why) {
                                           {"CopyPoseFromSkeletalComponent", "PoseableMeshComponent"},
                                           {"GetBoneTransformByName", "PoseableMeshComponent"},
                                           {"SetBoneTransformByName", "PoseableMeshComponent"},
-                                          {"SetVisibility", "SceneComponent"}});
+                                          {"SetVisibility", "SceneComponent"},
+                                          {"IsVisible", "SceneComponent"}});
     addComponent_ = unreal.Describe(pose[1]);
     copyPose_ = unreal.Describe(pose[2]);
     getBone_ = unreal.Describe(pose[3]);
     setBone_ = unreal.Describe(pose[4]);
     setVisible_ = unreal.Describe(pose[5]);
+    isVisible_ = unreal.Describe(pose[6]);
     poseableClass_ = addComponent_.object && copyPose_.object && getBone_.object && setBone_.object && setVisible_.object ? pose[0] : 0;
     return true;
 }
@@ -734,10 +736,7 @@ bool Avatars::MakePose(Unreal& unreal, const PlayerObjects& objects, Avatar& ava
     hide.Set("bNewVisibility", false).Set("bPropagateToChildren", false);
     unreal.Invoke(source, hide);
     // hair, hat and beard follow the poseable body now
-    for (size_t i = 1; i < avatar.parts.size(); i++) {
-        if (!unreal.Alive(avatar.parts[i])) continue;
-        const uintptr_t part = unreal.Member(avatar.parts[i].object, "SkeletalMeshComponent");
-        if (!part) continue;
+    for (const uintptr_t part : Followers(unreal, avatar)) {
         Call pose(setMasterPose_);
         pose.Set("NewMasterBoneComponent", component).Set("bForceUpdate", true);
         unreal.Invoke(part, pose);
@@ -751,10 +750,7 @@ void Avatars::DropPose(Unreal& unreal, Avatar& avatar) {
     Remove(unreal, avatar.poseActor);
     avatar.poseable = ObjectRef{};
     if (!unreal.Alive(avatar.body)) return;
-    for (size_t i = 1; i < avatar.parts.size(); i++) {
-        if (!unreal.Alive(avatar.parts[i])) continue;
-        const uintptr_t part = unreal.Member(avatar.parts[i].object, "SkeletalMeshComponent");
-        if (!part) continue;
+    for (const uintptr_t part : Followers(unreal, avatar)) {
         Call pose(setMasterPose_);
         pose.Set("NewMasterBoneComponent", avatar.body.object).Set("bForceUpdate", true);
         unreal.Invoke(part, pose);
@@ -878,9 +874,95 @@ void Avatars::Pose(Unreal& unreal, Avatar& avatar) {
     }
 }
 
-// The player's own character: its logs on the body that is its own (and hidden from its own eyes by the game).
+std::vector<uintptr_t> Avatars::Followers(Unreal& unreal, const Avatar& avatar) {
+    std::vector<uintptr_t> out;
+    if (avatar.own) {
+        for (const ObjectRef& one : avatar.ownParts)
+            if (unreal.Alive(one)) out.push_back(one.object);
+        return out;
+    }
+    for (size_t i = 1; i < avatar.parts.size(); i++) {
+        if (!unreal.Alive(avatar.parts[i])) continue;
+        const uintptr_t part = unreal.Member(avatar.parts[i].object, "SkeletalMeshComponent");
+        if (part) out.push_back(part);
+    }
+    return out;
+}
+
+// The player's own character: its logs on the body that is its own (and, in first person, hidden from its own eyes by
+// the game), and its arm held up to them.
 void Avatars::KeepOwnCarry(Unreal& unreal, const PlayerObjects& objects, const Log& log) {
+    KeepOwnLogs(unreal, objects, log);
+    KeepOwnPose(unreal, objects, log);
+}
+
+// Whether the game draws the local character's body for its owner now (third person): it hides the body's mesh, hair, hat
+// and beard in first person with the flag "hidden in game", which IsVisible reads; the torso stays, as the arms of the view.
+bool Avatars::OwnBodyShown(Unreal& unreal, uintptr_t pawn) {
+    for (int i = 2; i < 5; i++) {
+        const uintptr_t part = unreal.Member(pawn, kParts[i]);
+        if (!part) continue;
+        Call ask(isVisible_);
+        if (unreal.Invoke(part, ask) && ask.Get<bool>("ReturnValue")) return true;
+    }
+    return false;
+}
+
+void Avatars::SetOwnView(Unreal& unreal, Avatar& pose, bool third) {
+    const uintptr_t leader = third ? pose.poseable.object : pose.body.object;
+    for (const uintptr_t part : Followers(unreal, pose)) {
+        Call set(setMasterPose_);
+        set.Set("NewMasterBoneComponent", leader).Set("bForceUpdate", true);
+        unreal.Invoke(part, set);
+    }
+    Call show(setVisible_);
+    show.Set("bNewVisibility", third).Set("bPropagateToChildren", false);
+    unreal.Invoke(pose.poseable.object, show);
+}
+
+void Avatars::KeepOwnPose(Unreal& unreal, const PlayerObjects& objects, const Log& log) {
+    Avatar& pose = own_.pose;
     const uintptr_t mesh = objects.pawn ? unreal.Member(objects.pawn, kParts[0]) : 0;
+    const bool want = own_.count && !own_.logs.empty() && mesh && poseableClass_ && isVisible_.object && unreal.Alive(own_.mesh) &&
+                      own_.mesh.object == mesh;
+    const bool have = pose.poseActor.object && unreal.Alive(pose.poseActor) && unreal.Alive(pose.poseable) && pose.body.object == mesh;
+    if (pose.poseActor.object && (!want || !have)) {  // not wanted any more, or the body went
+        DropPose(unreal, pose);
+        pose = Avatar{};
+        own_.third = true;
+    }
+    if (!want) return;
+    if (!pose.poseActor.object) {
+        if (GetTickCount64() < own_.poseTry) return;
+        pose.own = true;
+        pose.body = own_.mesh;
+        for (size_t i = 1; i < std::size(kParts); i++)
+            if (const uintptr_t part = unreal.Member(objects.pawn, kParts[i])) pose.ownParts.push_back(unreal.Reference(part));
+        if (!MakePose(unreal, objects, pose, MoveState{}, log)) {
+            log("carrying: the arm of the own character will hang: no poseable body");
+            Remove(unreal, pose.poseActor);
+            pose = Avatar{};
+            own_.poseTry = GetTickCount64() + 5000;
+            return;
+        }
+        own_.third = true;
+    }
+    const bool third = OwnBodyShown(unreal, objects.pawn);
+    if (third != own_.third) {
+        SetOwnView(unreal, pose, third);
+        own_.third = third;
+    }
+    if (third) Pose(unreal, pose);
+}
+
+void Avatars::KeepOwnLogs(Unreal& unreal, const PlayerObjects& objects, const Log& log) {
+    const uintptr_t mesh = objects.pawn ? unreal.Member(objects.pawn, kParts[0]) : 0;
+#ifdef MDMP_RESEARCH
+    if (probe_) {
+        probe_ = false;
+        ProbeOwn(unreal, objects, log);
+    }
+#endif
     bool there = !own_.logs.empty() && own_.mesh.object == mesh && unreal.Alive(own_.mesh);
     for (const ObjectRef& one : own_.logs) there = there && unreal.Alive(one);
     if (!own_.dirty && own_.tuned == tuningRevision_ && (own_.count ? there || GetTickCount64() < own_.nextTry : own_.logs.empty())) return;
@@ -952,6 +1034,9 @@ void Avatars::Update(Unreal& unreal, const PlayerObjects& objects, const std::ma
 void Avatars::RemoveAll(Unreal& unreal, const Log& log) {
     if (unreal.Alive(world_)) {
         for (ObjectRef& one : own_.logs) Remove(unreal, one);
+        if (own_.pose.poseActor.object) DropPose(unreal, own_.pose);
+        own_.pose = Avatar{};
+        own_.third = true;
         if (job_) Remove(unreal, job_->renderer);
         for (auto& kv : avatars_) Destroy(unreal, kv.second);
     }
@@ -961,6 +1046,8 @@ void Avatars::RemoveAll(Unreal& unreal, const Log& log) {
 
 void Avatars::Forget() {
     own_.logs.clear();
+    own_.pose = Avatar{};
+    own_.third = true;
     own_.mesh = ObjectRef{};
     own_.dirty = true;
     avatars_.clear();

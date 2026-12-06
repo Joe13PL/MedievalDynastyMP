@@ -43,8 +43,9 @@ public:
     size_t Count() const { return avatars_.size(); }
     bool Shows(uint16_t id) const { return avatars_.count(id) != 0; }
     // What the player's own character carries on its shoulder: `count` of the item (a row of the game's table of items;
-    // empty and 0: nothing). Only others see the character's body in this game, so its models are put on the body that
-    // is hidden from its own eyes: the player sees the log at the edge of the view, if the game draws that body at all.
+    // empty and 0: nothing). The models are put on the character's own body: in first person (the game hides it) the
+    // player sees the log at the edge of the view; in third person the body is drawn by a poseable copy that holds the
+    // arm up to the log, as other players' bodies are (KeepOwnPose).
     void CarryOwn(const std::string& item, uint8_t count);
 #ifdef MDMP_RESEARCH
     // Research (client/game/research_carry.cpp): the places of the carried logs and the turns of the arm, tried while
@@ -56,6 +57,8 @@ public:
     //     do carry.roll degrees           the hand turned about its own length
     //     do carry.finger dx dy dz        where the fingers point, in hundredths: up the spine, forward, right (0 0 0: as the forearm)
     void Research(const std::string& name, const std::vector<int64_t>& arguments, const Log& log);
+    //     do carry.probe 0                logs how the game keeps the local character's body parts (visible, the flags that hide
+    //                                     them from the owner), to be compared between the two cameras
 #endif
 
 private:
@@ -76,6 +79,8 @@ private:
         uint32_t tuned = 0;            // the places of the logs it was made with
         std::vector<ObjectRef> logs;   // their actors
         ObjectRef poseActor, poseable;  // the body that holds an arm up while carrying: it copies the animated one
+        bool own = false;               // the local character's: its parts are components of the pawn, not actors
+        std::vector<ObjectRef> ownParts;  // those that follow the body (torso, hair, hat, beard)
     };
     // ---- carrying on the shoulder ----
     // Where a log lies on the bone of the upper spine: up the spine, forward, to the right (cm); a turn in degrees; a
@@ -102,6 +107,18 @@ private:
     void Pose(Unreal& unreal, Avatar& avatar);  // every frame while there is a poseable body
     void Aim(Unreal& unreal, uintptr_t poseable, uint64_t bone, const float* direction);
     void KeepOwnCarry(Unreal& unreal, const PlayerObjects& objects, const Log& log);
+    void KeepOwnLogs(Unreal& unreal, const PlayerObjects& objects, const Log& log);
+    // The local character's arm: while a log is on its shoulder and the game shows its body (third person), the body is
+    // drawn by a poseable copy, as other players' are; in first person (the game hides the body) it is left alone.
+    void KeepOwnPose(Unreal& unreal, const PlayerObjects& objects, const Log& log);
+    bool OwnBodyShown(Unreal& unreal, uintptr_t pawn);
+    void SetOwnView(Unreal& unreal, Avatar& pose, bool third);
+    // the components that go with the body's pose (an avatar's parts, or the local character's)
+    std::vector<uintptr_t> Followers(Unreal& unreal, const Avatar& avatar);
+#ifdef MDMP_RESEARCH
+    void ProbeOwn(Unreal& unreal, const PlayerObjects& objects, const Log& log);
+    bool probe_ = false;
+#endif
 
     void LoadAnimations(Unreal& unreal, uintptr_t mesh, bool female, const Log& log);
     void Animate(Unreal& unreal, Avatar& avatar, const MoveState& state, const Log& log);
@@ -165,7 +182,7 @@ private:
 
     // carrying: the game's poseable mesh, which an animated body cannot be turned into, so it copies the animated one
     uintptr_t poseableClass_ = 0;  // 0 = the game has none: the arm hangs
-    Function addComponent_, copyPose_, getBone_, setBone_, setVisible_;
+    Function addComponent_, copyPose_, getBone_, setBone_, setVisible_, isVisible_;
     uint64_t boneSpine_ = 0, boneUpper_ = 0, boneFore_ = 0, boneHand_ = 0;  // FNames of spine_03, upperarm_r, lowerarm_r1, hand_r
     CarryTuning tuning_;
     uint32_t tuningRevision_ = 1;
@@ -177,6 +194,9 @@ private:
         bool dirty = true;   // to be made anew
         uint32_t tuned = 0;
         ULONGLONG nextTry = 0;
+        Avatar pose;         // the poseable body that holds the arm up (see KeepOwnPose)
+        bool third = true;   // the body shown to the owner now: the poseable one is in use
+        ULONGLONG poseTry = 0;
     } own_;
 };
 
