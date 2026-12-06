@@ -1,0 +1,9 @@
+<!-- Roleplay: villagers that the server moves (N12). The server keeps no game for them: each stands where the script puts it
+     and walks the straight ways of its route, the way a walking player went (the heights are the ones written here).
+     They are figures like players to the others (a name over the head, a look), but they hear nothing and say nothing yet. -->
+<meta autostart="false">
+    <include resource="rp_characters" />
+    <setting name="enabled" value="true" />            <!-- false: no villagers -->
+    <setting name="nametagRange" value="1500" />       <!-- how far off their names are seen, cm; 0: none -->
+    <script src="main.lua" />
+</meta>

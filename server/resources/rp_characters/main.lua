@@ -566,6 +566,15 @@ function keyOfName(name)
     return first and last and keyOf(first .. " " .. last) or false
 end
 
+-- Dresses a figure of the server (an NPC) or any player in a look as a character's: { body = "male"|"female",
+-- creator = {...}, torso =, legs =, feet =, hat =, neck = }; what is left out or is not a choice of that body is the
+-- usual one. Only the picture; for a figure of the server, see rp_npc.
+function dress(figure, wanted)
+    if not isElement(figure) then return false end
+    wear(figure, asLook(wanted))
+    return true
+end
+
 -- the colour of the name over a character's head, "#rrggbb" or nil for the usual one (rp_factions colours its own)
 function setNametagColor(player, color)
     local character = playing[player]

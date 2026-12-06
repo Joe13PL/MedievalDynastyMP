@@ -15,7 +15,7 @@ bool IsBuiltInEvent(const std::string& name) {
                                           "onPlayerAuthFailed",  "onPlayerLogout",   "onPlayerMoveViolation",
                                           "onPlayerWasted",      "onPlayerInteract", "onPlayerUseResource", "onPlayerEnterZone",
                                           "onPlayerLeaveZone",   "onPlayerPlace",    "onPlayerPlaceCancel",
-                                          "onPlayerUseField"};
+                                          "onPlayerUseField",    "onNpcArrive"};
     return std::any_of(std::begin(kEvents), std::end(kEvents), [&](const char* e) { return name == e; });
 }
 
@@ -268,6 +268,11 @@ void LuaHost::Impl::InstallServerHooks() {
         for (auto it = keys.lower_bound({id, std::string()}); it != keys.end() && it->first.first == id;) it = keys.erase(it);
     };
     server.hooks.key = [this](PlayerId id, const std::string& key, bool down) { KeyPressed(id, key, down); };
+    // a figure has walked to the place; only the resource that made it hears of it
+    server.hooks.npcArrived = [this](PlayerId id, const std::string& owner) {
+        Resource* resource = Find(owner);
+        if (resource && resource->running) Fire(main, "onNpcArrive", id, 0, resource);
+    };
     server.hooks.wasted = [this, text](PlayerId id, const std::string& reason) {
         text(reason);
         Fire(main, "onPlayerWasted", id, 1);

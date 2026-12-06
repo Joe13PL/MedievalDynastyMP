@@ -870,6 +870,141 @@ end)
     borys.client.Disconnect();
 }
 
+// Figures the server moves: seen as players (joined, look, snapshots, left); not among the players; walk and arrival;
+// gone with their resource.
+void TestNpcs() {
+    fs::remove_all(g_root / "resources");
+    Make("figures", kExpect + R"LUA(
+addEventHandler("onPlayerReady", function()
+    setPlayerMovementLimits(source, { check = "off" })
+    spawnPlayer(source)
+end)
+local npc
+addEvent("figures:go")
+addEventHandler("onPlayerSpawn", function() showUI(source, "ui/say.rml", { modal = false }) end)
+addEventHandler("onNpcArrive", function()
+    local x, y = getPlayerPosition(source)
+    print("npc arrived " .. math.floor(x) .. " " .. math.floor(y))
+end)
+local function make(p)
+    local ok, why = createNpc("", 0, 0, 0)
+    assert(ok == false and why:find("name", 1, true))
+    assert(createNpc("anna", 0, 0, 0) == false)  -- a player's name, in any case
+    assert(createNpc(string.rep("x", 25), 0, 0, 0) == false)
+    refused("number expected", createNpc, "Kowal", "x", 0, 0)
+    refused("a dimension", createNpc, "Kowal", 0, 0, 0, 0, 70000)
+    npc = assert(createNpc("Kowal", 100, 0, 0, 90))
+    assert(createNpc("KOWAL", 0, 0, 0) == false)  -- taken by a figure
+    assert(isNpc(npc) and not isNpc(p) and isElement(npc))
+    assert(getPlayerName(npc) == "Kowal")
+    local x, y, z = getPlayerPosition(npc)
+    assert(x == 100 and y == 0 and z == 0 and getPlayerRotation(npc) == 90)
+    assert(#getNpcs() == 1 and getNpcs()[1] == npc)
+    for _, q in ipairs(getPlayers()) do assert(q ~= npc) end
+    assert(setPlayerAppearance(npc, { body = "male", torso = 2 }))
+    assert(setPlayerNametag(npc, "Kowal Jan", { color = "#c9b27c", range = 900 }))
+    assert(setPlayerCarry(npc, "log"))
+    refused("speed", walkNpc, npc, 1, 1, 1, 0)
+    refused("speed", walkNpc, npc, 1, 1, 1, 1001)
+    assert(walkNpc(npc, 100, 300, 0, 400))
+    assert(walkNpc(p, 1, 1, 1) == false and destroyNpc(p) == false and stopNpc(p) == false)
+    print("npc made")
+end
+local function stop()
+    assert(stopNpc(npc))
+    assert(setNpcPosition(npc, 500, 0, 0))
+    local x, _, _ = getPlayerPosition(npc)
+    assert(x == 500 and getPlayerRotation(npc) == 90)
+    assert(setNpcPosition(npc, 100, 0, 0, 0) and getPlayerRotation(npc) == 0)
+    assert(destroyNpc(npc) and not destroyNpc(npc) and not isElement(npc) and #getNpcs() == 0)
+    assert(getPlayerName(npc) == false)
+    print("npc gone")
+end
+addEventHandler("onPlayerUIEvent", function(file, action)
+    if action == "make" then make(source) elseif action == "stop" then stop() end
+end)
+)LUA",
+         "<file src=\"ui/say.rml\" />", "type=\"gamemode\"");
+    WriteText(g_root / "resources" / "figures" / "ui" / "say.rml", "<rml/>");
+    Platform p;
+    mdmp::Client anna(g_root / "cache_figures"), borys(g_root / "cache_figures_b");
+    mdmp::MoveState at;
+    at.x = 100;
+    std::map<uint16_t, mdmp::PlayerLook> looks;
+    std::map<uint16_t, std::string> names;
+    std::set<uint16_t> seen, left;
+    bool shown = false;
+    mdmp::Client* both[] = {&anna, &borys};
+    uint32_t moved = 0;
+    auto step = [&] {
+        p.Step();
+        const bool move = enet_time_get() - moved >= 40;
+        if (move) moved = enet_time_get();
+        for (mdmp::Client* c : both) {
+            c->Poll(0);
+            mdmp::ClientEvent e;
+            while (c->NextEvent(&e)) {
+                if (e.type == Type::EnterWorld) c->Spawned(e.number);
+                if (e.type == Type::UiShow) shown = true;
+                if (c != &borys) continue;
+                if (e.type == Type::Look) looks[e.id] = e.look;
+                if (e.type == Type::PlayerJoined) names[e.id] = e.text;
+                if (e.type == Type::PlayerLeft) left.insert(e.id);
+                if (e.type == Type::Snapshot)
+                    for (const auto& other : e.players) seen.insert(other.id);
+            }
+            if (move && c->Joined()) c->Move(at, enet_time_get());
+        }
+    };
+    auto until = [&](const std::function<bool()>& done) {
+        const uint32_t start = enet_time_get();
+        while (enet_time_get() - start < 5000) {
+            step();
+            if (done()) return true;
+        }
+        return false;
+    };
+    std::string error;
+    CHECK(anna.Connect("127.0.0.1", p.server.Port(), "Anna", &error) && until([&] { return shown; }));
+    CHECK(borys.Connect("127.0.0.1", p.server.Port(), "Borys", &error));
+    CHECK(until([&] { return borys.Joined(); }));
+    anna.UiEvent("figures:ui/say.rml", "make", {});
+    CHECK(until([&] { return Logged("npc made"); }));
+    CHECK(p.server.Npcs().size() == 1 && p.server.Players().size() == 2);
+    const mdmp::PlayerId id = p.server.Npcs().front();
+    const uint16_t wire = p.server.Get(id)->wireId;
+    for (const mdmp::PlayerId player : p.server.Players()) CHECK(p.server.Get(player)->wireId != wire);
+    // others hear its name, its look and where it is, as a player's
+    CHECK(until([&] { return names.count(wire) && seen.count(wire) && looks.count(wire); }));
+    CHECK(names[wire] == "Kowal");
+    if (looks.count(wire)) {
+        const mdmp::PlayerLook& look = looks[wire];
+        CHECK(look.dressed && look.parts[1] == 2 && look.tag == "Kowal Jan" && look.tagRange == 900 && look.carried == "log");
+    }
+    // it walks to the end of its way, and the resource that made it hears that
+    CHECK(until([&] { return Logged("npc arrived 100 300"); }));
+    CHECK(p.server.Get(id)->state.y == 300 && p.server.Get(id)->state.vy == 0);
+    // a player who comes later hears of it too
+    borys.Disconnect();
+    CHECK(until([&] { return p.server.Players().size() == 1; }));
+    names.clear();
+    looks.clear();
+    CHECK(borys.Connect("127.0.0.1", p.server.Port(), "Borys", &error));
+    CHECK(until([&] { return names.count(wire) && looks.count(wire); }));
+    anna.UiEvent("figures:ui/say.rml", "stop", {});
+    CHECK(until([&] { return Logged("npc gone"); }));
+    CHECK(until([&] { return left.count(wire) != 0; }));
+    CHECK(p.server.Npcs().empty() && p.server.Get(id) == nullptr);
+    CHECK(p.lua->Errors() == 0);
+    // one that is left standing goes with its resource
+    anna.UiEvent("figures:ui/say.rml", "make", {});
+    CHECK(until([&] { return Logged("npc made") && p.server.Npcs().size() == 1; }));
+    CHECK(p.lua->StopResource("figures"));
+    CHECK(p.server.Npcs().empty());
+    anna.Disconnect();
+    borys.Disconnect();
+}
+
 }  // namespace
 
 int main() {
@@ -895,6 +1030,8 @@ int main() {
     TestPlayers();
     std::printf("== %s\n", "TestLooks");
     TestLooks();
+    std::printf("== %s\n", "TestNpcs");
+    TestNpcs();
     std::error_code ec;
     fs::remove_all(g_root, ec);
     std::printf("%d checks, %d failed\n", g_checks, g_failures);

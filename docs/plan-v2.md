@@ -359,7 +359,27 @@ gracza, dwie prawdziwe gry. Machania nie widzą inni gracze. Na ekranach 16:10 i
 na dziennik czatu. W oknie ekwipunku klawisz „i” nie zamyka okna, zamyka je Esc lub przycisk (okno modalne przejmuje
 klawiaturę).
 
-## Kłody na barku (0.17.0, jeszcze niewydane)
+## NPC prowadzone przez serwer (N12, pierwszy krok)
+
+Decyzja: **serwer prowadzi postacie sam, jako „wirtualnych graczy”**; gra nie liczy ich AI (to łamałoby zasadę serwera).
+Klient nie zmienia się wcale: postać serwera przychodzi jak gracz (`PlayerJoined`, `PlayerLook`, `Snapshot`), więc
+ma płynny ruch, ubranie z kreatora, imię nad głową, przedmiot w ręce i kłodę na barku.
+
+- **Serwer:** osobna lista `npcs_` obok sesji (bez połączenia, `peer` pusty; `net::Send` do nikogo nic nie robi). Uczestniczy
+  w migawkach, w liście graczy dla nowo wchodzących i w sprawdzaniu imion (imię gracza i postaci nie mogą się
+  powtórzyć, także w innej wielkości liter, więc nikt się pod postać nie podszyje). Nie ma jej w `Players()`, nie
+  dostaje zdarzeń. Idzie **po prostej** do punktu z podaną prędkością, na końcu zgłasza `onNpcArrive`. Znika z zasobem.
+- **Lua:** `createNpc`, `destroyNpc`, `walkNpc`, `setNpcPosition`, `stopNpc`, `isNpc`, `getNpcs`, zdarzenie `onNpcArrive`
+  ([lua.md](lua.md#postacie-serwera-npc)); `exports.rp_characters:dress(postać, wygląd)` ubiera dowolną postać.
+- **Gamemode `rp_npc`:** trzech mieszkańców Rozstajów (staruszek, młoda wieśniaczka, młody pastuch) chodzi po krótkich
+  trasach z przerwami. **Sprawdzone w grze:** widać ich z nickami i w ubraniu z kreatora, poruszają się po trasach.
+- **Nie ma jeszcze:** terenu (postać idzie przez podane wysokości, więc trasy to punkty zebrane przez gracza),
+  rozmowy i handlu z postacią (miejsce `[E]` przy niej), harmonogramu dnia, zwierząt, walki. Nie sprawdzone: animacja
+  nóg przy chodzie postaci serwera i wygląd z daleka przy wielu postaciach naraz.
+- **Następne kroki (propozycja):** miejsce interakcji przyczepione do postaci (rozmowa, kupiec, zadania: N11), trasy
+  z danych (zapisane przejścia graczy), harmonogram dnia, potem proste zwierzęta jako ta sama lista z innym modelem.
+
+## Kłody na barku (0.17.0)
 
 Kłoda w ręce „w nicości” wyglądała źle, więc: **kłoda na ramieniu** (dwie wchodziły w głowę, więc tylko jedna), postać idzie z nimi dalej normalnym
 krokiem. Gra nie ma animacji noszenia (tylko ręka z pochodnią lub bronią), a Blender ani edytor UE nie były potrzebne:
@@ -545,7 +565,7 @@ kończy się próbą w grze.
 | N9 | rolnictwo i zwierzęta gospodarskie | wzrost i stan na serwerze | rolnictwo **zrobione** ([wyżej](#rolnictwo-gotowe-sprawdzone-w-grze)); sady i zwierzęta nie |
 | N10 | walka między graczami | trafienia sprawdzane na serwerze | trudne: serwer nie zna geometrii; uczciwość przy lagu |
 | N11 | handel z kupcami, zadania, podatki, wieś i dynastia | Lua na danych gry | dużo pracy, mało ryzyka technicznego |
-| N12 | zwierzęta dzikie i NPC | ktoś musi prowadzić ich sztuczną inteligencję | **największe ryzyko**: serwer nie ma gry; „wybrana gra liczy NPC” łamie zasadę serwera |
+| N12 | zwierzęta dzikie i NPC | ktoś musi prowadzić ich sztuczną inteligencję | **największe ryzyko**: serwer nie ma gry; „wybrana gra liczy NPC” łamie zasadę serwera. Pierwszy krok zrobiony: [postacie prowadzone przez serwer](#npc-prowadzone-przez-serwer-n12-pierwszy-krok) |
 
 „Lepiej niż w singlu” tam, gdzie multiplayer na to pozwala: handel i frakcje graczy, wspólne budowanie z uprawnieniami,
 okna czytelniejsze niż w grze. Nie obiecuję, że wszystko da się 1:1. Przy N6, N8, N10 i N12 najpierw będzie próba

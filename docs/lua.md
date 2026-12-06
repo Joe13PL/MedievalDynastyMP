@@ -337,6 +337,30 @@ zostają z gry każdego gracza). Dopóki żaden skrypt nie ustawi czasu, każda 
 
 Obiekty, strefy i czas należą do zasobu i znikają razem z nim.
 
+## Postacie serwera (NPC)
+
+Serwer nie ma gry, więc nie liczy ich sztucznej inteligencji; za to może **prowadzić postać jak gracza**: stoi w świecie,
+ma imię nad głową, wygląd, przedmiot w ręce i na barku, a inni widzą ją tak samo jak gracza (płynny ruch, ubranie
+z kreatora). Co robi, mówi skrypt.
+
+```lua
+local kowal = createNpc("Kowal Jan", 39500, 12100, 6796, 90)   -- imię jak gracza; zajęte imię (też gracza) = false, powód
+exports.rp_characters:dress(kowal, { body = "male", creator = { age = 45 } })
+setPlayerNametag(kowal, "Kowal Jan", { color = "#c9b27c", range = 1500 })
+walkNpc(kowal, 39560, 12100, 6796, 120)   -- prosto, 140 cm/s to chód, 400 bieg; potem stoi
+addEventHandler("onNpcArrive", function() print(getPlayerName(source) .. " doszedł") end)
+```
+
+- `createNpc`, `destroyNpc`, `walkNpc`, `setNpcPosition`, `stopNpc`, `isNpc`, `getNpcs`; do wyglądu, nicku, ręki,
+  barku i pozycji służą te same funkcje co dla graczy (`setPlayerAppearance`, `setPlayerNametag`, `setPlayerHeldItem`,
+  `setPlayerCarry`, `getPlayerPosition`, `getPlayerName`).
+- Nie ma ich w `getPlayers()`, nie dostają zdarzeń graczy i niczego nie słyszą; najwyżej 200. Znikają razem
+  z zasobem, który je zrobił.
+- `onNpcArrive` (źródło: postać) słyszy tylko zasób, który ją zrobił.
+- **Teren:** serwer go nie zna, więc postać idzie **po prostej przez podane wysokości**. Długą drogę tnij na krótkie
+  odcinki, najlepiej po punktach, którymi przeszedł gracz (`getPlayerPosition`).
+- Wzór: zasób `rp_npc` gamemode `rp` (trzech mieszkańców Rozstajów chodzących po trasach z przerwami).
+
 ## Zasoby świata gry
 
 Drzewa, krzaki, kamienie i grzyby, które gra ma w świecie, to **warstwy** (klasy gry, np.

@@ -138,6 +138,8 @@ struct ServerHooks {
                        const std::string& reason)>
         authResult;
     std::function<void(PlayerId, const std::string& account)> logout;
+    // A figure the server moves (CreateNpc) has walked to the place it was sent to, and stands there. `owner` made it.
+    std::function<void(PlayerId, const std::string& owner)> npcArrived;
 };
 
 class Server {
@@ -210,6 +212,22 @@ public:
     // with these choices and camera, or taken away (null). It goes with its owner (RemoveOwner). False: no such
     // player, not a creator look or camera.
     bool SetCreator(PlayerId id, const std::string& owner, const CreatorLook* look, uint8_t camera);
+
+    // ---- figures the server moves (NPCs). The others see them as players, with a name, a look and a place; the server
+    // keeps no game for them, so what they do is only what a script tells: where to stand, where to walk. They are not
+    // among Players(), and never hear or say anything. They go with their owner (RemoveOwner). ----
+    static constexpr size_t kMaxNpcs = 200;
+    // The id of the new figure (use it like a player's: Get, SetLook), or 0: a bad name, one that is taken (by a player
+    // or another figure), a bad place, or too many.
+    PlayerId CreateNpc(const std::string& owner, const std::string& name, const MoveState& at, uint16_t dimension);
+    bool RemoveNpc(PlayerId id);
+    bool IsNpc(PlayerId id) const { return npcs_.count(id) != 0; }
+    std::vector<PlayerId> Npcs() const;
+    // A figure walks in a straight line to the place at `speed` (units a second; 0 to 1000), then stops (hooks.npcArrived).
+    // There is no ground under the server: a walk goes through the heights it is given, so a long one is cut into short ones.
+    bool WalkNpc(PlayerId id, float x, float y, float z, float speed);
+    bool PlaceNpc(PlayerId id, float x, float y, float z, float yaw);  // at once, standing
+    bool StopNpc(PlayerId id);  // where it is now
 
     // ---- the movement check (server/core/movement.h) ----
     // The owner's limits for a player, in place of the ones before; gone with the owner (RemoveOwner).
@@ -344,6 +362,17 @@ private:
     struct Attempts;                        // limits on logging in
     std::unique_ptr<Attempts> attempts_;
     std::map<PlayerId, std::unique_ptr<Session>> sessions_;
+    struct Npc {
+        Player player;
+        std::string owner;
+        bool walking = false;
+        float tx = 0, ty = 0, tz = 0, speed = 0;
+    };
+    std::map<PlayerId, Npc> npcs_;
+    uint32_t lastNpcStep_ = 0;
+    void StepNpcs(uint32_t now);
+    uint16_t FreeWireId() const;
+    bool NameTaken(const std::string& name) const;  // by a player or a figure, not counting case
     std::map<ENetPeer*, Pending> pending_;  // connected, no Hello yet
     std::vector<std::pair<PlayerId, std::string>> kicks_;
     PlayerId nextSerial_ = 1;

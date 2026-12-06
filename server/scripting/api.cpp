@@ -664,6 +664,81 @@ int getPlayerCarry(lua_State* L) {
     return 2;
 }
 
+// ---- figures the server moves (NPCs) ----
+
+// createNpc(name, x, y, z [, yaw = 0 [, dimension = 0]]) -> npc, or false and why. A figure that stands in the world and that
+// the players see as a player, with that name (an account's name, or another figure's, is taken). Use it like a player in
+// setPlayerAppearance, setPlayerNametag, setPlayerHeldItem, setPlayerCarry, getPlayerPosition and getPlayerName; it is not in
+// getPlayers() and hears nothing. It goes when this resource stops. At most 200.
+int createNpc(lua_State* L) {
+    const std::string name = Text(L, 1);
+    MoveState at;
+    at.x = static_cast<float>(luaL_checknumber(L, 2));
+    at.y = static_cast<float>(luaL_checknumber(L, 3));
+    at.z = static_cast<float>(luaL_checknumber(L, 4));
+    at.yaw = static_cast<float>(luaL_optnumber(L, 5, 0));
+    const uint16_t dimension = lua_isnoneornil(L, 6) ? 0 : CheckDimension(L, 6);
+    Impl* self = Self(L);
+    const PlayerId id = self->server.CreateNpc(Current(L)->name, name, at, dimension);
+    if (!id) return Failed(L, "a name that is free (1 to 24 characters), a place that is a number, and no more than 200 figures");
+    self->PushPlayer(L, id);
+    return 1;
+}
+
+// destroyNpc(npc) -> true, or false when it is not a figure (any more)
+int destroyNpc(lua_State* L) {
+    const PlayerId id = CheckSerial(L, 1);
+    return Bool(L, Self(L)->server.RemoveNpc(id));
+}
+
+// isNpc(element) -> boolean
+int isNpc(lua_State* L) {
+    const void* p = luaL_testudata(L, 1, scripting::kPlayerMeta);
+    return Bool(L, p && Self(L)->server.IsNpc(*static_cast<const PlayerId*>(p)));
+}
+
+// getNpcs() -> { npc, ... } of every resource
+int getNpcs(lua_State* L) {
+    Impl* self = Self(L);
+    const auto ids = self->server.Npcs();
+    lua_createtable(L, static_cast<int>(ids.size()), 0);
+    int i = 1;
+    for (PlayerId id : ids) {
+        self->PushPlayer(L, id);
+        lua_rawseti(L, -2, i++);
+    }
+    return 1;
+}
+
+// walkNpc(npc, x, y, z [, speed = 140]) -> true, or false when it is not a figure. It walks in a straight line (units of
+// the game a second: 140 walks, 400 runs; at most 1000) and stands where it ends: onNpcArrive tells the resource that made it.
+// The server knows no ground: the height is the one given, so cut a long way into short ones (the points a walking player
+// went through do for it).
+int walkNpc(lua_State* L) {
+    const PlayerId id = CheckSerial(L, 1);
+    const float x = static_cast<float>(luaL_checknumber(L, 2)), y = static_cast<float>(luaL_checknumber(L, 3)),
+                z = static_cast<float>(luaL_checknumber(L, 4)), speed = static_cast<float>(luaL_optnumber(L, 5, 140));
+    luaL_argcheck(L, speed > 0 && speed <= 1000, 5, "a speed from 0 (not including) to 1000");
+    return Bool(L, Self(L)->server.WalkNpc(id, x, y, z, speed));
+}
+
+// setNpcPosition(npc, x, y, z [, yaw]) -> true, or false when it is not a figure. At once, standing; keeps the way it faced
+// without a yaw.
+int setNpcPosition(lua_State* L) {
+    const PlayerId id = CheckSerial(L, 1);
+    const Player* p = Self(L)->server.Get(id);
+    const float x = static_cast<float>(luaL_checknumber(L, 2)), y = static_cast<float>(luaL_checknumber(L, 3)),
+                z = static_cast<float>(luaL_checknumber(L, 4));
+    const float yaw = static_cast<float>(luaL_optnumber(L, 5, p ? p->state.yaw : 0));
+    return Bool(L, Self(L)->server.PlaceNpc(id, x, y, z, yaw));
+}
+
+// stopNpc(npc) -> true, or false when it is not a figure. It stands where it is.
+int stopNpc(lua_State* L) {
+    const PlayerId id = CheckSerial(L, 1);
+    return Bool(L, Self(L)->server.StopNpc(id));
+}
+
 // setPlayerFrozen(player, frozen [, swing = false]) -> true, or false when the player left. While any resource keeps
 // it so, the character stands where it is: the player may look about, but not walk or jump. With swing, it works with
 // the tool in its hand meanwhile (the game's own swing; what it hits is left alone). This resource's hold goes with it.
@@ -1375,6 +1450,9 @@ const luaL_Reg* LuaHost::Impl::Api() {
         MDMP_API(setPlayerAppearance), MDMP_API(getPlayerAppearance), MDMP_API(setPlayerCreator),MDMP_API(setPlayerNametag),
         MDMP_API(getPlayerNametag), MDMP_API(setPlayerHeldItem), MDMP_API(getPlayerHeldItem),
         MDMP_API(setPlayerCarry), MDMP_API(getPlayerCarry),
+        // figures the server moves
+        MDMP_API(createNpc), MDMP_API(destroyNpc), MDMP_API(isNpc), MDMP_API(getNpcs), MDMP_API(walkNpc),
+        MDMP_API(setNpcPosition), MDMP_API(stopNpc),
         // the world
         MDMP_API(createWorldObject), MDMP_API(destroyWorldObject), MDMP_API(createZone), MDMP_API(destroyZone),
         MDMP_API(setResourceKinds), MDMP_API(setResourceTaken),

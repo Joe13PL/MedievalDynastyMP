@@ -27,6 +27,7 @@
     <export function="keyOfName" />
     <export function="setStart" />
     <export function="setNametagColor" />
+    <export function="dress" />
     <script src="looks.lua" />
     <script src="main.lua" />
     <file src="ui/characters.rml" />

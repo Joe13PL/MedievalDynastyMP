@@ -226,6 +226,7 @@ void Server::Stop() {
     }
     enet_host_flush(host_);
     sessions_.clear();
+    npcs_.clear();
     pending_.clear();
     kicks_.clear();
     enet_host_destroy(host_);
@@ -249,7 +250,9 @@ Server::Session* Server::Find(PlayerId id) {
 
 const Player* Server::Get(PlayerId id) const {
     const auto it = sessions_.find(id);
-    return it == sessions_.end() ? nullptr : &it->second->player;
+    if (it != sessions_.end()) return &it->second->player;
+    const auto npc = npcs_.find(id);
+    return npc == npcs_.end() ? nullptr : &npc->second.player;
 }
 
 std::vector<PlayerId> Server::Players() const {
@@ -506,20 +509,11 @@ void Server::HandleHello(ENetPeer* peer, Reader& r) {
         Reject(peer, RejectReason::ServerFull, "the server is full");
         return;
     }
-    std::set<uint16_t> used;
-    for (const auto& kv : sessions_) {
-        used.insert(kv.second->player.wireId);
-        std::string a = kv.second->player.name, b = name;
-        auto lower = [](std::string& v) { for (char& c : v) if (c >= 'A' && c <= 'Z') c += 32; };
-        lower(a);
-        lower(b);
-        if (a == b) {
-            Reject(peer, RejectReason::NameTaken, "this name is already on the server");
-            return;
-        }
+    if (NameTaken(name)) {
+        Reject(peer, RejectReason::NameTaken, "this name is already on the server");
+        return;
     }
-    uint16_t wire = 1;
-    while (used.count(wire)) wire++;
+    const uint16_t wire = FreeWireId();
     const std::string address = AddressText(peer->address);
     if (accounts_) {
         if (const core::Ban* ban = accounts_->AddressBan(address, std::time(nullptr))) {
@@ -561,6 +555,12 @@ void Server::HandleHello(ENetPeer* peer, Reader& r) {
         Writer w(Msg::PlayerJoined);
         w.U16(kv.second->player.wireId);
         w.Str(kv.second->player.name);
+        net::Send(peer, net::kChanEvents, w.Data());
+    }
+    for (const auto& kv : npcs_) {
+        Writer w(Msg::PlayerJoined);
+        w.U16(kv.second.player.wireId);
+        w.Str(kv.second.player.name);
         net::Send(peer, net::kChanEvents, w.Data());
     }
     Writer joined(Msg::PlayerJoined);
@@ -822,6 +822,7 @@ void Server::Poll(uint32_t timeoutMs) {
     UpdateWorld(now);
     if (!host_) return;
     for (auto& kv : sessions_) SendClock(*kv.second, now);
+    StepNpcs(now);
     SendSnapshots(now);
     SendFiles(now);
     enet_host_flush(host_);
@@ -839,13 +840,14 @@ void Server::SendSnapshots(uint32_t now) {
         const Player& me = viewer.second->player;
         if (!me.hasPos) continue;
         nearby.clear();
-        for (auto& other : sessions_) {
-            const Player& p = other.second->player;
-            if (other.first == viewer.first || !p.hasPos || p.dimension != me.dimension) continue;
+        const auto consider = [&](const Player& p) {
+            if (p.serial == me.serial || !p.hasPos || p.dimension != me.dimension) return;
             const float dx = p.state.x - me.state.x, dy = p.state.y - me.state.y, dz = p.state.z - me.state.z;
             const float d = dx * dx + dy * dy + dz * dz;
             if (d <= limit) nearby.emplace_back(d, &p);
-        }
+        };
+        for (auto& other : sessions_) consider(other.second->player);
+        for (auto& npc : npcs_) consider(npc.second.player);
         const size_t count = std::min(nearby.size(), static_cast<size_t>(config_.viewPlayers));
         std::partial_sort(nearby.begin(), nearby.begin() + count, nearby.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
         // how those it now sees look, when it has not heard that yet. A player's look is told only to who sees them.
@@ -876,12 +878,149 @@ void Server::SendSnapshots(uint32_t now) {
 }
 
 bool Server::SetLook(PlayerId id, const PlayerLook& look) {
-    Session* s = Find(id);
-    if (!s || !IsLook(look)) return false;
-    if (s->player.look == look) return true;
-    s->player.look = look;
-    s->player.lookRevision++;  // those who see them hear it with the next snapshots
+    Player* player = nullptr;
+    if (Session* s = Find(id)) player = &s->player;
+    else if (const auto npc = npcs_.find(id); npc != npcs_.end()) player = &npc->second.player;
+    if (!player || !IsLook(look)) return false;
+    if (player->look == look) return true;
+    player->look = look;
+    player->lookRevision++;  // those who see them hear it with the next snapshots
     return true;
+}
+
+// ---------------------------------------------------------------- figures the server moves
+
+bool Server::NameTaken(const std::string& name) const {
+    const auto lower = [](std::string v) {
+        for (char& c : v)
+            if (c >= 'A' && c <= 'Z') c += 32;
+        return v;
+    };
+    const std::string wanted = lower(name);
+    for (const auto& kv : sessions_)
+        if (lower(kv.second->player.name) == wanted) return true;
+    for (const auto& kv : npcs_)
+        if (lower(kv.second.player.name) == wanted) return true;
+    return false;
+}
+
+uint16_t Server::FreeWireId() const {
+    std::set<uint16_t> used;
+    for (const auto& kv : sessions_) used.insert(kv.second->player.wireId);
+    for (const auto& kv : npcs_) used.insert(kv.second.player.wireId);
+    uint16_t wire = 1;
+    while (used.count(wire)) wire++;
+    return wire;
+}
+
+PlayerId Server::CreateNpc(const std::string& owner, const std::string& name, const MoveState& at, uint16_t dimension) {
+    if (!IsPlayerName(name) || name != CleanText(name) || npcs_.size() >= kMaxNpcs || NameTaken(name)) return 0;
+    if (!std::isfinite(at.x) || !std::isfinite(at.y) || !std::isfinite(at.z) || !std::isfinite(at.yaw)) return 0;
+    Npc npc;
+    npc.owner = owner;
+    Player& p = npc.player;
+    p.serial = nextSerial_++;
+    p.wireId = FreeWireId();
+    p.name = name;
+    p.hasPos = true;
+    p.spawned = true;
+    p.ready = true;
+    p.dimension = dimension;
+    p.state = at;
+    p.state.vx = p.state.vy = p.state.vz = 0;
+    p.state.flags = 0;
+    p.stateTime = enet_time_get();
+    p.lookRevision = 1;  // heard at once, also with nothing said of it
+    const PlayerId id = p.serial;
+    Writer joined(Msg::PlayerJoined);
+    joined.U16(p.wireId);
+    joined.Str(p.name);
+    npcs_.emplace(id, std::move(npc));
+    Broadcast(joined.Data());
+    return id;
+}
+
+bool Server::RemoveNpc(PlayerId id) {
+    const auto it = npcs_.find(id);
+    if (it == npcs_.end()) return false;
+    Writer w(Msg::PlayerLeft);
+    w.U16(it->second.player.wireId);
+    npcs_.erase(it);
+    Broadcast(w.Data());
+    return true;
+}
+
+std::vector<PlayerId> Server::Npcs() const {
+    std::vector<PlayerId> ids;
+    for (const auto& kv : npcs_) ids.push_back(kv.first);
+    return ids;
+}
+
+bool Server::WalkNpc(PlayerId id, float x, float y, float z, float speed) {
+    const auto it = npcs_.find(id);
+    if (it == npcs_.end() || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(speed) ||
+        speed <= 0 || speed > 1000)
+        return false;
+    Npc& npc = it->second;
+    npc.walking = true;
+    npc.tx = x;
+    npc.ty = y;
+    npc.tz = z;
+    npc.speed = speed;
+    return true;
+}
+
+bool Server::PlaceNpc(PlayerId id, float x, float y, float z, float yaw) {
+    const auto it = npcs_.find(id);
+    if (it == npcs_.end() || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(yaw)) return false;
+    Npc& npc = it->second;
+    npc.walking = false;
+    npc.player.state = MoveState{x, y, z, 0, 0, 0, yaw, 0};
+    npc.player.stateTime = enet_time_get();
+    return true;
+}
+
+bool Server::StopNpc(PlayerId id) {
+    const auto it = npcs_.find(id);
+    if (it == npcs_.end()) return false;
+    Npc& npc = it->second;
+    npc.walking = false;
+    npc.player.state.vx = npc.player.state.vy = npc.player.state.vz = 0;
+    return true;
+}
+
+// the figures that walk, a step of the time since the last one; each is told of at the end, once it stands
+void Server::StepNpcs(uint32_t now) {
+    if (npcs_.empty()) {
+        lastNpcStep_ = now;
+        return;
+    }
+    const float seconds = std::min(0.25f, static_cast<float>(now - lastNpcStep_) / 1000.0f);
+    lastNpcStep_ = now;
+    std::vector<std::pair<PlayerId, std::string>> arrived;
+    for (auto& [id, npc] : npcs_) {
+        MoveState& s = npc.player.state;
+        npc.player.stateTime = now;  // the picture of it stays fresh also while it stands
+        if (!npc.walking) continue;
+        const float dx = npc.tx - s.x, dy = npc.ty - s.y, dz = npc.tz - s.z;
+        const float distance = std::sqrt(dx * dx + dy * dy + dz * dz), step = npc.speed * seconds;
+        if (distance <= step || distance < 0.01f) {
+            s.x = npc.tx, s.y = npc.ty, s.z = npc.tz;
+            s.vx = s.vy = s.vz = 0;
+            npc.walking = false;
+            arrived.emplace_back(id, npc.owner);
+            continue;
+        }
+        s.vx = dx / distance * npc.speed;
+        s.vy = dy / distance * npc.speed;
+        s.vz = dz / distance * npc.speed;
+        s.x += s.vx * seconds;
+        s.y += s.vy * seconds;
+        s.z += s.vz * seconds;
+        if (dx != 0 || dy != 0) s.yaw = std::atan2(dy, dx) * 57.29578f;
+    }
+    for (const auto& [id, owner] : arrived)
+        if (hooks.npcArrived && npcs_.count(id)) hooks.npcArrived(id, owner);
 }
 
 bool Server::SetCreator(PlayerId id, const std::string& owner, const CreatorLook* look, uint8_t camera) {
@@ -1719,6 +1858,8 @@ bool Server::SetAssets(const std::string& owner, std::vector<std::pair<std::stri
 }
 
 void Server::RemoveOwner(const std::string& owner) {
+    for (const PlayerId id : Npcs())
+        if (npcs_.at(id).owner == owner) RemoveNpc(id);
     SetResourceKinds(owner, {});
     std::vector<ResourceRef> back;
     for (auto it = taken_.begin(); it != taken_.end();) {

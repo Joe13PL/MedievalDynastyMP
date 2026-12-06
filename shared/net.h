@@ -33,6 +33,7 @@ inline bool SetIp(ENetAddress* a, const char* s) {
 inline bool SetHost(ENetAddress* a, const char* s) { return SetIp(a, s) || enet_address_set_host(a, s) == 0; }
 
 inline bool Send(ENetPeer* peer, uint8_t channel, const std::vector<uint8_t>& data) {
+    if (!peer) return false;  // nobody there: a figure the server moves has no connection
     const enet_uint32 flags = channel == kChanMovement ? ENET_PACKET_FLAG_UNSEQUENCED : ENET_PACKET_FLAG_RELIABLE;
     ENetPacket* packet = enet_packet_create(data.data(), data.size(), flags);
     if (!packet) return false;

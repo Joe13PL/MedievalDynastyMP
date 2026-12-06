@@ -5,7 +5,7 @@ Wszystko, co serwer MDMP daje skryptom. Plik tworzy `python tools/lua_reference.
 [sdk](../sdk/README.md)). Jak to działa i przykłady: [lua.md](lua.md); od czego zacząć:
 [creators.md](creators.md).
 
-112 funkcji i 23 zdarzeń. Skrypty działają **tylko na serwerze**; `[x]` to argument
+119 funkcji i 24 zdarzeń. Skrypty działają **tylko na serwerze**; `[x]` to argument
 opcjonalny, `g` / `player` to gracz.
 
 ## Spis
@@ -19,6 +19,7 @@ opcjonalny, `g` / `player` to gracz.
 - [Ruch](#ruch)
 - [Statystyki i życie](#statystyki-i-życie)
 - [Wygląd, nick, przedmiot w ręce, kreator](#wygląd-nick-przedmiot-w-ręce-kreator)
+- [Postacie prowadzone przez serwer (NPC)](#postacie-prowadzone-przez-serwer-npc)
 - [Świat: obiekty, strefy, budynki, zasoby świata, wymiary, czas](#świat-obiekty-strefy-budynki-zasoby-świata-wymiary-czas)
 - [Zasoby i ustawienia](#zasoby-i-ustawienia)
 - [Czekanie (async)](#czekanie-async)
@@ -50,6 +51,7 @@ opcjonalny, `g` / `player` to gracz.
 | `onPlayerPlace` | nazwa, x, y, z, obrót [, wszerz, wzdłuż] | postawił duchem to, o co prosiłeś (pole: róg i rozmiar w kwadratach) |
 | `onPlayerUseField` | pole, kwadrat | prosi o pracę na kwadracie (od 1) pola tego zasobu, blisko niego |
 | `onPlayerPlaceCancel` | nazwa | zrezygnował ze stawiania (także gdy zginął) |
+| `onNpcArrive` |  | `source`: postać serwera doszła do punktu, do którego ją posłano; słyszy tylko zasób, który ją zrobił |
 | `onPlayerAuthRequest` | `login`/`register`, konto | próba logowania lub rejestracji; `cancelEvent(powód)` odmawia |
 | `onPlayerRegister` | konto | zarejestrował konto |
 | `onPlayerLogin` | konto | zalogował się |
@@ -160,6 +162,18 @@ Pola tabel:
 Pola tabel:
 
 - `setPlayerNametag`, `options`: `{ color?: string, range?: number }`
+
+## Postacie prowadzone przez serwer (NPC)
+
+| Funkcja | Zwraca | Opis |
+|---|---|---|
+| `createNpc(name, x, y, z, [yaw], [dimension])` | mdmp.Player\|false, string? | Postać stojąca w świecie, którą gracze widzą jak gracza (imię nad głową, wygląd). Działają na niej `setPlayerAppearance`, `setPlayerNametag`, `setPlayerHeldItem`, `setPlayerCarry`, `getPlayerPosition`; nie ma jej w `getPlayers()` i niczego nie słyszy. Znika z zasobem; najwyżej 200. |
+| `destroyNpc(npc)` | boolean | Usuwa postać. |
+| `isNpc(element)` | boolean | Czy to postać serwera, a nie gracz. |
+| `getNpcs()` | mdmp.Player[] | Wszystkie postacie serwera (każdego zasobu). |
+| `walkNpc(npc, x, y, z, [speed])` | boolean | Postać idzie prosto do punktu (140 – chód, 400 – bieg) i staje; `onNpcArrive` słyszy zasób, który ją zrobił. Serwer nie zna terenu: wysokość jest podana, więc długą drogę tnij na krótkie. |
+| `setNpcPosition(npc, x, y, z, [yaw])` | boolean | Postać od razu w tym miejscu, stoi. |
+| `stopNpc(npc)` | boolean | Postać staje tam, gdzie jest. |
 
 ## Świat: obiekty, strefy, budynki, zasoby świata, wymiary, czas
 

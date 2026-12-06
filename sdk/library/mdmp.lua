@@ -27,6 +27,7 @@ source = nil
 ---| "onPlayerPlace"            # (row, x, y, z, yaw[, across, along]) placed with the game's ghost what setPlayerPlacing asked for
 ---| "onPlayerUseField"         # (field, square) asks to work on a square (from 1) of this resource's field, near it
 ---| "onPlayerPlaceCancel"      # (row) gave that placing up
+---| "onNpcArrive"              # () source: the figure (createNpc) that walked to the place it was sent to; only its resource hears
 ---| "onPlayerAuthRequest"      # ("login"|"register", account) cancelEvent(why) refuses
 ---| "onPlayerRegister"         # (account)
 ---| "onPlayerLogin"            # (account)
@@ -359,6 +360,55 @@ function setPlayerCarry(player, gameItem, count) end
 ---@return string|false item
 ---@return integer? count
 function getPlayerCarry(player) end
+
+-- ---- figures the server moves (NPCs): seen as players, with no game behind them ----
+
+---A figure that stands in the world: the players see it as a player with that name. Use it like a player in
+---setPlayerAppearance, setPlayerNametag, setPlayerHeldItem, setPlayerCarry, getPlayerPosition and getPlayerName; it is
+---not in getPlayers() and hears nothing. It goes when this resource stops. At most 200.
+---@param name string 1 to 24 characters; not the name of a player or another figure
+---@param x number
+---@param y number
+---@param z number
+---@param yaw? number
+---@param dimension? integer
+---@return mdmp.Player|false npc
+---@return string? why
+function createNpc(name, x, y, z, yaw, dimension) end
+
+---@param npc mdmp.Player
+---@return boolean
+function destroyNpc(npc) end
+
+---@param element mdmp.Player
+---@return boolean
+function isNpc(element) end
+
+---@return mdmp.Player[]
+function getNpcs() end
+
+---It walks in a straight line and stands where it ends (onNpcArrive). The server knows no ground: the height is the one
+---given, so cut a long way into short ones.
+---@param npc mdmp.Player
+---@param x number
+---@param y number
+---@param z number
+---@param speed? number units of the game a second, 140 (default) walks, 400 runs; at most 1000
+---@return boolean
+function walkNpc(npc, x, y, z, speed) end
+
+---At once, standing.
+---@param npc mdmp.Player
+---@param x number
+---@param y number
+---@param z number
+---@param yaw? number
+---@return boolean
+function setNpcPosition(npc, x, y, z, yaw) end
+
+---@param npc mdmp.Player
+---@return boolean
+function stopNpc(npc) end
 
 -- ---- the world: places, zones, dimensions and time; what a resource put there goes with it ----
 
