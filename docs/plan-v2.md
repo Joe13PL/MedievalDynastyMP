@@ -380,6 +380,28 @@ ma płynny ruch, ubranie z kreatora, imię nad głową, przedmiot w ręce i kło
 - **Następne kroki (propozycja):** miejsce interakcji przyczepione do postaci (rozmowa, kupiec, zadania: N11), trasy
   z danych (zapisane przejścia graczy), harmonogram dnia, potem proste zwierzęta jako ta sama lista z innym modelem.
 
+## Własne modele serwera: próba techniczna (2026-12-06)
+
+Pytanie: czy twórca serwera może dodać własne modele (budynki, meble, ubrania), które klient pobierze z serwera.
+
+- **Paczki gry (.pak) odpadają.** Gra ma podpisane paczki (`Medieval_Dynasty-WindowsNoEditor.sig`, w programie komunikat
+  „Couldn't find pak signature file”), więc obcej paczki nie zamontuje bez obejścia podpisu. Paczka to też nie tylko dane:
+  może zawierać Blueprinty, czyli kod uruchamiany u gracza, a pliki od serwera mają być wyłącznie danymi
+  (`shared/assets.h`, `IsAllowedType`).
+- **Siatka zrobiona w czasie gry działa** (sprawdzone w grze, `client/game/research_model.cpp`, `do model.*`):
+  `ProceduralMeshComponent` jest w grze; `CreateMeshSection` przyjmuje nasze tablice (wierzchołki, trójkąty, normalne, UV);
+  kolizja działa (postać zatrzymuje się na sześcianie); obrazek z bajtów (`ImportBufferAsTexture2D`) staje się teksturą,
+  a dynamiczna instancja materiału gry (`CreateDynamicMaterialInstance`, `SetTextureParameterValue`) kładzie ją na model,
+  oświetloną jak reszta świata.
+- **Pobieranie już jest:** pliki zasobów idą do klienta i leżą w pamięci podręcznej po SHA-256 (do 16 MB plik, 256 MB
+  razem). Wystarczy dopuścić typ pliku modelu (np. `.glb`) i wczytać go w DLL.
+- **Ubrania są trudniejsze:** ubranie musi się zginać razem z ciałem (siatka szkieletowa), a takiej siatki gra nie zbuduje
+  z danych w czasie gry. Da się bez paczek: rzeczy sztywne przypięte do kości (czapki, tarcze, pasy, plecaki), nowe
+  tekstury i kolory dla ubrań gry; nowe kształty ubrań nie.
+
+Wniosek: budynki, meble, ozdoby i rzeczy w ręce z serwera są możliwe (glTF/GLB + PNG, statyczne, z kolizją), ubrania
+tylko jako przypinane rzeczy sztywne albo nowe tekstury ubrań gry.
+
 ## Kłody na barku (0.17.0)
 
 Kłoda w ręce „w nicości” wyglądała źle, więc: **kłoda na ramieniu** (dwie wchodziły w głowę, więc tylko jedna), postać idzie z nimi dalej normalnym

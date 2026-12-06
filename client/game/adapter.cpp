@@ -352,6 +352,10 @@ void Adapter::ControlPlayer(const LocalPlayer& player, const PlayerObjects& obje
             tools_.Order(unreal_, objects, control_, order.name, order.arguments, log_);
             continue;
         }
+        if (order.owner == "model" && player.inWorld) {
+            avatars_.ResearchModel(order.name, order.arguments);
+            continue;
+        }
         if (order.owner == "carry" && player.inWorld) {
             avatars_.Research(order.name, order.arguments, log_);
             continue;

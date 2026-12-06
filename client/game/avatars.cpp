@@ -958,6 +958,7 @@ void Avatars::KeepOwnPose(Unreal& unreal, const PlayerObjects& objects, const Lo
 void Avatars::KeepOwnLogs(Unreal& unreal, const PlayerObjects& objects, const Log& log) {
     const uintptr_t mesh = objects.pawn ? unreal.Member(objects.pawn, kParts[0]) : 0;
 #ifdef MDMP_RESEARCH
+    RunModelOrders(unreal, objects, log);
     if (probe_) {
         probe_ = false;
         ProbeOwn(unreal, objects, log);

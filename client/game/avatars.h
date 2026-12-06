@@ -57,6 +57,7 @@ public:
     //     do carry.roll degrees           the hand turned about its own length
     //     do carry.finger dx dy dz        where the fingers point, in hundredths: up the spine, forward, right (0 0 0: as the forearm)
     void Research(const std::string& name, const std::vector<int64_t>& arguments, const Log& log);
+    void ResearchModel(const std::string& name, const std::vector<int64_t>& arguments);  // research_model.cpp
     //     do carry.probe 0                logs how the game keeps the local character's body parts (visible, the flags that hide
     //                                     them from the owner), to be compared between the two cameras
 #endif
@@ -118,6 +119,16 @@ private:
 #ifdef MDMP_RESEARCH
     void ProbeOwn(Unreal& unreal, const PlayerObjects& objects, const Log& log);
     bool probe_ = false;
+    // models made at run time (client/game/research_model.cpp)
+    void RunModelOrders(Unreal& unreal, const PlayerObjects& objects, const Log& log);
+    void SpawnCube(Unreal& unreal, const PlayerObjects& objects, float size, int material, int slot, const Log& log);
+    std::vector<std::pair<std::string, std::vector<int64_t>>> modelOrders_;
+    struct ModelResearch {
+        bool ready = false;
+        uintptr_t meshClass = 0, rendering = 0;
+        Function section, importBuffer, dynamic, setTexture, collide;
+        std::vector<ObjectRef> materials, spawned;
+    } model_;
 #endif
 
     void LoadAnimations(Unreal& unreal, uintptr_t mesh, bool female, const Log& log);
