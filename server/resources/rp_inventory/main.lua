@@ -299,19 +299,33 @@ local function showBar(player, bag, stacks)
 end
 
 -- What is held goes back, and what is worn comes off, when the character no longer has it: given, eaten, sold, traded
--- or thrown away. The quick bar says what there is of each slot's thing.
+-- or thrown away. The quick bar says what there is of each slot's thing. When the character appears in the world or picks
+-- something up (bag.takeLog), a thick thing (a log) among their things that they do not carry yet goes onto the shoulder by
+-- itself, as in the game: with a log in the bag they walk carrying it. Not at other times: work that gives wood (the
+-- lumberjack's) must not end up with a burden the next swing cannot be done with.
 local function checkHand(player, bag)
     if not bag.ready then return end
     getContainerItems(bag.key, function(ok, stacks)
         if not ok or playing[player] ~= bag then return end
         local item = bag.holding
-        local there, found, owned = {}, false, 0
+        local there, found, owned, thick = {}, false, 0, nil
         for _, stack in ipairs(stacks) do
             if isWorn(bag, stack) then there[placeOf(stack)] = true end
             if stack.item == item then found = true end
             if stack.item == bag.carried then owned = owned + stack.amount end
+            local known = ITEMS[stack.item]
+            if known and known.carry and stack.amount > 0 and not thick then thick = stack.item end
         end
         if bag.carried and owned < bag.carriedCount then setCarry(player, bag, bag.carried, owned) end
+        if bag.takeLog and able(player) then
+            bag.takeLog = nil
+            if thick and not bag.carried then
+                bag.holding = nil
+                showHand(player, bag)
+                if bag.shown then setUIData(player, WINDOW, { inHand = "" }) end
+                setCarry(player, bag, thick, 1)
+            end
+        end
         local gone = {}
         for slot in pairs(bag.worn) do
             if not there[slot] then gone[#gone + 1] = slot end
@@ -855,6 +869,7 @@ local function pickUp(player, bag, object)
                 if playing[player] ~= bag or not isElement(player) then return end
                 exports.rp_chat:notice(player, ok and ("Podnosisz: " .. pile.amount .. " × " .. nameOf(pile.item) .. ".")
                     or FULL[why] or TAKEN)
+                if ok then bag.takeLog = true end
                 refresh(player, bag)
             end)
     end)
@@ -1059,6 +1074,15 @@ addEventHandler("onPlayerWasted", function()
     setCarry(source, bag, nil, 0)
     if bag.open then close(source, bag) end
     checkHand(source, bag)
+end)
+
+-- a log in the bag goes onto the shoulder when the character appears in the world (entering, or after a death)
+addEventHandler("onPlayerSpawn", function()
+    local bag = playing[source]
+    if bag then
+        bag.takeLog = true
+        checkHand(source, bag)
+    end
 end)
 
 -- what this resource put into hands goes with it

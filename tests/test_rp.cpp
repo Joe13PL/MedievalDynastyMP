@@ -1833,6 +1833,8 @@ void TestGathering() {
         w.For(700);
         z.client.Interact(AllMarked(z, "Drewno × 1")[0]);
         CHECK(w.Until([&] { return Carried(kZbych)["wood"] == 1; }));
+        // a log among the things goes onto the shoulder by itself (as in the game), and the hands are free of the axe
+        CHECK(w.Until([&] { return w.Named("Zbych")->look.carried == "log" && z.Carry() == "log" && z.Hand().empty(); }));
         Press(z, "2");  // and the axe is put away
         CHECK(w.Until([&] { return z.Hand().empty(); }));
 
@@ -1844,9 +1846,7 @@ void TestGathering() {
         CHECK(w.Until([&] { return z.Open(kBag) && !RowId(z, "items", "Drewno").empty(); }));
         const std::string log = RowId(z, "items", "Drewno");
         Click(z, "select_" + log);
-        CHECK(w.Until([&] { return Said(z, "carryable") == "true" && Said(z, "carried") == "false"; }));
         auto shoulder = [&] { return w.Named("Zbych")->look.carriedCount; };
-        Click(z, "carry_" + log);
         CHECK(w.Until([&] { return shoulder() == 1 && w.Named("Zbych")->look.carried == "log" && z.Carry() == "log"; }));
         CHECK(w.Until([&] { return Said(z, "carryable") == "false" && Said(z, "carried") == "true"; }));
         Click(z, "carry_" + log);  // a second one does not fit
@@ -1876,8 +1876,16 @@ void TestGathering() {
         CHECK(w.Until([&] { return Carried(kZbych)["wood"] == 1 && shoulder() == 1; }));
         Click(z, "drop_" + log, "1");
         CHECK(w.Until([&] { return !Carried(kZbych).count("wood") && shoulder() == 0 && z.Carry().empty(); }));
-        Click(z, "uncarry");
-        CHECK(w.Until([&] { return shoulder() == 0 && w.Named("Zbych")->look.carried.empty() && z.Carry().empty(); }));
+        // wood that comes otherwise (given, from a job) is not put on the shoulder: the next swing of the axe must be possible
+        CHECK(Chat(w, z, "/daj " + std::to_string(w.Named("Zbych")->wireId) + " wood 1"));
+        CHECK(w.Until([&] { return Carried(kZbych)["wood"] == 1; }));
+        w.For(800);
+        CHECK(shoulder() == 0 && z.Carry().empty());
+        CHECK(w.Until([&] { return !RowId(z, "items", "Drewno").empty(); }));
+        const std::string one = RowId(z, "items", "Drewno");
+        Click(z, "select_" + one);
+        Click(z, "drop_" + one, "1");
+        CHECK(w.Until([&] { return !Carried(kZbych).count("wood"); }));
         Click(z, "hold_" + RowId(z, "items", "Siekiera"));  // the hands are free again
         CHECK(w.Until([&] { return z.Hand() == "StoneAxe"; }));
         Click(z, "unhold");
@@ -1917,7 +1925,17 @@ void TestGathering() {
         CHECK(Gone(late, "T_Pine_C", 1500, 0) && Gone(late, "T_Stick_C", 1100, 0) && late.fell.empty());
         CHECK(w.lua->Errors() == 0);
         w.Leave(late);
+        // ---- a log among the things when entering the server: on the shoulder at once ----
+        CHECK(Chat(w, z, "/daj " + std::to_string(w.Named("Zbych")->wireId) + " wood 1"));
+        CHECK(w.Until([&] { return Carried(kZbych)["wood"] == 1; }));
         w.Leave(z);
+        Player again("zbych2");
+        CHECK(w.Join(again, "Zbych"));
+        CHECK(Account(w, again, "login", "Zbyszek"));
+        again.client.UiEvent(kCharacters, "pick1");
+        CHECK(w.Until([&] { return again.Open(kHud); }));
+        CHECK(w.Until([&] { return w.Named("Zbych")->look.carried == "log" && again.Carry() == "log"; }));
+        w.Leave(again);
     }
     // ---- after a restart what was taken is still gone, and grows back in its time ----
     {
@@ -2073,6 +2091,14 @@ void TestBuilding() {
         CHECK(Count("the game's buildings: 3 (1 cannot be used here)") == 1);
         CHECK(Enter(w, b, "Budek", "Budowlaniec", "Bogdan"));
         CHECK(w.Until([&] { return b.Wants("b") && Carried(kBogdan).count("wood") && Carried(kBogdan)["stick"] == 5; }));
+        // the log of the starter kit is on the shoulder from the start (as when entering with one): put it down for the work
+        CHECK(w.Until([&] { return b.Carry() == "log"; }));
+        Press(b, "i");
+        CHECK(w.Until([&] { return b.Open(kBag); }));
+        Click(b, "uncarry");
+        CHECK(w.Until([&] { return b.Carry().empty(); }));
+        Press(b, "i");
+        CHECK(w.Until([&] { return !b.Open(kBag); }));
         CHECK(b.Heard("B otwiera budowanie."));
         w.server.ChangeGroup("Budowlaniec", "admin", true);  // /daj brings the logs it lacks
         w.For(600);
@@ -2721,6 +2747,13 @@ void TestFurniture() {
         CHECK(Count("buildings that work as workshops: House1 (Ognisko)") >= 1);
         CHECK(Enter(w, b, "Meblek", "Meblarski", "Meblarz"));
         CHECK(w.Until([&] { return b.Wants("b") && Carried(kOwner)["plank"] == 8; }));
+        CHECK(w.Until([&] { return b.Carry() == "log"; }));  // the starter kit's logs: put down for the work
+        Press(b, "i");
+        CHECK(w.Until([&] { return b.Open(kBag); }));
+        Click(b, "uncarry");
+        CHECK(w.Until([&] { return b.Carry().empty(); }));
+        Press(b, "i");
+        CHECK(w.Until([&] { return !b.Open(kBag); }));
 
         // ---- a house to furnish: finished first ----
         CHECK(AskHouse(w, b));
