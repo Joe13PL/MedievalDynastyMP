@@ -63,6 +63,8 @@ Konto i postać zakładasz w oknach serwera. `/pomoc` w czacie pokazuje komendy.
 | **Backspace** | przerywa pracę (zbieranie, ścinanie, budowanie, pole); w czasie pracy postać stoi |
 | **C** | rzemiosło pod ręką (kamienna siekiera i drewniany młotek na początek) |
 | **K** | umiejętności i technologie |
+| **lewy przycisk myszy** | z bronią w ręce: cios (miecz, siekiera, włócznia, nóż i inne bronie białe z gry) |
+| **prawy przycisk myszy** | z bronią w ręce: blok, przodem do ciosu |
 | **B** | budowanie domów i warsztatów z gry; przycisk **Meble**: łóżka, skrzynie, ogniska, warsztaty, stoły i ozdoby; przycisk **Pole**: wytyczanie pola |
 
 - **Budowanie:** miejsce wybierasz duchem budynku (**R** obraca, **Enter** stawia, **Backspace** anuluje). Potem przy
@@ -77,7 +79,9 @@ Konto i postać zakładasz w oknach serwera. `/pomoc` w czacie pokazuje komendy.
   sama na sąsiednie kwadraty; odejście ją przerywa. Co i kiedy rośnie, pokazuje okno pola (**E** przy tabliczce w jego
   rogu). Dojrzałe zbierz w tej samej porze roku, bo przepadnie. Motykę, worek i sierp na początek zrobisz pod ręką
   (**C**) albo kupisz worek u kupca, tam też są ziarno i nasiona.
-- **Czego jeszcze nie ma:** walki, zwierząt i NPC, sadów, zadań, mebli wieszanych na ścianach; u innych graczy
+- **Walka:** weź broń do ręki (**I** albo szybki slot). Trafienie i obrażenia liczy serwer, liczbami z gry; pancerz
+  chroni tam, gdzie go nosisz, a blok bronią zabiera większość ciosu. Przy zerze zdrowia postać umiera.
+- **Czego jeszcze nie ma:** łuku i walki pięściami, zwierząt i NPC, sadów, zadań, mebli wieszanych na ścianach; u innych graczy
   widać tylko chodzenie i bieganie, bez animacji pracy.
 
 ## Zgłaszanie błędów
