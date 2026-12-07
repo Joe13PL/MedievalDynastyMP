@@ -427,9 +427,38 @@ i z kłodą na barku, oświetlony jak reszta postaci. Bez paczek, bez edytora UE
 - **Szkielet postaci:** 150 kości (`Root`, `Pelvis`, `spine_01..03`, `head`, ręce, palce, twarz, `skirt_*`), ten sam dla
   części postaci. Szablon dla Blendera to ten szkielet z pozą odniesienia.
 
-Dalej (do zrobienia): czytnik GLB w DLL (siatka, UV, `JOINTS_0`/`WEIGHTS_0` po nazwach kości), `.glb` na liście typów
-zasobów, materiał i tekstury z serwera, API Lua (`setPlayerClothing` albo podobne) i widok u innych graczy, narzędzie do
-odczytu adresów z .pdb do tabeli, szablon szkieletu w GLB dla Blendera (eksport z gry) i dodatek do Blendera z eksportem.
+### Zbroja z Blendera na postaci (GLB, sprawdzone w grze)
+
+Kirys zrobiony w Blenderze na szablonie postaci, zapisany jako `.glb`, wczytany przez klienta i założony na postać
+(`do model.glb` w `hooks.cfg` klienta badawczego czyta `%LOCALAPPDATA%\MDMP\test.glb`): leży na koszuli, rusza się
+z tułowiem i ramionami, ma własną teksturę z pliku. Droga twórcy, bez UE i bez paczek:
+
+1. **Szablon** (`tools/skeleton_template.py`): z `skeleton.json` (eksport z gry, `do model.skeleton 0`) powstaje
+   `mdmp_skeleton.glb` z 150 kośćmi w pozie odniesienia i siatkami `Reference_*` (głowa, włosy, koszule, spodnie, buty;
+   części męskie i żeńskie), żeby było na czym modelować. Każda siatka gry ma własną listę kości, więc eksport mapuje
+   wagi na kości ciała po nazwie. Złączony w grze tułów (`NewMesh_`) nie ma kopii w pamięci, dlatego eksportowane są
+   osobno wczytane części na tym samym szkielecie; pozycje bez sensu (zwolniona pamięć) są pomijane.
+2. **Model w Blenderze:** import szablonu, modelowanie na siatkach odniesienia, grupy wierzchołków nazwane jak kości
+   (modyfikator Armature), usunięcie `Reference_*`, eksport glTF Binary ze skórą. Przykład bez klikania:
+   `tools/blender/make_test_armour.py` (kirys dopasowany do koszuli z szablonu: dla każdego pierścienia najdalszy punkt
+   koszuli i spodni w danym kierunku plus 2 cm, bez rąk; wagi do miednicy, kręgosłupa, obojczyków i ramion; własna
+   tekstura).
+3. **Czytnik w kliencie** (`client/game/glb.cpp`, test `tests/test_glb.cpp`): plik z serwera nie jest zaufany, więc
+   sprawdzane jest każde przesunięcie, rozmiar i numer, a wszystko, czego czytnik nie zna (rzadkie dane, morfy, inne
+   tryby niż trójkąty, wymagane rozszerzenia, zewnętrzne bufory), odrzuca cały plik. Limity: 16 MB, 200 tys.
+   wierzchołków, 1,2 mln indeksów, 1024 kości. Brak normalnych: liczone z trójkątów; wagi normalizowane do 255. Test:
+   przykłady dobre i złe oraz 20 000 losowo zepsutych plików.
+4. **Założenie na postać** (`research_skin.cpp`, `ShowSkinned`): kości z pliku po nazwie na kości postaci (nieznana
+   kość: najbliższy znany rodzic, w ostateczności `Root`), najwyżej 255 kości w siatce, siatka szkieletowa zbudowana
+   w locie jak wyżej, tekstura z pliku na materiale ubrań.
+
+Znane braki: materiał ubrań gry rozjaśnia metal (potrzebny materiał bez połysku tkaniny albo parametry), jedna sekcja
+i jeden materiał na plik, kształt ciała tylko męski (kobiece części są w szablonie, ale nic nie wybiera wersji),
+widok tylko dla własnej postaci.
+
+Dalej (do zrobienia): `.glb` na liście typów zasobów (`shared/assets.h`), API Lua (np. `setPlayerClothing`) i widok
+u innych graczy, ukrywanie części ciała pod zbroją, narzędzie do odczytu adresów z .pdb do tabeli kluczowanej GUID-em,
+dodatek do Blendera z przyciskiem eksportu.
 
 ## Kłody na barku (0.17.0)
 

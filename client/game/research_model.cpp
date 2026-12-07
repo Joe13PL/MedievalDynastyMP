@@ -6,6 +6,8 @@
 //     do model.cube 200 N P     a cube of 200 cm, 4 m in front of the character, with material N of model.materials (-1:
 //                               the engine's default), the picture as its texture parameter number P (0: the first) and %LOCALAPPDATA%\MDMP\model_test.png on it; it collides
 //     do model.remove 0         the cubes (and the skins of model.skin) go
+//     do model.skeleton 0       writes the body's skeleton (and geometry, where kept) to %LOCALAPPDATA%\MDMP\skeleton.json
+//     do model.glb 0            %LOCALAPPDATA%\MDMP\test.glb (made in Blender on the template) on the character
 //     do model.bones 0          logs the bones of the character's body (client/game/research_skin.cpp)
 //     do model.skin B S [N P]   a cube of S cm made as a skeletal mesh of the engine, weighted to bone B of the body and
 //                               following its pose; with N P the picture on it as for model.cube
@@ -103,6 +105,10 @@ void Avatars::RunModelOrders(Unreal& unreal, const PlayerObjects& objects, const
         } else if (name == "remove") {
             for (ObjectRef& one : model_.spawned) Remove(unreal, one);
             model_.spawned.clear();
+        } else if (name == "skeleton") {
+            ExportSkeleton(unreal, objects, log);
+        } else if (name == "glb") {
+            SpawnGlb(unreal, objects, a.size() > 1 ? static_cast<int>(a[0]) : -1, a.size() > 1 ? static_cast<int>(a[1]) : 0, log);
         } else if (name == "bones") {
             SkinBones(unreal, objects, log);
         } else if (name == "skin" && a.size() >= 2) {
@@ -178,7 +184,8 @@ void Avatars::SpawnCube(Unreal& unreal, const PlayerObjects& objects, float size
     PutTexture(unreal, objects, mesh, material, slot, log);
 }
 
-void Avatars::PutTexture(Unreal& unreal, const PlayerObjects& objects, uintptr_t mesh, int material, int slot, const Log& log) {
+void Avatars::PutTexture(Unreal& unreal, const PlayerObjects& objects, uintptr_t mesh, int material, int slot, const Log& log,
+                         const std::vector<uint8_t>* picture) {
     if (material < 0 || material >= static_cast<int>(model_.materials.size()) || !unreal.Alive(model_.materials[material])) return;
     const uintptr_t mic = model_.materials[material].object;
     const int32_t at = unreal.PropertyOffset(mic, "TextureParameterValues");
@@ -195,7 +202,8 @@ void Avatars::PutTexture(Unreal& unreal, const PlayerObjects& objects, uintptr_t
     wchar_t folder[MAX_PATH] = {};
     GetEnvironmentVariableW(L"LOCALAPPDATA", folder, MAX_PATH);
     std::ifstream file(std::wstring(folder) + L"\\MDMP\\model_test.png", std::ios::binary);
-    const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    const std::vector<uint8_t> bytes = picture ? *picture
+                                               : std::vector<uint8_t>((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
     if (bytes.empty()) return log("model: no model_test.png");
     Call import(model_.importBuffer);
     import.Set("WorldContextObject", objects.world).Set("Buffer", ArrayOf(bytes));

@@ -23,6 +23,8 @@
 
 namespace mdmp::game {
 
+struct SkinnedModel;  // client/game/glb.h
+
 // Another player as this client is to show them.
 struct Remote {
     MoveState state;
@@ -123,10 +125,16 @@ private:
     void RunModelOrders(Unreal& unreal, const PlayerObjects& objects, const Log& log);
     void SpawnCube(Unreal& unreal, const PlayerObjects& objects, float size, int material, int slot, const Log& log);
     // the picture of model_test.png on material `material` of model.materials, texture parameter `slot`, of `component`
-    void PutTexture(Unreal& unreal, const PlayerObjects& objects, uintptr_t component, int material, int slot, const Log& log);
+    void PutTexture(Unreal& unreal, const PlayerObjects& objects, uintptr_t component, int material, int slot, const Log& log,
+                    const std::vector<uint8_t>* picture = nullptr);
     // a skeletal mesh of the engine made at run time (client/game/research_skin.cpp)
     void SkinBones(Unreal& unreal, const PlayerObjects& objects, const Log& log);
+    void ExportSkeleton(Unreal& unreal, const PlayerObjects& objects, const Log& log);
     void SpawnSkin(Unreal& unreal, const PlayerObjects& objects, int bone, float size, int material, int slot, const Log& log);
+    void SpawnGlb(Unreal& unreal, const PlayerObjects& objects, int material, int slot, const Log& log);
+    void ShowSkinned(Unreal& unreal, const PlayerObjects& objects, const SkinnedModel& model, int material, int slot,
+                     const Log& log);
+    int FabricMaterial(Unreal& unreal, const PlayerObjects& objects, int* slot);
     std::vector<std::pair<std::string, std::vector<int64_t>>> modelOrders_;
     struct ModelResearch {
         bool ready = false;
