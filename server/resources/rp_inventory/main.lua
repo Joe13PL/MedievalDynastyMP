@@ -1152,6 +1152,14 @@ local function starterClothes(player, bag)
     end)
 end
 
+-- what is given once in a character's life (`given` names its table) goes only to who has not had it: tried at every
+-- entry, it would otherwise fail on the weight of what the character carries before the table could say so
+local function once(player, bag, given, give)
+    dbQuery("SELECT 1 FROM " .. given .. " WHERE `character` = ?", { bag.id }, function(ok, rows)
+        if ok and #rows == 0 and playing[player] == bag and isElement(player) then give(player, bag) end
+    end)
+end
+
 local function start(player, id)
     if not id or (playing[player] and playing[player].id == id) then return end
     local bag = { id = id, key = "rp:character:" .. id, items = {}, offered = {}, category = "all", worn = {}, quick = {} }
@@ -1163,8 +1171,8 @@ local function start(player, id)
         bag.ready = true
         bindKey(player, "i", "down", toggle)
         for n = 1, QUICK do bindKey(player, tostring(n), "down", quickKey) end
-        starterKit(player, bag)
-        starterClothes(player, bag)
+        once(player, bag, "rp_inventory_kits", starterKit)
+        once(player, bag, "rp_inventory_clothes", starterClothes)
         dress(player, bag)
     end)
 end

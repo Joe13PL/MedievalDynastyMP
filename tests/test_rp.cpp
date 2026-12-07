@@ -689,7 +689,11 @@ void TestInventory() {
                             "WHERE name = ?)", {mdmp::db::Value::Of(kOlek)}}).changes == 1);
     }
     const Things before = Together(Carried(kAla), Carried(kOlek));
-    World w("off", Still());
+    // he carries more than he may now: the kit he had once is not tried again, and nothing complains of its weight
+    auto heavy = Still();
+    heavy["rp_inventory.capacity"] = "1";
+    const int complaints = Count("cannot give the starter kit");
+    World w("off", heavy);
     CHECK(w.Join(olek, "Olek"));
     CHECK(Account(w, olek, "login", "Olgierd"));
     olek.client.UiEvent(kCharacters, "pick1");
@@ -698,6 +702,7 @@ void TestInventory() {
     CHECK(SavedHunger(kOlek) == std::make_pair(75.0, 0.0));
     w.For(500);
     CHECK(Together(Carried(kAla), Carried(kOlek)) == before);  // and the server's restart changed nothing
+    CHECK(Count("cannot give the starter kit") == complaints);
     CHECK(w.lua->Errors() == 0);
 }
 
