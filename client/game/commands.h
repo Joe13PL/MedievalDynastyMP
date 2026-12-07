@@ -29,6 +29,11 @@ struct Command {  // network -> game
         ServerGone,  // there is no server any more
         Creator,     // the character creator's preview: on or off, with these choices
         Placing,     // place a building of the row `row` with the game's ghost; empty: no longer
+        Armed,       // the character fights with what is in its hand (`alive`), or not any more
+        Attack,      // the player's left button went down (`alive`) or up while armed: the game's swing
+        Guard,       // the player's right button: the weapon held up to block (`alive`), or lowered
+        Hurt,        // the character was hit: `frozen` = the blow was blocked, `amount` = how much
+        PlayerSwing, // the player `player` (its wire id) swung the weapon in its hand
     };
     Kind kind;
     std::set<std::string> features{};
@@ -46,6 +51,8 @@ struct Command {  // network -> game
     bool outfitted = false;           // Wear: dressed in the game's clothes `outfit` (rows of its table of items)
     std::vector<std::string> outfit{};
     uint8_t placeFlags = 0;  // Placing: what is to be placed (PlaceFlag)
+    float amount = 0;        // Hurt
+    uint16_t player = 0;     // PlayerSwing: whose (wire id)
 };
 
 struct Report {  // game -> network

@@ -20,6 +20,7 @@ SECTIONS = {
     "players": "Gracze",
     "the interface (RmlUi windows, docs/ui.md)": "Okna (RmlUi, [ui.md](ui.md)) i klawisze",
     "movement": "Ruch",
+    "fighting": "Walka",
     "stats and life: the server keeps them until the player leaves": "Statystyki i życie",
     "how the others see a player": "Wygląd, nick, przedmiot w ręce, kreator",
     "figures the server moves (NPCs): seen as players, with no game behind them": "Postacie prowadzone przez serwer (NPC)",
@@ -78,6 +79,13 @@ FUNCTIONS = {
                        "Z `swing` macha przy tym narzędziem w ręce, jak w grze. "
                        "To zachowanie gry gracza: co zależy od stania w miejscu, skrypt sprawdza sam.",
     "isPlayerFrozen": "Czy któryś zasób trzyma postać w miejscu.",
+    "setPlayerWeapon": "Uzbraja gracza (`false` rozbraja): lewy przycisk myszy macha bronią w ręce (nie częściej niż `cooldown`), "
+                       "prawy ją podnosi do bloku. Kogo cios sięga, ustala serwer: przed atakującym, w łuku `angle` i zasięgu "
+                       "`reach`, tam gdzie atakujący go widział; ten zasób dostaje `onPlayerSwing`. Ile cios zabiera, decyduje "
+                       "skrypt. Znika z zasobem.",
+    "getPlayerWeapon": "Broń gracza (`reach`, `angle`, `cooldown`, `targets`) albo `false`.",
+    "isPlayerGuarding": "Czy gracz trzyma teraz broń podniesioną do bloku.",
+    "showPlayerHurt": "Postać gracza pokazuje trafienie: drgnięcie z gry albo (zablokowany) cios przyjęty na broń. Tylko obraz.",
     "setPlayerAppearance": "Jak inni widzą postać (części mieszkańców gry albo twarz z kreatora).",
     "setPlayerCreator": "Pokazuje graczowi podgląd kreatora postaci z gry za oknami serwera; `false` chowa.",
     "getPlayerAppearance": "Ustawiony wygląd.",
@@ -185,6 +193,8 @@ EVENTS = {
     "onPlayerEnterZone": ("strefa", "wszedł do strefy"),
     "onPlayerLeaveZone": ("strefa", "wyszedł ze strefy"),
     "onPlayerPlace": ("nazwa, x, y, z, obrót [, wszerz, wzdłuż]", "postawił duchem to, o co prosiłeś (pole: róg i rozmiar w kwadratach)"),
+    "onPlayerSwing": ("trafieni", "machnął bronią, którą dał mu ten zasób; `{ { player, distance, blocked } }`, "
+                      "najbliżsi najpierw (pusta, gdy nikogo nie sięgnął)"),
     "onPlayerUseField": ("pole, kwadrat", "prosi o pracę na kwadracie (od 1) pola tego zasobu, blisko niego"),
     "onPlayerPlaceCancel": ("nazwa", "zrezygnował ze stawiania (także gdy zginął)"),
     "onNpcArrive": ("", "`source`: postać serwera doszła do punktu, do którego ją posłano; słyszy tylko zasób, który ją zrobił"),
@@ -209,6 +219,7 @@ na zasoby, z których korzysta. Wywołania: `exports.rp_chat:notice(gracz, "teks
 | `rp_ui` | `setPlace(g, nazwa)`, `setTask(g, tekst)`, `setCalendar(tekst)` | napisy na HUD |
 | `rp_inventory` | `describeItems()` | nazwy, wagi, narzędzia i odpowiedniki z gry wszystkich przedmiotów |
 | | `stackWorth(stos)`, `stackState(stos)`, `heldItem(g)`, `showInHand(g, model\\|false)` | stan stosów i przedmiot w ręce |
+| | `wornItems(g)`, `wearHeld(g, ile)` | co postać ma na sobie (miejsce → przedmiot); zużycie przedmiotu w ręce |
 | | `wearTool(g, rodzaj, ile)`, `drawWater(g)`, `changed(g)`, `ledgerStatement(...)` | zużycie narzędzi, woda, odświeżenie ekwipunku, wpis do księgi |
 | | `newPile(x, y, z, wymiar, przedmiot, ile)`, `pileDone(numer, ok)` | rzeczy na ziemi we własnej transakcji |
 | `rp_needs` | `heal(g)`, `revive(g)`, `mealStatement(g, posiłek)`, `ate(g, id, posiłek)` | zdrowie i posiłki |

@@ -96,6 +96,13 @@ struct Player {
         s.flags = flags;
         client.Move(s, enet_time_get());
     }
+    void Stand(float x, float y, float yaw) {
+        mdmp::MoveState s;
+        s.x = x;
+        s.y = y;
+        s.yaw = yaw;
+        client.Move(s, enet_time_get());
+    }
 };
 
 struct World {
@@ -766,6 +773,226 @@ void TestLife() {
     (void)sent;
 }
 
+// ---- a fight: whom a swing reaches is the server's to find ----
+const char* const kFightScript = R"LUA(
+-- where each one stands, and which way it faces (the game's yaw: 0 is +x)
+local PLACES = { Anna = { 0, 0, 0 }, Bartek = { 100, 0, 180 }, Celina = { -100, 0, 0 }, Dawid = { 400, 0, 180 } }
+addEventHandler("onPlayerReady", function()
+    showUI(source, "ui/fight.rml", { modal = false })
+    setPlayerMovementLimits(source, { check = "off" })
+    local p = PLACES[getPlayerName(source)]
+    spawnPlayer(source, { x = p[1], y = p[2], z = 0, yaw = p[3] })
+end)
+addEventHandler("onPlayerSwing", function(hits)
+    local out = {}
+    for _, hit in ipairs(hits) do
+        out[#out + 1] = ("%s:%d:%s"):format(getPlayerName(hit.player), math.floor(hit.distance + 0.5), tostring(hit.blocked))
+    end
+    print("swing " .. getPlayerName(source) .. " [" .. table.concat(out, " ") .. "]")
+end)
+addEventHandler("onPlayerUIEvent", function(file, action, values)
+    if action == "arm" then
+        print("arm " .. tostring(setPlayerWeapon(source, { reach = 150, angle = 120, cooldown = 500,
+            targets = tonumber(values.targets) or 3 })))
+    elseif action == "disarm" then
+        print("disarm " .. tostring(setPlayerWeapon(source, false)))
+    elseif action == "ask" then
+        local w = getPlayerWeapon(source)
+        print(("weapon %s guard %s"):format(w and ("%g/%g/%d/%d"):format(w.reach, w.angle, w.cooldown, w.targets) or "none",
+            tostring(isPlayerGuarding(source))))
+    elseif action == "bad" then
+        local tries = { { reach = 0, angle = 90, cooldown = 500 }, { reach = 501, angle = 90, cooldown = 500 },
+            { reach = 0 / 0, angle = 90, cooldown = 500 }, { reach = 100, angle = 0, cooldown = 500 },
+            { reach = 100, angle = 361, cooldown = 500 }, { reach = 100, angle = 90, cooldown = 199 },
+            { reach = 100, angle = 90, cooldown = 10001 }, { reach = 100, angle = 90, cooldown = 500, targets = 9 },
+            { reach = 100, angle = 90, cooldown = 500, targets = 0 }, { reach = 100, angle = 90 },
+            { reach = 100, angle = 90, cooldown = 500, speed = 1 }, true, "sword" }
+        local allowed = 0
+        for _, t in ipairs(tries) do
+            if pcall(setPlayerWeapon, source, t) then allowed = allowed + 1 end
+        end
+        local hurt = pcall(showPlayerHurt, source, true, -1) or pcall(showPlayerHurt, source, true, 0 / 0)
+        print("bad " .. allowed .. " " .. tostring(hurt))
+    elseif action == "hurt" then
+        print("hurt " .. tostring(showPlayerHurt(source, true, 12.5)))
+    elseif action == "freeze" or action == "thaw" then
+        setPlayerFrozen(source, action == "freeze")
+    elseif action == "die" then
+        killPlayer(source, "test")
+    end
+end)
+)LUA";
+
+void TestSwing() {
+    const fs::path resources = g_root / "fight";
+    Make(resources, "fight", "type=\"gamemode\"", kFightScript, {"ui/fight.rml"});
+    Make(resources, "other", "autostart=\"false\"",
+         "addEventHandler(\"onPlayerSwing\", function() print(\"other heard a swing\") end)");
+    World w(resources);
+    Player a("fight-a"), b("fight-b"), c("fight-c"), d("fight-d");
+    CHECK(w.Join(a, "Anna"));
+    CHECK(w.Join(b, "Bartek"));
+    CHECK(w.Join(c, "Celina"));
+    CHECK(w.Join(d, "Dawid"));
+    CHECK(w.Until([&] { return Count("[spawn] ") >= 4 && a.Find(Type::UiShow, "fight:ui/fight.rml") &&
+                               b.Find(Type::UiShow, "fight:ui/fight.rml"); }));
+    CHECK(w.lua->StartResource("other"));
+    auto send = [&](Player& p, const char* action, const std::string& targets = "") {
+        p.client.UiEvent("fight:ui/fight.rml", action, {{"targets", targets}});
+    };
+    auto got = [&](const std::string& line) { return w.Until([&] { return Logged(line); }); };
+    // everyone where the script put them, and stays there
+    auto stand = [&] {
+        for (int i = 0; i < 5; i++) {
+            a.Stand(0, 0, 0);
+            b.Stand(100, 0, 180);
+            c.Stand(-100, 0, 0);
+            d.Stand(400, 0, 180);
+            w.For(30);
+        }
+    };
+    auto armed = [&](Player& p) {
+        const ClientEvent* e = p.Last(Type::Armed);
+        return e && e->armed ? static_cast<int>(e->number) : 0;
+    };
+    stand();
+
+    // unarmed, a swing is nothing
+    a.client.Swing();
+    w.For(200);
+    CHECK(!Logged("swing Anna"));
+
+    // armed: told, with the least time between swings
+    send(a, "arm");
+    CHECK(got("arm true"));
+    CHECK(w.Until([&] { return armed(a) == 500; }));
+    send(a, "ask");
+    CHECK(got("weapon 150/120/500/3 guard false"));
+    send(a, "bad");
+    CHECK(got("bad 0 false"));
+    send(a, "ask");
+    CHECK(w.Until([&] { return Count("weapon 150/120/500/3 guard false") == 2; }));  // the bad ones changed nothing
+
+    // in front within reach: Bartek; behind: not Celina; too far: not Dawid. The others see the swing; only the one
+    // that armed hears of it
+    b.events.clear();
+    a.client.Swing();
+    CHECK(got("swing Anna [Bartek:100:false]"));
+    CHECK(w.Until([&] { return b.Find(Type::PlayerSwing) && c.Find(Type::PlayerSwing); }));
+    CHECK(b.Find(Type::PlayerSwing)->id == w.Named("Anna")->wireId && !a.Find(Type::PlayerSwing));
+    CHECK(!Logged("other heard a swing"));
+
+    // no sooner than the cooldown allows, whatever the client says
+    a.client.Swing();
+    a.client.Swing();
+    w.For(200);
+    CHECK(Count("swing Anna") == 1);
+    w.For(400);
+
+    // facing the attacker with the weapon up, it is a block; turned away, not
+    send(b, "arm");
+    CHECK(w.Until([&] { return armed(b) == 500; }));
+    b.client.Guard(true);
+    w.For(100);
+    send(b, "ask");
+    CHECK(got("weapon 150/120/500/3 guard true"));
+    a.client.Swing();
+    CHECK(got("swing Anna [Bartek:100:true]"));
+    for (int i = 0; i < 5; i++) {
+        b.Stand(100, 0, 0);
+        w.For(30);
+    }
+    w.For(400);
+    a.client.Swing();
+    CHECK(w.Until([&] { return Count("swing Anna [Bartek:100:false]") == 2; }));
+    b.client.Guard(false);
+    stand();
+    w.For(400);
+
+    // Anna turns round: Celina is in front now, Bartek behind
+    for (int i = 0; i < 5; i++) {
+        a.Stand(0, 0, 180);
+        w.For(30);
+    }
+    a.client.Swing();
+    CHECK(got("swing Anna [Celina:100:false]"));
+    w.For(400);
+
+    // Bartek steps out of reach: where Anna saw him a moment ago still counts; a while later it does not
+    stand();
+    b.Stand(300, 0, 180);
+    w.For(30);
+    a.client.Swing();
+    CHECK(w.Until([&] { return Count("swing Anna [") == 5; }));
+    CHECK(Count("swing Anna [Bartek:100:false]") == 3);
+    for (int i = 0; i < 30; i++) {
+        b.Stand(300, 0, 180);
+        w.For(30);
+    }
+    a.client.Swing();
+    CHECK(got("swing Anna []"));
+    // gone far away, the past does not reach him
+    stand();
+    b.Stand(1000, 0, 180);
+    w.For(30);
+    w.For(400);
+    a.client.Swing();
+    CHECK(Count("swing Anna []") == 1 && w.Until([&] { return Count("swing Anna []") == 2; }));
+    stand();
+    w.For(700);
+
+    // the nearest ones only, as many as the weapon takes
+    for (int i = 0; i < 5; i++) {
+        stand();
+        c.Stand(130, 20, 0);
+    }
+    send(a, "arm", "1");
+    CHECK(w.Until([&] { return Count("arm true") == 3; }));
+    a.client.Swing();
+    CHECK(w.Until([&] { return Count("swing Anna [Bartek:100:false]") == 4; }));
+    w.For(600);
+    send(a, "arm", "2");
+    CHECK(w.Until([&] { return Count("arm true") == 4; }));
+    a.client.Swing();
+    CHECK(got("swing Anna [Bartek:100:false Celina:132:false]"));
+    w.For(600);
+
+    // the dead are not hit; held still, or dead, one does not swing
+    send(b, "die");
+    CHECK(got("[death] Bartek"));
+    a.client.Swing();
+    CHECK(got("swing Anna [Celina:132:false]"));
+    w.For(600);
+    const int before = Count("swing Anna");
+    send(a, "freeze");
+    w.For(100);
+    a.client.Swing();
+    w.For(300);
+    send(a, "thaw");
+    w.For(600);
+    b.client.Swing();
+    w.For(300);
+    CHECK(!Logged("swing Bartek") && Count("swing Anna") == before);
+
+    // the own character shows a hit; unarmed, nothing is told or heard
+    send(a, "hurt");
+    CHECK(got("hurt true"));
+    CHECK(w.Until([&] { return a.Last(Type::Hurt) && a.Last(Type::Hurt)->blocked && a.Last(Type::Hurt)->seconds == 12.5f; }));
+    send(a, "disarm");
+    CHECK(got("disarm true"));
+    CHECK(w.Until([&] { return a.Last(Type::Armed) && !a.Last(Type::Armed)->armed; }));
+    a.client.Swing();
+    w.For(300);
+    CHECK(Count("swing Anna") == before);
+
+    // armed again, the resource stops: the weapon goes with it
+    send(a, "arm");
+    CHECK(w.Until([&] { return armed(a) == 500; }));
+    CHECK(w.lua->RestartResource("fight"));
+    CHECK(w.Until([&] { return a.Last(Type::Armed) && !a.Last(Type::Armed)->armed; }));
+    CHECK(w.lua->Errors() == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -780,7 +1007,8 @@ int main() {
                                                         {"into the world and back", TestEntry},
                                                         {"keys", TestKeys},
                                                         {"frozen", TestFrozen},
-                                                        {"stats and death", TestLife}};
+                                                        {"stats and death", TestLife},
+                                                        {"a fight", TestSwing}};
     for (const auto& [name, test] : tests) {
         std::printf("== %s\n", name);
         const size_t from = g_log.size();

@@ -48,6 +48,37 @@ TOOLS = {"NewEnumerator0": None, "NewEnumerator1": "axe", "NewEnumerator2": "pic
 
 
 WORN = ("head", "hood", "chest", "gloves", "legs", "feet")  # the places on the body clothes are worn at
+# the game's kinds of blows (DT_WeaponDamage's DamageTypeClass, DT_Armors' DamageResistances)
+DAMAGE_KINDS = {"DamageTypeWeaponSlashing": "slashing", "DamageTypeWeaponPiercing": "piercing",
+                "DamageTypeWeaponBludgeoning": "blunt"}
+
+
+def weapon_of(data, damage):
+    """what a weapon of the game's hand does (DT_WeaponDamage, its row named as the item's): damage (the game's, 0..1),
+    the arc in degrees, the reach in cm, the share the next one hit takes, the kind of blow, and what a block with it
+    takes off (0..1); None for what is no weapon held in the hand (bows shoot, a torch does no harm)"""
+    holdable = (data.get("ToolSettings") or {}).get("HoldableClass") or ""
+    if not damage or "/Melee/" not in holdable:
+        return None
+    hurt = round(number(damage.get("Damage"), 10), 3)
+    kind = DAMAGE_KINDS.get(damage.get("DamageTypeClass"))
+    if hurt <= 0 or not kind:
+        return None
+    stats = data.get("Stats") or {}
+    return {"damage": hurt, "angle": round(min(max(number(damage.get("Angle"), 360), 1), 360), 1),
+            "reach": round(min(max(number(damage.get("Range"), 500), 10), 500), 1),
+            "next": round(min(max(number(damage.get("DamageReductionPerHitMultiplier"), 1), 0), 1), 3),
+            "kind": kind, "block": round(min(max(number(stats.get("BlockDamageReduction"), 1), 0), 1), 3)}
+
+
+def armour_of(resistances):
+    """how a piece worn keeps off each kind of blow (DT_Armors: 0..1), or None"""
+    out = {}
+    for field, kind in DAMAGE_KINDS.items():
+        value = round(min(max(number((resistances or {}).get(field), 1), 0), 1), 3)
+        if value:
+            out[kind] = value
+    return out or None
 
 
 def item_id(row):
@@ -60,7 +91,9 @@ def number(value, most):
     return max(-most, min(most, float(value))) if math.isfinite(float(value)) else 0
 
 
-def catalog(rows):
+def catalog(rows, weapons=None, armours=None):
+    """weapons, armours: the rows of DT_WeaponDamage and DT_Armors, which name the items they are about"""
+    weapons, armours = weapons or {}, armours or {}
     ids = {}
     for row in rows:
         name = item_id(row)
@@ -102,6 +135,12 @@ def catalog(rows):
         tool = TOOLS.get((data.get("ToolSettings") or {}).get("ToolType_Activity"))
         if tool:
             item["tool"] = tool
+        weapon = weapon_of(data, weapons.get(row))
+        if weapon:
+            item["weapon"] = weapon
+        armour = armour_of((armours.get(row) or {}).get("DamageResistances")) if slot in WORN else None
+        if armour:
+            item["armour"] = armour
         portions = int(settings.get("Capacity") or 0) if settings.get("UseCapacity") else 0
         strength = int(round(number(stats.get("HP"), 1_000_000))) if settings.get("UseCondition") else 0
         if portions > 0:
@@ -670,11 +709,14 @@ def main():
     rows = read_rows(source, "DT_ListOfItems")
     if not any((row.get("Settings") or {}).get("Name") for row in rows.values()):
         sys.exit("the export has no names: export the tables again with this version of export_data.py")
-    items = catalog(rows)
+    optional = {table: read_rows(source, table) if os.path.isfile(os.path.join(source, table + ".json")) else {}
+                for table in ("DT_WeaponDamage", "DT_Armors")}
+    items = catalog(rows, optional["DT_WeaponDamage"], optional["DT_Armors"])
     target = write(server, "rp_inventory", "items.json", {"format": 1, "items": items})
-    counted = {name: sum(1 for item in items if name in item) for name in ("wear", "portions", "fresh", "food", "water")}
+    counted = {name: sum(1 for item in items if name in item)
+               for name in ("wear", "portions", "fresh", "food", "water", "weapon", "armour")}
     print(f"{len(items)} items ({counted['wear']} wear out, {counted['portions']} have portions, {counted['fresh']} go "
-          f"off) -> {target}")
+          f"off, {counted['weapon']} are weapons, {counted['armour']} armour) -> {target}")
     made, categories = recipes(read_rows(source, "DT_CraftingRecipes"), read_rows(source, "DT_CraftingCategories"), items)
     target = write(server, "rp_crafting", "recipes.json", {"format": 1, "recipes": made, "categories": categories})
     print(f"{len(made)} recipes in {len(categories)} categories ({sum(1 for r in made if 'tool' in r)} take a tool) "

@@ -120,7 +120,7 @@ void Take(mdmp::Client& client, Game& game, fuzz::Input& in) {
 
 // The messages a server sends (shared/protocol.h).
 constexpr uint8_t kFirst = static_cast<uint8_t>(mdmp::Msg::Welcome);
-constexpr uint8_t kCount = static_cast<uint8_t>(mdmp::Msg::PlayerLook) - kFirst + 1;
+constexpr uint8_t kCount = static_cast<uint8_t>(mdmp::Msg::Hurt) - kFirst + 1;
 
 const char* const kPaths[] = {"a/ui/a.rml",   "a/ui/a.rcss", "a/b.png",      "a/f.ttf",      "../a.rml",     "a/../../b.rml",
                               "a/con.rml",    "a//b.rml",    "C:/x/a.rml",   "a\\b.rml",     "a/.rml",       "a/b.exe",

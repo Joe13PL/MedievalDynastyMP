@@ -51,6 +51,8 @@ const std::map<std::string, std::string> kNotByRp = {
     {"getPlayerCarry", "rp_inventory keeps what it put on the shoulder itself"},
     {"getPlayerClothing", "rp_inventory keeps what is worn itself"},
     {"getPlayerOutfit", "rp_inventory keeps what the body shows itself"},
+    {"getPlayerWeapon", "rp_combat arms players itself, from what rp_inventory says is in the hand"},
+    {"isPlayerGuarding", "rp_combat hears whether a hit was blocked with the hit (onPlayerSwing)"},
     {"getPlayerFeatures", "rp_policy knows what it turned on"},
     {"getPlayerMovementLimits", "rp_policy sets the limits, and nothing asks for them"},
     {"getResourceName", "each resource of rp knows its own name"},

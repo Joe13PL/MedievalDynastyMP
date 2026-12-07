@@ -16,7 +16,12 @@
 --            outfit = the game's clothing it is (a row of the game's table of items): while it is worn the body shows it
 --            as the game shows its own character's (setPlayerOutfit), and is bare where nothing is worn,
 --            look = the model everyone sees over the body while it is worn: a .glb <file> of this resource, made in
---            Blender on the template of the character (docs/clothes.md) }
+--            Blender on the template of the character (docs/clothes.md),
+--            weapon = what it does held in the hand in a fight (rp_combat; the game's DT_WeaponDamage): { damage = the
+--            game's 0..1, angle = the arc it sweeps (degrees), reach = cm, next = the share the next one hit takes,
+--            kind = "slashing" | "piercing" | "blunt", block = what a block with it takes off, 0..1 },
+--            armour = how it keeps off each kind of blow while worn (the game's DT_Armors): { slashing =, piercing =,
+--            blunt = }, 0..1 }
 ITEMS = {
     bread = { name = "Chleb", weight = 400, stack = 10, hunger = 25, model = "RyeBread", game = "ryebread",
         category = "food" },
@@ -27,7 +32,11 @@ ITEMS = {
     torch = { name = "Pochodnia", weight = 800, stack = 5, model = "SimpleTorch", game = "simpletorch",
         category = "tools", tool = "torch" },
     axe = { name = "Siekiera", weight = 2500, stack = 1, model = "StoneAxe", game = "stoneaxe", category = "tools",
-        tool = "axe" },
+        tool = "axe",
+        weapon = { damage = 0.4, angle = 120, reach = 110, next = 0.5, kind = "slashing", block = 0.6 } },
+    sword = { name = "Żelazny miecz", weight = 1250, stack = 1, model = "IronSword", game = "ironsword",
+        category = "tools",
+        weapon = { damage = 0.8, angle = 120, reach = 150, next = 0.5, kind = "slashing", block = 0.95 } },
     coin = { name = "Moneta", weight = 5, stack = 1000000, game = "coin", category = "misc" },
     -- the game's plain clothes, which a new character wears (the setting starterClothes)
     shirt = { name = "Zwykła koszula", weight = 250, stack = 1, slot = "chest", cold = 0.04, heat = 0.02,
@@ -47,7 +56,8 @@ ITEMS = {
     -- the gamemode's own armour: not of the game, made in Blender (tools/blender/make_test_armour.py). It takes the place
     -- of the shirt: the bare torso under it, the arms bare. It keeps as the game's iron armour does.
     cuirass = { name = "Kirys", weight = 8000, stack = 1, slot = "chest", cold = 0.04, heat = -0.34, category = "clothes",
-        look = "models/kirys.glb", about = "Żelazne płyty na tułów. Własny model serwera." },
+        look = "models/kirys.glb", about = "Żelazne płyty na tułów. Własny model serwera.",
+        armour = { slashing = 0.6, piercing = 0.4, blunt = 0.2 } },
 }
 
 -- the categories of the inventory window, as the game's
@@ -60,6 +70,7 @@ CATEGORIES = {
 OUTFIT_SLOTS = { head = true, hood = true, chest = true, gloves = true, legs = true, feet = true }
 
 local CATALOG = "items.json"
+KINDS = { slashing = true, piercing = true, blunt = true }   -- of blows (weapon.kind, armour)
 local STACK = 1000   -- the game counts weight, not stacks: a stack is as large as makes no difference
 
 local function copy(list, name)
@@ -86,6 +97,22 @@ local function fromCatalog(entry, name)
         return amount >= -10 and amount <= 10 and amount or 0
     end
     item.cold, item.heat = protection(entry.cold), protection(entry.heat)
+    local function share(value)
+        local amount = tonumber(value)
+        return amount and amount >= 0 and amount <= 1 and amount or nil
+    end
+    local weapon = type(entry.weapon) == "table" and entry.weapon
+    local kind = weapon and KINDS[weapon.kind] and weapon.kind
+    local reach, angle = weapon and tonumber(weapon.reach), weapon and tonumber(weapon.angle)
+    if kind and share(weapon.damage) and reach and reach >= 10 and reach <= 500 and angle and angle >= 1 and angle <= 360 then
+        item.weapon = { damage = share(weapon.damage), angle = angle, reach = reach, next = share(weapon.next) or 0.5,
+            kind = kind, block = share(weapon.block) or 0 }
+    end
+    if type(entry.armour) == "table" and item.outfit then
+        local armour = {}
+        for name in pairs(KINDS) do armour[name] = share(entry.armour[name]) end
+        if next(armour) then item.armour = armour end
+    end
     local function meal(value) return math.floor((tonumber(value) or 0) * 100 + 0.5) end
     -- what is poisonous is not eaten here: the game's poison is not worked out yet
     if (tonumber(entry.poison) or 0) <= 0 then

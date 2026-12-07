@@ -57,6 +57,11 @@ public:
     // table of items) by the game's own equipment, as the game dresses it: what the server says is put on each place
     // of the body and what is not comes off (KeepOwnOutfit).
     void WearOwn(const std::vector<std::string>& worn, bool outfitted, const std::vector<std::string>& outfit);
+    // That player (wire id) swung the weapon in its hand: its body plays the game's swing of the third person once (the
+    // one every one-handed weapon of the game has), then walks or stands again.
+    void Swing(uint16_t id) {
+        if (swings_.size() < 64) swings_.push_back(id);
+    }
     // Where the server's models of clothes lie on this computer (asset path -> file in the cache), whenever that changes.
     void SetFiles(const std::map<std::string, std::filesystem::path>& files);
 #ifdef MDMP_RESEARCH
@@ -100,6 +105,7 @@ private:
         ObjectRef pusher;              // the unseen body that pushes doors
         float pushed[3]{};             // where it was put last
         Gait gait = Gait::Count;       // Count = no animation set yet
+        uint64_t actingUntil = 0;      // something else is played on the body until then (a swing): no walk or stand
         float rate = 1.0f;
         std::string carried;           // what was put on the shoulder (also when it could not be done) ...
         uint8_t carriedCount = 0;      // ... and how many
@@ -119,6 +125,13 @@ private:
         std::filesystem::path file;
         ObjectRef source, mesh;  // the body mesh whose skeleton it was made on, and the mesh
     };
+    // ---- swings (client/game/swing_anim.h) ----
+    void PlaySwings(Unreal& unreal, const Log& log);
+    std::vector<uint16_t> swings_;
+    ObjectRef swingAnimations_[2];  // the game's two swings of the third person
+    float swingLength_[2]{};
+    bool swingsLooked_ = false;
+    uint32_t swingCount_ = 0;       // which one is next
     void PrepareClothes(Unreal& unreal);
     // Makes `clothes` what `worn` says, hanging on `body` (a mesh component) and taking the pose of `leader` (the body, or
     // the poseable one drawn in its place). True when they were made anew.
@@ -196,6 +209,9 @@ private:
     int FabricMaterial(Unreal& unreal, const PlayerObjects& objects, int* slot);
     // the game's own equipment on the local character (client/game/research_outfit.cpp)
     void ResearchOutfit(Unreal& unreal, const PlayerObjects& objects, const std::string& name, const std::vector<int64_t>& a,
+                        const Log& log);
+    // fighting with the game's weapons (client/game/research_combat.cpp)
+    void ResearchCombat(Unreal& unreal, const PlayerObjects& objects, const std::string& name, const std::vector<int64_t>& a,
                         const Log& log);
     std::vector<std::pair<std::string, std::vector<int64_t>>> modelOrders_;
     struct ModelResearch {

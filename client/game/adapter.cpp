@@ -71,12 +71,18 @@ void Adapter::TakeCommands() {
         case Command::Kind::Hand: control_.Hold(command.row); break;
         case Command::Kind::Carry: avatars_.CarryOwn(command.row, command.count); break;
         case Command::Kind::Wear: avatars_.WearOwn(command.worn, command.outfitted, command.outfit); break;
+        case Command::Kind::Armed: control_.Arm(command.alive); break;
+        case Command::Kind::Attack: control_.Attack(command.alive); break;
+        case Command::Kind::Guard: control_.Guard(command.alive); break;
+        case Command::Kind::Hurt: control_.Hurt(command.frozen, command.amount); break;
+        case Command::Kind::PlayerSwing: avatars_.Swing(command.player); break;
         case Command::Kind::ServerGone:
             entry_.ServerGone();
             avatars_.CarryOwn({}, 0);
             avatars_.WearOwn({}, false, {});
             control_.Freeze(false);  // nobody is there to let it go
             control_.Hold({});
+            control_.Arm(false);
             creator_.Hide();
             marksShown_ = false;  // its windows are all gone
             break;

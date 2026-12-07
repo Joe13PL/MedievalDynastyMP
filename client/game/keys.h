@@ -32,6 +32,8 @@ inline int VirtualKey(std::string_view name) {
         for (const char c : name.substr(1)) number = number * 10 + (c - '0');
         return number >= 1 && number <= 12 ? VK_F1 + number - 1 : 0;
     }
+    if (name == "mouse1") return VK_LBUTTON;
+    if (name == "mouse2") return VK_RBUTTON;
     if (name.size() == 5 && name.substr(0, 4) == "num_" && name[4] >= '0' && name[4] <= '9') return VK_NUMPAD0 + (name[4] - '0');
     struct Named {
         std::string_view name;
@@ -69,8 +71,29 @@ public:
     // ---- the game window's thread ----
     // windowsType: a window of the server takes the keyboard now.
     void OnMessage(unsigned message, unsigned long long wParam, long long lParam, bool windowsType) {
-        const int key = static_cast<int>(wParam);
+        int key = static_cast<int>(wParam);
         switch (message) {
+        case WM_LBUTTONDOWN:
+        case WM_LBUTTONDBLCLK:
+        case WM_RBUTTONDOWN:
+        case WM_RBUTTONDBLCLK: {  // the buttons only while the game has the mouse: with a window it clicks the window
+            key = message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK ? VK_LBUTTON : VK_RBUTTON;
+            std::lock_guard<std::mutex> lock(mutex_);
+            const auto found = wanted_.find(key);
+            if (found == wanted_.end() || windowsType || held_.count(key)) return;
+            if (Push({found->second, true})) held_.insert(*found);
+            return;
+        }
+        case WM_LBUTTONUP:
+        case WM_RBUTTONUP: {
+            key = message == WM_LBUTTONUP ? VK_LBUTTON : VK_RBUTTON;
+            std::lock_guard<std::mutex> lock(mutex_);
+            const auto found = held_.find(key);
+            if (found == held_.end()) return;
+            Push({found->second, false});
+            held_.erase(found);
+            return;
+        }
         case WM_KEYDOWN: {
             if (lParam & (1LL << 30)) return;  // held: Windows repeats it
             std::lock_guard<std::mutex> lock(mutex_);

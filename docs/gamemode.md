@@ -69,6 +69,29 @@ Sytość i nawodnienie wracają z jedzeniem i wodą z [ekwipunku](#ekwipunek). J
 inni gracze, [kupiec](#pieniądze) i (wodę) [studnia](#świat). Czasy zmienia `setting rp_needs.hungerMinutes 240`
 itd.; 0 wyłącza.
 
+## Walka
+
+Broń z gry w ręce (szybki slot albo „Weź do ręki” w ekwipunku) uzbraja postać (`rp_combat`): **lewy przycisk myszy**
+macha nią ciosem z gry, **prawy** podnosi ją do bloku. Kogo cios trafia, ustala serwer, tam gdzie atakujący widział
+innych ([walka w Lua](lua.md#walka)). Ile zabiera, liczy `rp_combat` liczbami z gry:
+
+- obrażenia broni (`DT_WeaponDamage`, od 0 do 1; żelazny miecz 0,8) × `damage` (40): miecz zabiera 32 zdrowia z 100;
+- kolejni trafieni jednym ciosem dostają część poprzedniego (`next` broni z gry, zwykle 0,5); najwyżej `targets` (3);
+- pancerz (`DT_Armors`) chroni przed rodzajem ciosu (sieczny, kłuty, obuchowy) tam, gdzie go nosi: głowa (lepszy
+  z hełmu i kaptura) 15%, tułów 45%, nogi 25%, stopy 10%, dłonie 5%; kirys (0,6 przed siecznym) zabiera z ciosu
+  miecza 27%;
+- blok, przodem do ciosu, zabiera tyle, ile mówi gra o broni trafionego (`BlockDamageReduction`, miecz 0,95);
+- trafienie zużywa broń (`weaponWear`, 1); przy zdrowiu 0 postać umiera („zabity przez: …”).
+
+Bez [katalogu z gry](#wszystkie-przedmioty-z-gry) bronią są tylko siekiera i miecz tego gamemode'u, a chroni tylko
+kirys. Katalog zrobiony przed tą wersją nie ma broni ani pancerzy: zrób go od nowa (krok 4).
+
+**To reguła tego gamemode'u.** Liczby są z gry, ale jak singiel je sumuje, nie wiemy. `setting rp_combat.enabled false`
+wyłącza walkę, `swingMs` (900) to najkrótszy odstęp ciosów.
+
+**Czego jeszcze nie ma:** łuku i walki pięściami, postawy bloku i drgnięcia u innych (widać tylko cios), ciosu
+kobiecych postaci ze szkieletem mieszkanki, zużycia pancerza i combo z gry.
+
 ## Temperatura i ubrania
 
 Nad paskami widać **temperaturę powietrza** i, gdy trzeba, ostrzeżenie. Temperatura jest z gry: krzywa dla pory roku
@@ -588,6 +611,7 @@ od `/`, do [`executeCommand`](lua.md#wejście-do-świata-i-zasady-klienta), wię
 | `rp_ui` | HUD i [pasek pracy](#praca) | `title` |
 | `rp_needs` | zdrowie, sytość, nawodnienie, [pogoda](#temperatura-i-ubrania), śmierć i odrodzenie | `hungerMinutes`, `thirstMinutes`, `starveMinutes`, `regenMinutes`, `respawnSeconds`, `saveSeconds`, `temperature`, `comfortLow`, `comfortHigh`, `coldPerProtection`, `heatPerProtection`, `severeDegrees`, `exposureMinutes` |
 | `rp_inventory` | ekwipunek: miejsca na ciele, szybkie sloty, jedzenie, picie, porcje, psucie się, narzędzia, przekazywanie, rzeczy na ziemi i w ręce; [katalog z gry](#wszystkie-przedmioty-z-gry) | `slots`, `capacity` (kg), `giveRange` (cm), `maxPiles`, `daysPerSeason`, `spoilSeconds`, `starterKit` (`przedmiot:ile ...`), `starterClothes` (`przedmiot ...`) |
+| `rp_combat` | [walka](#walka): broń w ręce, pancerz, blok, śmierć | `enabled`, `damage`, `swingMs`, `targets`, `weaponWear` |
 | `rp_skills` | [umiejętności i technologie](#umiejętności-i-technologie), okno `K`, kupione schematy | `rate` |
 | `rp_crafting` | [rzemiosło](#rzemiosło): receptury z gry, pod ręką i w warsztatach | `workshopsValley` (`rodzaj x y z; ...`, tak samo dla `Oxbow`, `Backwood`), `workshopRange`, `handRange` (cm), `maxBatch`, `locks` |
 | `rp_gathering` | [zbieranie](#zbieranie) tego, co rośnie i leży w świecie gry | `season`, `pickSeconds`, `fellSeconds`, `mineSeconds`, `fellWear`, `mineWear`, `reach`, `moveAway` (cm) |

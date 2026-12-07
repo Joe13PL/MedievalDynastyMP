@@ -8,6 +8,7 @@
     <include resource="rp_needs" />       <!-- health, hunger and thirst, death -->
     <include resource="rp_chat" />        <!-- the chat and its commands -->
     <include resource="rp_inventory" />   <!-- what characters carry: food, water, giving and dropping things -->
+    <include resource="rp_combat" />      <!-- fighting with weapons: blows, armour, blocks -->
     <include resource="rp_skills" />      <!-- skills and technology: what work teaches (K) -->
     <include resource="rp_world" />       <!-- the world's time, named places, the well -->
     <include resource="rp_factions" />    <!-- factions, ranks and their chat -->

@@ -460,6 +460,33 @@ Dalej (do zrobienia): `.glb` na liście typów zasobów (`shared/assets.h`), API
 u innych graczy, ukrywanie części ciała pod zbroją, narzędzie do odczytu adresów z .pdb do tabeli kluczowanej GUID-em,
 dodatek do Blendera z przyciskiem eksportu.
 
+## Walka między graczami (N10, 2026-12-07)
+
+**Próba w grze** (`client/game/research_combat.cpp`, klient badawczy, rozkazy `do model.…`):
+
+- Cios z gry w pierwszej osobie daje `LeftMouseInput(true)` przedmiotu w ręce (`BP_MasterMeleeHoldableItem`): gra sama
+  gra animację, dźwięk i combo (`OnLeftClickLogic`, `CalculateAttackDamage`, `GetInitialComboAttack`). Przytrzymany
+  przycisk ciosu nie powtarza. `PlayAnimMontage` na postaci zwraca 0 dla montaży pierwszej osoby: nie działa.
+- **Śledzenie trafień gry nie trafia naszych awatarów** (nie ma `Hitting_Local`), więc i tak liczy je serwer. To dobrze:
+  klient o trafieniu nie decyduje.
+- `SetBlocking_Event(bool)` pokazuje postawę bloku; `OnHitBlocked`/`OnHitNotBlocked(ReceivedDamage)` tylko reakcję
+  (zdrowie na HUD serwera zostało 100).
+- Awatary grają sekwencję trzeciej osoby (`AOH_ComboFromRight_1_TP`, ok. 2 s) przez `PlayAnimation`. W trzeciej osobie
+  gra nie pokazuje broni w ręce własnej postaci; w pierwszej widać.
+- Dane: `DT_WeaponDamage` ma wiersze wszystkich broni białych (kąt, obrażenia 0–1, zasięg, część dla następnego,
+  rodzaj), `DT_Armors` odporności na rodzaje ciosów, `Stats` w `DT_ListOfItems` `BlockDamageReduction`. Ścieżka klasy
+  z `/Melee/` znaczy broń białą. `tools/make_items.py` przenosi to do katalogu (`weapon`, `armour`).
+
+**Wbudowane (protokół 18):** serwer uzbraja gracza (`setPlayerWeapon`, `Armed`), klient na lewy przycisk gra cios z gry
+i wysyła samo `Swing`, serwer szuka trafionych z przyjętych położeń, cofając się o opóźnienie atakującego
+([protokół](protocol.md#walka)), i podaje ich zasobowi (`onPlayerSwing`). `rp_combat` liczy obrażenia liczbami z gry,
+pancerz, blok, zużycie broni i śmierć ([gamemode](gamemode.md#walka)). Testy: `test_join` (zasięg, łuk, blok, cofanie
+w czasie i jego granica, liczba celów, martwi, zamrożeni, odstęp), `test_rp` (miecz, kirys, blok, śmierć, ustawienia),
+`test_client_game` (przyciski myszy), fuzzery.
+
+**Znane braki:** awatary nie pokazują bloku ani drgnięcia; kobiety ze szkieletem mieszkanki nie machają; łuk i pięści
+później; pancerz się nie zużywa; serwer nie zna geometrii, więc cios przechodzi przez ściany (zasięg miecza to 1,5 m).
+
 ## Kłody na barku (0.17.0)
 
 Kłoda w ręce „w nicości” wyglądała źle, więc: **kłoda na ramieniu** (dwie wchodziły w głowę, więc tylko jedna), postać idzie z nimi dalej normalnym
@@ -644,7 +671,7 @@ kończy się próbą w grze.
 | N7 | umiejętności i doświadczenie, potrzeby, temperatura, pory roku, pogoda | liczby i czas na serwerze | realne |
 | N8 | budowanie i meble | budynek jako obiekt serwera, stawiany u wszystkich | budowanie **zrobione** ([wyżej](#budowanie-w-grze-gotowe)); meble [od 0.15.0](#meble-gotowe-0150); drzwi dla innych graczy [wbudowane](#drzwi-u-wszystkich-wbudowane), jeszcze niewydane |
 | N9 | rolnictwo i zwierzęta gospodarskie | wzrost i stan na serwerze | rolnictwo **zrobione** ([wyżej](#rolnictwo-gotowe-sprawdzone-w-grze)); sady i zwierzęta nie |
-| N10 | walka między graczami | trafienia sprawdzane na serwerze | trudne: serwer nie zna geometrii; uczciwość przy lagu |
+| N10 | walka między graczami | trafienia sprawdzane na serwerze | broń białą i pancerze **wbudowano** ([niżej](#walka-między-graczami-n10-2026-12-07)), jeszcze niewydane; łuk i pięści nie |
 | N11 | handel z kupcami, zadania, podatki, wieś i dynastia | Lua na danych gry | dużo pracy, mało ryzyka technicznego |
 | N12 | zwierzęta dzikie i NPC | ktoś musi prowadzić ich sztuczną inteligencję | **największe ryzyko**: serwer nie ma gry; „wybrana gra liczy NPC” łamie zasadę serwera. Pierwszy krok zrobiony: [postacie prowadzone przez serwer](#npc-prowadzone-przez-serwer-n12-pierwszy-krok) |
 

@@ -1,6 +1,7 @@
 #include "client.h"
 
 #include <chrono>
+#include <cmath>
 #include <fstream>
 
 namespace mdmp {
@@ -321,6 +322,32 @@ void Client::Handle(const uint8_t* data, size_t size) {
         e.number = r.U8();
         if (r.Done() && e.number <= kMaxCarried && e.text.empty() == (e.number == 0) && (e.text.empty() || IsGameName(e.text)))
             Push(std::move(e));
+        break;
+    }
+    case Msg::Armed: {
+        ClientEvent e{ClientEvent::Type::Armed};
+        const uint8_t on = r.U8();
+        e.number = r.U16();
+        if (r.Done() && on <= 1 && (on ? e.number >= kMinSwingMs && e.number <= kMaxSwingMs : e.number == 0)) {
+            e.armed = on != 0;
+            Push(std::move(e));
+        }
+        break;
+    }
+    case Msg::PlayerSwing: {
+        ClientEvent e{ClientEvent::Type::PlayerSwing};
+        e.id = r.U16();
+        if (r.Done()) Push(std::move(e));
+        break;
+    }
+    case Msg::Hurt: {
+        ClientEvent e{ClientEvent::Type::Hurt};
+        const uint8_t blocked = r.U8();
+        e.seconds = r.F32();
+        if (r.Done() && blocked <= 1 && std::isfinite(e.seconds) && e.seconds >= 0) {
+            e.blocked = blocked != 0;
+            Push(std::move(e));
+        }
         break;
     }
     case Msg::Wear: {
@@ -775,6 +802,19 @@ void Client::UseField(uint32_t field, int square) {
     Writer w(Msg::UseField);
     w.U32(field);
     w.U16(static_cast<uint16_t>(square));
+    net::Send(peer_, net::kChanEvents, w.Data());
+}
+
+void Client::Swing() {
+    if (!joined_) return;
+    Writer w(Msg::Swing);
+    net::Send(peer_, net::kChanEvents, w.Data());
+}
+
+void Client::Guard(bool on) {
+    if (!joined_) return;
+    Writer w(Msg::Guard);
+    w.U8(on ? 1 : 0);
     net::Send(peer_, net::kChanEvents, w.Data());
 }
 

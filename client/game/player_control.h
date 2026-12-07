@@ -11,6 +11,8 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "features.h"
 #include "game_data.h"
@@ -68,6 +70,16 @@ public:
 #ifdef MDMP_RESEARCH
     void KeepItems(bool keep) { keepItems_ = keep; }  // research_tools: what it put in stays
 #endif
+    // Fighting (shared/protocol.h, Armed). While armed, the left button swings what is in the hand as the game does
+    // (its own attack and combo: the held item's left button) and the right one holds it up to block; the server decides
+    // what a swing hits. Hurt: the character shows it was hit, the game's flinch or the blow on its weapon. Kept up by Tick.
+    void Arm(bool armed) {
+        armed_ = armed;
+        if (!armed) guardWanted_ = false;
+    }
+    void Attack(bool down) { attacks_.push_back(down); }
+    void Guard(bool on) { guardWanted_ = armed_ && on; }
+    void Hurt(bool blocked, float amount) { hurts_.push_back({blocked, amount}); }
     // The server says the character died, or lives again. A dead one falls as the game's characters do after a hard
     // landing (its ragdoll), cannot move, and stays down until the server brings it back. Kept up by Tick.
     void SetDead(bool dead) { dead_ = dead; }
@@ -85,6 +97,11 @@ private:
     void KeepInventoryEmpty(Unreal& unreal, uintptr_t pawn, const Log& log);
     void KeepHand(Unreal& unreal, uintptr_t pawn, const Log& log);
     void KeepSwinging(Unreal& unreal, uintptr_t pawn, const Log& log);
+    void KeepFighting(Unreal& unreal, uintptr_t pawn, const Log& log);
+    bool armed_ = false;
+    std::vector<bool> attacks_;        // the left button down and up, not yet given to the game
+    bool guardWanted_ = false, guardShown_ = false;
+    std::vector<std::pair<bool, float>> hurts_;  // hits to show: blocked, how much
     bool swing_ = false;
     uint64_t nextSwing_ = 0;
     int swings_ = 0;           // of this work: which of the tool's swings is next

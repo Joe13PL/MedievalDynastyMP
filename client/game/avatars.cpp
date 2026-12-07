@@ -7,6 +7,7 @@
 #include <iterator>
 
 #include "creator.h"
+#include "swing_anim.h"
 
 namespace mdmp::game {
 
@@ -208,7 +209,7 @@ void Avatars::LoadAnimations(Unreal& unreal, uintptr_t mesh, bool female, const 
 }
 
 void Avatars::Animate(Unreal& unreal, Avatar& avatar, const MoveState& state, const Log& log) {
-    if (!playAnimation_.object || !unreal.Alive(avatar.body)) return;
+    if (!playAnimation_.object || !unreal.Alive(avatar.body) || GetTickCount64() < avatar.actingUntil) return;
     const Gait gait = PickGait(state, avatar.gait == Gait::Count ? Gait::Idle : avatar.gait);
     const float rate = PlayRate(gait, state);
     const bool change = gait != avatar.gait;
@@ -1047,7 +1048,42 @@ void Avatars::Update(Unreal& unreal, const PlayerObjects& objects, const std::ma
         }
     }
     if (unreal.CallsEnabled()) MakeHeads(unreal, objects, wanted, log);
+    if (unreal.CallsEnabled() && !swings_.empty()) PlaySwings(unreal, log);
     if (!unreal.CallsEnabled()) log("a game call raised an exception: no further calls into the game until restart");
+}
+
+// The swing is the iron sword's of the third person: every one-handed weapon of the game has the same two, the man's
+// (the player's meshes have the man's skeleton, a woman's too). A body that moves as the villager women do has another
+// skeleton: it does not swing.
+void Avatars::PlaySwings(Unreal& unreal, const Log& log) {
+    std::vector<uint16_t> ids;
+    ids.swap(swings_);
+    if (!swingsLooked_) {
+        swingsLooked_ = true;
+        const uintptr_t sword = data_.LoadClass(unreal, "/Game/Blueprints/HoldableItems/Melee/BP_HoldableItem_IronSword");
+        const uintptr_t defaults = sword ? unreal.Pointer(sword + kClassDefaultObject) : 0;
+        for (int k = 0; k < 2; k++) {
+            const uintptr_t montage = SwingMontage(unreal, defaults, "InitialComboMontages_Male_TP", k, nullptr);
+            if (const uintptr_t sequence = SwingSequence(unreal, montage, &swingLength_[k]))
+                swingAnimations_[k] = unreal.Reference(sequence);
+        }
+        log(unreal.Alive(swingAnimations_[0]) ? "swings: the game's swing of the third person is there"
+                                              : "swings: the game's swing of the third person cannot be had: others' swings are not shown");
+    }
+    for (const uint16_t id : ids) {
+        const auto found = avatars_.find(id);
+        if (found == avatars_.end() || !playAnimation_.object) continue;
+        Avatar& avatar = found->second;
+        const int k = static_cast<int>(swingCount_++ % 2);
+        const int use = unreal.Alive(swingAnimations_[k]) ? k : 0;
+        if (avatar.womanMoves || !unreal.Alive(avatar.body) || !unreal.Alive(swingAnimations_[use])) continue;
+        Call play(playAnimation_);
+        play.Set("NewAnimToPlay", swingAnimations_[use].object).Set("bLooping", false);
+        if (!play.Valid() || !unreal.Invoke(avatar.body.object, play)) continue;
+        const float seconds = std::clamp(swingLength_[use], 0.3f, 3.0f);
+        avatar.gait = Gait::Count;  // its walk or stand again once the swing is over
+        avatar.actingUntil = GetTickCount64() + static_cast<uint64_t>(seconds * 1000);
+    }
 }
 
 void Avatars::RemoveAll(Unreal& unreal, const Log& log) {

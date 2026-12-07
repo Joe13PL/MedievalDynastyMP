@@ -39,7 +39,9 @@ constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
 // 5: the keys a server's scripts want to hear about (Keys, Key).
 // 4: the way in is the gamemode's (Policy, EnterWorld, Spawned), moves carry the entry they belong to, no chat.
 // 3: Welcome names the map. 2: every movement state carries the time its sender measured it.
-constexpr uint16_t kProtocolVersion = 17;
+// 18: fighting: the server arms a player (Armed), who swings and guards (Swing, Guard); others see the swing
+//     (PlayerSwing) and the one hit feels it (Hurt). The server finds who was hit.
+constexpr uint16_t kProtocolVersion = 18;
 constexpr const char* kClientVersion = "0.18.1-alpha";  // of this client (the DLL, the launcher and the bot)
 constexpr size_t kMaxVersion = 32;
 constexpr size_t kMaxMapName = 32;
@@ -91,7 +93,8 @@ constexpr const char* kKeys[] = {
     "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f11", "f12",
     "enter", "tab", "space", "backspace", "insert", "delete", "home", "end", "pgup", "pgdn",
     "arrow_l", "arrow_u", "arrow_r", "arrow_d",
-    "num_0", "num_1", "num_2", "num_3", "num_4", "num_5", "num_6", "num_7", "num_8", "num_9"};
+    "num_0", "num_1", "num_2", "num_3", "num_4", "num_5", "num_6", "num_7", "num_8", "num_9",
+    "mouse1", "mouse2"};  // the left and right mouse buttons, while no window of the server takes the mouse
 inline bool IsKey(std::string_view name) {
     for (const char* key : kKeys)
         if (name == key) return true;
@@ -229,6 +232,8 @@ enum class Msg : uint8_t {
                    // player wants the building to stand (the game's ghost allowed it there), or that they gave it up
                    // (zeros). A field: its least corner and its size in squares; for the rest the size is zero
     UseField,      // u32 field, u16 square: the player wants to work on that square of a field
+    Swing,         // (nothing): the player swung the weapon in its hand, the way its character faces now
+    Guard,         // u8 on: the player holds its weapon up to block, or lowers it
 
     // server -> client
     Welcome = 64,  // u16 id, u16 maxPlayers, str serverName
@@ -283,7 +288,17 @@ enum class Msg : uint8_t {
                     // to kMaxOutfit, count * str row): what the player's own character wears; the models over its body
                     // (none: nothing any more) and the game's clothes it is dressed in (not outfitted: as the game
                     // leaves it)
+    Armed,          // u8 on, u16 cooldownMs: the player's own character fights with what is in its hand: the left
+                    // button swings it (Swing, no oftener than that), the right one holds it up to block (Guard)
+    PlayerSwing,    // u16 id: that player swung the weapon in its hand
+    Hurt,           // u8 blocked, f32 amount: the player's own character was hit (blocked: on its weapon); only a
+                    // picture: what it took is the server's
 };
+
+// Fighting (Armed, Swing): a weapon's reach and the most it may be swung.
+constexpr float kMaxWeaponReach = 500;      // cm
+constexpr uint16_t kMinSwingMs = 200, kMaxSwingMs = 10000;
+constexpr uint8_t kMaxSwingTargets = 8;
 
 // The world's calendar, as the game counts it: seasons from spring, the weather of the day as one of the season's day
 // presets in the game, the day within the season and the year.

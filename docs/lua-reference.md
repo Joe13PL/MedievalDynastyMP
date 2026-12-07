@@ -5,7 +5,7 @@ Wszystko, co serwer MDMP daje skryptom. Plik tworzy `python tools/lua_reference.
 [sdk](../sdk/README.md)). Jak to działa i przykłady: [lua.md](lua.md); od czego zacząć:
 [creators.md](creators.md).
 
-127 funkcji i 24 zdarzeń. Skrypty działają **tylko na serwerze**; `[x]` to argument
+131 funkcji i 25 zdarzeń. Skrypty działają **tylko na serwerze**; `[x]` to argument
 opcjonalny, `g` / `player` to gracz.
 
 ## Spis
@@ -18,6 +18,7 @@ opcjonalny, `g` / `player` to gracz.
 - [Okna (RmlUi, ui.md) i klawisze](#okna-rmlui-uimd-i-klawisze)
 - [Ruch](#ruch)
 - [Statystyki i życie](#statystyki-i-życie)
+- [Walka](#walka)
 - [Wygląd, nick, przedmiot w ręce, kreator](#wygląd-nick-przedmiot-w-ręce-kreator)
 - [Postacie prowadzone przez serwer (NPC)](#postacie-prowadzone-przez-serwer-npc)
 - [Świat: obiekty, strefy, budynki, zasoby świata, wymiary, czas](#świat-obiekty-strefy-budynki-zasoby-świata-wymiary-czas)
@@ -52,6 +53,7 @@ opcjonalny, `g` / `player` to gracz.
 | `onPlayerUseField` | pole, kwadrat | prosi o pracę na kwadracie (od 1) pola tego zasobu, blisko niego |
 | `onPlayerPlaceCancel` | nazwa | zrezygnował ze stawiania (także gdy zginął) |
 | `onNpcArrive` |  | `source`: postać serwera doszła do punktu, do którego ją posłano; słyszy tylko zasób, który ją zrobił |
+| `onPlayerSwing` | trafieni | machnął bronią, którą dał mu ten zasób; `{ { player, distance, blocked } }`, najbliżsi najpierw (pusta, gdy nikogo nie sięgnął) |
 | `onPlayerAuthRequest` | `login`/`register`, konto | próba logowania lub rejestracji; `cancelEvent(powód)` odmawia |
 | `onPlayerRegister` | konto | zarejestrował konto |
 | `onPlayerLogin` | konto | zalogował się |
@@ -144,6 +146,15 @@ Pola tabel:
 | `isPlayerDead(player)` | boolean | Czy postać nie żyje. |
 | `setPlayerFrozen(player, frozen, [swing])` | boolean | Trzyma postać w miejscu (rozgląda się, ale nie chodzi i nie skacze), dopóki któryś zasób tak chce. Z `swing` macha przy tym narzędziem w ręce, jak w grze. To zachowanie gry gracza: co zależy od stania w miejscu, skrypt sprawdza sam. |
 | `isPlayerFrozen(player)` | boolean | Czy któryś zasób trzyma postać w miejscu. |
+
+## Walka
+
+| Funkcja | Zwraca | Opis |
+|---|---|---|
+| `setPlayerWeapon(player, weapon)` | boolean | Uzbraja gracza (`false` rozbraja): lewy przycisk myszy macha bronią w ręce (nie częściej niż `cooldown`), prawy ją podnosi do bloku. Kogo cios sięga, ustala serwer: przed atakującym, w łuku `angle` i zasięgu `reach`, tam gdzie atakujący go widział; ten zasób dostaje `onPlayerSwing`. Ile cios zabiera, decyduje skrypt. Znika z zasobem. |
+| `getPlayerWeapon(player)` | mdmp.Weapon\|false | Broń gracza (`reach`, `angle`, `cooldown`, `targets`) albo `false`. |
+| `isPlayerGuarding(player)` | boolean | Czy gracz trzyma teraz broń podniesioną do bloku. |
+| `showPlayerHurt(player, [blocked], [amount])` | boolean | Postać gracza pokazuje trafienie: drgnięcie z gry albo (zablokowany) cios przyjęty na broń. Tylko obraz. |
 
 ## Wygląd, nick, przedmiot w ręce, kreator
 
@@ -316,6 +327,7 @@ na zasoby, z których korzysta. Wywołania: `exports.rp_chat:notice(gracz, "teks
 | `rp_ui` | `setPlace(g, nazwa)`, `setTask(g, tekst)`, `setCalendar(tekst)` | napisy na HUD |
 | `rp_inventory` | `describeItems()` | nazwy, wagi, narzędzia i odpowiedniki z gry wszystkich przedmiotów |
 | | `stackWorth(stos)`, `stackState(stos)`, `heldItem(g)`, `showInHand(g, model\|false)` | stan stosów i przedmiot w ręce |
+| | `wornItems(g)`, `wearHeld(g, ile)` | co postać ma na sobie (miejsce → przedmiot); zużycie przedmiotu w ręce |
 | | `wearTool(g, rodzaj, ile)`, `drawWater(g)`, `changed(g)`, `ledgerStatement(...)` | zużycie narzędzi, woda, odświeżenie ekwipunku, wpis do księgi |
 | | `newPile(x, y, z, wymiar, przedmiot, ile)`, `pileDone(numer, ok)` | rzeczy na ziemi we własnej transakcji |
 | `rp_needs` | `heal(g)`, `revive(g)`, `mealStatement(g, posiłek)`, `ate(g, id, posiłek)` | zdrowie i posiłki |

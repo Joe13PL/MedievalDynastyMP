@@ -1,4 +1,4 @@
-# Protokół (wersja 17)
+# Protokół (wersja 18)
 
 Jedna paczka ENet = jedna wiadomość: `u8` typ i treść, little-endian. Definicje: [`shared/protocol.h`](../shared/protocol.h).
 Pod ENet wszystko idzie w DTLS 1.2 ([bezpieczeństwo](security.md)); największy datagram ENet ma 1200 bajtów.
@@ -102,6 +102,27 @@ którą mógłby je zmienić.
 
 Obie są poleceniami dla gry klienta, nie dowodem: zamrożenie nie zastępuje sprawdzania po stronie serwera, a przedmiot
 w ręce nie istnieje w żadnym pojemniku.
+
+## Walka
+
+| Wiadomość | Treść | Uwagi |
+|---|---|---|
+| serwer: `Armed` | uzbrojony (`u8`), najkrótszy odstęp między ciosami (`u16`, ms, 200–10 000; 0, gdy nie) | `setPlayerWeapon`: lewy przycisk myszy macha bronią z ręki, prawy podnosi ją do bloku; po każdej zmianie |
+| klient: `Swing` | nic | machnął; serwer nie bierze od klienta ani miejsca, ani kierunku, ani celu |
+| klient: `Guard` | podniesiona (`u8`, 0–1) | trzyma broń do bloku albo ją opuścił |
+| serwer: `PlayerSwing` | numer gracza (`u16`) | ten gracz machnął: jego postać gra cios z gry (trzecia osoba) |
+| serwer: `Hurt` | zablokowany (`u8`), ile (`f32`, 0–1 000 000) | `showPlayerHurt`: własna postać pokazuje trafienie (drgnięcie z gry albo cios przyjęty na broń); tylko obraz |
+
+Kogo cios sięga, liczy **serwer**. `Swing` przyjmuje, gdy: postać jest w świecie i żyje, ma przyjęte położenie, jej ruch
+nie jest korygowany, ma broń, żaden zasób jej nie trzyma w miejscu, a od poprzedniego ciosu minęło co najmniej 85%
+odstępu broni (najwyżej 5 ciosów na sekundę w zapasie 10). Atakujący stoi tam, gdzie serwer go ostatnio przyjął,
+i patrzy w tamtą stronę. Trafiony jest każdy żywy gracz w świecie i tym samym wymiarze, którego środek był w zasięgu
+broni + 35 cm (pół ciała) + 15 cm zapasu, w łuku broni (poszerzonym o szerokość ciała i 10° z każdej strony) i najwyżej
+160 cm wyżej lub niżej, **tam, gdzie atakujący go widział**: serwer pamięta położenia z ostatniej sekundy i patrzy wstecz
+o opóźnienie atakującego + 300 ms (tyle klient rysuje innych z tyłu), najwyżej 600 ms. Kto teraz stoi dalej niż zasięg
++ 3 m, nie jest trafiony nigdy. Blok liczy się, gdy trafiony trzyma broń podniesioną i stoi przodem do atakującego
+(do 70° w bok). Najbliżsi trafieni, tylu, ile pozwala broń, idą do zasobu, który dał broń (`onPlayerSwing`); co cios
+zabiera, decyduje skrypt. Inni gracze w zasięgu widoczności dostają `PlayerSwing`.
 
 ## Świat
 

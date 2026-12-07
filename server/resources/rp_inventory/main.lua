@@ -28,6 +28,9 @@ local piles = {}     -- the world's object -> { number, item, amount }: things l
 local lying = 0      -- how many
 local nextPile       -- the number of the next one; nil until the database has said which are taken
 local coming = {}    -- number -> a pile another part of the gamemode is making in a transaction of its own
+
+-- source: the player; the item it holds now in its own hand (not what work shows there for a while), or false
+addEvent("rp:hand")
 local expected = 0   -- how many
 
 dbMigrate({
@@ -58,13 +61,15 @@ end
 
 -- name -> { name = as shown, weight = grams, stack = the most in one, category, price = the game's, if it says,
 --           game = the game's item it stands for (the gamemode's own ones), tool = what it works as, wear = a new one's
---           strength, broken = what it leaves behind, portions, exhausted = what is left when they are gone }
+--           strength, broken = what it leaves behind, portions, exhausted = what is left when they are gone,
+--           slot = where it is worn, weapon = what it does in a fight, armour = how it keeps off blows (items.lua) }
 function describeItems()
     local out = {}
     for name, item in pairs(ITEMS) do
         out[name] = { name = item.name, weight = item.weight, stack = item.stack, category = item.category,
             price = item.price, game = item.game, tool = item.tool, wear = item.wear, broken = item.broken,
-            portions = item.portions, exhausted = item.exhausted, model = item.model }
+            portions = item.portions, exhausted = item.exhausted, model = item.model, slot = item.slot,
+            weapon = item.weapon, armour = item.armour }
     end
     return out
 end
@@ -73,6 +78,15 @@ end
 function heldItem(player)
     local bag = playing[player]
     return bag and bag.holding or false
+end
+
+-- the items the character wears now: place -> item (a table, maybe empty), or false when it is not there
+function wornItems(player)
+    local bag = playing[player]
+    if not bag or not bag.ready then return false end
+    local out = {}
+    for slot, item in pairs(bag.wornItems or {}) do out[slot] = item end
+    return out
 end
 
 -- ---- going off ----
@@ -183,6 +197,12 @@ local function showHand(player, bag)
     if not isElement(player) then return end
     local held = bag.holding and ITEMS[bag.holding]
     setPlayerHeldItem(player, bag.shownInHand or (held and held.model) or false)
+    -- what the character fights with (rp_combat): only what it really holds, not what work shows in the hand
+    local weapon = not bag.shownInHand and bag.holding or false
+    if bag.weaponSaid ~= weapon then
+        bag.weaponSaid = weapon
+        triggerEvent("rp:hand", player, weapon)
+    end
 end
 
 -- ---- on the shoulder ----
@@ -230,9 +250,11 @@ end
 local function protect(player, bag, stacks)
     local cold, heat = 0, 0
     local looks, outfit = {}, {}
+    bag.wornItems = {}
     for _, stack in ipairs(stacks) do
         if isWorn(bag, stack) then
             local known = ITEMS[stack.item]
+            bag.wornItems[known.slot] = stack.item
             cold, heat = cold + (known.cold or 0), heat + (known.heat or 0)
             if known.look then looks[known.slot] = known.look end
             if known.outfit then outfit[known.slot] = known.outfit end
@@ -669,6 +691,34 @@ function wearTool(player, tool, by)
         inventoryTransaction({ { "spend", bag.key, best.id, by, known.broken } }, function(done, result)
             if not done then
                 if result ~= "no-item" then print("cannot wear a tool: " .. result) end
+                return
+            end
+            if playing[player] ~= bag or not isElement(player) then return end
+            if result[1].uses == 0 then exports.rp_chat:notice(player, "Zepsuło się: " .. known.name .. ".") end
+            refresh(player, bag)
+        end)
+    end)
+    return true
+end
+
+-- A fight wears the weapon in the hand (rp_combat). false: the character is not there.
+function wearHeld(player, by)
+    local bag = playing[player]
+    by = math.tointeger(by)
+    if not bag or not bag.ready or not bag.holding or not by or by < 1 then return false end
+    local item = bag.holding
+    local known = ITEMS[item]
+    if not known or not known.wear then return true end
+    getContainerItems(bag.key, function(ok, stacks)
+        if not ok or playing[player] ~= bag then return end
+        local held
+        for _, stack in ipairs(stacks) do
+            if stack.item == item and (not held or (stack.uses or known.wear) < (held.uses or known.wear)) then held = stack end
+        end
+        if not held then return end
+        inventoryTransaction({ { "spend", bag.key, held.id, by, known.broken } }, function(done, result)
+            if not done then
+                if result ~= "no-item" then print("cannot wear a weapon: " .. result) end
                 return
             end
             if playing[player] ~= bag or not isElement(player) then return end

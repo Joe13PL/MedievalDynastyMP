@@ -224,6 +224,34 @@ przez to nie sprawdza, więc co zależy od stania w miejscu (praca przy drzewie)
 cios z samej gry (z dźwiękiem), powtarzany, dopóki któryś zasób go chce; nic nie niszczy i nie widzą go inni.
 Przykład: [`rp_ui`](gamemode.md) i jego pasek pracy.
 
+## Walka
+
+```lua
+-- miecz w ręce: lewy przycisk myszy nim macha, prawy podnosi go do bloku
+setPlayerWeapon(gracz, { reach = 150, angle = 120, cooldown = 900, targets = 3 })
+addEventHandler("onPlayerSwing", function(trafieni)
+    for _, t in ipairs(trafieni) do   -- najbliżsi najpierw
+        local ile = t.blocked and 2 or 30
+        setPlayerStat(t.player, "health", getPlayerStat(t.player, "health") - ile)
+        showPlayerHurt(t.player, t.blocked, ile)
+    end
+end)
+```
+
+| Funkcja | Wynik |
+|---|---|
+| `setPlayerWeapon(g, { reach, angle, cooldown [, targets] } \| false)` | `false`, gdy gracz wyszedł; zły argument to błąd. `reach` w cm (do 500), `angle` w stopniach (1–360), `cooldown` w ms (200–10 000), `targets` 1–8 (domyślnie 1) |
+| `getPlayerWeapon(g)` | `{ reach, angle, cooldown, targets }` albo `false` |
+| `isPlayerGuarding(g)` | czy trzyma broń podniesioną do bloku |
+| `showPlayerHurt(g [, zablokowany [, ile]])` | `false`, gdy gracz wyszedł; postać pokazuje trafienie (tylko obraz) |
+
+`onPlayerSwing(trafieni)`: `source` machnął bronią, którą dał mu **ten** zasób; `trafieni` to
+`{ { player =, distance = cm, blocked = true|false }, ... }`, najbliżsi najpierw (pusta tabela, gdy nikogo nie sięgnął).
+Kogo cios sięga, ustala serwer z położeń, które sam przyjął, także tam, gdzie atakujący widział innych chwilę wcześniej
+([protokół](protocol.md#walka)); od klienta przychodzi tylko to, że machnął. Ile cios zabiera, pancerz, blok, zużycie
+broni i śmierć to sprawa skryptu (np. [`rp_combat`](gamemode.md#walka)). Broń znika, gdy zasób się zatrzyma; martwy
+gracz nie macha i nie jest trafiany.
+
 ## Wygląd, nick i przedmiot w ręce
 
 Jak gracza widzą **inni** (przedmiot w ręce widzi też on sam):

@@ -915,6 +915,70 @@ int isPlayerFrozen(lua_State* L) {
     return Bool(L, p && Self(L)->server.IsFrozen(p->serial));
 }
 
+// setPlayerWeapon(player, { reach = cm, angle = degrees, cooldown = ms [, targets = 1] } | false) -> true, or false
+// when the player left. The player fights with what is in its hand: the left button swings it (no oftener than
+// `cooldown`), the right one holds it up to block. The server finds whom a swing reaches - within `reach` (to the edge
+// of the one hit) in the arc `angle` in front, where the attacker saw them - and tells this resource (onPlayerSwing,
+// the nearest `targets`). What a hit takes is the script's. It goes when this resource stops.
+int setPlayerWeapon(lua_State* L) {
+    CheckPlayer(L, 1);
+    Weapon weapon;
+    if (!(lua_isboolean(L, 2) && !lua_toboolean(L, 2))) {
+        luaL_checktype(L, 2, LUA_TTABLE);
+        OnlyNames(L, 2, {"reach", "angle", "cooldown", "targets"});
+        float cooldown = 0, targets = 1;
+        if (!OptionNumber(L, 2, "reach", &weapon.reach) || !(weapon.reach > 0 && weapon.reach <= kMaxWeaponReach))
+            return luaL_error(L, "setPlayerWeapon: 'reach' is more than 0 and up to %d", static_cast<int>(kMaxWeaponReach));
+        if (!OptionNumber(L, 2, "angle", &weapon.angle) || !(weapon.angle >= 1 && weapon.angle <= 360))
+            return luaL_error(L, "setPlayerWeapon: 'angle' is from 1 to 360");
+        if (!OptionNumber(L, 2, "cooldown", &cooldown) || !(cooldown >= kMinSwingMs && cooldown <= kMaxSwingMs))
+            return luaL_error(L, "setPlayerWeapon: 'cooldown' is from %d to %d", kMinSwingMs, kMaxSwingMs);
+        OptionNumber(L, 2, "targets", &targets);
+        if (!(targets >= 1 && targets <= kMaxSwingTargets))
+            return luaL_error(L, "setPlayerWeapon: 'targets' is from 1 to %d", kMaxSwingTargets);
+        weapon.cooldownMs = static_cast<uint32_t>(cooldown);
+        weapon.targets = static_cast<uint8_t>(targets);
+    }
+    const std::string owner = Current(L)->name;
+    const Player* p = CheckPlayer(L, 1);
+    if (!p) return Bool(L, false);
+    return Bool(L, Self(L)->server.SetWeapon(p->serial, owner, weapon));
+}
+
+// getPlayerWeapon(player) -> { reach, angle, cooldown, targets }, or false: unarmed (or the player left)
+int getPlayerWeapon(lua_State* L) {
+    const Player* p = CheckPlayer(L, 1);
+    if (!p || p->weapon.reach <= 0) return Bool(L, false);
+    lua_createtable(L, 0, 4);
+    lua_pushnumber(L, p->weapon.reach);
+    lua_setfield(L, -2, "reach");
+    lua_pushnumber(L, p->weapon.angle);
+    lua_setfield(L, -2, "angle");
+    lua_pushinteger(L, p->weapon.cooldownMs);
+    lua_setfield(L, -2, "cooldown");
+    lua_pushinteger(L, p->weapon.targets);
+    lua_setfield(L, -2, "targets");
+    return 1;
+}
+
+// isPlayerGuarding(player) -> whether the player holds its weapon up to block now
+int isPlayerGuarding(lua_State* L) {
+    const Player* p = CheckPlayer(L, 1);
+    return Bool(L, p && p->guard);
+}
+
+// showPlayerHurt(player [, blocked = false [, amount = 0]]) -> true, or false when the player left. The player's own
+// character shows it was hit: the game's flinch, or (blocked) the blow taken on its weapon. Only a picture.
+int showPlayerHurt(lua_State* L) {
+    CheckPlayer(L, 1);
+    const bool blocked = !lua_isnoneornil(L, 2) && lua_toboolean(L, 2);
+    const lua_Number amount = luaL_optnumber(L, 3, 0);
+    luaL_argcheck(L, amount >= 0 && amount <= 1.0e6, 3, "from 0 to 1000000");
+    const Player* p = CheckPlayer(L, 1);
+    if (!p) return Bool(L, false);
+    return Bool(L, Self(L)->server.ShowHurt(p->serial, blocked, static_cast<float>(amount)));
+}
+
 // createWorldObject(x, y, z [, { label =, prompt =, useRange =, showRange =, dimension =, fallback = }]) -> id, or
 // false when there are too many. Players near it see it marked; with a prompt they can use it (onPlayerInteract, here).
 // fallback: only when no other place is in reach. It goes when this resource stops.
@@ -1601,6 +1665,7 @@ const luaL_Reg* LuaHost::Impl::Api() {
         MDMP_API(setUIData), MDMP_API(bindKey), MDMP_API(unbindKey), MDMP_API(setPlayerMovementLimits),
         MDMP_API(getPlayerMovementLimits), MDMP_API(setPlayerStat), MDMP_API(getPlayerStat), MDMP_API(killPlayer),
         MDMP_API(isPlayerDead), MDMP_API(setPlayerFrozen), MDMP_API(isPlayerFrozen),
+        MDMP_API(setPlayerWeapon), MDMP_API(getPlayerWeapon), MDMP_API(isPlayerGuarding), MDMP_API(showPlayerHurt),
         // how the others see a player
         MDMP_API(setPlayerAppearance), MDMP_API(getPlayerAppearance), MDMP_API(setPlayerCreator),MDMP_API(setPlayerNametag),
         MDMP_API(getPlayerNametag), MDMP_API(setPlayerHeldItem), MDMP_API(getPlayerHeldItem),

@@ -465,6 +465,10 @@ void Do(fuzz::Input& in) {
             Writer message(Msg::AssetsReady);
             message.U32(right ? FuzzAccess::Revision(server) : in.U32());
             FuzzAccess::Hand(server, id, message.Data());
+        } else if (how & 64) {  // a swing, or the weapon held up or lowered: armed or not
+            Writer message((how & 32) ? Msg::Guard : Msg::Swing);
+            if (how & 32) message.U8(right ? in.U8() % 2 : in.U8());
+            FuzzAccess::Hand(server, id, message.Data());
         } else {
             Writer message(Msg::FileRequest);
             const int count = 1 + in.U8() % 8;
@@ -505,8 +509,10 @@ void Do(fuzz::Input& in) {
     }
     case 12: {  // what happens to a character without its doing: hunger, harm, death
         static const char* const kStats[] = {"health", "hunger", "thirst"};
-        if (in.U8() % 2) server.SetStat(id, in.Pick(kStats), in.U8() % 120);
-        else server.Kill(id, std::string(in.Pick(kValues)));
+        const uint8_t how = in.U8() % 3;
+        if (how == 0) server.SetStat(id, in.Pick(kStats), in.U8() % 120);
+        else if (how == 1) server.Kill(id, std::string(in.Pick(kValues)));
+        else server.SetWeapon(id, "rp_combat", {150, 120, 200, static_cast<uint8_t>(1 + in.U8() % 8)});  // armed by a script
         break;
     }
     case 13: {  // the two side by side, asking each other to trade: further than random words would get

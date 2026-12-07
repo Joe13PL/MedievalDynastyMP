@@ -437,6 +437,34 @@ void Session() {
                 tell(std::move(command));
                 break;
             }
+            case Type::Armed: {
+                log.Line(e.armed ? "the server: the character fights with what is in its hand (a swing every " +
+                                       std::to_string(e.number) + " ms at most)"
+                                 : "the server: the character does not fight");
+                bridge.SetArmed(e.armed, e.number, [&tell](mdmp::game::Command::Kind kind, bool down) {
+                    mdmp::game::Command command{kind};
+                    command.alive = down;
+                    tell(std::move(command));
+                });
+                mdmp::game::Command command{mdmp::game::Command::Kind::Armed};
+                command.alive = e.armed;
+                tell(std::move(command));
+                break;
+            }
+            case Type::PlayerSwing: {
+                mdmp::game::Command command{mdmp::game::Command::Kind::PlayerSwing};
+                command.player = e.id;
+                tell(std::move(command));
+                break;
+            }
+            case Type::Hurt: {
+                log.Line(std::string("the server: the character was hit") + (e.blocked ? " (blocked)" : ""));
+                mdmp::game::Command command{mdmp::game::Command::Kind::Hurt};
+                command.frozen = e.blocked;
+                command.amount = e.seconds;
+                tell(std::move(command));
+                break;
+            }
             case Type::Wear: {
                 std::string list;
                 for (const std::string& path : e.look.worn) list += " " + path;

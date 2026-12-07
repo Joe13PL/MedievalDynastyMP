@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "../core/client.h"
+#include "../game/commands.h"
 #include "../game/fields.h"
 #include "../game/game_ui.h"
 #include "../game/own_windows.h"
@@ -70,12 +71,23 @@ public:
         Watch();
     }
 
+    // While the server arms the character (cooldownMs: the least between two swings), the left mouse button swings what
+    // is in its hand and the right one holds it up: `fight` hears it for the game (Attack, Guard; down or up) and the
+    // server is told (Swing, Guard). A swing sooner than the cooldown is not made at all.
+    void SetArmed(bool armed, uint32_t cooldownMs, std::function<void(game::Command::Kind, bool)> fight) {
+        armed_ = armed;
+        cooldownMs_ = cooldownMs;
+        fight_ = std::move(fight);
+        Watch();
+    }
+
     // What was pressed and clicked since the last call. Neither the keys nor the values are logged: a window's values may
     // be a password.
     void Send(Client& client) {
         for (const auto& key : windows_.TakeKeys()) {
             if (client.Closed()) continue;
             if (placing_ && key.down && IsPlaceKey(key.key) && pressed_) pressed_(key.key);
+            if (key.key == "mouse1" || key.key == "mouse2") Fight(client, key);
             if (key.down && key.key == kInteractKey && useTarget_) {
                 log_("use of the place " + std::to_string(useTarget_));
                 client.Interact(useTarget_);
@@ -101,6 +113,7 @@ public:
     // Without a server its windows mean nothing; `ownWindow`: say so over the whole screen.
     void ServerGone(bool ownWindow) {
         serverKeys_.clear();
+        armed_ = attacking_ = guarding_ = false;
         useTarget_ = 0;
         field_ = {};
         resource_ = {};
@@ -112,15 +125,38 @@ public:
 
 private:
     static bool IsPlaceKey(const std::string& key) { return key == "r" || key == "enter" || key == "backspace"; }
+    void Fight(Client& client, const game::KeyEvent& key) {
+        const uint64_t now = GetTickCount64();
+        if (key.key == "mouse1") {
+            if (key.down && armed_ && !attacking_ && now - swungAt_ >= cooldownMs_) {
+                attacking_ = true;
+                swungAt_ = now;
+                client.Swing();
+                if (fight_) fight_(game::Command::Kind::Attack, true);
+            } else if (!key.down && attacking_) {
+                attacking_ = false;
+                if (fight_) fight_(game::Command::Kind::Attack, false);
+            }
+        } else if (key.down != guarding_ && (armed_ || !key.down)) {
+            guarding_ = key.down;
+            client.Guard(guarding_);
+            if (fight_) fight_(game::Command::Kind::Guard, guarding_);
+        }
+    }
     bool Targeting() const { return useTarget_ || field_.on || resource_.on; }
     void Watch() {
         std::set<std::string> watched = serverKeys_;
         if (placing_) watched.insert({"r", "enter", "backspace"});
         if (Targeting()) watched.insert(kInteractKey);
+        if (armed_ || attacking_ || guarding_) watched.insert({"mouse1", "mouse2"});
         windows_.SetKeys(std::vector<std::string>(watched.begin(), watched.end()));
     }
 
     std::set<std::string> serverKeys_;
+    bool armed_ = false, attacking_ = false, guarding_ = false;
+    uint32_t cooldownMs_ = 0;
+    uint64_t swungAt_ = 0;
+    std::function<void(game::Command::Kind, bool)> fight_;
     bool placing_ = false;
     std::function<void(const std::string&)> pressed_;
     uint32_t useTarget_ = 0;

@@ -61,6 +61,22 @@ bool IsStatName(const std::string& name);
 // A player is named by a serial number that is never used twice, so a stale handle cannot reach another player.
 using PlayerId = uint32_t;
 
+// What a player fights with (SetWeapon): how the server finds who a swing hits. The rest (how much it takes, armour) is
+// the gamemode's.
+struct Weapon {
+    float reach = 0;            // cm from the attacker's middle to the edge of the one hit; 0 = unarmed
+    float angle = 0;            // degrees: the arc it sweeps in front of the attacker, 1..360
+    uint32_t cooldownMs = 0;    // the least between two swings
+    uint8_t targets = 1;        // the most it hits in one swing, the nearest first
+};
+
+// Someone a swing hit (ServerHooks::swing), the nearest first.
+struct SwingHit {
+    PlayerId victim = 0;
+    float distance = 0;   // cm, at the moment the attacker saw
+    bool blocked = false; // the victim held its weapon up (Guard) facing the attacker
+};
+
 using UiValues = std::vector<std::pair<std::string, std::string>>;
 
 struct Player {
@@ -94,6 +110,10 @@ struct Player {
     core::MoveLimits limits;   // as the gamemode set them (the mode is further limited by ServerConfig::movement)
     bool correcting = false;   // a Correct is out and the client has not moved from where it was put yet
     uint32_t corrections = 0;  // since the player joined
+    // ---- fighting (SetWeapon) ----
+    Weapon weapon;             // reach 0: the player's swings are not heard
+    std::string weaponOwner;   // who armed it; the weapon goes with them (RemoveOwner)
+    bool guard = false;        // holds its weapon up to block (only while armed and alive)
 };
 
 // Somebody who wants in, before anything of them is kept.
@@ -141,6 +161,10 @@ struct ServerHooks {
     std::function<void(PlayerId, const std::string& account)> logout;
     // A figure the server moves (CreateNpc) has walked to the place it was sent to, and stands there. `owner` made it.
     std::function<void(PlayerId, const std::string& owner)> npcArrived;
+    // The player swung its weapon, and may: alive, armed, not held, not oftener than the weapon allows. `hits`: whom it
+    // reached where the attacker saw them (the server goes back in time by the attacker's delay), the nearest first; it
+    // may be empty. `owner` armed the player: what the swing does is its to say.
+    std::function<void(PlayerId, const std::vector<SwingHit>& hits, const std::string& owner)> swing;
 };
 
 class Server {
@@ -204,6 +228,15 @@ public:
     // character staying put is checked by whoever asked for it. False: no such player.
     bool SetFrozen(PlayerId id, const std::string& owner, bool frozen, bool swing = false);
     bool IsFrozen(PlayerId id) const;
+
+    // ---- fighting ----
+    // The player fights with this weapon (reach 0: not any more): its client swings it with the left button and holds it
+    // up with the right one, and the server finds whom a swing hits (hooks.swing, to `owner`). It goes with its owner
+    // (RemoveOwner). False: no such player, or not a weapon (reach over kMaxWeaponReach, angle, cooldown or targets out
+    // of their bounds).
+    bool SetWeapon(PlayerId id, const std::string& owner, const Weapon& weapon);
+    // The player's own character shows it was hit (the game's flinch, or the blow taken on its weapon). Only a picture.
+    bool ShowHurt(PlayerId id, bool blocked, float amount);
 
     // ---- how the others see a player ----
     // The player's appearance, name tag and what they hold, from now on. Others hear it while they see the player. False:
@@ -353,6 +386,9 @@ private:
     void FlushHand(Session& s);  // tells the client when it is to be held, or free again
     void FlushCarry(Session& s);  // tells the client what its character carries on its shoulder
     void FlushWear(Session& s);   // ... and what it wears over its body
+    void FlushArmed(Session& s);  // ... and whether it fights
+    void Swing(Session& s, uint32_t now);  // the player swung its weapon: checks it and finds whom it hit
+    void Guard(Session& s, bool on, uint32_t now);
     // Reports a movement outside the limits (at most once a second a player). False: it is let stand.
     bool Violation(PlayerId id, const core::MoveViolation& violation, bool corrects, uint32_t now);
     void Reject(ENetPeer* peer, RejectReason reason, const std::string& text);

@@ -15,7 +15,7 @@ bool IsBuiltInEvent(const std::string& name) {
                                           "onPlayerAuthFailed",  "onPlayerLogout",   "onPlayerMoveViolation",
                                           "onPlayerWasted",      "onPlayerInteract", "onPlayerUseResource", "onPlayerEnterZone",
                                           "onPlayerLeaveZone",   "onPlayerPlace",    "onPlayerPlaceCancel",
-                                          "onPlayerUseField",    "onNpcArrive"};
+                                          "onPlayerUseField",    "onNpcArrive",      "onPlayerSwing"};
     return std::any_of(std::begin(kEvents), std::end(kEvents), [&](const char* e) { return name == e; });
 }
 
@@ -317,6 +317,23 @@ void LuaHost::Impl::InstallServerHooks() {
         lua_pushinteger(main, field);
         lua_pushinteger(main, square + 1);
         Fire(main, "onPlayerUseField", id, 2, resource);
+    };
+    // the resource that armed the player hears of its swing: { { player = ..., distance = cm, blocked = bool }, ... }
+    server.hooks.swing = [this](PlayerId id, const std::vector<SwingHit>& hits, const std::string& owner) {
+        Resource* resource = Find(owner);
+        if (!resource || !resource->running) return;
+        lua_createtable(main, static_cast<int>(hits.size()), 0);
+        for (size_t i = 0; i < hits.size(); i++) {
+            lua_createtable(main, 0, 3);
+            PushPlayer(main, hits[i].victim);
+            lua_setfield(main, -2, "player");
+            lua_pushnumber(main, hits[i].distance);
+            lua_setfield(main, -2, "distance");
+            lua_pushboolean(main, hits[i].blocked);
+            lua_setfield(main, -2, "blocked");
+            lua_rawseti(main, -2, static_cast<lua_Integer>(i + 1));
+        }
+        Fire(main, "onPlayerSwing", id, 1, resource);
     };
     server.hooks.zone = [owned](PlayerId id, uint32_t zone, const std::string& owner, bool entered) {
         owned(id, owner, zone, entered ? "onPlayerEnterZone" : "onPlayerLeaveZone");

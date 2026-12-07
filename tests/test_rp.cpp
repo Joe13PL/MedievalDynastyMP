@@ -3533,6 +3533,100 @@ void TestTemperature() {
     fs::remove(seasons);
 }
 
+// ---- a fight (rp_combat): the server finds the one hit, the gamemode what it takes ----
+void TestCombat() {
+    auto settings = Still();
+    settings["rp_inventory.starterKit"] = "sword:1 cuirass:1";
+    settings["rp_needs.regenMinutes"] = "0";
+    settings["rp_needs.respawnSeconds"] = "600";
+    World w("off", settings);
+    Player ada("ostoja"), bor("bojan");
+    ada.Move(1000, 0, 0, 0);
+    bor.Move(1100, 0, 0, 180);  // in front of her, facing her
+    CHECK(Enter(w, ada, "Ostoja", "Ostojka", "Ostoja"));
+    CHECK(Enter(w, bor, "Bojan", "Bojanek", "Bojan"));
+    const auto armed = [](const Player& p) {
+        const ClientEvent* e = p.Last(Type::Armed);
+        return e && e->armed ? static_cast<int>(e->number) : 0;
+    };
+    const auto health = [&] { return Stat(w, "Bojan", "health"); };
+    const auto about = [](double a, double b) { return a > b - 0.2 && a < b + 0.2; };
+    const auto swing = [&](int hits) {  // after the cooldown; `hits`: how many hits the log will have said by then
+        w.For(1000);
+        ada.client.Swing();
+        return w.Until([&] { return Count("Ostoja Głodny hit Bojan Głodny") == hits; }, 3000);
+    };
+    CHECK(w.Until([&] { return about(health(), 100); }));
+
+    // with nothing in her hand she does not fight
+    CHECK(armed(ada) == 0);
+    ada.client.Swing();
+    w.For(500);
+    CHECK(about(health(), 100));
+
+    // the sword in her hand arms her: the game's iron sword, 0.8 of 40
+    WithItem(w, ada, "hold", "Żelazny miecz");
+    ada.client.UiEvent(kBag, "close");
+    CHECK(w.Until([&] { return armed(ada) == 900 && ada.Hand() == "IronSword"; }));
+    CHECK(swing(1));
+    CHECK(w.Until([&] { return about(health(), 68); }));
+    CHECK(w.Until([&] { return bor.Last(Type::Hurt) && !bor.Last(Type::Hurt)->blocked && about(bor.Last(Type::Hurt)->seconds, 32); }));
+    CHECK(0 < Count("Ostoja Głodny hit Bojan Głodny: 32.0, health 68.0 left"));
+
+    // the cuirass keeps 0.6 of a slashing blow off the chest, which takes 0.45 of it
+    WithItem(w, bor, "wear", "Kirys");
+    bor.client.UiEvent(kBag, "close");
+    CHECK(swing(2));
+    CHECK(w.Until([&] { return about(health(), 68 - 32 * 0.73); }));
+
+    // held up, facing the blow, his own sword takes 0.95 of it
+    WithItem(w, bor, "hold", "Żelazny miecz");
+    bor.client.UiEvent(kBag, "close");
+    CHECK(w.Until([&] { return armed(bor) == 900; }));
+    bor.client.Guard(true);
+    const double before = 68 - 32 * 0.73;
+    CHECK(swing(3));
+    CHECK(w.Until([&] { return about(health(), before - 32 * 0.73 * 0.05); }));
+    CHECK(w.Until([&] { return bor.Last(Type::Hurt) && bor.Last(Type::Hurt)->blocked; }));
+    CHECK(0 < Count("(blocked)"));
+    // turned away, the block is nothing
+    bor.Move(1100, 0, 0, 0);
+    w.For(200);
+    const double turned = health();
+    CHECK(swing(4));
+    CHECK(w.Until([&] { return about(health(), turned - 32 * 0.73); }));
+    bor.client.Guard(false);
+    bor.Move(1100, 0, 0, 180);
+
+    // out of reach, nothing; the setting turns all of it off
+    ada.Move(800, 0, 0, 0);
+    w.For(1200);
+    const double away = health();
+    ada.client.Swing();
+    w.For(600);
+    CHECK(about(health(), away) && Count("Ostoja Głodny hit Bojan Głodny") == 4);
+    ada.Move(1000, 0, 0, 0);
+    std::string why;
+    CHECK(w.lua->SetSetting("rp_combat.enabled", "false", &why));
+    CHECK(w.Until([&] { return armed(ada) == 0 && armed(bor) == 0; }));
+    CHECK(w.lua->SetSetting("rp_combat.enabled", "true", &why));
+    CHECK(w.Until([&] { return armed(ada) == 900 && armed(bor) == 900; }));
+
+    // at no health he dies, by her hand
+    for (int i = 5; i < 12 && !bor.Open(kDeath); i++) CHECK(swing(i));
+    CHECK(w.Until([&] { return bor.Open(kDeath); }));
+    CHECK(Count("[death] Bojan (zabity przez: Ostoja Głodny)") == 1);
+    const int hits = Count("Ostoja Głodny hit Bojan Głodny");
+    CHECK(!swing(hits + 1));  // the dead are not hit
+
+    // the sword put away: unarmed
+    Press(ada, "i");
+    CHECK(w.Until([&] { return ada.Open(kBag); }));
+    Click(ada, "unhold");
+    CHECK(w.Until([&] { return armed(ada) == 0; }));
+    CHECK(w.lua->Errors() == 0);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {  // with a word: only the parts whose name has it
@@ -3567,7 +3661,8 @@ int main(int argc, char** argv) {  // with a word: only the parts whose name has
                                                         {"furniture", TestFurniture},
                                                         {"the calendar", TestCalendar},
                                                         {"skills", TestSkills},
-                                                        {"the temperature", TestTemperature}};
+                                                        {"the temperature", TestTemperature},
+                                                        {"a fight", TestCombat}};
     for (const auto& [name, test] : tests) {
         if (argc > 1 && !std::strstr(name, argv[1])) continue;
         std::printf("== %s\n", name);

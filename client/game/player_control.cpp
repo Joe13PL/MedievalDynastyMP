@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -409,6 +410,28 @@ void PlayerControl::KeepSwinging(Unreal& unreal, uintptr_t pawn, const Log& log)
     swings_++;
 }
 
+// The weapon in the hand, swung as the game's own left button does it (its attack, its combo), held up as its right one
+// does; the game's hit itself leaves the world alone (the feature "combat" is off) and does not reach the others'
+// characters: what a swing hits is the server's. Only while the weapon is out.
+void PlayerControl::KeepFighting(Unreal& unreal, uintptr_t pawn, const Log& log) {
+    for (const auto& [blocked, amount] : hurts_) {
+        const float shown = std::clamp(amount, 0.0f, 100.0f);
+        CallOn(unreal, pawn, blocked ? "OnHitBlocked" : "OnHitNotBlocked", [shown](Call& c) { c.Set("ReceivedDamage", shown); },
+               log);
+    }
+    hurts_.clear();
+    const bool out = !dead_ && handState_ == Hand::Out && hand_ == out_ && !HeldClass(unreal, pawn).empty();
+    const uintptr_t held = out ? unreal.Member(pawn, "HeldItem") : 0;
+    for (const bool down : attacks_)
+        if (held && armed_ && !frozen_) CallOn(unreal, held, "LeftMouseInput", [down](Call& c) { c.Set("KeyDown", down); }, log);
+    attacks_.clear();
+    const bool guard = guardWanted_ && armed_ && held && !frozen_;
+    if (guard != guardShown_) {
+        guardShown_ = guard;
+        CallOn(unreal, pawn, "SetBlocking_Event", [guard](Call& c) { c.Set("Blocking", guard); }, log);
+    }
+}
+
 namespace {
 // the game's ST_Time, in the order of its fields
 struct GameTime {
@@ -535,6 +558,7 @@ void PlayerControl::Tick(Unreal& unreal, const PlayerObjects& objects, const Log
     if (frozen_ || frozenPawn_.object) KeepFrozen(unreal, objects.pawn, controller, log);  // every frame while it matters
     if (!hand_.empty() || handState_ != Hand::Free) KeepHand(unreal, objects.pawn, log);
     if (swing_ || swings_ || swingsNone_) KeepSwinging(unreal, objects.pawn, log);
+    if (armed_ || guardShown_ || !attacks_.empty() || !hurts_.empty()) KeepFighting(unreal, objects.pawn, log);
     if (dead_ || deadPawn_.object) KeepDead(unreal, objects.pawn, controller, log);
     if (features_.On("sprint")) {
         sprintStopped_ = false;

@@ -23,6 +23,24 @@ constexpr uint32_t kClockMs = 30000;         // how often a player is told the t
 constexpr uint32_t kUseAgainMs = 500;        // the same place used again sooner does not count
 constexpr float kResourceHeight = 700;       // the most a thing of the game's world may be above or below a user
 constexpr uint32_t kRefusedLogMs = 60000;    // refused uses of one player are logged at most this often
+// fighting
+constexpr uint32_t kTrailMs = 1000;          // how far back where a player was is kept
+constexpr uint32_t kSeenLateMs = 300;        // the most a client draws the others behind (client/core/interpolation.h)
+constexpr uint32_t kMostRewindMs = 600;      // a swing is never judged further back than this
+constexpr float kBodyRadius = 35;            // cm: a character is this wide around its middle
+constexpr float kReachSlack = 15;            // cm
+constexpr float kArcSlack = 10;              // degrees on either side
+constexpr float kHitHeight = 160;            // cm: the most the one hit may be above or below the attacker
+constexpr float kFacingBlock = 70;           // degrees: a block holds against a blow from this far either side of ahead
+constexpr float kCooldownSlack = 0.85f;      // a swing may come this much of the weapon's cooldown after the last one
+                                             // (the network does not keep the client's rhythm)
+
+// the difference of two directions, in degrees, 0..180
+float AngleBetween(float a, float b) {
+    float d = std::fmod(std::fabs(a - b), 360.0f);
+    return d > 180 ? 360 - d : d;
+}
+float Heading(float dx, float dy) { return std::atan2(dy, dx) * 57.29578f; }  // as the game's yaw: x ahead, y right
 
 std::string AddressText(const ENetAddress& address) {
     const auto* b = reinterpret_cast<const uint8_t*>(&address.host);  // IPv4 (shared/net.h)
@@ -109,6 +127,17 @@ struct Server::Session {
     std::vector<std::string> wornSent;  // what its own character was said to wear: models over the body,
     bool outfittedSent = false;         // ... and the game's clothes
     std::vector<std::string> outfitSent;
+    // fighting
+    struct TrailPoint {
+        uint32_t at, epoch;  // when the server took it, and the entry it belongs to
+        float x, y, z;
+    };
+    std::deque<TrailPoint> trail;  // where the character was lately (kTrailMs): a swing is judged where its attacker saw it
+    bool armedSent = false;
+    uint16_t cooldownSent = 0;
+    uint32_t swungAt = 0;
+    Bucket swings{5, 10};
+    Bucket guards{10, 20};
     Bucket excess{20, 600};  // messages over the limit that are forgiven; a client that goes on is removed
     std::map<std::string, std::string> shown;  // document id -> asset path
     std::set<std::string> authDocuments;       // the shown ones that are login windows
@@ -423,6 +452,110 @@ const Stat* Server::GetStat(PlayerId id, const std::string& name) const {
     return found == p->stats.end() ? nullptr : &found->second;
 }
 
+bool Server::SetWeapon(PlayerId id, const std::string& owner, const Weapon& weapon) {
+    Session* s = Find(id);
+    if (!s) return false;
+    const bool none = weapon.reach <= 0;
+    if (!none && (!std::isfinite(weapon.reach) || weapon.reach > kMaxWeaponReach || !std::isfinite(weapon.angle) ||
+                  weapon.angle < 1 || weapon.angle > 360 || weapon.cooldownMs < kMinSwingMs ||
+                  weapon.cooldownMs > kMaxSwingMs || weapon.targets < 1 || weapon.targets > kMaxSwingTargets))
+        return false;
+    Player& p = s->player;
+    if (none) {
+        p.weapon = {};
+        p.weaponOwner.clear();
+        p.guard = false;
+    } else {
+        p.weapon = weapon;
+        p.weaponOwner = owner;
+    }
+    return true;
+}
+
+bool Server::ShowHurt(PlayerId id, bool blocked, float amount) {
+    Session* s = Find(id);
+    if (!s || !std::isfinite(amount)) return false;
+    Writer w(Msg::Hurt);
+    w.U8(blocked ? 1 : 0);
+    w.F32(std::clamp(amount, 0.0f, 1.0e6f));
+    net::Send(s->peer, net::kChanEvents, w.Data());
+    return true;
+}
+
+void Server::FlushArmed(Session& s) {
+    const bool armed = s.player.weapon.reach > 0;
+    const uint16_t cooldown = armed ? static_cast<uint16_t>(s.player.weapon.cooldownMs) : 0;
+    if (armed == s.armedSent && cooldown == s.cooldownSent) return;
+    s.armedSent = armed;
+    s.cooldownSent = cooldown;
+    Writer w(Msg::Armed);
+    w.U8(armed ? 1 : 0);
+    w.U16(cooldown);
+    net::Send(s.peer, net::kChanEvents, w.Data());
+}
+
+void Server::Guard(Session& s, bool on, uint32_t now) {
+    if (!s.guards.Take(now)) return;
+    Player& p = s.player;
+    p.guard = on && p.weapon.reach > 0 && !p.dead && p.spawned;
+}
+
+// Whom the swing reaches: everyone else in the world and the dimension, alive, wherever the attacker saw them - as far
+// back as the attacker's delay and the way the others are drawn behind, a little more than it takes a packet there and
+// back - in front of the attacker within the weapon's arc and reach. The attacker stands where the server last
+// accepted it, facing that way: nothing of the swing comes from the client but that it happened.
+void Server::Swing(Session& s, uint32_t now) {
+    Player& p = s.player;
+    if (!s.swings.Take(now)) return;
+    if (!p.spawned || p.dead || !p.hasPos || p.correcting || p.weapon.reach <= 0 || !s.freezers.empty()) return;
+    const Weapon weapon = p.weapon;
+    if (s.swungAt && now - s.swungAt < static_cast<uint32_t>(weapon.cooldownMs * kCooldownSlack)) return;
+    s.swungAt = now;
+    // the others see it swing
+    Writer seen(Msg::PlayerSwing);
+    seen.U16(p.wireId);
+    const float view = config_.viewDistance * config_.viewDistance;
+    for (auto& kv : sessions_) {
+        const Player& o = kv.second->player;
+        if (o.serial == p.serial || !o.hasPos || o.dimension != p.dimension) continue;
+        const float dx = o.state.x - p.state.x, dy = o.state.y - p.state.y, dz = o.state.z - p.state.z;
+        if (dx * dx + dy * dy + dz * dz <= view) net::Send(kv.second->peer, net::kChanEvents, seen.Data());
+    }
+    const uint32_t delay = s.peer ? s.peer->roundTripTime : 0;
+    const uint32_t back = std::min(delay + kSeenLateMs, kMostRewindMs);
+    const float reach = weapon.reach + kBodyRadius + kReachSlack;
+    std::vector<SwingHit> hits;
+    for (auto& kv : sessions_) {
+        const Session& other = *kv.second;
+        const Player& o = other.player;
+        if (o.serial == p.serial || !o.spawned || o.dead || !o.hasPos || o.dimension != p.dimension) continue;
+        // where it is now must not be far from any reach: the past is not a way to hit who went away
+        const float nx = o.state.x - p.state.x, ny = o.state.y - p.state.y;
+        if (nx * nx + ny * ny > (reach + 300) * (reach + 300)) continue;
+        float best = -1;
+        const auto consider = [&](float x, float y, float z) {
+            const float dx = x - p.state.x, dy = y - p.state.y;
+            const float flat = std::sqrt(dx * dx + dy * dy);
+            if (flat > reach || std::fabs(z - p.state.z) > kHitHeight) return;
+            if (flat > kBodyRadius) {
+                const float widen = std::atan(kBodyRadius / flat) * 57.29578f;
+                if (AngleBetween(Heading(dx, dy), p.state.yaw) > weapon.angle / 2 + widen + kArcSlack) return;
+            }
+            if (best < 0 || flat < best) best = flat;
+        };
+        consider(o.state.x, o.state.y, o.state.z);
+        for (const auto& point : other.trail)
+            if (point.epoch == o.epoch && now - point.at <= back) consider(point.x, point.y, point.z);
+        if (best < 0) continue;
+        const float tx = p.state.x - o.state.x, ty = p.state.y - o.state.y;
+        const bool blocked = o.guard && AngleBetween(Heading(tx, ty), o.state.yaw) <= kFacingBlock;
+        hits.push_back({o.serial, best, blocked});
+    }
+    std::sort(hits.begin(), hits.end(), [](const SwingHit& a, const SwingHit& b) { return a.distance < b.distance; });
+    if (hits.size() > weapon.targets) hits.resize(weapon.targets);
+    if (hooks.swing) hooks.swing(p.serial, hits, p.weaponOwner);
+}
+
 bool Server::Kill(PlayerId id, const std::string& reason) {
     Session* s = Find(id);
     if (!s || s->player.dead || !(s->player.spawned || s->player.spawning)) return false;
@@ -430,6 +563,7 @@ bool Server::Kill(PlayerId id, const std::string& reason) {
     s = Find(id);
     if (!s || s->player.dead) return false;
     s->player.dead = true;
+    s->player.guard = false;
     s->player.hasPos = false;  // nobody sees it, and nothing it says about moving counts, until it is spawned again
     s->player.correcting = false;
     SendLife(*s);
@@ -670,6 +804,14 @@ void Server::HandleMessage(Session& s, Msg type, Reader& r) {
         if (r.Done()) UseField(s, field, square, now);
         break;
     }
+    case Msg::Swing:
+        if (r.Done()) Swing(s, now);
+        break;
+    case Msg::Guard: {
+        const uint8_t on = r.U8();
+        if (r.Done() && on <= 1) Guard(s, on != 0, now);
+        break;
+    }
     case Msg::Spawned: {
         const uint32_t epoch = r.U32();
         if (!r.Done() || !s.player.spawning || epoch != s.player.epoch) return;
@@ -831,6 +973,7 @@ void Server::Poll(uint32_t timeoutMs) {
         FlushHand(*kv.second);
         FlushCarry(*kv.second);
         FlushWear(*kv.second);
+        FlushArmed(*kv.second);
         FlushResources(*kv.second);
         FlushBuildings(*kv.second);
         FlushFields(*kv.second);
@@ -1690,6 +1833,9 @@ void Server::Move(Session& s, uint32_t sentAt, MoveState state, uint32_t now) {
     player.state = state;
     player.stateTime = still->clock.Take(sentAt, now);
     player.hasPos = true;
+    auto& trail = still->trail;
+    trail.push_back({now, player.epoch, state.x, state.y, state.z});
+    while (!trail.empty() && now - trail.front().at > kTrailMs) trail.pop_front();
 }
 
 void Server::Correct(Session& s, uint32_t now) {
@@ -1943,6 +2089,11 @@ void Server::RemoveOwner(const std::string& owner) {
     for (auto& kv : sessions_) {
         Session& session = *kv.second;
         session.freezers.erase(owner);
+        if (session.player.weaponOwner == owner) {
+            session.player.weapon = {};
+            session.player.weaponOwner.clear();
+            session.player.guard = false;
+        }
         for (auto it = session.features.begin(); it != session.features.end();) {
             if (it->second.erase(owner) && it->second.empty()) {
                 it = session.features.erase(it);

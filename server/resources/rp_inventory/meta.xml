@@ -27,6 +27,8 @@
     <export function="wearTool" />
     <export function="drawWater" />
     <export function="heldItem" />
+    <export function="wornItems" />
+    <export function="wearHeld" />
     <export function="newPile" />
     <export function="pileDone" />
     <export function="ledgerStatement" />

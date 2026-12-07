@@ -23,6 +23,8 @@
 //   work FIELD SQUARE         asks to work on a square (from 0) of a field the server told of
 //   place cancel              ... or gives it up
 //   walk X Y Z SPEED          walks there from where it stands, SPEED cm/s (with --stand 1, as `at`)
+//   swing                     swings the weapon in its hand (when the server armed it), the way it faces
+//   guard 1|0                 holds the weapon up to block, or lowers it
 // --follow 1 walks a circle (--radius cm, default 250) around the first other player it sees, to be seen in the game
 // (the server needs movement_check off: it jumps there).
 // --gaits 1 (with --follow) takes turns every 8 s: stand (facing the player), walk, run, sprint, walk backwards.
@@ -118,6 +120,10 @@ int main(int argc, char** argv) {
         } else if (std::string one; what == "key" && (in >> one)) {
             client.Key(one, true);
             client.Key(one, false);
+        } else if (what == "swing") {
+            client.Swing();
+        } else if (int on = 0; what == "guard" && (in >> on)) {
+            client.Guard(on != 0);
         } else if (std::string layer; what == "gather") {
             float x = 0, y = 0, z = 0;
             if (!(in >> layer >> x >> y >> z)) return;
@@ -206,6 +212,9 @@ int main(int argc, char** argv) {
             case Type::Life: std::printf(e.alive ? "alive again\n" : "died\n"); break;
             case Type::Frozen: std::printf(e.swing ? "frozen, working\n" : e.frozen ? "frozen\n" : "free again\n"); break;
             case Type::Hand: std::printf("in the hand: %s\n", e.text.empty() ? "nothing" : e.text.c_str()); break;
+            case Type::Armed: std::printf(e.armed ? "armed, a swing every %u ms\n" : "unarmed\n", e.number); break;
+            case Type::PlayerSwing: std::printf("player %u swings\n", e.id); break;
+            case Type::Hurt: std::printf("hit%s, %.1f\n", e.blocked ? " (blocked)" : "", e.seconds); break;
             case Type::Carry:
                 std::printf("on the shoulder: %s\n", e.text.empty() ? "nothing" : (std::to_string(e.number) + " x " + e.text).c_str());
                 break;

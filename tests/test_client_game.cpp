@@ -329,6 +329,18 @@ void TestKeys() {
     watch.OnMessage(WM_KEYDOWN, 'T', 0, false);
     watch.OnMessage(WM_SYSKEYUP, 'T', 0, false);
     CHECK(took() == "t+ t-");
+    // the mouse buttons, only while the game has the mouse: with a window open they click the window
+    CHECK(mdmp::game::VirtualKey("mouse1") == VK_LBUTTON && mdmp::game::VirtualKey("mouse2") == VK_RBUTTON);
+    watch.Set({"t", "mouse1", "mouse2"});
+    watch.OnMessage(WM_LBUTTONDOWN, 0, 0, false);
+    watch.OnMessage(WM_LBUTTONDBLCLK, 0, 0, false);  // still held
+    watch.OnMessage(WM_LBUTTONUP, 0, 0, false);
+    watch.OnMessage(WM_LBUTTONUP, 0, 0, false);
+    watch.OnMessage(WM_RBUTTONDOWN, 0, 0, true);    // a window's click
+    watch.OnMessage(WM_RBUTTONUP, 0, 0, true);
+    watch.OnMessage(WM_RBUTTONDBLCLK, 0, 0, false);  // a second click comes as this
+    watch.OnMessage(WM_KILLFOCUS, 0, 0, false);
+    CHECK(took() == "mouse1+ mouse1- mouse2+ mouse2-");
     // given up while held: forgotten, without a release
     watch.OnMessage(WM_KEYDOWN, 'T', 0, false);
     watch.Set({"f2"});

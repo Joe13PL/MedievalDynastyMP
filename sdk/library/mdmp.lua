@@ -28,6 +28,7 @@ source = nil
 ---| "onPlayerUseField"         # (field, square) asks to work on a square (from 1) of this resource's field, near it
 ---| "onPlayerPlaceCancel"      # (row) gave that placing up
 ---| "onNpcArrive"              # () source: the figure (createNpc) that walked to the place it was sent to; only its resource hears
+---| "onPlayerSwing"            # (hits) swung the weapon this resource gave it: { { player, distance, blocked }, ... }, nearest first
 ---| "onPlayerAuthRequest"      # ("login"|"register", account) cancelEvent(why) refuses
 ---| "onPlayerRegister"         # (account)
 ---| "onPlayerLogin"            # (account)
@@ -260,6 +261,38 @@ function setPlayerFrozen(player, frozen, swing) end
 ---@param player mdmp.Player
 ---@return boolean
 function isPlayerFrozen(player) end
+
+-- ---- fighting ----
+
+---@class mdmp.Weapon
+---@field reach number cm from the attacker's middle to the edge of the one hit, up to 500
+---@field angle number the arc it sweeps in front, degrees 1 to 360
+---@field cooldown number the least between two swings, ms 200 to 10000
+---@field targets? integer the most one swing hits, the nearest first, 1 (default) to 8
+
+---The player fights with what is in its hand: the left mouse button swings it, the right one holds it up to block. The
+---server finds whom a swing reaches, where the attacker saw them, and this resource hears onPlayerSwing(hits). What a
+---hit takes is the script's. It goes when this resource stops.
+---@param player mdmp.Player
+---@param weapon mdmp.Weapon|false
+---@return boolean
+function setPlayerWeapon(player, weapon) end
+
+---@param player mdmp.Player
+---@return mdmp.Weapon|false
+function getPlayerWeapon(player) end
+
+---Whether the player holds its weapon up to block now.
+---@param player mdmp.Player
+---@return boolean
+function isPlayerGuarding(player) end
+
+---The player's own character shows it was hit: the game's flinch, or the blow taken on its weapon. Only a picture.
+---@param player mdmp.Player
+---@param blocked? boolean
+---@param amount? number
+---@return boolean
+function showPlayerHurt(player, blocked, amount) end
 
 -- ---- how the others see a player ----
 
