@@ -185,7 +185,7 @@ bool Avatars::Prepare(Unreal& unreal, std::string* why) {
     return true;
 }
 
-void Avatars::LoadAnimations(Unreal& unreal, uintptr_t mesh, bool female, const Log& log) {
+void Avatars::LoadAnimations(Unreal& unreal, uintptr_t mesh, bool female, const Log& log) {  // female: the women's set
     animationsLoaded_[female] = true;
     if (!dressing_) return log("animations: the game's loading functions are not there");
     const ULONGLONG started = GetTickCount64();
@@ -214,12 +214,12 @@ void Avatars::Animate(Unreal& unreal, Avatar& avatar, const MoveState& state, co
     const bool change = gait != avatar.gait;
     if (change) {
         avatar.gait = gait;
-        const ObjectRef& animation = animations_[avatar.female][static_cast<int>(gait)];
+        const ObjectRef& animation = animations_[avatar.womanMoves][static_cast<int>(gait)];
         // One that no avatar plays is let go by the game after a while, as nothing else of it may use it (a woman's, in
         // a world without villagers): it is loaded again.
         if (animation.object && !unreal.Alive(animation)) {
             const uintptr_t mesh = unreal.Member(avatar.body.object, "SkeletalMesh");
-            if (mesh) LoadAnimations(unreal, mesh, avatar.female, log);
+            if (mesh) LoadAnimations(unreal, mesh, avatar.womanMoves, log);
         }
         if (!unreal.Alive(animation)) return;  // keeps what it was doing
         Call play(playAnimation_);
@@ -335,6 +335,7 @@ bool Avatars::Spawn(Unreal& unreal, const PlayerObjects& objects, const Remote& 
         return unreal.CallsEnabled() && SpawnCopy(unreal, objects, state, out, log);
     }
     out->female = remote.look.female;
+    out->womanMoves = out->female && !body.outfitted;
     uintptr_t carrier = 0;
     std::string names;
     for (const auto& [name, mesh] : modules) {
@@ -347,7 +348,7 @@ bool Avatars::Spawn(Unreal& unreal, const PlayerObjects& objects, const Remote& 
         if (!carrier) {
             carrier = component;
             out->body = unreal.Reference(component);
-            if (!animationsLoaded_[out->female]) LoadAnimations(unreal, mesh, out->female, log);
+            if (!animationsLoaded_[out->womanMoves]) LoadAnimations(unreal, mesh, out->womanMoves, log);
         } else if (component) {
             Follow(unreal, actor, component, carrier, name, log);
         }

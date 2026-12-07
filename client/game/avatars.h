@@ -91,7 +91,10 @@ private:
         ObjectRef body;                // its mesh component: the one that is animated
         PlayerLook look;               // what the body was built for
         bool wantsHead = false;        // the creator's face is still to be put on (MakeHeads)
-        bool female = false;           // which animations and which place in the hand
+        bool female = false;           // which place in the hand
+        // the women's animations: they fit the villager women's skeleton only. The game's own clothes (setPlayerOutfit)
+        // are the player's meshes, a woman's too, and those have the man's skeleton.
+        bool womanMoves = false;
         std::string held;              // what was put into the hand, also when that could not be done
         ObjectRef inHand;              // its actor
         ObjectRef pusher;              // the unseen body that pushes doors
@@ -205,7 +208,7 @@ private:
     } model_;
 #endif
 
-    void LoadAnimations(Unreal& unreal, uintptr_t mesh, bool female, const Log& log);
+    void LoadAnimations(Unreal& unreal, uintptr_t mesh, bool womanMoves, const Log& log);
     void Animate(Unreal& unreal, Avatar& avatar, const MoveState& state, const Log& log);
     bool Spawn(Unreal& unreal, const PlayerObjects& objects, const Remote& remote, Avatar* out, const Log& log);
     bool SpawnCopy(Unreal& unreal, const PlayerObjects& objects, const MoveState& state, Avatar* out, const Log& log);

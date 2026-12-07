@@ -1,12 +1,13 @@
-// Research: how the game dresses its own character (the equipment's slots and the meshes they put on the body).
+// Research (CMake -DMDMP_RESEARCH=ON only): how the game dresses its own character (the equipment's slots and the meshes they put on the body).
 //   do model.outfit           what is worn in each slot and which meshes the character's components show
 //   do model.unwear <slot>    InventoryComponent.ClearArmorSlot(slot), then UpdateMeshes
 //   do model.wear <slot> <k>  InventoryComponent.AddArmor(slot, item k of kItems), then UpdateMeshes
 //   do model.meshes           InventoryComponent.UpdateMeshes alone
 // Slots (E_EquipmentCategories): 1 feet, 2 legs, 3 chest, 6 head (read in the game's headers).
-#include <cstring>
-
 #include "avatars.h"
+
+#ifdef MDMP_RESEARCH
+#include <cstring>
 
 namespace mdmp::game {
 namespace {
@@ -122,3 +123,4 @@ void Avatars::ResearchOutfit(Unreal& unreal, const PlayerObjects& objects, const
 }
 
 }  // namespace mdmp::game
+#endif
