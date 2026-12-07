@@ -70,9 +70,11 @@ void Adapter::TakeCommands() {
         case Command::Kind::Frozen: control_.Freeze(command.frozen, command.swing); break;
         case Command::Kind::Hand: control_.Hold(command.row); break;
         case Command::Kind::Carry: avatars_.CarryOwn(command.row, command.count); break;
+        case Command::Kind::Wear: avatars_.WearOwn(command.worn, command.outfitted, command.outfit); break;
         case Command::Kind::ServerGone:
             entry_.ServerGone();
             avatars_.CarryOwn({}, 0);
+            avatars_.WearOwn({}, false, {});
             control_.Freeze(false);  // nobody is there to let it go
             control_.Hold({});
             creator_.Hide();
@@ -107,6 +109,10 @@ void Adapter::Tick() {
         link_.local = player;
         link_.localTime = frameTime;
         link_.localFresh = true;
+        if (link_.filesRevision != filesSeen_) {
+            filesSeen_ = link_.filesRevision;
+            avatars_.SetFiles(link_.files);
+        }
         if (link_.hooksChanged) {
             link_.hooksChanged = false;
             rules_.SetExtraRules(link_.hooks);

@@ -148,7 +148,50 @@ struct Reader {
     }
 };
 
-// The picture of the first material's base colour, when it is inside the file.
+uint32_t Big16(std::string_view d, size_t at) {
+    return (static_cast<uint32_t>(static_cast<uint8_t>(d[at])) << 8) | static_cast<uint8_t>(d[at + 1]);
+}
+
+}  // namespace
+
+bool PictureSize(std::string_view d, uint32_t* width, uint32_t* height) {
+    if (d.size() >= 24 && std::memcmp(d.data(), "\x89PNG\r\n\x1a\n", 8) == 0) {
+        if (std::memcmp(d.data() + 12, "IHDR", 4) != 0) return false;
+        *width = (Big16(d, 16) << 16) | Big16(d, 18);
+        *height = (Big16(d, 20) << 16) | Big16(d, 22);
+        return true;
+    }
+    if (d.size() < 4 || std::memcmp(d.data(), "\xFF\xD8", 2) != 0) return false;
+    for (size_t at = 2; at + 4 <= d.size();) {  // the segments, up to the first frame header
+        if (static_cast<uint8_t>(d[at]) != 0xFF) return false;
+        const uint8_t marker = static_cast<uint8_t>(d[at + 1]);
+        if (marker == 0xFF) {  // fill
+            at++;
+            continue;
+        }
+        if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7)) {  // without a length
+            at += 2;
+            continue;
+        }
+        if (marker == 0xD9 || marker == 0xDA) return false;  // the end, or the picture's data, before any frame header
+        const uint32_t length = Big16(d, at + 2);
+        if (length < 2) return false;
+        const bool frame = marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC;
+        if (frame) {
+            if (length < 7 || at + 9 > d.size()) return false;
+            *height = Big16(d, at + 5);
+            *width = Big16(d, at + 7);
+            return true;
+        }
+        at += 2 + length;
+    }
+    return false;
+}
+
+namespace {
+
+// The picture of the first material's base colour, when it is inside the file, and of a size the engine is given
+// (kMaxGlbPicture on a side at most); another one is left out.
 void Picture(Reader& reader, int64_t material, std::vector<uint8_t>* out) {
     const Json* m = Item(reader.root, "materials", material);
     const Json* pbr = m ? m->Find("pbrMetallicRoughness") : nullptr;
@@ -166,7 +209,10 @@ void Picture(Reader& reader, int64_t material, std::vector<uint8_t>* out) {
     if (!quiet.View(view, &data, &stride) || stride) return;
     const bool png = data.size() > 8 && std::memcmp(data.data(), "\x89PNG\r\n\x1a\n", 8) == 0;
     const bool jpeg = data.size() > 3 && std::memcmp(data.data(), "\xFF\xD8\xFF", 3) == 0;
-    if (png || jpeg) out->assign(data.begin(), data.end());
+    uint32_t width = 0, height = 0;
+    if ((png || jpeg) && PictureSize(data, &width, &height) && width >= 1 && height >= 1 && width <= kMaxGlbPicture &&
+        height <= kMaxGlbPicture)
+        out->assign(data.begin(), data.end());
 }
 
 }  // namespace

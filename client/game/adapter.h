@@ -4,6 +4,7 @@
 #pragma once
 #include <array>
 #include <atomic>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <mutex>
@@ -42,6 +43,10 @@ struct Link {
     std::mutex mutex;
     std::map<uint16_t, Track> remotes;  // network -> game: where the other players are, the latest news only
     std::map<uint16_t, PlayerLook> looks;  // network -> game: how they look, for those the server has said it of
+    // network -> game: where the server's models of clothes lie in the cache (asset path -> file); the revision grows
+    // with every new list
+    std::map<std::string, std::filesystem::path> files;
+    uint32_t filesRevision = 0;
     LocalPlayer local;                  // game -> network: where the local player is
     double localTime = 0;               // when the game thread read it
     bool localFresh = false;
@@ -152,6 +157,7 @@ private:
     CreatorPreview creator_;
     std::optional<Command> correction_;  // the latest the server sent, until the character is put back
     std::string failure_;
+    uint32_t filesSeen_ = 0;
     std::string lastWhere_;
     uintptr_t world_ = 0;
     ULONGLONG worldSince_ = 0;

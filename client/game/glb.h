@@ -5,7 +5,8 @@
 // this reader does not understand is refused as a whole, never guessed at. What it reads: the meshes of the nodes that
 // have a skin (triangles; positions, normals, the first set of texture places, four joints and weights a vertex), the
 // names of the skin's joints and their parents, and the picture of the first material's base colour (PNG or JPEG, inside
-// the file). Everything else (animations, cameras, morph targets, other pictures) is left out.
+// the file, up to kMaxGlbPicture pixels on a side). Everything else (animations, cameras, morph targets, other pictures)
+// is left out.
 #pragma once
 #include <cstdint>
 #include <string>
@@ -18,6 +19,7 @@ constexpr size_t kMaxGlbBytes = 16u << 20;  // as a file a server may send (shar
 constexpr uint32_t kMaxGlbVertices = 200000;
 constexpr uint32_t kMaxGlbIndices = 1200000;
 constexpr uint32_t kMaxGlbJoints = 1024;
+constexpr uint32_t kMaxGlbPicture = 4096;  // pixels on a side
 
 struct GlbJoint {
     std::string name;
@@ -35,6 +37,9 @@ struct SkinnedModel {
     std::vector<GlbJoint> skeleton;
     std::vector<uint8_t> picture;  // the base colour's PNG or JPEG; empty = none
 };
+
+// The width and height a PNG or JPEG picture says it has; false when it says none (or is neither).
+bool PictureSize(std::string_view picture, uint32_t* width, uint32_t* height);
 
 // False, with `why`, for a file that is not one of these or has anything wrong in it.
 bool ReadGlb(std::string_view bytes, SkinnedModel* out, std::string* why);

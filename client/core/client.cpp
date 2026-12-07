@@ -323,6 +323,13 @@ void Client::Handle(const uint8_t* data, size_t size) {
             Push(std::move(e));
         break;
     }
+    case Msg::Wear: {
+        ClientEvent e{ClientEvent::Type::Wear};
+        e.look.worn = r.Worn();
+        r.Outfit(&e.look.outfitted, &e.look.outfit);
+        if (r.Done()) Push(std::move(e));
+        break;
+    }
     case Msg::ObjectAdd: {
         ClientEvent e{ClientEvent::Type::ObjectAdd};
         WorldPlace& place = e.object;

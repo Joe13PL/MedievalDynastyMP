@@ -655,6 +655,23 @@ void TestLooks() {
         CHECK(spoiled([](mdmp::PlayerLook& l) { l.tagRange = -1; }));
         CHECK(spoiled([](mdmp::PlayerLook& l) { l.tagRange = 10001; }));
         CHECK(spoiled([](mdmp::PlayerLook& l) { l.tagRange = std::nanf(""); }));
+        // models worn over the body: .glb files among the client files, up to four
+        good.worn = {"rp_inventory/models/kirys.glb", "a/b.glb"};
+        CHECK(reads(good));
+        CHECK(spoiled([](mdmp::PlayerLook& l) { l.worn = {"a/b.png"}; }));
+        CHECK(spoiled([](mdmp::PlayerLook& l) { l.worn = {"../b.glb"}; }));
+        CHECK(spoiled([](mdmp::PlayerLook& l) { l.worn = {"A/b.glb"}; }));
+        CHECK(spoiled([](mdmp::PlayerLook& l) { l.worn = {"a/b.glb", "a/c.glb", "a/d.glb", "a/e.glb", "a/f.glb"}; }));
+        CHECK(spoiled([](mdmp::PlayerLook& l) { l.worn = {std::string(200, 'a') + ".glb"}; }));
+        // the game's clothes: names of its items, none twice, up to six, only on a body dressed in them
+        good.outfitted = true;
+        CHECK(reads(good));
+        good.outfit = {"Shirt_A", "Pants", "SimpleShoes"};
+        CHECK(reads(good));
+        CHECK(spoiled([](mdmp::PlayerLook& l) { l.outfit = {"Shirt A"}; }));
+        CHECK(spoiled([](mdmp::PlayerLook& l) { l.outfit = {"Pants", "Pants"}; }));
+        CHECK(spoiled([](mdmp::PlayerLook& l) { l.outfit = {"a", "b", "c", "d", "e", "f", "g"}; }));
+        CHECK(spoiled([](mdmp::PlayerLook& l) { l.outfitted = false; }));
         // with a face of the game's creator
         good.created = true;
         good.creator.female = true;
@@ -711,6 +728,27 @@ local function dress(p)
     item, count = getPlayerCarry(p)
     assert(item == "log" and count == 1)
     assert(setPlayerCarry(p, false) and getPlayerCarry(p) == false)
+    refused("table expected", setPlayerClothing, p, "models/a.glb")
+    refused("not a .glb <file>", setPlayerClothing, p, { "ui/say.rml" })
+    refused("not a .glb <file>", setPlayerClothing, p, { "models/none.glb" })
+    refused("not a .glb <file>", setPlayerClothing, p, { "../dress/models/a.glb" })
+    refused("not a file name", setPlayerClothing, p, { 5 })
+    refused("at most 4", setPlayerClothing, p, { "models/a.glb", "models/a.glb", "models/a.glb", "models/a.glb", "models/a.glb" })
+    local worn = getPlayerClothing(p)
+    assert(type(worn) == "table" and #worn == 0)
+    assert(setPlayerClothing(p, { "models/a.glb" }))
+    worn = getPlayerClothing(p)
+    assert(#worn == 1 and worn[1] == "dress/models/a.glb")
+    refused("table expected", setPlayerOutfit, p, "Shirt_A")
+    refused("not a name of an item", setPlayerOutfit, p, { "Shirt A" })
+    refused("not a name of an item", setPlayerOutfit, p, { 5 })
+    refused("there twice", setPlayerOutfit, p, { "Pants", "Pants" })
+    refused("at most 6", setPlayerOutfit, p, { "a", "b", "c", "d", "e", "f", "g" })
+    assert(getPlayerOutfit(p) == false)
+    assert(setPlayerOutfit(p, {}) and #getPlayerOutfit(p) == 0)
+    assert(setPlayerOutfit(p, { "Shirt_A", "Pants" }))
+    local outfit = getPlayerOutfit(p)
+    assert(#outfit == 2 and outfit[1] == "Shirt_A" and outfit[2] == "Pants")
     print("dressed " .. getPlayerName(p))
 end
 local function creator(p)
@@ -743,6 +781,8 @@ local function change(p)
 end
 local function undress(p)
     assert(setPlayerAppearance(p, false) and setPlayerNametag(p, false) and setPlayerHeldItem(p, false))
+    assert(setPlayerClothing(p, false) and #getPlayerClothing(p) == 0)
+    assert(setPlayerOutfit(p, false) and getPlayerOutfit(p) == false)
     assert(getPlayerAppearance(p) == false and getPlayerNametag(p) == false and getPlayerHeldItem(p) == false)
     print("undressed " .. getPlayerName(p))
 end
@@ -752,13 +792,14 @@ addEventHandler("onPlayerUIEvent", function(file, action)
     if what then what(source) end
 end)
 )LUA",
-         "<file src=\"ui/say.rml\" />", "type=\"gamemode\"");
+         "<file src=\"ui/say.rml\" />\n<file src=\"models/a.glb\" />", "type=\"gamemode\"");
     WriteText(g_root / "resources" / "dress" / "ui" / "say.rml", "<rml/>");
+    WriteText(g_root / "resources" / "dress" / "models" / "a.glb", "glTF: not read by the server");
     Platform p;
     struct Seeing {
         mdmp::Client client;
         mdmp::MoveState at;
-        std::vector<mdmp::ClientEvent> looks, creators;
+        std::vector<mdmp::ClientEvent> looks, creators, wears;
         std::vector<uint16_t> seen;  // whom snapshots showed
         bool shown = false;
         explicit Seeing(const std::string& name) : client(g_root / ("cache_" + name)) {}
@@ -778,6 +819,7 @@ end)
                 if (e.type == Type::UiShow) s->shown = true;
                 if (e.type == Type::Look) s->looks.push_back(e);
                 if (e.type == Type::Creator) s->creators.push_back(e);
+                if (e.type == Type::Wear) s->wears.push_back(e);
                 if (e.type == Type::Snapshot)
                     for (const auto& other : e.players) s->seen.push_back(other.id);
             }
@@ -822,6 +864,14 @@ end)
         CHECK(borys.looks[0].id == who && look.dressed && look.female && look.parts[0] == 3 && look.parts[1] == 2 &&
               look.parts[4] == mdmp::kNoPart && look.parts[2] == mdmp::kNoPart);
         CHECK(look.tag == "Żanna" && look.tagColor == 0xABCDEF && look.tagRange == 900 && look.held == "StoneAxe");
+        CHECK(look.worn == std::vector<std::string>{"dress/models/a.glb"});
+        CHECK(look.outfitted && look.outfit == (std::vector<std::string>{"Shirt_A", "Pants"}));
+    }
+    // the own character is told what it wears, once; the other nothing of that
+    CHECK(anna.wears.size() == 1 && borys.wears.empty());
+    if (!anna.wears.empty()) {
+        CHECK(anna.wears[0].look.worn == std::vector<std::string>{"dress/models/a.glb"});
+        CHECK(anna.wears[0].look.outfitted && anna.wears[0].look.outfit == (std::vector<std::string>{"Shirt_A", "Pants"}));
     }
     // saying what is already so is no news
     anna.client.UiEvent("dress:ui/say.rml", "same", {});
@@ -842,6 +892,7 @@ end)
     borys.at.x = 100;
     CHECK(until([&] { return borys.looks.size() == 3; }));
     CHECK(borys.looks.back().look == mdmp::PlayerLook{});
+    CHECK(anna.wears.size() == 2 && anna.wears.back().look.worn.empty() && !anna.wears.back().look.outfitted);
     // who comes anew is told; another dimension sees nothing
     anna.client.UiEvent("dress:ui/say.rml", "dress", {});
     CHECK(until([&] { return borys.looks.size() == 4; }));

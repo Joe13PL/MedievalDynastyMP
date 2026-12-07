@@ -19,6 +19,8 @@
     <setting name="spoilSeconds" value="60" />   <!-- how often what went off in somebody's things is replaced -->
     <!-- what a character gets the first time it enters the world: item:amount ... -->
     <setting name="starterKit" value="bread:3 apple:2 water:3 coin:20" />
+    <!-- what a character is dressed in the first time it enters the world, unless it chose in the creator: items -->
+    <setting name="starterClothes" value="shirt trousers shoes" />
     <export function="describeItems" />
     <export function="stackState" />
     <export function="stackWorth" />
@@ -34,4 +36,5 @@
     <script src="main.lua" />
     <file src="ui/inventory.rml" />
     <file src="ui/quick.rml" />
+    <file src="models/kirys.glb" />
 </meta>

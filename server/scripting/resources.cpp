@@ -93,7 +93,7 @@ bool LuaHost::Impl::ParseMeta(Resource& r, std::string* error) const {
         } else if (is("file")) {
             const std::string src = Attribute(tag, "src");
             if (!assets::IsPath(src) || !assets::IsAllowedType(src))
-                return fail("bad client file '" + src + "' (relative, lower case; rml, rcss, png, jpg, webp, tga, ttf, otf)");
+                return fail("bad client file '" + src + "' (relative, lower case; rml, rcss, png, jpg, webp, tga, ttf, otf, glb)");
             r.files.push_back(src);
         } else if (is("include")) {
             const std::string other = Attribute(tag, "resource");

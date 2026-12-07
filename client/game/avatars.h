@@ -8,8 +8,10 @@
 // Everything here runs on the game thread.
 #pragma once
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -49,6 +51,14 @@ public:
     // player sees the log at the edge of the view; in third person the body is drawn by a poseable copy that holds the
     // arm up to the log, as other players' bodies are (KeepOwnPose).
     void CarryOwn(const std::string& item, uint8_t count);
+    // What the player's own character wears over its body: the server's models of clothes (asset paths of .glb files;
+    // none: nothing). They go on its body as on the others'; the owner sees them while the game shows the body (third
+    // person), not from inside it. When `outfitted`, it is dressed in the game's clothes `outfit` (rows of the game's
+    // table of items) by the game's own equipment, as the game dresses it: what the server says is put on each place
+    // of the body and what is not comes off (KeepOwnOutfit).
+    void WearOwn(const std::vector<std::string>& worn, bool outfitted, const std::vector<std::string>& outfit);
+    // Where the server's models of clothes lie on this computer (asset path -> file in the cache), whenever that changes.
+    void SetFiles(const std::map<std::string, std::filesystem::path>& files);
 #ifdef MDMP_RESEARCH
     // Research (client/game/research_carry.cpp): the places of the carried logs and the turns of the arm, tried while
     // somebody carries (hooks.cfg):
@@ -65,6 +75,17 @@ public:
 #endif
 
 private:
+    // ---- clothes and armour of the server's own (client/game/clothing.cpp) ----
+    // Models made in Blender (client/game/glb.h), each a skeletal mesh of the engine made here (client/game/skin_mesh.h)
+    // shown by an actor of its own that hangs on a body and takes its pose, with its picture on a material of the game's
+    // clothes.
+    struct Clothes {
+        std::vector<std::string> worn;  // what was put on (also when it could not be)
+        uint32_t files = 0;             // the list of files it was made with
+        std::vector<ObjectRef> actors;  // one for each model that could be made
+        ObjectRef body;                 // the body they hang on
+        ULONGLONG retry = 0;            // lost ones are made again not before this
+    };
     struct Avatar {
         std::vector<ObjectRef> parts;  // parts[0] carries the others
         ObjectRef body;                // its mesh component: the one that is animated
@@ -84,7 +105,42 @@ private:
         ObjectRef poseActor, poseable;  // the body that holds an arm up while carrying: it copies the animated one
         bool own = false;               // the local character's: its parts are components of the pawn, not actors
         std::vector<ObjectRef> ownParts;  // those that follow the body (torso, hair, hat, beard)
+        Clothes clothes;                // the server's models over the body
     };
+    struct ClothingModel {
+        std::filesystem::path file;                 // the file it was read from (named by its content)
+        std::shared_ptr<const SkinnedModel> model;  // none: the file could not be read
+        ObjectRef texture;                          // its picture, made into a texture of the engine
+    };
+    struct BuiltMesh {
+        std::filesystem::path file;
+        ObjectRef source, mesh;  // the body mesh whose skeleton it was made on, and the mesh
+    };
+    void PrepareClothes(Unreal& unreal);
+    // Makes `clothes` what `worn` says, hanging on `body` (a mesh component) and taking the pose of `leader` (the body, or
+    // the poseable one drawn in its place). True when they were made anew.
+    bool Dress(Unreal& unreal, const PlayerObjects& objects, Clothes& clothes, const std::vector<std::string>& worn,
+               uintptr_t body, uintptr_t leader, const Log& log);
+    void Undress(Unreal& unreal, Clothes& clothes);
+    uintptr_t ClothingMesh(Unreal& unreal, const PlayerObjects& objects, const std::string& path, uintptr_t source,
+                           const Log& log);
+    void PaintClothing(Unreal& unreal, const PlayerObjects& objects, uintptr_t component, ClothingModel& model, const Log& log);
+    void KeepOwnClothes(Unreal& unreal, const PlayerObjects& objects, const Log& log);
+    // the game's clothes the server says on the game's own equipment of the local character, checked once a second
+    void KeepOwnOutfit(Unreal& unreal, const PlayerObjects& objects, const Log& log);
+    Function equipped_, clearArmor_, addArmor_, updateMeshes_;  // InventoryComponent's
+    std::vector<uintptr_t> ClothesComponents(Unreal& unreal, const Clothes& clothes);
+    std::map<std::string, std::filesystem::path> files_;
+    uint32_t filesRevision_ = 1;
+    std::map<std::string, ClothingModel> models_;  // by asset path
+    std::vector<BuiltMesh> meshes_;
+    bool clothesReady_ = false;   // the game has what making them takes
+    bool clothesBroken_ = false;  // the engine failed to build one: no more are tried until restart
+    Function spawnObject_, importTexture_, dynamicMaterial_, setTexture_;
+    uintptr_t skeletalMeshClass_ = 0, renderingLibrary_ = 0;
+    ObjectRef fabric_;              // a material of the game's clothes with a picture parameter ...
+    uint64_t fabricParameter_ = 0;  // ... this one (its FName)
+    bool fabricLooked_ = false;
     // ---- carrying on the shoulder ----
     // Where a log lies on the bone of the upper spine: up the spine, forward, to the right (cm); a turn in degrees; a
     // scale. The arm is put so that its hand is at `grip` (up, forward, right of the log's middle, cm; the same axes), the
@@ -135,6 +191,9 @@ private:
     void ShowSkinned(Unreal& unreal, const PlayerObjects& objects, const SkinnedModel& model, int material, int slot,
                      const Log& log);
     int FabricMaterial(Unreal& unreal, const PlayerObjects& objects, int* slot);
+    // the game's own equipment on the local character (client/game/research_outfit.cpp)
+    void ResearchOutfit(Unreal& unreal, const PlayerObjects& objects, const std::string& name, const std::vector<int64_t>& a,
+                        const Log& log);
     std::vector<std::pair<std::string, std::vector<int64_t>>> modelOrders_;
     struct ModelResearch {
         bool ready = false;
@@ -223,6 +282,15 @@ private:
         Avatar pose;         // the poseable body that holds the arm up (see KeepOwnPose)
         bool third = true;   // the body shown to the owner now: the poseable one is in use
         ULONGLONG poseTry = 0;
+        std::vector<std::string> worn;  // the server's models over the body ...
+        Clothes clothes;                // ... as they were made
+        bool clothesShown = true;       // whether they are drawn now (the game shows the body)
+        ULONGLONG viewChecked = 0;
+        bool outfitted = false;           // the game's clothes the server says ...
+        std::vector<std::string> outfit;
+        uint32_t outfitSaid = 1, outfitDone = 0;  // ... when they were said, and put on
+        ULONGLONG outfitChecked = 0;
+        std::string outfitProblem;        // said once
     } own_;
 };
 

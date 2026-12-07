@@ -350,6 +350,15 @@ void Session() {
 #endif
         mdmp::ClientEvent e;
         while (client.NextEvent(&e)) {
+            if (e.type == Type::AssetsReady) {  // where the models of clothes lie, for the game thread
+                std::map<std::string, std::filesystem::path> files;
+                for (const auto& [path, file] : client.Files())
+                    if (mdmp::IsWornPath(path))
+                        if (std::filesystem::path at = client.AssetFile(path); !at.empty()) files.emplace(path, std::move(at));
+                std::lock_guard<std::mutex> lock(link.mutex);
+                link.files = std::move(files);
+                link.filesRevision++;
+            }
             if (bridge.Take(e, client)) continue;
             switch (e.type) {
             case Type::Welcome:
@@ -425,6 +434,21 @@ void Session() {
                 mdmp::game::Command command{mdmp::game::Command::Kind::Carry};
                 command.row = e.text;
                 command.count = static_cast<uint8_t>(e.number);
+                tell(std::move(command));
+                break;
+            }
+            case Type::Wear: {
+                std::string list;
+                for (const std::string& path : e.look.worn) list += " " + path;
+                log.Line(list.empty() ? "the server: nothing worn over the body" : "the server: worn over the body:" + list);
+                std::string outfit;
+                for (const std::string& row : e.look.outfit) outfit += " " + row;
+                log.Line(!e.look.outfitted ? "the server: the game's clothes as the game has them"
+                                           : "the server: dressed in the game's clothes:" + (outfit.empty() ? std::string(" none") : outfit));
+                mdmp::game::Command command{mdmp::game::Command::Kind::Wear};
+                command.worn = e.look.worn;
+                command.outfitted = e.look.outfitted;
+                command.outfit = e.look.outfit;
                 tell(std::move(command));
                 break;
             }
@@ -532,6 +556,7 @@ void Session() {
                          (e.look.held.empty() ? std::string() : ", holds " + e.look.held) +
                          (e.look.carried.empty() ? std::string()
                                                  : ", carries " + std::to_string(e.look.carriedCount) + " x " + e.look.carried) +
+                         (e.look.worn.empty() ? std::string() : ", wears " + std::to_string(e.look.worn.size()) + " model(s)") +
                          (e.look.tag.empty() ? std::string() : ", with a name tag"));
                 std::lock_guard<std::mutex> lock(link.mutex);
                 link.looks[e.id] = e.look;

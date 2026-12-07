@@ -45,6 +45,7 @@ dbMigrate({
         "PRIMARY KEY(`character`, slot))",
     "CREATE TABLE rp_quick(`character` INTEGER NOT NULL, slot INTEGER NOT NULL, item VARCHAR(64) NOT NULL, " ..
         "PRIMARY KEY(`character`, slot))",
+    "CREATE TABLE rp_inventory_clothes(`character` INTEGER PRIMARY KEY, given INTEGER NOT NULL)",
 })
 
 -- ---- for the rest of the gamemode ----
@@ -222,16 +223,29 @@ local function isWorn(bag, stack)
     return slot ~= nil and bag.worn[slot] == stack.id
 end
 
--- how what is worn keeps from cold and heat, told to rp_needs; stacks: what the character carries now
+-- how what is worn keeps from cold and heat, told to rp_needs, and how it looks: the body dressed as the game dresses
+-- its own character, in the game's clothes of what is worn (items with `outfit`) and bare where nothing of them is, and
+-- the models of the gamemode's own clothes (items with `look`, a .glb file of this resource) over it, in the order of
+-- the places; stacks: what the character carries now
 local function protect(player, bag, stacks)
     local cold, heat = 0, 0
+    local looks, outfit = {}, {}
     for _, stack in ipairs(stacks) do
         if isWorn(bag, stack) then
             local known = ITEMS[stack.item]
             cold, heat = cold + (known.cold or 0), heat + (known.heat or 0)
+            if known.look then looks[known.slot] = known.look end
+            if known.outfit then outfit[known.slot] = known.outfit end
         end
     end
     exports.rp_needs:setProtection(player, cold, heat)
+    local models, pieces = {}, {}
+    for _, place in ipairs(PLACES) do
+        models[#models + 1] = looks[place.slot]
+        pieces[#pieces + 1] = outfit[place.slot]
+    end
+    setPlayerClothing(player, models)
+    setPlayerOutfit(player, pieces)
 end
 
 local function forget(bag, slot)
@@ -1041,6 +1055,53 @@ local function starterKit(player, bag)
     end)
 end
 
+-- The clothes a character starts in, as in the game: once in its life, worn at once (the row written in the same
+-- transaction keeps it so). Those chosen in the creator (rp_characters), or else the setting starterClothes; one for
+-- each place of the body. The setting left empty: none at all, also not the creator's.
+local function starterClothes(player, bag)
+    local list = {}
+    for name in tostring(get("starterClothes") or ""):gmatch("[%w_.-]+") do list[#list + 1] = name end
+    if #list == 0 then return end
+    pcall(function()
+        local chosen = exports.rp_characters:startingClothes(player)
+        if type(chosen) == "table" and #chosen > 0 then list = chosen end
+    end)
+    local operations, places = {}, {}
+    for _, name in ipairs(list) do
+        local known = ITEMS[name]
+        if not known or not WORN[known.slot] then
+            print("starterClothes: there are no clothes '" .. tostring(name) .. "'")
+        elseif not places[known.slot] then
+            places[known.slot] = name
+            operations[#operations + 1] = { "add", bag.key, name, 1 }
+        end
+    end
+    if #operations == 0 then return end
+    local statements = { { "INSERT INTO rp_inventory_clothes(`character`, given) VALUES(?, ?)", { bag.id, os.time() } } }
+    inventoryTransaction(operations, statements, function(ok, why)
+        if not ok then
+            if not why:find("UNIQUE constraint failed: rp_inventory_clothes", 1, true) and not why:find("Duplicate entry", 1, true) then
+                print("cannot give the starting clothes: " .. why)
+            end
+            return
+        end
+        if playing[player] ~= bag or not isElement(player) then return end
+        getContainerItems(bag.key, function(there, stacks)
+            if not there or playing[player] ~= bag or not isElement(player) then return end
+            for _, stack in ipairs(stacks) do
+                local slot = ITEMS[stack.item] and ITEMS[stack.item].slot
+                if slot and places[slot] == stack.item and not bag.worn[slot] then
+                    bag.worn[slot] = stack.id
+                    dbQuery("INSERT INTO rp_worn(`character`, slot, stack) VALUES(?, ?, ?) " ..
+                        "ON CONFLICT(`character`, slot) DO UPDATE SET stack = excluded.stack", { bag.id, slot, stack.id })
+                end
+            end
+            protect(player, bag, stacks)
+            refresh(player, bag)
+        end)
+    end)
+end
+
 local function start(player, id)
     if not id or (playing[player] and playing[player].id == id) then return end
     local bag = { id = id, key = "rp:character:" .. id, items = {}, offered = {}, category = "all", worn = {}, quick = {} }
@@ -1053,6 +1114,7 @@ local function start(player, id)
         bindKey(player, "i", "down", toggle)
         for n = 1, QUICK do bindKey(player, tostring(n), "down", quickKey) end
         starterKit(player, bag)
+        starterClothes(player, bag)
         dress(player, bag)
     end)
 end
@@ -1091,6 +1153,8 @@ addEventHandler("onResourceStop", function()
         if isElement(player) then
             setPlayerHeldItem(player, false)
             setPlayerCarry(player, false)
+            setPlayerClothing(player, false)
+            setPlayerOutfit(player, false)
             pcall(function()
                 exports.rp_ui:setBurden(player, false)
                 exports.rp_policy:setBurden(player, false)

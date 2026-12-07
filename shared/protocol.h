@@ -9,9 +9,14 @@
 #include <string_view>
 #include <vector>
 
+#include "assets.h"
+
 namespace mdmp {
 
 constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
+// 17: clothes and armour of the server's own, made in Blender: models (.glb files among a resource's client files) a
+//     character wears over its body, as others see it (PlayerLook's worn) and as it is told itself (Wear); and the
+//     game's own clothes, as the game dresses its character (PlayerLook's outfitted and outfit, and Wear).
 // 16: the server holds a character where it stands, as for the length of a work, with its tool swinging if it says so
 //     (Frozen), lets a felled tree fall (ResourceOp::Fell), and tells a player what its
 // own character takes into its hand (Hand), and what it carries on its shoulder: up to two logs, as others see it
@@ -34,7 +39,7 @@ constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
 // 5: the keys a server's scripts want to hear about (Keys, Key).
 // 4: the way in is the gamemode's (Policy, EnterWorld, Spawned), moves carry the entry they belong to, no chat.
 // 3: Welcome names the map. 2: every movement state carries the time its sender measured it.
-constexpr uint16_t kProtocolVersion = 16;
+constexpr uint16_t kProtocolVersion = 17;
 constexpr const char* kClientVersion = "0.18.1-alpha";  // of this client (the DLL, the launcher and the bot)
 constexpr size_t kMaxVersion = 32;
 constexpr size_t kMaxMapName = 32;
@@ -115,6 +120,13 @@ constexpr uint8_t kMaxPart = 63;
 constexpr size_t kMaxGameName = 64;
 constexpr uint8_t kMaxCarried = 1;  // logs on a shoulder, at most (the hand holds one; two went into the head)
 constexpr size_t kMaxNameTag = 64;
+// What a character wears over its body: models of the server's own, each a .glb file among the client files (an asset
+// path "<resource>/<file>.glb"), skinned to the character's skeleton (client/game/glb.h).
+constexpr size_t kMaxWorn = 4;
+inline bool IsWornPath(std::string_view path) { return assets::IsPath(path) && path.ends_with(".glb"); }
+// The game's own clothes on a body: rows of the game's table of items, at most one for each place of the body the game
+// dresses (feet, legs, chest, hands, hood, head).
+constexpr size_t kMaxOutfit = 6;
 constexpr float kDefaultTagRange = 1500, kMaxTagRange = 10000;  // units of the game (cm)
 constexpr uint32_t kDefaultTagColor = 0xF4ECD8;                 // 0xRRGGBB
 inline bool IsGameName(std::string_view name) {
@@ -166,16 +178,23 @@ struct PlayerLook {
     std::string held;  // what is in the hand: a row of the game's table of items; empty = nothing
     std::string carried;       // what is carried on the shoulder (a log): a row of the game's table of items; empty = nothing
     uint8_t carriedCount = 0;  // ... and how many of it, up to kMaxCarried; 0 when nothing is carried
+    std::vector<std::string> worn;  // models worn over the body (IsWornPath), up to kMaxWorn; drawn in this order
+    // outfitted: the body is dressed as the game dresses its own character, in the game's clothes of `outfit` (rows of its
+    // table of items, up to kMaxOutfit) and bare where none is, in place of the villager modules' torso, legs, feet, hat
+    // and neck. false: `outfit` is empty
+    bool outfitted = false;
+    std::vector<std::string> outfit;
     std::string tag;   // the words over the head; empty = none
     uint32_t tagColor = kDefaultTagColor;
     float tagRange = kDefaultTagRange;  // seen from no further than this
 
     bool SameBody(const PlayerLook& o) const {
         return dressed == o.dressed && female == o.female && parts == o.parts && created == o.created &&
-               (!created || creator == o.creator);
+               (!created || creator == o.creator) && outfitted == o.outfitted && outfit == o.outfit;
     }
     bool operator==(const PlayerLook& o) const {
-        return SameBody(o) && held == o.held && carried == o.carried && carriedCount == o.carriedCount && tag == o.tag && tagColor == o.tagColor && tagRange == o.tagRange;
+        return SameBody(o) && held == o.held && carried == o.carried && carriedCount == o.carriedCount && worn == o.worn &&
+               tag == o.tag && tagColor == o.tagColor && tagRange == o.tagRange;
     }
     bool operator!=(const PlayerLook& o) const { return !(*this == o); }
 };
@@ -260,6 +279,10 @@ enum class Msg : uint8_t {
                     // items; empty: nothing any more
     Carry,          // str item, u8 count (up to kMaxCarried; 0 with an empty item): what the player's own character
                     // carries on its shoulder
+    Wear,           // u8 count (up to kMaxWorn), count * str path (IsWornPath), then an outfit (u8 outfitted, u8 count up
+                    // to kMaxOutfit, count * str row): what the player's own character wears; the models over its body
+                    // (none: nothing any more) and the game's clothes it is dressed in (not outfitted: as the game
+                    // leaves it)
 };
 
 // The world's calendar, as the game counts it: seasons from spring, the weather of the day as one of the season's day
@@ -423,6 +446,18 @@ struct MoveState {
     uint8_t flags = 0;
 };
 
+// The game's clothes on a body: rows of its table of items, none twice, and none at all when the body is not dressed in
+// them.
+inline bool IsOutfit(bool outfitted, const std::vector<std::string>& outfit) {
+    if (outfit.size() > kMaxOutfit || (!outfitted && !outfit.empty())) return false;
+    for (size_t i = 0; i < outfit.size(); i++) {
+        if (!IsGameName(outfit[i])) return false;
+        for (size_t k = 0; k < i; k++)
+            if (outfit[k] == outfit[i]) return false;
+    }
+    return true;
+}
+
 // What a look may hold: parts up to kMaxPart or none, a name of the game or nothing in the hand, a short tag without
 // control characters, a colour of 24 bits and a range that is one.
 inline bool IsLook(const PlayerLook& look) {
@@ -433,6 +468,10 @@ inline bool IsLook(const PlayerLook& look) {
     if (look.carried.empty() != (look.carriedCount == 0) || look.carriedCount > kMaxCarried ||
         (!look.carried.empty() && !IsGameName(look.carried)))
         return false;
+    if (look.worn.size() > kMaxWorn) return false;
+    for (const std::string& path : look.worn)
+        if (!IsWornPath(path)) return false;
+    if (!IsOutfit(look.outfitted, look.outfit)) return false;
     if (look.tag.size() > kMaxNameTag) return false;
     for (const unsigned char c : look.tag)
         if (c < 0x20 || c == 0x7F) return false;
@@ -494,7 +533,7 @@ public:
         for (const uint8_t value : look.values) U8(value);
     }
     // u8 flags (1 dressed, 2 female, 4 created), kLookPartCount * u8 part, a creator look when created, str held,
-    // str carried, u8 carriedCount, str tag, u32 tagColor, f32 tagRange
+    // str carried, u8 carriedCount, u8 worn count, worn * str path, an outfit, str tag, u32 tagColor, f32 tagRange
     void Look(const PlayerLook& look) {
         U8(static_cast<uint8_t>((look.dressed ? 1 : 0) | (look.female ? 2 : 0) | (look.created ? 4 : 0)));
         for (const uint8_t part : look.parts) U8(part);
@@ -502,9 +541,22 @@ public:
         Str(look.held);
         Str(look.carried);
         U8(look.carriedCount);
+        Worn(look.worn);
+        Outfit(look.outfitted, look.outfit);
         Str(look.tag);
         U32(look.tagColor);
         F32(look.tagRange);
+    }
+    // u8 count, count * str path
+    void Worn(const std::vector<std::string>& worn) {
+        U8(static_cast<uint8_t>(worn.size()));
+        for (const std::string& path : worn) Str(path);
+    }
+    // u8 outfitted, u8 count, count * str row
+    void Outfit(bool outfitted, const std::vector<std::string>& outfit) {
+        U8(outfitted ? 1 : 0);
+        U8(static_cast<uint8_t>(outfit.size()));
+        for (const std::string& row : outfit) Str(row);
     }
     const std::vector<uint8_t>& Data() const { return buf_; }
 
@@ -549,6 +601,33 @@ public:
         if (female > 1 || !IsCreatorLook(look)) ok_ = false;
         return look;
     }
+    // Up to kMaxWorn paths that are IsWornPath; anything else spoils the read.
+    std::vector<std::string> Worn() {
+        const uint8_t count = U8();
+        if (count > kMaxWorn) ok_ = false;
+        std::vector<std::string> worn;
+        for (uint8_t i = 0; i < count && ok_; i++) {
+            worn.push_back(Str(assets::kMaxPath));
+            if (!IsWornPath(worn.back())) ok_ = false;
+        }
+        return ok_ ? worn : std::vector<std::string>{};
+    }
+    // An outfit that is none (IsOutfit) spoils the read.
+    void Outfit(bool* outfitted, std::vector<std::string>* outfit) {
+        const uint8_t flag = U8();
+        const uint8_t count = U8();
+        if (flag > 1 || count > kMaxOutfit) ok_ = false;
+        std::vector<std::string> rows;
+        for (uint8_t i = 0; i < count && ok_; i++) rows.push_back(Str(kMaxGameName));
+        if (!ok_ || !IsOutfit(flag == 1, rows)) {
+            ok_ = false;
+            *outfitted = false;
+            outfit->clear();
+            return;
+        }
+        *outfitted = flag == 1;
+        *outfit = std::move(rows);
+    }
     // A look that is none (IsLook) spoils the read.
     PlayerLook Look() {
         PlayerLook look;
@@ -561,6 +640,8 @@ public:
         look.held = Str(kMaxGameName);
         look.carried = Str(kMaxGameName);
         look.carriedCount = U8();
+        look.worn = Worn();
+        Outfit(&look.outfitted, &look.outfit);
         look.tag = Str(kMaxNameTag);
         look.tagColor = U32();
         look.tagRange = F32();

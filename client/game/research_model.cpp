@@ -109,6 +109,8 @@ void Avatars::RunModelOrders(Unreal& unreal, const PlayerObjects& objects, const
             ExportSkeleton(unreal, objects, log);
         } else if (name == "glb") {
             SpawnGlb(unreal, objects, a.size() > 1 ? static_cast<int>(a[0]) : -1, a.size() > 1 ? static_cast<int>(a[1]) : 0, log);
+        } else if (name == "outfit" || name == "unwear" || name == "remove" || name == "wear" || name == "meshes") {
+            ResearchOutfit(unreal, objects, name, a, log);
         } else if (name == "bones") {
             SkinBones(unreal, objects, log);
         } else if (name == "skin" && a.size() >= 2) {

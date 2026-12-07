@@ -5,7 +5,7 @@ Wszystko, co serwer MDMP daje skryptom. Plik tworzy `python tools/lua_reference.
 [sdk](../sdk/README.md)). Jak to działa i przykłady: [lua.md](lua.md); od czego zacząć:
 [creators.md](creators.md).
 
-123 funkcji i 24 zdarzeń. Skrypty działają **tylko na serwerze**; `[x]` to argument
+127 funkcji i 24 zdarzeń. Skrypty działają **tylko na serwerze**; `[x]` to argument
 opcjonalny, `g` / `player` to gracz.
 
 ## Spis
@@ -158,6 +158,10 @@ Pola tabel:
 | `getPlayerHeldItem(player)` | string\|false | Przedmiot w ręce. |
 | `setPlayerCarry(player, gameItem, [count])` | boolean | Przedmiot z gry na barku postaci (jedna sztuka, np. kłoda): inni widzą model na ramieniu i pozę z ręką na ładunku (tylko obraz). |
 | `getPlayerCarry(player)` | string\|false, integer? | Przedmiot na barku i ile. |
+| `setPlayerClothing(player, files)` | boolean | Własne modele serwera na ciele postaci (ubrania, zbroje): do 4 plików `.glb` tego zasobu (`<file>`), zrobionych w Blenderze na szablonie szkieletu ([clothes.md](clothes.md)); widzi je gracz i wszyscy, którzy go widzą. `false` albo `{}`: nic. Schodzą, gdy zasób się zatrzyma (tylko obraz). |
+| `getPlayerClothing(player)` | string[]\|false | Pliki modeli na ciele postaci, jako ścieżki `zasób/plik`. |
+| `setPlayerOutfit(player, items)` | boolean | Ubranie z gry na postaci, tak jak gra ubiera swoją postać: do 6 nazw przedmiotów gry (`"Shirt_A"`), każdy na swoim miejscu ciała (stopy, nogi, tułów, dłonie, kaptur, głowa), gołe ciało tam, gdzie nic nie ma. Zastępuje ubranie z `setPlayerAppearance` (głowa zostaje). `{}`: nagie ciało, `false`: znów ubranie z wyglądu. Widzi to gracz i wszyscy, którzy go widzą (tylko obraz). |
+| `getPlayerOutfit(player)` | string[]\|false | Ubranie z gry na postaci (pusta tabela: nagie ciało); `false`, gdy postać nie jest tak ubrana. |
 
 Pola tabel:
 
@@ -167,7 +171,7 @@ Pola tabel:
 
 | Funkcja | Zwraca | Opis |
 |---|---|---|
-| `createNpc(name, x, y, z, [yaw], [dimension])` | mdmp.Player\|false, string? | Postać stojąca w świecie, którą gracze widzą jak gracza (imię nad głową, wygląd). Działają na niej `setPlayerAppearance`, `setPlayerNametag`, `setPlayerHeldItem`, `setPlayerCarry`, `getPlayerPosition`; nie ma jej w `getPlayers()` i niczego nie słyszy. Znika z zasobem; najwyżej 200. |
+| `createNpc(name, x, y, z, [yaw], [dimension])` | mdmp.Player\|false, string? | Postać stojąca w świecie, którą gracze widzą jak gracza (imię nad głową, wygląd). Działają na niej `setPlayerAppearance`, `setPlayerNametag`, `setPlayerHeldItem`, `setPlayerCarry`, `setPlayerClothing`, `setPlayerOutfit`, `getPlayerPosition`; nie ma jej w `getPlayers()` i niczego nie słyszy. Znika z zasobem; najwyżej 200. |
 | `destroyNpc(npc)` | boolean | Usuwa postać. |
 | `isNpc(element)` | boolean | Czy to postać serwera, a nie gracz. |
 | `getNpcs()` | mdmp.Player[] | Wszystkie postacie serwera (każdego zasobu). |

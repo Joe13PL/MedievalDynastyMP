@@ -5,7 +5,7 @@
 -- draws them). Each of its choices is a number from 0; how many each body has was measured in the game (2.7.0.5),
 -- without the hair and the beard that need one of the game's paid extensions.
 --
--- The clothes are those of the game's villagers (setPlayerAppearance): their numbers per body, with our names.
+-- The clothes are the game's own (items of rp_inventory), with our names.
 
 -- the creator's tabs: where the camera looks, and the rows; "barber": what may still be changed in the world, as at the
 -- game's barber (a face and a body are chosen once, when the character is made)
@@ -18,7 +18,7 @@ CREATOR_TABS = {
         rows = { "iris", "secondIris", "eyeMakeup", "eyeMakeupColor", "eyeMakeupIntensity" } },
     { id = "skin", label = "Skóra", camera = "head", rows = { "scars", "scarsIntensity", "scarsFlipped", "moles",
         "molesIntensity", "freckles", "frecklesIntensity", "lipsMakeup", "lipsMakeupColor", "lipsMakeupIntensity" } },
-    { id = "clothes", label = "Ubranie", camera = "body", barber = true,
+    { id = "clothes", label = "Ubranie", camera = "body",
         rows = { "torso", "legs", "feet", "hat", "neck" } },
 }
 
@@ -75,39 +75,34 @@ function freshCreator(body)
 end
 
 -- ---- clothes ----
+-- What a new character starts in: clothes of the game, given as items of rp_inventory (its items.lua) and worn. They
+-- are chosen once, when the character is made; later they are changed in the inventory, as any other clothes.
 CLOTHES_ORDER = { "torso", "legs", "feet", "hat", "neck" }
 CLOTHES_NAMES = { torso = "Góra", legs = "Nogawice", feet = "Obuwie", hat = "Nakrycie głowy", neck = "Kaptur" }
 
--- false: nothing there
+-- { the item (false: nothing there), our name, the villagers' clothes that look most like it (setPlayerAppearance,
+-- for a server without rp_inventory) }
 LOOKS = {
     male = {
-        torso = { { 1, "koszula" }, { 2, "koszula, ciemna" }, { 3, "druga koszula" }, { 4, "druga koszula, ciemna" },
-            { 5, "tunika" }, { 6, "tunika, druga" }, { 7, "tunika, trzecia" }, { 8, "długa tunika" },
-            { 9, "tunika z kamizelką" }, { 10, "tunika z kamizelką, druga" }, { 11, "tunika z kamizelką, trzecia" },
-            { 12, "sznurowana koszula" }, { 13, "sznurowana koszula, druga" }, { 0, "fartuch" } },
-        legs = { { 0, "spodnie" }, { 1, "spodnie, drugie" }, { 2, "nogawice" }, { 3, "nogawice, drugie" },
-            { 4, "nogawice, trzecie" }, { 5, "luźne spodnie" } },
-        feet = { { 0, "buty" }, { 5, "buty, drugie" }, { 1, "sandały" }, { 2, "buty myśliwskie" }, { 3, "wysokie buty" } },
-        hat = { { false, "brak" }, { 5, "czepiec" }, { 6, "czapka" }, { 7, "czapka, druga" }, { 8, "kołpak" },
-            { 9, "kołpak, drugi" }, { 10, "czapa futrzana" }, { 1, "kapelusz" }, { 2, "filcowy kapelusz" },
-            { 3, "czapka z workiem" }, { 4, "słomkowy kapelusz" }, { 0, "płaski słomkowy kapelusz" } },
-        neck = { { false, "brak" }, { 2, "kaptur" }, { 3, "kaptur, drugi" }, { 1, "długi kaptur" },
-            { 0, "długi kaptur z futrem" }, { 4, "pelerynka" } },
+        torso = { { "shirt", "zwykła koszula", 1 }, { "tunic", "prosta tunika", 5 } },
+        legs = { { "trousers", "zwykłe spodnie", 0 }, { "wraps", "proste spodnie", 2 } },
+        feet = { { "shoes", "zwykłe buty", 0 }, { "plainshoes", "proste buty", 5 } },
+        hat = { { false, "brak", false } },
+        neck = { { false, "brak", false } },
     },
     female = {
-        torso = { { 0, "suknia" }, { 1, "suknia, druga" }, { 2, "suknia, trzecia" }, { 3, "suknia, czwarta" },
-            { 4, "suknia, piąta" } },
-        legs = { { 0, "spodnie" } },
-        feet = { { 0, "buty" } },
-        hat = { { false, "brak" }, { 1, "czepek" } },
-        neck = { { false, "brak" } },
+        torso = { { "dress", "prosta sukienka", 0 }, { "shirt", "zwykła koszula", 1 } },
+        legs = { { "trousers", "zwykłe spodnie", 0 }, { "wraps", "proste spodnie", 0 } },
+        feet = { { "shoes", "zwykłe buty", 0 }, { "plainshoes", "proste buty", 0 } },
+        hat = { { false, "brak", false } },
+        neck = { { false, "brak", false } },
     },
 }
 
 -- what a new character has on
 DEFAULT_CLOTHES = {
-    male = { torso = 1, legs = 0, feet = 0, hat = false, neck = false },
-    female = { torso = 0, legs = 0, feet = 0, hat = false, neck = false },
+    male = { torso = "shirt", legs = "trousers", feet = "shoes", hat = false, neck = false },
+    female = { torso = "dress", legs = "trousers", feet = "shoes", hat = false, neck = false },
 }
 
 -- the villagers' head and hair, for a viewer whose game cannot show the creator's

@@ -106,6 +106,9 @@ struct Server::Session {
     std::string handSent;                               // what its own hand was said to hold
     std::string carrySent;  // what its own shoulder was said to carry ...
     uint8_t carryCountSent = 0;  // ... and how many
+    std::vector<std::string> wornSent;  // what its own character was said to wear: models over the body,
+    bool outfittedSent = false;         // ... and the game's clothes
+    std::vector<std::string> outfitSent;
     Bucket excess{20, 600};  // messages over the limit that are forgiven; a client that goes on is removed
     std::map<std::string, std::string> shown;  // document id -> asset path
     std::set<std::string> authDocuments;       // the shown ones that are login windows
@@ -373,6 +376,19 @@ void Server::FlushCarry(Session& s) {
     Writer w(Msg::Carry);
     w.Str(s.carrySent);
     w.U8(s.carryCountSent);
+    net::Send(s.peer, net::kChanEvents, w.Data());
+}
+
+// what the player's own character wears over its body: those who see it hear that with its look
+void Server::FlushWear(Session& s) {
+    const PlayerLook& look = s.player.look;
+    if (look.worn == s.wornSent && look.outfitted == s.outfittedSent && look.outfit == s.outfitSent) return;
+    s.wornSent = look.worn;
+    s.outfittedSent = look.outfitted;
+    s.outfitSent = look.outfit;
+    Writer w(Msg::Wear);
+    w.Worn(s.wornSent);
+    w.Outfit(s.outfittedSent, s.outfitSent);
     net::Send(s.peer, net::kChanEvents, w.Data());
 }
 
@@ -814,6 +830,7 @@ void Server::Poll(uint32_t timeoutMs) {
         FlushFrozen(*kv.second);
         FlushHand(*kv.second);
         FlushCarry(*kv.second);
+        FlushWear(*kv.second);
         FlushResources(*kv.second);
         FlushBuildings(*kv.second);
         FlushFields(*kv.second);
@@ -1871,7 +1888,7 @@ bool Server::SetAssets(const std::string& owner, std::vector<std::pair<std::stri
     size_t count = 0;
     for (auto& [name, bytes] : files) {
         const std::string path = owner + "/" + name;
-        if (!assets::IsPath(path) || !assets::IsAllowedType(path)) return fail("not allowed as a client file: '" + name + "' (lower case; rml, rcss, png, jpg, webp, tga, ttf, otf)");
+        if (!assets::IsPath(path) || !assets::IsAllowedType(path)) return fail("not allowed as a client file: '" + name + "' (lower case; rml, rcss, png, jpg, webp, tga, ttf, otf, glb)");
         if (bytes.empty() || bytes.size() > assets::kMaxFile) return fail("client file '" + name + "' is empty or larger than 16 MB");
         total += bytes.size();
         next[path] = std::make_shared<const std::string>(std::move(bytes));
@@ -1966,6 +1983,15 @@ void Server::RemoveOwner(const std::string& owner) {
             }
         }
     }
+    // its models come off whoever wore them: their files go with it
+    const std::string files = owner + "/";
+    const auto undress = [&](PlayerId id, const PlayerLook& look) {
+        PlayerLook next = look;
+        std::erase_if(next.worn, [&](const std::string& path) { return path.compare(0, files.size(), files) == 0; });
+        if (next.worn.size() != look.worn.size()) SetLook(id, next);
+    };
+    for (auto& kv : sessions_) undress(kv.second->player.serial, kv.second->player.look);
+    for (auto& kv : npcs_) undress(kv.second.player.serial, kv.second.player.look);
     if (owners_.erase(owner)) RebuildAssets();
 }
 

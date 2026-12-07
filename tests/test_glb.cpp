@@ -13,6 +13,7 @@
 
 #include "../client/game/glb.h"
 
+using mdmp::game::PictureSize;
 using mdmp::game::ReadGlb;
 using mdmp::game::SkinnedModel;
 
@@ -51,16 +52,23 @@ std::string Glb(std::string json, std::string bin) {
     return out;
 }
 
+// The start of a PNG picture that says it is width x height.
+std::string Png(uint32_t width, uint32_t height) {
+    std::string out = std::string("\x89PNG\r\n\x1a\n", 8) + std::string("\0\0\0\x0dIHDR", 8);
+    for (const uint32_t v : {width, height})
+        for (int shift = 24; shift >= 0; shift -= 8) out += static_cast<char>((v >> shift) & 0xFF);
+    return out + "rest";
+}
+
 // One triangle facing glTF's +Z (the template's front, the engine's +Y), on three joints Root > spine_01 > head, with a
 // picture. `change` edits the JSON text before it is packed.
-std::string Sample(const std::string& from = "", const std::string& to = "") {
+std::string Sample(const std::string& from = "", const std::string& to = "", const std::string& picture = Png(64, 32)) {
     std::string bin;
     Put(&bin, std::vector<float>{0, 1, 0, 1, 1, 0, 0, 2, 0});  // positions (m), counter-clockwise seen from +Z
     Put(&bin, std::vector<float>{0, 0, 1, 1, 0.5f, 0});        // texture places
     Put(&bin, std::vector<uint8_t>{0, 1, 0, 0, 1, 2, 0, 0, 2, 0, 0, 0});  // joints
     Put(&bin, std::vector<float>{0.5f, 0.5f, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0});  // weights (the last vertex: none)
     Put(&bin, std::vector<uint16_t>{0, 1, 2, 0});  // indices (and padding)
-    const std::string picture = std::string("\x89PNG\r\n\x1a\n", 8) + "rest-of-a-picture";
     Put(&bin, std::vector<char>(picture.begin(), picture.end()));
     std::string json = R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0,3]}],
 "nodes":[{"name":"Root","children":[1]},{"name":"spine_01","children":[2]},{"name":"head"},{"name":"Kirys","mesh":0,"skin":0}],
@@ -71,7 +79,7 @@ std::string Sample(const std::string& from = "", const std::string& to = "") {
 "buffers":[{"byteLength":BINLENGTH}],
 "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":24},
 {"buffer":0,"byteOffset":60,"byteLength":12},{"buffer":0,"byteOffset":72,"byteLength":48},
-{"buffer":0,"byteOffset":120,"byteLength":6},{"buffer":0,"byteOffset":128,"byteLength":25}],
+{"buffer":0,"byteOffset":120,"byteLength":6},{"buffer":0,"byteOffset":128,"byteLength":PICTURELENGTH}],
 "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},
 {"bufferView":1,"componentType":5126,"count":3,"type":"VEC2"},
 {"bufferView":2,"componentType":5121,"count":3,"type":"VEC4"},
@@ -79,6 +87,7 @@ std::string Sample(const std::string& from = "", const std::string& to = "") {
 {"bufferView":4,"componentType":5123,"count":3,"type":"SCALAR"}]})";
     while (bin.size() % 4) bin.push_back('\0');
     json.replace(json.find("BINLENGTH"), 9, std::to_string(bin.size()));
+    json.replace(json.find("PICTURELENGTH"), 13, std::to_string(picture.size()));
     if (!from.empty()) {
         const size_t at = json.find(from);
         if (at == std::string::npos) std::printf("the sample has no %s\n", from.c_str());
@@ -108,7 +117,23 @@ void Good() {
     CHECK(m.weights[8] == 255 && m.joints[8] == 2);
     CHECK(m.skeleton.size() == 3 && m.skeleton[0].name == "Root" && m.skeleton[0].parent == -1 && m.skeleton[1].parent == 0 &&
           m.skeleton[2].name == "head" && m.skeleton[2].parent == 1);
-    CHECK(m.picture.size() == 25 && m.picture[1] == 'P');
+    CHECK(m.picture.size() == 28 && m.picture[1] == 'P');
+}
+
+// The sizes of pictures, and that one too large (or saying none) is left out while the model is read.
+void Pictures() {
+    uint32_t w = 0, h = 0;
+    CHECK(PictureSize(Png(4096, 1), &w, &h) && w == 4096 && h == 1);
+    const std::string jpeg = std::string("\xFF\xD8\xFF\xE0\x00\x04xx\xFF\xC0\x00\x11\x08\x02\x00\x01\x80", 17);
+    CHECK(PictureSize(jpeg, &w, &h) && w == 384 && h == 512);
+    CHECK(!PictureSize(std::string("\xFF\xD8\xFF\xDA\x00\x04", 6), &w, &h));  // data before any frame
+    CHECK(!PictureSize(std::string("\xFF\xD8\xFF\xE0\x00\x40", 6), &w, &h));  // a segment past the end
+    CHECK(!PictureSize("GIF89a", &w, &h));
+    SkinnedModel m;
+    std::string why;
+    CHECK(ReadGlb(Sample("", "", Png(4097, 16)), &m, &why) && m.picture.empty());
+    CHECK(ReadGlb(Sample("", "", Png(0, 16)), &m, &why) && m.picture.empty());
+    CHECK(ReadGlb(Sample("", "", jpeg), &m, &why) && m.picture.size() == jpeg.size());
 }
 
 void Bad() {
@@ -183,6 +208,7 @@ void Shaken() {
 int main(int argc, char** argv) {
     Good();
     Bad();
+    Pictures();
     Shaken();
     if (argc > 1) {
         std::ifstream file(argv[1], std::ios::binary);

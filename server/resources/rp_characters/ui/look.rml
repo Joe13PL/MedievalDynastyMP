@@ -39,7 +39,7 @@
                 </div>
             </div>
         </div>
-        <p class="hint" data-if="clothes">Ubranie zobaczą inni. Podgląd pokazuje strój startowy.</p>
+        <p class="hint" data-if="clothes">W tym zaczniesz; ubrania dostaniesz do ekwipunku.</p>
         <p class="hint" data-if="barber">Twarz i ciało wybiera się tylko przy tworzeniu postaci.</p>
         <p class="hint">Przeciągnij myszą po lewej stronie, aby obrócić postać.</p>
         <div class="last">

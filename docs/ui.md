@@ -30,7 +30,7 @@ Nie ma w nich skryptów: o tym, co i kiedy widać, decyduje Lua na serwerze.
 ## Pliki
 
 - Okno i wszystko, czego używa, trzeba wymienić w `meta.xml` jako `<file>`. Gracz pobiera tylko te pliki.
-- Typy: `.rml .rcss .png .jpg .jpeg .webp .tga .ttf .otf`. Nazwy: małe litery, cyfry, `_ - .`.
+- Typy: `.rml .rcss .png .jpg .jpeg .webp .tga .ttf .otf`, a dla modeli ubrań `.glb` ([ubrania](clothes.md)). Nazwy: małe litery, cyfry, `_ - .`.
 - Ścieżki w oknie są względne (`style.rcss`, `../img/ikona.png`). Okno nie dosięgnie dysku gracza ani internetu: poza
   plikami z listy serwera nic nie istnieje.
 - Obrazki: PNG i JPEG; WebP tylko, gdy Windows ma jego dekoder; TGA tylko nieskompresowane 24 lub 32 bity. Najwyżej

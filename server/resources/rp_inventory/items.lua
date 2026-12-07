@@ -11,7 +11,12 @@
 --            wear = a new one's strength (it wears out in use), broken = { { item, amount } } it leaves behind,
 --            portions = how many times it can be used, exhausted = what is left then,
 --            fresh = the part of its freshness lost in a season, expired = { { item, amount } } it goes off into,
---            slot = where on the body it is worn, cold, heat = how it keeps from cold and from heat (the game's) }
+--            slot = where on the body it is worn, cold, heat = how it keeps from cold and from heat (the game's: a
+--            hundredth is a little, as a shirt's 0.04),
+--            outfit = the game's clothing it is (a row of the game's table of items): while it is worn the body shows it
+--            as the game shows its own character's (setPlayerOutfit), and is bare where nothing is worn,
+--            look = the model everyone sees over the body while it is worn: a .glb <file> of this resource, made in
+--            Blender on the template of the character (docs/clothes.md) }
 ITEMS = {
     bread = { name = "Chleb", weight = 400, stack = 10, hunger = 25, model = "RyeBread", game = "ryebread",
         category = "food" },
@@ -24,6 +29,25 @@ ITEMS = {
     axe = { name = "Siekiera", weight = 2500, stack = 1, model = "StoneAxe", game = "stoneaxe", category = "tools",
         tool = "axe" },
     coin = { name = "Moneta", weight = 5, stack = 1000000, game = "coin", category = "misc" },
+    -- the game's plain clothes, which a new character wears (the setting starterClothes)
+    shirt = { name = "Zwykła koszula", weight = 250, stack = 1, slot = "chest", cold = 0.04, heat = 0.02,
+        category = "clothes", outfit = "Shirt_A", game = "shirt_a" },
+    trousers = { name = "Zwykłe spodnie", weight = 300, stack = 1, slot = "legs", cold = 0.04, heat = 0.02,
+        category = "clothes", outfit = "Pants", game = "pants" },
+    shoes = { name = "Zwykłe buty", weight = 150, stack = 1, slot = "feet", cold = 0.08, heat = 0.02,
+        category = "clothes", outfit = "SimpleShoes", game = "simpleshoes" },
+    tunic = { name = "Prosta tunika", weight = 250, stack = 1, slot = "chest", cold = 0.06, heat = 0.03,
+        category = "clothes", outfit = "Shirt_B", game = "shirt_b" },
+    wraps = { name = "Proste spodnie", weight = 350, stack = 1, slot = "legs", cold = 0.06, heat = 0.03,
+        category = "clothes", outfit = "PantsWraps", game = "pantswraps" },
+    plainshoes = { name = "Proste buty", weight = 150, stack = 1, slot = "feet", cold = 0.14, heat = 0,
+        category = "clothes", outfit = "Shoes", game = "shoes" },
+    dress = { name = "Prosta sukienka", weight = 600, stack = 1, slot = "chest", cold = 0.06, heat = 0.03,
+        category = "clothes", outfit = "SimpleDress", game = "simpledress" },
+    -- the gamemode's own armour: not of the game, made in Blender (tools/blender/make_test_armour.py). It takes the place
+    -- of the shirt: the bare torso under it, the arms bare. It keeps as the game's iron armour does.
+    cuirass = { name = "Kirys", weight = 8000, stack = 1, slot = "chest", cold = 0.04, heat = -0.34, category = "clothes",
+        look = "models/kirys.glb", about = "Żelazne płyty na tułów. Własny model serwera." },
 }
 
 -- the categories of the inventory window, as the game's
@@ -31,6 +55,9 @@ CATEGORIES = {
     { id = "all", label = "Wszystko" }, { id = "food", label = "Jedzenie" }, { id = "tools", label = "Narzędzia" },
     { id = "clothes", label = "Ubrania" }, { id = "crafting", label = "Surowce" }, { id = "misc", label = "Różne" },
 }
+
+-- the places on the body where the game shows its clothes: an item of the catalog worn there is its own `outfit`
+OUTFIT_SLOTS = { head = true, hood = true, chest = true, gloves = true, legs = true, feet = true }
 
 local CATALOG = "items.json"
 local STACK = 1000   -- the game counts weight, not stacks: a stack is as large as makes no difference
@@ -50,6 +77,7 @@ local function fromCatalog(entry, name)
     local item = {
         name = tostring(entry.name), weight = math.tointeger(entry.weight) or 0,
         category = tostring(entry.category or "misc"), tool = entry.tool, slot = entry.slot,
+        outfit = OUTFIT_SLOTS[entry.slot] and type(entry.row) == "string" and entry.row:match("^[%w_]+$") and entry.row or nil,
         model = entry.model and entry.row or nil, about = entry.about, price = tonumber(entry.price),
         quest = entry.quest, dlc = entry.dlc,
     }

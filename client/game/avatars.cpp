@@ -181,6 +181,7 @@ bool Avatars::Prepare(Unreal& unreal, std::string* why) {
     setVisible_ = unreal.Describe(pose[5]);
     isVisible_ = unreal.Describe(pose[6]);
     poseableClass_ = addComponent_.object && copyPose_.object && getBone_.object && setBone_.object && setVisible_.object ? pose[0] : 0;
+    PrepareClothes(unreal);
     return true;
 }
 
@@ -319,7 +320,15 @@ bool Avatars::Spawn(Unreal& unreal, const PlayerObjects& objects, const Remote& 
         body.parts[0] = body.parts[6] = kNoPart;
         out->wantsHead = true;
     }
-    const auto modules = data_.Modules(unreal, body, log);
+    auto modules = body.outfitted ? data_.Outfit(unreal, body, log) : data_.Modules(unreal, body, log);
+    if (body.outfitted && !modules.empty()) {
+        // the game's clothes make the body; the head and hair are still the villagers' (or the creator's, later)
+        PlayerLook head = body;
+        head.parts.fill(kNoPart);
+        head.parts[0] = body.parts[0];
+        head.parts[6] = body.parts[6];
+        for (const auto& module : data_.Modules(unreal, head, log)) modules.push_back(module);
+    }
     if (modules.empty()) {
         log("spawn: nothing of the look can be had; a copy of the local player instead");
         out->wantsHead = false;
@@ -613,6 +622,7 @@ void Avatars::Remove(Unreal& unreal, ObjectRef& actor) {
 }
 
 void Avatars::Destroy(Unreal& unreal, Avatar& avatar) {
+    Undress(unreal, avatar.clothes);
     for (ObjectRef& one : avatar.logs) Remove(unreal, one);
     avatar.logs.clear();
     Remove(unreal, avatar.poseActor);
@@ -875,7 +885,7 @@ void Avatars::Pose(Unreal& unreal, Avatar& avatar) {
 }
 
 std::vector<uintptr_t> Avatars::Followers(Unreal& unreal, const Avatar& avatar) {
-    std::vector<uintptr_t> out;
+    std::vector<uintptr_t> out = ClothesComponents(unreal, avatar.own ? own_.clothes : avatar.clothes);
     if (avatar.own) {
         for (const ObjectRef& one : avatar.ownParts)
             if (unreal.Alive(one)) out.push_back(one.object);
@@ -984,6 +994,8 @@ void Avatars::Update(Unreal& unreal, const PlayerObjects& objects, const std::ma
     }
     if (!unreal.CallsEnabled()) return;
     KeepOwnCarry(unreal, objects, log);
+    KeepOwnClothes(unreal, objects, log);
+    KeepOwnOutfit(unreal, objects, log);
     for (auto it = avatars_.begin(); it != avatars_.end();) {
         const auto still = wanted.find(it->first);
         // another body means another avatar: it is built again
@@ -1006,6 +1018,8 @@ void Avatars::Update(Unreal& unreal, const PlayerObjects& objects, const std::ma
                 Animate(unreal, avatar, remote.state, log);
                 if (!remote.look.held.empty()) Hold(unreal, objects, avatar, remote, log);
                 if (remote.look.carriedCount) Carry(unreal, objects, avatar, remote, log);
+                Dress(unreal, objects, avatar.clothes, remote.look.worn, avatar.body.object,
+                      unreal.Alive(avatar.poseable) ? avatar.poseable.object : avatar.body.object, log);
                 MakePusher(unreal, objects, avatar, remote.state, log);
                 avatars_.emplace(id, std::move(avatar));
             } else {
@@ -1024,6 +1038,9 @@ void Avatars::Update(Unreal& unreal, const PlayerObjects& objects, const std::ma
             if (shown.carried != remote.look.carried || shown.carriedCount != remote.look.carriedCount ||
                 (shown.carriedCount && shown.tuned != tuningRevision_))
                 Carry(unreal, objects, shown, remote, log);
+            if (unreal.Alive(shown.body))
+                Dress(unreal, objects, shown.clothes, remote.look.worn, shown.body.object,
+                      unreal.Alive(shown.poseable) ? shown.poseable.object : shown.body.object, log);
             Animate(unreal, found->second, remote.state, log);
             Pose(unreal, shown);
         }
@@ -1035,6 +1052,7 @@ void Avatars::Update(Unreal& unreal, const PlayerObjects& objects, const std::ma
 void Avatars::RemoveAll(Unreal& unreal, const Log& log) {
     if (unreal.Alive(world_)) {
         for (ObjectRef& one : own_.logs) Remove(unreal, one);
+        Undress(unreal, own_.clothes);
         if (own_.pose.poseActor.object) DropPose(unreal, own_.pose);
         own_.pose = Avatar{};
         own_.third = true;
@@ -1051,6 +1069,14 @@ void Avatars::Forget() {
     own_.third = true;
     own_.mesh = ObjectRef{};
     own_.dirty = true;
+    own_.clothes = Clothes{};
+    own_.clothesShown = true;
+    own_.outfitDone = 0;  // the character there is new: dressed again
+    own_.outfitProblem.clear();
+    meshes_.clear();
+    for (auto& kv : models_) kv.second.texture = ObjectRef{};
+    fabric_ = ObjectRef{};
+    fabricLooked_ = false;
     avatars_.clear();
     failed_.clear();
     job_.reset();

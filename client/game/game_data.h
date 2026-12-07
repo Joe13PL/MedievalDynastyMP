@@ -48,6 +48,13 @@ public:
     // The skeletal meshes of a villager's modules, the one that carries the others first. Parts that the table does not
     // have (a number past its end, an empty entry) are left out. Empty: nothing of it could be had.
     std::vector<std::pair<const char*, uintptr_t>> Modules(Unreal& unreal, const PlayerLook& look, const Log& log);
+    // The place on the body where the game wears `item` (a row of its table of items): E_EquipmentCategories, 1 feet,
+    // 2 legs, 3 chest, 4 hands, 5 hood, 6 head; 0 = it is not clothing, or the game has no such item.
+    uint8_t OutfitSlot(Unreal& unreal, const std::string& item);
+    // The skeletal meshes of a body dressed in the game's clothes `look.outfit`, as the game dresses its own character:
+    // each piece's mesh for the body (the one without hands under gloves, without feet in shoes), and the game's bare
+    // torso and legs where nothing is worn. The torso, which carries the others, first. Empty: nothing could be had.
+    std::vector<std::pair<const char*, uintptr_t>> Outfit(Unreal& unreal, const PlayerLook& look, const Log& log);
     // How `item` (a row of the game's table of items) is held. False: the table has no such item, or it has no model.
     bool Held(Unreal& unreal, const std::string& item, Grip* out, const Log& log);
     // The model of a grip, loaded again when need be; 0 = it cannot be had.
@@ -70,12 +77,16 @@ private:
     // loads what the TSoftObjectPtr or TSoftClassPtr at `address` names
     uintptr_t LoadSoft(Unreal& unreal, uintptr_t address, bool asClass);
     bool ReadGrip(Unreal& unreal, uintptr_t holdable, Grip* out);
+    // the address of the value `inner` inside the struct `outer` of a row; 0 = none (or not of that type, when given)
+    uintptr_t Inside(Unreal& unreal, const Table& table, uintptr_t row, const char* outer, const char* inner,
+                     const char* type = nullptr);
 
     uintptr_t system_ = 0, strings_ = 0;  // Default__KismetSystemLibrary and Default__KismetStringLibrary
     Function loadAsset_, loadClass_, toName_;
     // the table at that package, or the loaded one of that name; `ref` keeps it. 0 = it cannot be had
     uintptr_t DataTable(Unreal& unreal, const char* package, const char* name, ObjectRef& ref);
-    ObjectRef modules_, items_, buildings_, furniture_;  // the tables
+    ObjectRef modules_, items_, buildings_, furniture_, playerModules_;  // the tables
+    std::map<std::string, uint8_t> outfitSlots_;          // item -> OutfitSlot
     std::map<std::string, std::pair<bool, Grip>> grips_;  // item -> whether it can be held, and how
 };
 

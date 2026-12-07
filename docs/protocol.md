@@ -1,4 +1,4 @@
-# Protokół (wersja 16)
+# Protokół (wersja 17)
 
 Jedna paczka ENet = jedna wiadomość: `u8` typ i treść, little-endian. Definicje: [`shared/protocol.h`](../shared/protocol.h).
 Pod ENet wszystko idzie w DTLS 1.2 ([bezpieczeństwo](security.md)); największy datagram ENet ma 1200 bajtów.
@@ -98,6 +98,7 @@ którą mógłby je zmienić.
 | serwer: `Frozen` | włączone, macha (`u8`; macha tylko, gdy włączone) | `setPlayerFrozen`: postać stoi (nie chodzi i nie skacze, rozgląda się), a z „macha” uderza przy tym narzędziem z ręki, ciosem z gry; po każdej zmianie |
 | serwer: `Carry` | wiersz z tabeli przedmiotów gry (do 64 bajtów; pusty: nic) i ilość (`u8`, 1) | `setPlayerCarry`: co własna postać niesie na barku (kłody); po każdej zmianie |
 | serwer: `Hand` | wiersz z tabeli przedmiotów gry (do 64 bajtów; pusty: nic) | `setPlayerHeldItem`: co własna postać ma wyjąć do ręki; po każdej zmianie |
+| serwer: `Wear` | liczba (`u8`, 0–4) i tyle ścieżek plików `.glb` z listy plików (`zasób/plik.glb`), potem ubrania z gry (`u8` czy są, `u8` liczba, 0–6, i tyle nazw wierszy) | `setPlayerClothing` i `setPlayerOutfit`: co własna postać nosi na ciele; po każdej zmianie |
 
 Obie są poleceniami dla gry klienta, nie dowodem: zamrożenie nie zastępuje sprawdzania po stronie serwera, a przedmiot
 w ręce nie istnieje w żadnym pojemniku.
@@ -180,7 +181,7 @@ właściciela, narzędzia, nasiona i porę roku. Wytyczone miejsce (teren, przes
 
 | Wiadomość | Treść | Uwagi |
 |---|---|---|
-| serwer: `PlayerLook` | numer gracza, flagi (ma wygląd, kobieta, twarz z kreatora), 7 numerów części (255 = brak), przy twarzy z kreatora jej wybory, przedmiot w ręce, przedmiot na barku z ilością (`u8`, 0–1), napis nad głową, jego kolor i zasięg | patrz niżej |
+| serwer: `PlayerLook` | numer gracza, flagi (ma wygląd, kobieta, twarz z kreatora), 7 numerów części (255 = brak), przy twarzy z kreatora jej wybory, przedmiot w ręce, przedmiot na barku z ilością (`u8`, 0–1), noszone modele (`u8` liczba, 0–4, i tyle ścieżek `.glb`), ubrania z gry (`u8` czy są, `u8` liczba, 0–6, i tyle nazw wierszy), napis nad głową, jego kolor i zasięg | patrz niżej |
 
 Serwer wysyła ją dopiero temu, komu pokazuje tego gracza w `Snapshot`: gdy zobaczy go pierwszy raz, a potem po każdej
 zmianie, dopóki go widzi. Zmiana poza zasięgiem dociera, gdy znów się zobaczą. Gracz, o którego wyglądzie żaden

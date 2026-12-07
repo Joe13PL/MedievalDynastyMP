@@ -19,6 +19,7 @@
     <setting name="lobbyBackwood" value="" />
     <export function="getCharacterName" />
     <export function="getCharacterId" />
+    <export function="startingClothes" />
     <export function="respawn" />
     <export function="setHome" />
     <export function="homeTag" />

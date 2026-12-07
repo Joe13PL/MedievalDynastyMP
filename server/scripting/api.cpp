@@ -664,11 +664,102 @@ int getPlayerCarry(lua_State* L) {
     return 2;
 }
 
+// setPlayerClothing(player, { file, ... } | false) -> true, or false when the player left. The character wears these
+// models over its body, drawn in this order: .glb files among this resource's <file>s, made in Blender on the template
+// of the character's skeleton (tools/skeleton_template.py), up to 4. The player and everyone who sees them see it. It is
+// only a picture; when the resource stops, its models come off.
+int setPlayerClothing(lua_State* L) {
+    CheckPlayer(L, 1);
+    std::vector<std::string> worn;
+    if (!(lua_isboolean(L, 2) && !lua_toboolean(L, 2))) {
+        luaL_checktype(L, 2, LUA_TTABLE);
+        const lua_Integer count = static_cast<lua_Integer>(lua_rawlen(L, 2));
+        if (count > static_cast<lua_Integer>(kMaxWorn)) return luaL_error(L, "setPlayerClothing: at most %d models", static_cast<int>(kMaxWorn));
+        const std::string owner = Current(L)->name;
+        for (lua_Integer i = 1; i <= count; i++) {
+            lua_rawgeti(L, 2, i);
+            const char* file = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : nullptr;
+            if (!file) return luaL_error(L, "setPlayerClothing: model %d is not a file name", static_cast<int>(i));
+            const std::string path = owner + "/" + file;
+            if (!IsWornPath(path) || !Self(L)->server.HasAsset(path))
+                return luaL_error(L, "setPlayerClothing: '%s' is not a .glb <file> of this resource", file);
+            worn.push_back(path);
+            lua_pop(L, 1);
+        }
+    }
+    const Player* p = CheckPlayer(L, 1);
+    if (!p) return Bool(L, false);
+    PlayerLook look = p->look;
+    look.worn = std::move(worn);
+    return Bool(L, Self(L)->server.SetLook(p->serial, look));
+}
+
+// getPlayerClothing(player) -> { "resource/file.glb", ... } (empty when it wears nothing), or false when the player left
+int getPlayerClothing(lua_State* L) {
+    const Player* p = CheckPlayer(L, 1);
+    if (!p) return Bool(L, false);
+    const std::vector<std::string> worn = p->look.worn;
+    lua_createtable(L, static_cast<int>(worn.size()), 0);
+    for (size_t i = 0; i < worn.size(); i++) {
+        lua_pushlstring(L, worn[i].data(), worn[i].size());
+        lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+    }
+    return 1;
+}
+
+// setPlayerOutfit(player, { gameItem, ... } | false) -> true, or false when the player left. The character is dressed in
+// the game's own clothes, as the game dresses its own character: rows of the game's table of items (as "Shirt_A"), each
+// on the place of the body the game wears it on, up to 6, and bare where none is ({}: bare all over). false: the
+// clothes of setPlayerAppearance again. The player and everyone who sees them see it. It is only a picture.
+int setPlayerOutfit(lua_State* L) {
+    CheckPlayer(L, 1);
+    bool outfitted = false;
+    std::vector<std::string> outfit;
+    if (!(lua_isboolean(L, 2) && !lua_toboolean(L, 2))) {
+        luaL_checktype(L, 2, LUA_TTABLE);
+        outfitted = true;
+        const lua_Integer count = static_cast<lua_Integer>(lua_rawlen(L, 2));
+        if (count > static_cast<lua_Integer>(kMaxOutfit))
+            return luaL_error(L, "setPlayerOutfit: at most %d pieces", static_cast<int>(kMaxOutfit));
+        for (lua_Integer i = 1; i <= count; i++) {
+            lua_rawgeti(L, 2, i);
+            const char* row = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : nullptr;
+            if (!row || !IsGameName(row))
+                return luaL_error(L, "setPlayerOutfit: piece %d is not a name of an item of the game (letters a-z, digits and _)",
+                                  static_cast<int>(i));
+            for (const std::string& other : outfit)
+                if (other == row) return luaL_error(L, "setPlayerOutfit: '%s' is there twice", row);
+            outfit.push_back(row);
+            lua_pop(L, 1);
+        }
+    }
+    const Player* p = CheckPlayer(L, 1);
+    if (!p) return Bool(L, false);
+    PlayerLook look = p->look;
+    look.outfitted = outfitted;
+    look.outfit = std::move(outfit);
+    return Bool(L, Self(L)->server.SetLook(p->serial, look));
+}
+
+// getPlayerOutfit(player) -> { gameItem, ... } (empty: bare), or false when the player left or is not dressed so
+int getPlayerOutfit(lua_State* L) {
+    const Player* p = CheckPlayer(L, 1);
+    if (!p || !p->look.outfitted) return Bool(L, false);
+    const std::vector<std::string> outfit = p->look.outfit;
+    lua_createtable(L, static_cast<int>(outfit.size()), 0);
+    for (size_t i = 0; i < outfit.size(); i++) {
+        lua_pushlstring(L, outfit[i].data(), outfit[i].size());
+        lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+    }
+    return 1;
+}
+
 // ---- figures the server moves (NPCs) ----
 
 // createNpc(name, x, y, z [, yaw = 0 [, dimension = 0]]) -> npc, or false and why. A figure that stands in the world and that
 // the players see as a player, with that name (an account's name, or another figure's, is taken). Use it like a player in
-// setPlayerAppearance, setPlayerNametag, setPlayerHeldItem, setPlayerCarry, getPlayerPosition and getPlayerName; it is not in
+// setPlayerAppearance, setPlayerNametag, setPlayerHeldItem, setPlayerCarry, setPlayerClothing, setPlayerOutfit,
+// getPlayerPosition and getPlayerName; it is not in
 // getPlayers() and hears nothing. It goes when this resource stops. At most 200.
 int createNpc(lua_State* L) {
     const std::string name = Text(L, 1);
@@ -1513,7 +1604,8 @@ const luaL_Reg* LuaHost::Impl::Api() {
         // how the others see a player
         MDMP_API(setPlayerAppearance), MDMP_API(getPlayerAppearance), MDMP_API(setPlayerCreator),MDMP_API(setPlayerNametag),
         MDMP_API(getPlayerNametag), MDMP_API(setPlayerHeldItem), MDMP_API(getPlayerHeldItem),
-        MDMP_API(setPlayerCarry), MDMP_API(getPlayerCarry),
+        MDMP_API(setPlayerCarry), MDMP_API(getPlayerCarry), MDMP_API(setPlayerClothing), MDMP_API(getPlayerClothing),
+        MDMP_API(setPlayerOutfit), MDMP_API(getPlayerOutfit),
         // figures the server moves
         MDMP_API(createNpc), MDMP_API(destroyNpc), MDMP_API(isNpc), MDMP_API(getNpcs), MDMP_API(walkNpc), MDMP_API(walkNpcTo), MDMP_API(getGroundZ), MDMP_API(isWalkable), MDMP_API(findPath),
         MDMP_API(setNpcPosition), MDMP_API(stopNpc),

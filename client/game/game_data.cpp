@@ -238,6 +238,77 @@ std::vector<std::pair<const char*, uintptr_t>> GameData::Modules(Unreal& unreal,
     return meshes;
 }
 
+uintptr_t GameData::Inside(Unreal& unreal, const Table& table, uintptr_t row, const char* outer, const char* inner,
+                           const char* type) {
+    const uintptr_t settings = unreal.FieldOf(table.rowStruct, outer);
+    const uintptr_t field = settings ? unreal.FieldOf(unreal.FieldStruct(settings), inner) : 0;
+    const int32_t a = settings ? unreal.FieldOffset(settings) : -1, b = field ? unreal.FieldOffset(field) : -1;
+    if (!row || a < 0 || b < 0 || (type && unreal.FieldType(field) != type)) return 0;
+    return row + a + b;
+}
+
+uint8_t GameData::OutfitSlot(Unreal& unreal, const std::string& item) {
+    const auto known = outfitSlots_.find(item);
+    if (known != outfitSlots_.end()) return known->second;
+    Table table;
+    if (!OpenTable(unreal, "DT_ListOfItems", items_, &table)) return 0;  // asked again later
+    uint8_t slot = 0;
+    const uintptr_t at = Inside(unreal, table, Row(unreal, table, item), "OutfitSettings_", "EquipmentSlot_");
+    if (!at || !unreal.Read(at, &slot, 1) || slot > 6 || slot == 0) slot = 0;
+    outfitSlots_[item] = slot;
+    return slot;
+}
+
+std::vector<std::pair<const char*, uintptr_t>> GameData::Outfit(Unreal& unreal, const PlayerLook& look, const Log& log) {
+    std::vector<std::pair<const char*, uintptr_t>> meshes;
+    Table items, bare;
+    DataTable(unreal, "/Game/Blueprints/DataTables/DT_PlayerModules", "DT_PlayerModules", playerModules_);
+    if (!OpenTable(unreal, "DT_ListOfItems", items_, &items) || !OpenTable(unreal, "DT_PlayerModules", playerModules_, &bare)) {
+        log("a look: the game's tables of items and of the player's body cannot be had");
+        return meshes;
+    }
+    // the row of what is worn on each place (1 feet ... 6 head)
+    std::array<uintptr_t, 7> on{};
+    for (const std::string& item : look.outfit) {
+        const uint8_t slot = OutfitSlot(unreal, item);
+        if (!slot) {
+            log("a look: '" + item + "' is no clothing of the game");
+            continue;
+        }
+        if (!on[slot]) on[slot] = Row(unreal, items, item);
+    }
+    const char* sex = look.female ? "Female" : "";
+    const auto worn = [&](uintptr_t row, bool alternative) -> uintptr_t {
+        const std::string main = std::string("EquippedMesh") + sex + "_";
+        const std::string other = std::string("AlternativeEquippedMesh") + sex + "_";
+        uintptr_t mesh = 0;
+        if (alternative) mesh = LoadSoft(unreal, Inside(unreal, items, row, "OutfitSettings_", other.c_str(), "SoftObjectProperty"), false);
+        if (!mesh) mesh = LoadSoft(unreal, Inside(unreal, items, row, "OutfitSettings_", main.c_str(), "SoftObjectProperty"), false);
+        return mesh && unreal.ClassName(mesh) == "SkeletalMesh" ? mesh : 0;
+    };
+    const uintptr_t body = Row(unreal, bare, look.female ? "Female" : "Male");
+    const auto naked = [&](const char* outer, const char* inner) -> uintptr_t {
+        const uintptr_t mesh = LoadSoft(unreal, Inside(unreal, bare, body, outer, inner, "SoftObjectProperty"), false);
+        return mesh && unreal.ClassName(mesh) == "SkeletalMesh" ? mesh : 0;
+    };
+    constexpr uint8_t kFeet = 1, kLegs = 2, kChest = 3, kHands = 4, kHood = 5, kHead = 6;
+    // as the game does: the torso with hands unless gloves are on them, the legs with feet unless shoes are
+    const uintptr_t torso = on[kChest] ? worn(on[kChest], on[kHands] != 0)
+                                       : naked("Torso_", on[kHands] ? "Torso_" : "TorsoWithHands_");
+    const uintptr_t legs = on[kLegs] ? worn(on[kLegs], on[kFeet] != 0) : naked("Legs_", on[kFeet] ? "Legs_" : "LegsWithFeet_");
+    const std::pair<const char*, uintptr_t> parts[] = {
+        {"torso", torso}, {"legs", legs}, {"feet", on[kFeet] ? worn(on[kFeet], false) : 0},
+        {"gloves", on[kHands] ? worn(on[kHands], false) : 0}, {"hood", on[kHood] ? worn(on[kHood], false) : 0},
+        {"hat", on[kHead] ? worn(on[kHead], false) : 0}};
+    for (const auto& part : parts)
+        if (part.second) meshes.push_back(part);
+    if (!torso) {
+        log("a look: the game's clothes have no torso to carry them");
+        meshes.clear();
+    }
+    return meshes;
+}
+
 bool GameData::ReadGrip(Unreal& unreal, uintptr_t holdable, Grip* out) {
     const uintptr_t defaults = unreal.Pointer(holdable + kClassDefaultObject);
     if (!defaults || unreal.ObjectName(defaults) != "Default__" + unreal.ObjectName(holdable)) return false;

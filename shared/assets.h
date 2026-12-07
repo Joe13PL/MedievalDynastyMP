@@ -1,4 +1,4 @@
-// Client asset files (RmlUi documents, styles, pictures, fonts). The server lists them in the manifest, the client downloads the
+// Client asset files (RmlUi documents, styles, pictures, fonts, models of clothes). The server lists them in the manifest, the client downloads the
 // missing ones over ENet and keeps them in a content-addressed cache: a file on the player's disk is named by its SHA-256, so a
 // server never chooses a path there.
 #pragma once
@@ -42,9 +42,10 @@ inline bool IsPath(std::string_view path) {
     return false;
 }
 
-// Only data the interface needs: never scripts or programs.
+// Only data the interface and the characters' clothes need (models: .glb, read with every part checked): never scripts
+// or programs.
 inline bool IsAllowedType(std::string_view path) {
-    for (std::string_view ext : {".rml", ".rcss", ".png", ".jpg", ".jpeg", ".webp", ".tga", ".ttf", ".otf"})
+    for (std::string_view ext : {".rml", ".rcss", ".png", ".jpg", ".jpeg", ".webp", ".tga", ".ttf", ".otf", ".glb"})
         if (path.ends_with(ext)) return true;
     return false;
 }

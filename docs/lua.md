@@ -31,7 +31,8 @@ resources/nazwa/            a-z 0-9 _ -
 - Zmiana gamemode'u (`gamemode <nazwa>`) zatrzymuje też zasoby, które stary dołączał przez `<include>`, mają
   `autostart="false"` i nikt inny ich nie potrzebuje. Przykład całego trybu: [`rp`](gamemode.md).
 - Ścieżki: względne, małymi literami, bez `..`.
-- Typy plików klienta: `rml rcss png jpg jpeg webp tga ttf otf`; do 16 MB na plik, 256 MB łącznie.
+- Typy plików klienta: `rml rcss png jpg jpeg webp tga ttf otf` i `glb` (modele ubrań, [opis](clothes.md)); do 16 MB
+  na plik, 256 MB łącznie.
 - Pliki są wczytywane przy starcie zasobu. Po zmianie: `restart nazwa`; gracze online pobiorą tylko zmienione pliki.
 
 **Zależności:** zatrzymanie zasobu zatrzymuje najpierw te, które go potrzebują. `restart` uruchamia je potem ponownie.
@@ -232,6 +233,8 @@ setPlayerAppearance(gracz, { body = "female", head = 1, hair = 2, torso = 0, leg
 setPlayerNametag(gracz, "Jan Kowalski", { color = "#7ab4ff", range = 1500 })
 setPlayerHeldItem(gracz, "StoneAxe")          -- false: nic w ręce
 setPlayerCarry(gracz, "log")                  -- kłoda na barku; false: nic
+setPlayerClothing(gracz, { "models/kirys.glb" })  -- własne modele na ciele; false: nic
+setPlayerOutfit(gracz, { "Shirt_A", "Pants", "SimpleShoes" })  -- ubrania z gry na ciele; false: zwykły wygląd
 ```
 
 | Funkcja | Wynik |
@@ -244,6 +247,10 @@ setPlayerCarry(gracz, "log")                  -- kłoda na barku; false: nic
 | `getPlayerHeldItem(g)` | nazwa albo `false` |
 | `setPlayerCarry(g, nazwa \| false [, ile])` | co postać niesie na barku: `ile` to 1 (domyślnie 1; więcej nie mieści się w ręce), nazwa jak wyżej (kłoda to `log`). Inni widzą model na ramieniu i postać z ręką przytrzymującą ładunek; własny ekran nie widzi własnego ciała, więc nosi go tylko dla oka innych. To tylko obraz: ciężar i zakaz biegu oraz pracy to zasady skryptu (`setPlayerMovementLimits`, `setPlayerFeature`) |
 | `getPlayerCarry(g)` | `nazwa, ile` albo `false` |
+| `setPlayerClothing(g, { plik, ... } \| false)` | własne modele serwera na ciele (ubrania, zbroje), rysowane w tej kolejności: do 4 plików `.glb` spośród `<file>` tego zasobu, zrobionych w Blenderze na szablonie szkieletu postaci ([ubrania i zbroje](clothes.md)). Widzi je gracz (w trzeciej osobie) i każdy, kto go widzi. Schodzą, gdy zasób się zatrzyma. To tylko obraz |
+| `getPlayerClothing(g)` | tabela ścieżek `"zasób/plik.glb"` (pusta: nic) albo `false`, gdy gracza nie ma |
+| `setPlayerOutfit(g, { wiersz, ... } \| false)` | ubrania z gry na ciele, jak w singlu: do 6 wierszy tabeli przedmiotów gry (`DT_ListOfItems`, np. `Shirt_A`, `Pants`, `SimpleShoes`, `IronArmour`), każdy raz. Miejsce na ciele bierze się z przedmiotu; czego nie ma, jest gołe (pusta tabela: same majtki). Własna postać nosi je w ekwipunku gry (widać je też w pierwszej osobie), inni widzą je zamiast modułów mieszkańców. `false`: zwykły wygląd. To tylko obraz: ochrona i waga to zasady skryptu |
+| `getPlayerOutfit(g)` | tabela wierszy albo `false` (zwykły wygląd albo gracza nie ma) |
 
 Numery modułów to pozycje w wierszach `Male` i `Female` tabeli mieszkańców gry (`DT_NPCMeshesGen`; eksport:
 [`tools/export_data.py`](../tools/export_data.py)). Numer spoza tabeli albo pusty wpis nic nie pokazuje. Serwer nie

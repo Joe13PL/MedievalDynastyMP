@@ -6,6 +6,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <vector>
 
 #include "../../shared/protocol.h"
 
@@ -23,6 +24,8 @@ struct Command {  // network -> game
         Frozen,      // the character is held where it stands, or free again
         Hand,        // the character takes `row` into its hand; empty: nothing any more
         Carry,       // the character carries `count` of `row` on its shoulder; empty: nothing any more
+        Wear,        // the character wears the models `worn` over its body (none: nothing any more), dressed in the game's
+                     // clothes `outfit` when `outfitted`
         ServerGone,  // there is no server any more
         Creator,     // the character creator's preview: on or off, with these choices
         Placing,     // place a building of the row `row` with the game's ghost; empty: no longer
@@ -39,6 +42,9 @@ struct Command {  // network -> game
     CreatorLook creator{};
     std::string row{};
     uint8_t count = 0;       // Carry
+    std::vector<std::string> worn{};  // Wear: asset paths of .glb files
+    bool outfitted = false;           // Wear: dressed in the game's clothes `outfit` (rows of its table of items)
+    std::vector<std::string> outfit{};
     uint8_t placeFlags = 0;  // Placing: what is to be placed (PlaceFlag)
 };
 

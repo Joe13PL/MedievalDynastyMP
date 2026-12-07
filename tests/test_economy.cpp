@@ -137,6 +137,7 @@ Settings Town(const Settings& more = {}) {
         {"rp_needs.hungerMinutes", "0"},
         {"rp_needs.thirstMinutes", "0"},
         {"rp_needs.respawnSeconds", "600"},
+        {"rp_inventory.starterClothes", ""},  // what is carried and weighed: the kits alone
         {"rp_world.wellValley", ""},
         {"rp_world.placeValley", ""},
         {"rp_world.dayMinutes", "0"},

@@ -516,7 +516,9 @@ double Stat(World& w, const std::string& nick, const std::string& name) {
 }
 
 std::map<std::string, std::string> Still() {
-    return {{"rp_needs.hungerMinutes", "0"}, {"rp_needs.thirstMinutes", "0"}, {"rp_needs.respawnSeconds", "1"}};
+    // without the clothes a new character starts in (TestLooks has them), so that what it carries is the kit alone
+    return {{"rp_needs.hungerMinutes", "0"}, {"rp_needs.thirstMinutes", "0"}, {"rp_needs.respawnSeconds", "1"},
+            {"rp_inventory.starterClothes", ""}};
 }
 
 const std::string kAla = "Alina Głodny", kOlek = "Olek Głodny";
@@ -1036,8 +1038,10 @@ void TestLooks() {
     std::string why;
     const std::string kJola = "Jola Piękna";
     uint16_t her = 0;
+    auto dressed = Still();
+    dressed.erase("rp_inventory.starterClothes");
     {
-        World w("off", Still());
+        World w("off", dressed);
         CHECK(w.Join(jola, "Jola"));
         CHECK(Account(w, jola, "register", "Jolanta"));
         jola.client.UiEvent(kCharacters, "create", {{"firstname", "Jola"}, {"lastname", "Piękna"}});
@@ -1053,13 +1057,15 @@ void TestLooks() {
         press("prev_age");
         CHECK(w.Until([&] { return LookValue(jola, "age") == "24 lata" && Previews(jola, "age", 24); }));
         press("tab_clothes");
-        CHECK(w.Until([&] { return LookValue(jola, "torso") == "koszula"; }));
-        CHECK(LookValue(jola, "hat") == "brak" && LookValue(jola, "neck") == "brak" && LookValue(jola, "feet") == "buty" &&
+        // the clothes she starts in: the game's, as items (one of each only: not offered)
+        CHECK(w.Until([&] { return LookValue(jola, "torso") == "zwykła koszula"; }));
+        CHECK(LookValue(jola, "hat") == "(none)" && LookValue(jola, "neck") == "(none)" &&
+              LookValue(jola, "feet") == "zwykłe buty" && LookValue(jola, "legs") == "zwykłe spodnie" &&
               LookValue(jola, "age") == "(none)");
         press("next_torso");
-        CHECK(w.Until([&] { return LookValue(jola, "torso") == "koszula, ciemna"; }));
-        press("prev_hat");  // round the end
-        CHECK(w.Until([&] { return LookValue(jola, "hat") == "płaski słomkowy kapelusz"; }));
+        CHECK(w.Until([&] { return LookValue(jola, "torso") == "prosta tunika"; }));
+        press("prev_feet");  // round the end
+        CHECK(w.Until([&] { return LookValue(jola, "feet") == "proste buty"; }));
         // what the window does not offer does nothing
         const size_t said = jola.events.size();
         for (const char* forged : {"next_coin", "prev_", "next_", "tab_dragon", "tab_", "hax_torso", "next_body",
@@ -1074,8 +1080,9 @@ void TestLooks() {
         CHECK(w.Until([&] { return LookValue(jola, "body") == "Kobieta" && Preview(jola)->creator.female; }));
         CHECK(Previews(jola, "age", 24));  // what both bodies have stays
         press("tab_clothes");
-        CHECK(w.Until([&] { return LookValue(jola, "torso") == "suknia"; }));
-        CHECK(LookValue(jola, "feet") == "(none)" && LookValue(jola, "legs") == "(none)" && LookValue(jola, "neck") == "(none)");
+        CHECK(w.Until([&] { return LookValue(jola, "torso") == "prosta sukienka"; }));
+        CHECK(LookValue(jola, "feet") == "zwykłe buty" && LookValue(jola, "legs") == "zwykłe spodnie" &&
+              LookValue(jola, "neck") == "(none)");
         press("tab_hair");
         CHECK(w.Until([&] { return LookValue(jola, "hair") == "nr 2"; }));
         CHECK(LookValue(jola, "beard") == "(none)" && LookValue(jola, "beardColor") == "(none)");
@@ -1123,7 +1130,9 @@ void TestLooks() {
         CHECK(w.Until([&] { return jola.Open(kLook) && Preview(jola) && Preview(jola)->creatorOn; }));
         CHECK(jola.Shows(kLook, "\"barber\":true") && LookValue(jola, "hair") != "(none)");
         const size_t before = jola.events.size();
-        for (const char* forged : {"tab_general", "tab_shape", "next_body", "next_face", "next_age"}) press(forged);
+        // the clothes are changed in the inventory, not here
+        for (const char* forged : {"tab_general", "tab_shape", "tab_clothes", "next_body", "next_face", "next_age", "next_torso"})
+            press(forged);
         w.For(300);
         for (size_t i = before; i < jola.events.size(); i++) CHECK(jola.events[i].doc != kLook);
         press("next_hair");
@@ -1141,7 +1150,19 @@ void TestLooks() {
         CHECK(w.Named("Jola")->look.creator.values[CreatorIndex("hair")] == cut);
 
         // ---- in the hand ----
-        CHECK(w.Until([&] { return Carried(kJola) == kKit; }));
+        // the kit, and the clothes chosen in the creator: worn, so the body shows them
+        Things clothes = Carried(kJola);
+        CHECK(w.Until([&] {
+            clothes = Carried(kJola);
+            return clothes.size() == kKit.size() + 3;
+        }));
+        for (const auto& [item, n] : kKit) {
+            CHECK(clothes[item] == n);
+            clothes.erase(item);
+        }
+        for (const auto& [item, n] : clothes) CHECK(n == 1 && (item == "shirt" || item == "dress" || item == "trousers" ||
+                                                             item == "wraps" || item == "shoes" || item == "plainshoes"));
+        CHECK(w.Until([&] { return w.Named("Jola")->look.outfitted && w.Named("Jola")->look.outfit.size() == 3; }));
         Press(jola, "i");
         CHECK(w.Until([&] { return jola.Open(kBag) && !RowId(jola, "items", "Chleb").empty(); }));
         const std::string bread = RowId(jola, "items", "Chleb"), coin = RowId(jola, "items", "Moneta"),
@@ -1259,7 +1280,7 @@ void TestLooks() {
     CHECK(w.Until([&] { return StoredLook("Zeno Głodny").find("creator") != std::string::npos; }));
     const mdmp::Player* z = w.Named("Zeno");
     CHECK(z && z->look.dressed && !z->look.female && z->look.parts[1] == 1 && z->look.parts[0] == 0 &&
-          z->look.parts[4] == 5);  // what is not offered becomes the usual; what is offered stays
+          z->look.parts[4] == mdmp::kNoPart);  // what is none of the clothes becomes the usual
     CHECK(w.lua->Errors() == 0);
 }
 
@@ -3387,7 +3408,8 @@ void TestTemperature() {
             database.Run({"DELETE FROM rp_days", {}});
     }
     auto settings = Still();
-    settings["rp_inventory.starterKit"] = "coat:1 hat:1 shirt:1 quiver:1";
+    // the catalog's shirt is "game.shirt": "shirt" is the gamemode's own (the game's plain one)
+    settings["rp_inventory.starterKit"] = "coat:1 hat:1 game.shirt:1 quiver:1";
     settings["rp_world.dayMinutes"] = "0";
     settings["rp_needs.hungerMinutes"] = "10";
     settings["rp_needs.thirstMinutes"] = "10";

@@ -37,13 +37,14 @@ karnacja, cera, głos), **Kształt** (twarz, oczy, nos, usta, uszy), **Włosy** 
 **Oczy** (tęczówki, makijaż), **Skóra** (blizny, pieprzyki, piegi, usta) i **Ubranie**. Kamera pokazuje twarz albo
 całą postać, zależnie od zakładki. „Losuj” wybiera naraz, „Gotowe” albo `Esc` zapisuje.
 
-Jak w singlu, **twarz i ciało wybiera się raz**. W świecie `/wyglad` działa jak balwierz: tylko włosy, brwi, zarost
-i ubranie, a inni widzą zmianę po „Gotowe”. Kto wyjdzie z kreatora, zanim skończy (albo ma postać sprzed tego
+Jak w singlu, **twarz i ciało wybiera się raz**. W świecie `/wyglad` działa jak balwierz: tylko włosy, brwi i zarost,
+a inni widzą zmianę po „Gotowe”. Kto wyjdzie z kreatora, zanim skończy (albo ma postać sprzed tego
 kreatora), przejdzie przez niego przy wyborze postaci, zanim wejdzie do świata. Wybory są w
 [`looks.lua`](../server/resources/rp_characters/looks.lua) i tylko je da się wybrać; zakresy twarzy zmierzono w grze.
-Ubranie to moduły mieszkańców: widzą je inni, a podgląd kreatora pokazuje strój startowy gry. Inni widzą twarz,
-fryzurę i zarost z kreatora na ciele mieszkańca ([czego nie widzą](lua.md#kreator-postaci)). **Własna postać w grze
-się nie zmienia.**
+**Ubranie** to strój, w którym postać zaczyna, jak w singlu: ubrania z gry (koszula albo tunika, spodnie, buty;
+kobieta także sukienka). Nowa postać dostaje je raz, jako przedmioty w [ekwipunku](#ekwipunek), i ma je od razu na
+sobie. Potem zmienia się je w ekwipunku, jak każde ubranie. Inni widzą twarz, fryzurę i zarost z kreatora
+([czego nie widzą](lua.md#kreator-postaci)).
 
 Nad głową stoi imię i nazwisko postaci, widoczne z `nametagRange` (15 m; 0 wyłącza). Członek [frakcji](#frakcje)
 ma je w jej kolorze: Straż niebieski, Gildia Kupiecka złoty, Bractwo Drwali zielony.
@@ -75,9 +76,15 @@ i rodzaju dnia, według godziny świata (latem ok. 22–35°C, wiosną 13–23°
 Potrzebne są [pory roku z gry](#wszystkie-przedmioty-z-gry) (`seasons.json`); bez nich pogoda nic nie robi.
 
 **Ubrania** zakłada się w [ekwipunku](#ekwipunek) („Załóż”, „Zdejmij”). Jest sześć miejsc: głowa, kaptur
-z kołnierzem, tułów, rękawice, nogi i buty; nowa rzecz zastępuje starą w tym samym miejscu. Szczegóły rzeczy pokazują,
+z kołnierzem, tułów, rękawice, nogi i buty; nowa rzecz zastępuje starą w tym samym miejscu. Ubrania z gry ciało
+pokazuje tak jak w singlu, u siebie (także w pierwszej osobie) i u innych; gdzie nic nie ma, ciało jest gołe (zdjęta
+koszula odsłania tors). Postać zaczyna w ubraniach wybranych w [kreatorze](#postacie) (`starterClothes`: gdy kreator
+nic nie wybrał; puste wyłącza ubrania startowe). Szczegóły rzeczy pokazują,
 jak chroni **przed zimnem i przed upałem** (liczby gry razy 100). Założone zostaje w ekwipunku (zajmuje miejsce i waży),
 a oddane, wyrzucone albo sprzedane przestaje być założone. Serwer pamięta ubiór po wyjściu i restarcie.
+**Kirys** (`cuirass`, własny przedmiot gamemode'u, np. `/daj <gracz> cuirass`) ma własny model zrobiony w Blenderze:
+założony widać na postaci, u siebie i u innych ([ubrania i zbroje z Blendera](clothes.md)). Zajmuje tułów, więc zdejmuje
+koszulę: pod nim jest gołe ciało.
 
 | Stan | Kiedy (bez ubrań) | Skutek |
 |---|---|---|
@@ -580,7 +587,7 @@ od `/`, do [`executeCommand`](lua.md#wejście-do-świata-i-zasady-klienta), wię
 | `rp_characters` | postacie, ich wygląd i nick, wejście do świata, zapis pozycji | `maxCharacters` (1–3), `saveSeconds` (5–600), `nametagRange` (cm), `startValley`, `startOxbow`, `startBackwood`; wygląd w `looks.lua` |
 | `rp_ui` | HUD i [pasek pracy](#praca) | `title` |
 | `rp_needs` | zdrowie, sytość, nawodnienie, [pogoda](#temperatura-i-ubrania), śmierć i odrodzenie | `hungerMinutes`, `thirstMinutes`, `starveMinutes`, `regenMinutes`, `respawnSeconds`, `saveSeconds`, `temperature`, `comfortLow`, `comfortHigh`, `coldPerProtection`, `heatPerProtection`, `severeDegrees`, `exposureMinutes` |
-| `rp_inventory` | ekwipunek: miejsca na ciele, szybkie sloty, jedzenie, picie, porcje, psucie się, narzędzia, przekazywanie, rzeczy na ziemi i w ręce; [katalog z gry](#wszystkie-przedmioty-z-gry) | `slots`, `capacity` (kg), `giveRange` (cm), `maxPiles`, `daysPerSeason`, `spoilSeconds`, `starterKit` (`przedmiot:ile ...`) |
+| `rp_inventory` | ekwipunek: miejsca na ciele, szybkie sloty, jedzenie, picie, porcje, psucie się, narzędzia, przekazywanie, rzeczy na ziemi i w ręce; [katalog z gry](#wszystkie-przedmioty-z-gry) | `slots`, `capacity` (kg), `giveRange` (cm), `maxPiles`, `daysPerSeason`, `spoilSeconds`, `starterKit` (`przedmiot:ile ...`), `starterClothes` (`przedmiot ...`) |
 | `rp_skills` | [umiejętności i technologie](#umiejętności-i-technologie), okno `K`, kupione schematy | `rate` |
 | `rp_crafting` | [rzemiosło](#rzemiosło): receptury z gry, pod ręką i w warsztatach | `workshopsValley` (`rodzaj x y z; ...`, tak samo dla `Oxbow`, `Backwood`), `workshopRange`, `handRange` (cm), `maxBatch`, `locks` |
 | `rp_gathering` | [zbieranie](#zbieranie) tego, co rośnie i leży w świecie gry | `season`, `pickSeconds`, `fellSeconds`, `mineSeconds`, `fellWear`, `mineWear`, `reach`, `moveAway` (cm) |

@@ -361,10 +361,36 @@ function setPlayerCarry(player, gameItem, count) end
 ---@return integer? count
 function getPlayerCarry(player) end
 
+---Only a picture: models of the server's own worn over the body (clothes, armour), seen by the player and everyone who
+---sees them, drawn in this order. Each is a .glb <file> of this resource made in Blender on the template of the
+---character's skeleton (docs/clothes.md). They come off when this resource stops.
+---@param player mdmp.Player
+---@param files string[]|false up to 4 file names of this resource, e.g. { "models/kirys.glb" }; false or {}: nothing
+---@return boolean
+function setPlayerClothing(player, files) end
+
+---@param player mdmp.Player
+---@return string[]|false paths "resource/file.glb" (empty when nothing is worn); false when the player left
+function getPlayerClothing(player) end
+
+---Only a picture: the character is dressed in the game's own clothes, as the game dresses its own character: each a row
+---of the game's table of items, put on the place of the body the game wears it on (feet, legs, chest, hands, hood,
+---head), the body bare where nothing is. In place of the clothes of setPlayerAppearance (the head stays theirs).
+---@param player mdmp.Player
+---@param items string[]|false up to 6 names of the game's items, e.g. { "Shirt_A", "Pants", "SimpleShoes" }; {}: bare;
+---false: the clothes of setPlayerAppearance again
+---@return boolean
+function setPlayerOutfit(player, items) end
+
+---@param player mdmp.Player
+---@return string[]|false items the game's clothes (empty: bare); false when not dressed so, or the player left
+function getPlayerOutfit(player) end
+
 -- ---- figures the server moves (NPCs): seen as players, with no game behind them ----
 
 ---A figure that stands in the world: the players see it as a player with that name. Use it like a player in
----setPlayerAppearance, setPlayerNametag, setPlayerHeldItem, setPlayerCarry, getPlayerPosition and getPlayerName; it is
+---setPlayerAppearance, setPlayerNametag, setPlayerHeldItem, setPlayerCarry, setPlayerClothing, getPlayerPosition and
+---getPlayerName; it is
 ---not in getPlayers() and hears nothing. It goes when this resource stops. At most 200.
 ---@param name string 1 to 24 characters; not the name of a player or another figure
 ---@param x number

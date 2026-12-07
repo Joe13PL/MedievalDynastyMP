@@ -79,8 +79,8 @@ local function keyOf(name)
 end
 
 -- ---- how a character looks ----
--- A look: { body, creator = the creator's choices (looks.lua), torso, legs, feet, hat, neck, chosen = whether its
--- face was ever chosen in the creator }.
+-- A look: { body, creator = the creator's choices (looks.lua), torso, legs, feet, hat, neck = the clothes it starts in
+-- (items of rp_inventory, false: none), chosen = whether its face was ever chosen in the creator }.
 local function clothing(body, part, value)
     for i, option in ipairs(LOOKS[body][part]) do
         if option[1] == value then return i end
@@ -125,7 +125,9 @@ end
 local function wear(player, look)
     local head, hair = villagerHead(look.body, look.creator)
     local appearance = { body = look.body, head = head, hair = hair, creator = look.creator }
-    for _, part in ipairs(CLOTHES_ORDER) do appearance[part] = look[part] end
+    for _, part in ipairs(CLOTHES_ORDER) do
+        appearance[part] = LOOKS[look.body][part][clothing(look.body, part, look[part])][3]
+    end
     setPlayerAppearance(player, appearance)
 end
 
@@ -576,6 +578,17 @@ function dress(figure, wanted)
 end
 
 -- the colour of the name over a character's head, "#rrggbb" or nil for the usual one (rp_factions colours its own)
+-- the clothes chosen in the creator (names of items of rp_inventory), which a new character is given and starts in
+function startingClothes(player)
+    local character = playing[player]
+    if not character then return {} end
+    local out = {}
+    for _, part in ipairs(CLOTHES_ORDER) do
+        if character.look[part] then out[#out + 1] = character.look[part] end
+    end
+    return out
+end
+
 function setNametagColor(player, color)
     local character = playing[player]
     if not character or not character.entered then return false end
