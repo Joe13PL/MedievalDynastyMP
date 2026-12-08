@@ -42,7 +42,7 @@ constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
 // 18: fighting: the server arms a player (Armed), who swings and guards (Swing, Guard); others see the swing
 //     (PlayerSwing) and the one hit feels it (Hurt). The server finds who was hit.
 constexpr uint16_t kProtocolVersion = 18;
-constexpr const char* kClientVersion = "0.19.0-alpha";  // of this client (the DLL, the launcher and the bot)
+constexpr const char* kClientVersion = "0.20.0-alpha";  // of this client (the DLL, the launcher and the bot)
 constexpr size_t kMaxVersion = 32;
 constexpr size_t kMaxMapName = 32;
 // The maps a server can choose, and their number in the game's own list (E_Map).
