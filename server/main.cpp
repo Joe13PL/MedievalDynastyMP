@@ -19,6 +19,7 @@
 #endif
 
 #include "../shared/protocol.h"
+#include "../shared/server_list.h"
 #include "crash.h"
 #include "scripting/lua_host.h"
 #include "server.h"
@@ -43,15 +44,16 @@ double ProcessorSeconds() {
 // the last whole ten seconds.
 struct Load {
     struct Window {
-        double seconds = 0, longestMs = 0, processor = 0;
-        uint64_t passes = 0, received = 0, sent = 0;
+        double seconds = 0, longestMs = 0, longestScriptsMs = 0, processor = 0;
+        uint64_t passes = 0, slow = 0, received = 0, sent = 0;  // slow: passes longer than a snapshot's 33 ms
     };
     Window now, last;
     std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
     uint32_t received = 0, sent = 0;
     double processorAtStart = ProcessorSeconds();
-    // after each pass of the loop; `took`: how long it was, without the millisecond it may wait for something to come
-    void Pass(const mdmp::Server& server, double tookMs) {
+    // after each pass of the loop; `took`: how long it was, without the millisecond it may wait for something to come;
+    // `scripts`: how much of it the scripts' turn (timers, events) was
+    void Pass(const mdmp::Server& server, double tookMs, double scriptsMs) {
         uint32_t in = 0, out = 0;
         server.Traffic(&in, &out);
         now.received += static_cast<uint32_t>(in - received);
@@ -59,7 +61,11 @@ struct Load {
         received = in;
         sent = out;
         now.passes++;
-        now.longestMs = std::max(now.longestMs, tookMs);
+        if (tookMs > now.longestMs) {
+            now.longestMs = tookMs;
+            now.longestScriptsMs = scriptsMs;
+        }
+        if (tookMs > 33) now.slow++;
         const auto at = std::chrono::steady_clock::now();
         now.seconds = std::chrono::duration<double>(at - started).count();
         if (now.seconds < 10) return;
@@ -72,10 +78,12 @@ struct Load {
     }
     std::string Words() const {
         if (!last.passes) return "not measured yet: ask again in ten seconds";
-        char text[200];
+        char text[260];
         std::snprintf(text, sizeof(text),
-                      "last 10 s: processor %.0f%% of one core, longest pass %.1f ms, out %.0f KB/s, in %.0f KB/s",
-                      last.processor / last.seconds * 100, last.longestMs, last.sent / last.seconds / 1024,
+                      "last 10 s: processor %.0f%% of one core, longest pass %.1f ms (scripts %.1f ms), passes over "
+                      "33 ms: %llu, out %.0f KB/s, in %.0f KB/s",
+                      last.processor / last.seconds * 100, last.longestMs, last.longestScriptsMs,
+                      static_cast<unsigned long long>(last.slow), last.sent / last.seconds / 1024,
                       last.received / last.seconds / 1024);
         return text;
     }
@@ -90,6 +98,8 @@ struct Settings {
     std::string resources = "resources";
     mdmp::LuaOptions lua;
     std::string databaseServer;  // the settings file of a MariaDB or MySQL server; empty = SQLite files
+    bool listed = false;         // "public 1": the server tells the public list it is there
+    std::string list;            // where that list is (host:port)
 };
 
 bool LoadSettings(const std::string& path, Settings* s) {
@@ -128,6 +138,8 @@ bool LoadSettings(const std::string& path, Settings* s) {
         else if (key == "view_players") s->server.viewPlayers = static_cast<int>(n);
         else if (key == "download_kbps") s->server.downloadKBps = static_cast<int>(n);
         else if (key == "resources") s->resources = value;
+        else if (key == "public" && (value == "0" || value == "1")) s->listed = value == "1";
+        else if (key == "list") s->list = value;
         else if (key == "accounts" && !value.empty()) s->server.accounts = value == "off" ? std::string() : value;
         else if (key == "password_min_length" && n >= 4 && n <= 64) s->server.passwordMin = static_cast<int>(n);
         else if (key == "database" && !value.empty()) s->lua.database = value;
@@ -226,6 +238,15 @@ int Serve(int argc, char** argv) {
     log("'" + server.Config().name + "' on UDP " + std::to_string(server.Port()) + ", map " + server.Config().map + ", " +
         std::to_string(started) + " resource(s), gamemode: " + (lua.Gamemode().empty() ? "none" : lua.Gamemode()) + ". Type 'help'.");
 
+    mdmp::list::Announcer announcer;
+    if (settings.listed) {
+        if (settings.list.empty())
+            log("[list] 'public 1' but no 'list host:port' in " + configPath + ": the server is not on any public list");
+        else if (!announcer.Start(settings.list, server.Port(), &error))
+            log("[list] the server is not on the public list: " + error);
+        else log("[list] telling the public list at " + settings.list + " that this server is there (public 1)");
+    }
+
     if (console) {
         // blocks in getline; it is not joined, the process ends with it
         std::thread([] {
@@ -242,9 +263,13 @@ int Serve(int argc, char** argv) {
         // ENet sets the 1 ms timer: the snapshot rhythm stays even
         const auto before = std::chrono::steady_clock::now();
         server.Poll(1);
+        const auto scriptsFrom = std::chrono::steady_clock::now();
         lua.Tick(enet_time_get());
+        const double scripts =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - scriptsFrom).count();
+        announcer.Tick(enet_time_get(), log);
         const double took = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before).count();
-        load.Pass(server, std::max(0.0, took - 1.0));  // up to a millisecond of it is the waiting
+        load.Pass(server, std::max(0.0, took - 1.0), scripts);  // up to a millisecond of it is the waiting
         std::string line;
         {
             std::lock_guard<std::mutex> lock(g_inputMutex);

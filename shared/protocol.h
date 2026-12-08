@@ -293,6 +293,12 @@ enum class Msg : uint8_t {
     PlayerSwing,    // u16 id: that player swung the weapon in its hand
     Hurt,           // u8 blocked, f32 amount: the player's own character was hit (blocked: on its weapon); only a
                     // picture: what it took is the server's
+    // the public server list: a program of its own (mdmp_list, shared/server_list.h), not a game server
+    Announce,       // u32 magic, u16 protocol, u16 port: a server says it is there, at the address it speaks from and
+                    // this port (to the list)
+    Announced,      // u8 listed, str note: the list's answer, once it has asked the server itself
+    ListQuery,      // u32 magic, u16 protocol: the servers, please (a launcher, to the list)
+    ServerList,     // u16 count, count * (str host, u16 port, str name, u16 players, u16 maxPlayers, u16 protocol)
 };
 
 // Fighting (Armed, Swing): a weapon's reach and the most it may be swung.

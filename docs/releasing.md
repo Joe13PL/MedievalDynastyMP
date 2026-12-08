@@ -22,10 +22,12 @@ ssh g3mp                                  # alias z ~/.ssh/config (logowanie klu
 remote /opt/mdmp-update                   # folder kanału na serwerze plików
 update_url http://ADRES:PORT/mdmp/        # skąd launchery biorą aktualizacje
 server ADRES:PORT Nazwa                   # serwery na liście launchera (można kilka linii)
+list ADRES:PORT                           # publiczna lista serwerów (mdmp_list, niżej)
 ```
 
-`update_url` i `server` trafiają do paczki klienta (`aktualizacje.txt`, `servers.txt`). Są też częścią wydania, więc
-adres kanału i listę serwerów można zmienić zwykłą aktualizacją.
+`update_url`, `server` i `list` trafiają do paczki klienta (`aktualizacje.txt`, `servers.txt`, `lista.txt`). Są też
+częścią wydania, więc adres kanału i listy można zmienić zwykłą aktualizacją. `list` trafia też do `server.cfg` paczek
+serwera; właściciel serwera sam decyduje linią `public 1`, czy chce na nią trafić.
 
 ## Nowa wersja
 
@@ -46,6 +48,7 @@ adres kanału i listę serwerów można zmienić zwykłą aktualizacją.
 | serwer gry | program i ustawienia w `/opt/mdmp-server` (`server.cfg`), usługa `mdmp-server` (UDP 7778), log `journalctl -u mdmp-server -f` |
 | bazy, klucz serwera, katalogi | `/var/lib/mdmp` (`data/`, `identity/`; usługa ma własnego, tymczasowego użytkownika) |
 | kanał aktualizacji | `/opt/mdmp-update`, udostępniany jako `/mdmp/` przez istniejący serwer plików na TCP 7780 (dowiązanie w jego folderze; osobny port wymagałby otwarcia go w panelu dostawcy) |
+| publiczna lista serwerów | `/opt/mdmp-server/mdmp_list`, usługa `mdmp-list` (UDP 7782), klucz w `/var/lib/mdmp-list`, log `journalctl -u mdmp-list -f` |
 
 Polecenie w konsoli serwera (odpowiedź widać w logu):
 
@@ -58,6 +61,22 @@ ssh g3mp "echo status > /run/mdmp-server.console"
 **Aktualizacja serwera:** wgraj paczkę `server-linux-z-danymi-gry`, `systemctl stop mdmp-server`, rozpakuj ją na
 `/opt/mdmp-server` (zachowaj swój `server.cfg`), `systemctl start mdmp-server`. Katalogi z paczki kopiują się do
 `/var/lib/mdmp/data/` przy starcie; bazy zostają.
+
+### Lista serwerów
+
+`mdmp_list` (w obu paczkach serwera) to osobny program: trzyma w pamięci serwery z `public 1`, sprawdza każdy
+własnym zapytaniem i oddaje spis launcherom. Wszystko idzie tym samym szyfrowanym protokołem co gra, na jednym porcie
+UDP. Restart nic nie psuje: serwery zgłaszają się co minutę, więc lista sama się odbudowuje. Włączenie na VPS (po
+wgraniu paczki na `/opt/mdmp-server`):
+
+```
+cp /opt/mdmp-server/linux/mdmp-list.service /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now mdmp-list
+journalctl -u mdmp-list -n 5
+```
+
+W `server.cfg` serwera alpha: `public 1` i `list ADRES:7782` z publicznym adresem VPS, nie `127.0.0.1` (lista nie
+pokazuje adresów lokalnych). Limity: 8 serwerów z jednego adresu, 500 razem.
 
 ### Kopie zapasowe
 

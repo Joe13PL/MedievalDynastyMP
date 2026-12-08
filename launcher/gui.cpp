@@ -5,7 +5,8 @@
 // Beside the exe: launcher_ui\ (this window's files and the kit), servers.txt (the servers that come with this package,
 // one "host:port name" a line) and, once used, launcher.ini (the player's name, favourites and last servers). With
 // aktualizacje.txt (the feed's address) it keeps itself and the client up to date at every start (update.h): only
-// what the owner has signed; then it starts itself again.
+// what the owner has signed; then it starts itself again. With lista.txt (a public server list's host:port,
+// shared/server_list.h) it also shows the servers on that list that speak its protocol.
 //
 //   --shot FILE.png [--tab servers|favorites|direct|data] [--wait SECONDS] [--act ACTION]
 //       shows the window, does a button's action if asked (for checking), saves a picture, ends
@@ -36,6 +37,7 @@
 #include "../client/ui/ui_runtime.h"
 #include "../client/ui/window_shot.h"
 #include "../shared/protocol.h"
+#include "../shared/server_list.h"
 #include "report.h"
 #include "update.h"
 #include "update_key.h"
@@ -49,6 +51,8 @@ constexpr char kWindowFile[] = "launcher/ui/launcher.rml";
 constexpr int kWidth = 1040, kHeight = 716;  // of the inside, in dp
 constexpr size_t kMaxRecent = 8, kMaxFavorites = 32, kMaxListed = 48, kMaxLog = 60;
 constexpr uint32_t kQueryTimeoutMs = 1500, kQueryEveryMs = 6000;
+constexpr uint32_t kListTimeoutMs = 4000, kListEveryMs = 5 * 60 * 1000;
+constexpr size_t kMaxPublic = 100;  // of the public list's servers, the most players first
 
 std::string Utf8(const std::wstring& text) {
     if (text.empty()) return {};
@@ -166,6 +170,23 @@ std::vector<Listed> ReadList(const fs::path& file) {
     return out;
 }
 
+// The public list's host:port from lista.txt beside the exe, or "" when there is none.
+std::string ListAddress(const fs::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    std::string line;
+    bool first = true;
+    while (std::getline(in, line)) {
+        if (first && line.starts_with("\xEF\xBB\xBF")) line.erase(0, 3);
+        first = false;
+        line = Trimmed(line);
+        if (line.empty() || line[0] == '#') continue;
+        std::string host;
+        uint16_t port = 0;
+        return mdmp::list::ParseAddress(line, &host, &port) ? host + ":" + std::to_string(port) : std::string();
+    }
+    return {};
+}
+
 // ---------------------------------------------------------------- who the servers are, asked on a thread of its own
 struct Status {
     bool asked = false, answered = false, keyChanged = false, known = false;
@@ -174,7 +195,10 @@ struct Status {
 
 class Asker {
 public:
-    explicit Asker(fs::path trust) : trust_(std::move(trust)), thread_([this] { Run(); }) {}
+    // `list`: the public list's host:port, or "" for none. Everything goes on this one thread: the encryption is not
+    // made for two at once.
+    Asker(fs::path trust, std::string list)
+        : trust_(std::move(trust)), list_(std::move(list)), thread_([this] { Run(); }) {}
     ~Asker() {
         quit_ = true;
         thread_.join();
@@ -187,6 +211,15 @@ public:
         }
     }
     void Now() { now_ = true; }
+    // the public list's servers, once more came; true then
+    bool TakePublic(std::vector<Listed>* out, std::string* said) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!publicChanged_) return false;
+        publicChanged_ = false;
+        *out = public_;
+        *said = publicSaid_;
+        return true;
+    }
     // what is known; true when something changed since the last call
     bool Take(std::map<std::string, Status>* out) {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -197,8 +230,34 @@ public:
     }
 
 private:
+    void FetchList() {
+        std::vector<mdmp::list::Entry> entries;
+        std::string error;
+        const bool got = mdmp::list::Fetch(list_, kListTimeoutMs, &entries, &error);
+        std::vector<Listed> found;
+        for (const auto& e : entries) {
+            if (e.protocol != mdmp::kProtocolVersion || found.size() >= kMaxPublic) continue;
+            const std::string address = Address(e.host + ":" + std::to_string(e.port));
+            if (!address.empty()) found.push_back({address, e.name});
+        }
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (got) public_ = std::move(found);  // when it does not answer, the last servers stay
+        const size_t n = public_.size();
+        const char* word = n == 1 ? "serwer"
+                           : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "serwery"
+                                                                                          : "serwerów";
+        publicSaid_ = got ? "Lista publiczna: " + std::to_string(n) + " " + word + " w tej wersji."
+                          : "Lista publiczna nie odpowiada (" + error + ").";
+        publicChanged_ = true;
+    }
+
     void Run() {
+        uint64_t listed = 0;  // when the list was asked last (GetTickCount64)
         while (!quit_) {
+            if (!list_.empty() && (!listed || GetTickCount64() - listed >= kListEveryMs)) {
+                FetchList();
+                listed = GetTickCount64();
+            }
             std::vector<std::string> round;
             {
                 std::lock_guard<std::mutex> lock(mutex_);
@@ -225,7 +284,11 @@ private:
     }
 
     fs::path trust_;
+    std::string list_;
     std::mutex mutex_;
+    std::vector<Listed> public_;
+    std::string publicSaid_;
+    bool publicChanged_ = false;
     std::vector<std::string> wanted_;
     std::map<std::string, Status> statuses_;
     bool changed_ = false;
@@ -432,7 +495,8 @@ struct App {
 
     fs::path home;
     Kept kept;
-    std::vector<Listed> listed;
+    std::vector<Listed> listed;   // from servers.txt
+    std::vector<Listed> publics;  // from the public list
     std::map<std::string, Status> statuses;
     std::unique_ptr<Asker> asker;
     Starter starter;
@@ -446,6 +510,7 @@ struct App {
     std::string typedName, directNote, cacheText;
     bool logMoved = true;
     std::string shown;  // the data the window has
+    std::string publicSaid;  // what the public list said last
 
     float Scale() const { return GetDpiForWindow(window) / 96.0f; }
 
@@ -459,18 +524,20 @@ struct App {
         const auto status = statuses.find(address);
         if (status != statuses.end() && status->second.answered && !status->second.info.name.empty())
             return status->second.info.name;
-        for (const Listed& one : listed)
-            if (one.address == address && !one.name.empty()) return one.name;
+        for (const auto* list : {&listed, &publics})
+            for (const Listed& one : *list)
+                if (one.address == address && !one.name.empty()) return one.name;
         return address;
     }
 
-    // every address the launcher keeps, the package's first
+    // every address the launcher keeps, the package's first, then the public list's
     std::vector<std::string> All() const {
         std::vector<std::string> out;
         auto add = [&out](const std::string& a) {
             if (!a.empty() && !Holds(out, a)) out.push_back(a);
         };
         for (const Listed& one : listed) add(one.address);
+        for (const Listed& one : publics) add(one.address);
         for (const std::string& a : kept.favorites) add(a);
         for (const std::string& a : kept.recent) add(a);
         add(kept.selected);
@@ -914,7 +981,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     if (app->kept.selected.empty() && !app->listed.empty()) app->kept.selected = app->listed[0].address;
     app->typedName = app->kept.name;
     if (app->kept.tab == "data") app->MeasureCache();
-    app->asker = std::make_unique<Asker>(mdmp::ClientDirectory() / "known_servers.txt");
+    app->asker = std::make_unique<Asker>(mdmp::ClientDirectory() / "known_servers.txt", ListAddress(app->home / "lista.txt"));
     app->asker->Want(app->All());
     if (!fs::exists(app->home / "mdmp_launcher.exe") || !fs::exists(app->home / "mdmp_client.dll"))
         app->Say("Obok brakuje mdmp_launcher.exe albo mdmp_client.dll: rozpakuj całą paczkę.");
@@ -949,6 +1016,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         while (app->runtime.TakeAction(&action)) app->Act(action);
         app->typedName = app->FieldValue("input.nick");
         app->asker->Take(&app->statuses);
+        if (std::string said; app->asker->TakePublic(&app->publics, &said)) {
+            app->asker->Want(app->All());
+            if (said != app->publicSaid) app->Say(said);
+            app->publicSaid = said;
+        }
         app->FromStarter();
         app->FromUpdater();
         app->Update();

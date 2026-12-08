@@ -79,6 +79,9 @@ target_link_libraries(mdmp_secure PUBLIC mdmp_enet PRIVATE mbedtls)
 if(WIN32)
   target_link_libraries(mdmp_secure PRIVATE bcrypt)  # the system's random numbers
 endif()
+# the public server list: what servers, launchers and the list itself say to each other (shared/server_list.h)
+add_library(mdmp_listing STATIC shared/server_list.cpp)
+target_link_libraries(mdmp_listing PUBLIC mdmp_secure)
 
 # MariaDB Connector/C (LGPL 2.1), for a database on a MariaDB or MySQL server (docs/database.md). It is not kept here:
 # it is taken from an installation of MariaDB or of the connector. Without one the server has SQLite only.
@@ -117,7 +120,10 @@ if(WIN32)
 else()
   target_link_options(mdmp_server PRIVATE -rdynamic)  # names in a crash report's stack
 endif()
-target_link_libraries(mdmp_server PRIVATE mdmp_server_core)
+target_link_libraries(mdmp_server PRIVATE mdmp_server_core mdmp_listing)
+# the public server list itself, a program of its own (on the publisher's VPS; anybody may run one)
+add_executable(mdmp_list server/list_main.cpp server/list_service.cpp)
+target_link_libraries(mdmp_list PRIVATE mdmp_listing)
 
 # ---- client ----
 add_library(mdmp_client_core STATIC client/core/client.cpp)
@@ -187,7 +193,7 @@ if(WIN32)
   add_executable(mdmp_update_tool tools/update_tool.cpp)
   target_link_libraries(mdmp_update_tool PRIVATE mdmp_update)
   add_executable(mdmp_launcher_gui WIN32 launcher/gui.cpp launcher/mdmp.rc)
-  target_link_libraries(mdmp_launcher_gui PRIVATE mdmp_update mdmp_ui_dx12 mdmp_client_core shell32 user32 gdi32 ole32 windowscodecs)
+  target_link_libraries(mdmp_launcher_gui PRIVATE mdmp_update mdmp_ui_dx12 mdmp_client_core mdmp_listing shell32 user32 gdi32 ole32 windowscodecs)
   # its window's files beside it: its own and the kit of the Roleplay theme
   add_custom_command(TARGET mdmp_launcher_gui POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/launcher/ui $<TARGET_FILE_DIR:mdmp_launcher_gui>/launcher_ui/launcher/ui
@@ -207,6 +213,9 @@ add_executable(test_glb tests/test_glb.cpp client/game/glb.cpp client/ui/json.cp
 add_test(NAME glb COMMAND test_glb)
 add_executable(test_crash tests/test_crash.cpp)
 add_test(NAME crash COMMAND test_crash $<TARGET_FILE:mdmp_server>)
+add_executable(test_list tests/test_list.cpp server/list_service.cpp)
+target_link_libraries(test_list PRIVATE mdmp_server_core mdmp_listing)
+add_test(NAME list COMMAND test_list)
 add_executable(test_platform tests/test_platform.cpp)
 target_link_libraries(test_platform PRIVATE mdmp_server_core mdmp_client_core)
 add_test(NAME platform COMMAND test_platform)
@@ -288,7 +297,7 @@ if(MDMP_FUZZ)
 endif()
 
 # ---- packages: cmake --install build --prefix dist ----
-install(TARGETS mdmp_server RUNTIME DESTINATION server)
+install(TARGETS mdmp_server mdmp_list RUNTIME DESTINATION server)
 install(FILES server/server.cfg DESTINATION server)
 if(WIN32)
   install(FILES server/start_server.bat DESTINATION server)
@@ -296,6 +305,7 @@ else()
   install(PROGRAMS server/start.sh DESTINATION server)
   install(FILES tools/make_items.py DESTINATION server/tools)  # the Linux package is the server's folder alone
   install(FILES server/linux/mdmp-backup.py server/linux/mdmp-backup.service server/linux/mdmp-backup.timer
+          server/linux/mdmp-list.service
           DESTINATION server/linux)
 endif()
 # the tools that take the item catalog from the owner's copy of the game (docs/gamemode.md)

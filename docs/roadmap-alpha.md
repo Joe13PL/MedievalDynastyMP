@@ -23,7 +23,7 @@ Nie ma: łuku i walki pięściami, sadów, zwierząt, zadań. Animacje innych gr
 | 2 | **Zgłaszanie błędów** | bez logów od graczy nie da się naprawiać | **jest** przycisk „Zbierz logi” w launcherze (z datami awarii gry, bez ich treści); jeszcze: kanał na zgłoszenia |
 | 3 | **Kopie zapasowe bazy na VPS** | postacie i budynki graczy | **działają** na VPS codziennie (`mdmp-backup.timer`, [releasing.md](releasing.md#kopie-zapasowe)); jeszcze: kopie poza VPS |
 | 4 | **Antywirusy i SmartScreen** | launcher ładuje DLL do gry, co antywirusy lubią blokować; niepodpisany exe | Windows Defender nie zgłosił nic w plikach 0.14.0-alpha (skan lokalny, 2026-11-29); opisane w instrukcji gracza. Jeszcze: czysty komputer i SmartScreen; certyfikat podpisywania kodu |
-| 5 | **Stabilność serwera** | jeden proces dla wszystkich | automatyczny restart (jest w usłudze); **raport awarii** jest (`crashes/`, [opis](creators.md#gdy-coś-nie-działa)); jeszcze: próba obciążenia botami na VPS |
+| 5 | **Stabilność serwera** | jeden proces dla wszystkich | automatyczny restart (jest w usłudze); **raport awarii** jest (`crashes/`, [opis](creators.md#gdy-coś-nie-działa)); **próba obciążenia na VPS** zrobiona (boty na tym samym VPS, [wyniki](capacity.md#pomiar-na-vps-2026-12-08)): 200 graczy w tłumie to granica, nikt nie odpadł; jeszcze: wyjaśnić długie przebiegi pętli (próba z botami przez internet) |
 | 6 | ~~Drzwi w budynkach u wszystkich~~ | otwierały się tylko u tego, kto wchodzi | **wydane** w 0.17.0-alpha: niewidzialne ciało przy postaci innego gracza popycha drzwi ([sprawdzone w grze z botem](plan-v2.md#drzwi-u-wszystkich-wbudowane)). Do sprawdzenia: dwie prawdziwe gry, opóźnienia, inne rodzaje drzwi |
 | 7 | ~~Nowe wersje gry~~ | aktualizacja gry w Steam zablokuje klienta (sprawdzane są tylko znane wersje) | **procedura opisana** w [game-versions.md](game-versions.md): sprawdzić nową wersję, dopisać sumę, wydać aktualizację launcherem |
 
@@ -37,7 +37,7 @@ Nie ma: łuku i walki pięściami, sadów, zwierząt, zadań. Animacje innych gr
 | 11 | **Animacje czynności** | ścinanie, budowanie, siadanie widoczne u innych; bez tego świat wygląda martwo |
 | 12 | **Uprawnienia do budynków** | współwłaściciele, zamykanie, kto może rozbierać i budować; ulepszenia i naprawy |
 | 13 | **Oxbow i Backwood** | katalogi zbierania i miejsca gamemode'u na pozostałych mapach |
-| 14 | **Lista serwerów** | publiczny spis, żeby inni mogli stawiać serwery bez ręcznego dopisywania adresów |
+| 14 | ~~Lista serwerów~~ | **zrobiona** (po 0.19.0): `mdmp_list` na VPS, serwer z `public 1` zgłasza się sam, lista sprawdza go zapytaniem i launcher pokazuje go w „Serwerach” ([opis](creators.md#1-uruchom-serwer), [VPS](releasing.md#lista-serwerów)); test `list`. Jeszcze: włączyć usługę na VPS przy najbliższym wydaniu |
 
 ## P2 — pełniejsza rozgrywka
 

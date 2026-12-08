@@ -40,7 +40,7 @@ tools/make_items.py z kopii gry właściciela tej paczki. Dzięki nim serwer dzi
 To treść gry: jest dla Twoich serwerów. Nie udostępniaj jej publicznie.
 """
 # in the Linux package: what is run, and the texts that get Linux's line ends
-PROGRAMS = {"mdmp_server", "start.sh"}
+PROGRAMS = {"mdmp_server", "mdmp_list", "start.sh"}
 TEXTS = (".lua", ".xml", ".rml", ".rcss", ".cfg", ".md", ".sh", ".py", ".txt", ".service", ".timer")
 
 NEVER_NAMES = {"identity", "data", "known_servers.txt", "session.cfg", "hooks.cfg", "launcher.cfg", "launcher.ini",
@@ -52,7 +52,7 @@ SERVER_FILES = ["server.cfg", "resources/rp/meta.xml", "resources/rp_crafting/me
                 "lua-LICENSE.txt", "resources/rp_theme/meta.xml", "resources/rp_theme/fonts/cinzel-OFL.txt",
                 "resources/rp_theme/fonts/alegreya-OFL.txt"]
 NEEDED = {
-    "server": ["mdmp_server.exe", "start_server.bat", *SERVER_FILES],
+    "server": ["mdmp_server.exe", "mdmp_list.exe", "start_server.bat", *SERVER_FILES],
     "client": ["mdmp_launcher_gui.exe", "mdmp_launcher.exe", "mdmp_client.dll", "servers.txt", "CZYTAJ.md",
                "launcher_ui/launcher/ui/launcher.rml", "launcher_ui/launcher/ui/logo.png",
                "launcher_ui/rp_theme/theme.rcss", "launcher_ui/rp_theme/kit/rcss/kuznia-ui.rcss",
@@ -65,8 +65,8 @@ NEEDED = {
               "rmlui-containers-LICENSE.txt", "rmlui-directx-LICENSE.txt", "freetype-LICENSE.txt", "freetype-FTL.txt",
               "freetype-NOTICE.txt"],
 }
-NEEDED_LINUX = ["mdmp_server", "start.sh", "tools/make_items.py", "linux/mdmp-backup.py",
-                "linux/mdmp-backup.service", "linux/mdmp-backup.timer", *SERVER_FILES]
+NEEDED_LINUX = ["mdmp_server", "mdmp_list", "start.sh", "tools/make_items.py", "linux/mdmp-backup.py",
+                "linux/mdmp-backup.service", "linux/mdmp-backup.timer", "linux/mdmp-list.service", *SERVER_FILES]
 # the Connector/C of MariaDB is LGPL 2.1: it goes out only with the text of that licence beside it
 MARIADB_LICENCE = "mariadb-connector-LGPL-2.1.txt"
 
@@ -95,12 +95,27 @@ def add_release_files(client):
         (client / "aktualizacje.txt").write_text(
             "# Skąd launcher bierze aktualizacje (tylko podpisane przez wydawcę). Bez tego pliku się nie aktualizuje.\n"
             f"{values['update_url'][0]}\n", encoding="utf-8")
+    (client / "lista.txt").unlink(missing_ok=True)
+    if values.get("list"):
+        (client / "lista.txt").write_text(
+            "# Publiczna lista serwerów (adres:port): launcher pokazuje z niej serwery w tej samej wersji.\n"
+            f"{values['list'][0]}\n", encoding="utf-8")
     if values.get("server"):
         (client / "servers.txt").write_text(
             "# Serwery w zakładce „Serwery”: jeden w wierszu, adres:port i nazwa.\n" +
             "".join(f"{one}\n" for one in values["server"]), encoding="utf-8")
     print("the launcher updates from " + values["update_url"][0] if values.get("update_url") else
           "the launcher does not update itself: no update_url in tools/release.local.cfg")
+    return values
+
+
+def add_list(config, address):
+    """The publisher's public list into a staged server.cfg (its "list" line); the owner still chooses "public 1"."""
+    if not address:
+        return
+    lines = config.read_text(encoding="utf-8").splitlines(keepends=True)
+    lines = [f"list {address}\n" if re.fullmatch(r"#? ?list \S+:\d+\s*", line) else line for line in lines]
+    config.write_text("".join(lines), encoding="utf-8")
 
 
 def problems_of(name, folder, wanted, catalogs=False):
@@ -170,7 +185,9 @@ def main():
             shutil.rmtree(server / "data", ignore_errors=True)
         print("without the game's catalogs" + ("" if public else ": gamedata/ is not there (docs/gamemode.md)"))
     extra = CATALOGS_NEEDED if catalogs else []
-    add_release_files(STAGE / "client")
+    values = add_release_files(STAGE / "client")
+    for server in (STAGE / "server", linux):
+        add_list(server / "server.cfg", (values.get("list") or [None])[0])
     found = []
     for name in NEEDED:
         server = name == "server"

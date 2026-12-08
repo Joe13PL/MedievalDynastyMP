@@ -37,6 +37,29 @@ jeszcze raz. Gra sama toczy się dalej.
 
 Liczby ruchu to dane ENet. W sieci dochodzi szyfrowanie i nagłówki UDP/IP, według oszacowania ok. 5–10% więcej.
 
+## Pomiar na VPS (2026-12-08)
+
+Serwer alpha z 0.19.0 (Linux, 4 rdzenie wirtualne AMD EPYC, 8 GB RAM), osobny serwer próbny z gamemode'em `rp` na
+127.0.0.1, wszyscy w jednym miejscu, 60 s. Boty (`mdmp_load`, Linux) działały **na tym samym VPS**.
+
+| Graczy | Procesor (% jednego rdzenia) | Najdłuższy przebieg pętli | Odstęp pozycji p50 / p99 / max | Czat p50 / p99 | Wysyła serwer |
+|---|---|---|---|---|---|
+| 25 | 15–25% | 40–200 ms | 33 / 128 / 406 ms | 4 / 69 ms | 0,7 MB/s |
+| 50 | 34–38% | 108–116 ms | 32 / 99 / 329 ms | 6 / 141 ms | 2,8 MB/s |
+| 100 | 58–59% | 187–260 ms | 30 / 132 / 523 ms | 11 / 201 ms | 6,8 MB/s |
+| 200 | 84–92% | 114–201 ms | 28 / 132 / 573 ms | 25 / 173 ms | 14,1 MB/s |
+
+Nikt nie odpadł, w logach nie było błędów, wejście 200 graczy trwało 25 s. Procesor na gracza jest ok. 6 razy droższy
+niż na komputerze z pomiaru wyżej, więc **200 graczy w jednym miejscu to granica tego VPS**, a domyślne 100 się
+mieści.
+
+**Długie przebiegi pętli** (dziesiątki i setki milisekund, nawet przy 25 graczach i 15% procesora) to część sieciowa
+(`status` pokazuje teraz, ile z najdłuższego przebiegu zajęły skrypty: prawie zawsze 0–6 ms). Nie są to wstrzymania
+maszyny wirtualnej (pomiar pętlą: najwyżej 20 ms) ani zapis bazy (osobny wątek, fsync ok. 2 ms). Przy botach na tym
+samym komputerze wysyłka do 127.0.0.1 wykonuje w procesie serwera także odbiór pakietów po stronie botów; profil
+pokazuje blokady jądra, więc ten pomiar może zawyżać koszt. **Przyczyna jeszcze niepotwierdzona**: rozstrzygnie
+dopiero próba z botami z innego komputera przez internet (potrzebny otwarty port UDP).
+
 ## Co z tego wynika
 
 - **Łącze kończy się wcześniej niż procesor.** 100 graczy w jednym miejscu to ok. **58 Mbit/s wysyłania** (po
@@ -58,8 +81,9 @@ Liczby ruchu to dane ENet. W sieci dochodzi szyfrowanie i nagłówki UDP/IP, wed
 
 ## Sprawdź u siebie
 
-W działającym serwerze komenda `status` pokazuje procesor, najdłuższy przebieg pętli i ruch z ostatnich 10 sekund.
-Gdy najdłuższy przebieg stale przekracza ok. 33 ms, serwer nie nadąża z migawkami. Pomiar na własnym komputerze
+W działającym serwerze komenda `status` pokazuje procesor, najdłuższy przebieg pętli (i ile z niego zajęły skrypty),
+liczbę przebiegów dłuższych niż 33 ms i ruch z ostatnich 10 sekund. Gdy przebiegi stale przekraczają ok. 33 ms,
+serwer nie nadąża z migawkami. Pomiar na własnym komputerze
 (ze źródeł, po `tools\build.bat`):
 
 ```

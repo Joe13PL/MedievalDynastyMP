@@ -12,6 +12,6 @@ if not exist "%VSROOT%\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cm
 set "PATH=%VSROOT%\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja;%VSROOT%\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;%PATH%"
 cd /d "%~dp0.." || exit /b 1
 cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=cmake/zig-linux.cmake -DMDMP_ZIG="%MDMP_ZIG%" || exit /b 1
-cmake --build build-linux --target mdmp_server || exit /b 1
+cmake --build build-linux --target mdmp_server mdmp_list || exit /b 1
 cmake --install build-linux --prefix "%STAGE%" >nul || exit /b 1
 echo Linux server installed into %STAGE%\server
