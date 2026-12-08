@@ -102,7 +102,7 @@ struct Settings {
     std::string resources = "resources";
     mdmp::LuaOptions lua;
     std::string databaseServer;  // the settings file of a MariaDB or MySQL server; empty = SQLite files
-    bool listed = false;         // "public 1": the server tells the public list it is there
+    bool listed = true;          // "public 1" (also without the line): the server tells the public list it is there
     std::string list;            // where that list is (host:port)
 };
 
@@ -244,7 +244,10 @@ int Serve(int argc, char** argv) {
 
     mdmp::list::Announcer announcer;
     if (settings.listed) {
-        if (settings.list.empty())
+        if (settings.server.bind.rfind("127.", 0) == 0 || settings.server.bind == "::1" ||
+            settings.server.bind == "localhost")
+            log("[list] bound to " + settings.server.bind + ": only this computer can join, so the server is not on the public list");
+        else if (settings.list.empty())
             log("[list] 'public 1' but no 'list host:port' in " + configPath + ": the server is not on any public list");
         else if (!announcer.Start(settings.list, server.Port(), &error))
             log("[list] the server is not on the public list: " + error);

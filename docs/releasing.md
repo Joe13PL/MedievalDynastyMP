@@ -29,7 +29,7 @@ list ADRES:PORT                           # publiczna lista serwerów (mdmp_list
 
 `update_url`, `server` i `list` trafiają do paczki klienta (`aktualizacje.txt`, `servers.txt`, `lista.txt`). Są też
 częścią wydania, więc adres kanału i listy można zmienić zwykłą aktualizacją. `list` trafia też do `server.cfg` paczek
-serwera; właściciel serwera sam decyduje linią `public 1`, czy chce na nią trafić.
+serwera. Serwer jest na liście domyślnie (`public 1`); właściciel może go z niej zdjąć linią `public 0`.
 
 ## Nowa wersja
 

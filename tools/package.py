@@ -111,7 +111,7 @@ def add_release_files(client):
 
 
 def add_list(config, address):
-    """The publisher's public list into a staged server.cfg (its "list" line); the owner still chooses "public 1"."""
+    """The publisher's public list into a staged server.cfg (its "list" line); "public 1" is the default, the owner may turn it off."""
     if not address:
         return
     lines = config.read_text(encoding="utf-8").splitlines(keepends=True)

@@ -59,7 +59,7 @@ Wszystko gotowe w kodzie; potrzebne decyzje i kroki właściciela projektu (ozna
 | Krok | Co | Kto |
 |---|---|---|
 | 1 | ~~otworzyć w panelu dostawcy VPS: TCP 443, UDP 7782, UDP 7783~~ zrobione 2026-12-08, wszystkie trzy sprawdzone | **W** |
-| 2 | zdecydować, czy nowy serwer domyślnie jest na liście (`public 1`), czy dopiero po włączeniu (`public 0`, teraz) | **W** |
+| 2 | ~~zdecydować o domyślnym `public`~~ 2026-12-09: domyślnie `public 1`, serwer na 127.0.0.1 się nie zgłasza | **W** |
 | 3 | `tools\package.bat`, próba w grze: domownicy (dwie postacie), plecak, budynki z `rp_mapa` | ja |
 | 4 | zgoda na wydanie, potem serwer na VPS i usługa `mdmp-list` ([releasing.md](releasing.md#lista-serwerów)) | **W**, ja |
 | 5 | `update_url https://31.220.91.214/` jako pierwsza linia w `tools/release.local.cfg`, publikacja, `mdmp_update_tool check` | ja |

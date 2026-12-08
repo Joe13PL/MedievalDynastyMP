@@ -38,14 +38,15 @@ Domyślnie działa gamemode [`rp`](gamemode.md) (Roleplay). Ustawienia są w `se
 | `gamemode rp` | który gamemode działa; **bez gamemode'u nikt nie wchodzi** |
 | `accounts data/core.db` | konta, hasła (tylko skróty), bany; `off` wyłącza |
 | `setting zasób.nazwa wartość` | ustawienie zasobu zamiast tego z jego `meta.xml` |
-| `public 1` | serwer widać na publicznej liście w launcherach (niżej); domyślnie `0` |
+| `public 1` | serwer widać na publicznej liście w launcherach (niżej); tak jest domyślnie, `public 0` go ukrywa |
 
-**Publiczna lista serwerów.** Z `public 1` serwer co minutę mówi liście (linia `list adres:port`, w paczce wydawcy już
+**Publiczna lista serwerów.** Domyślnie (`public 1`) serwer co minutę mówi liście (linia `list adres:port`, w paczce wydawcy już
 wpisana), że działa. Lista sama pyta go wtedy przez internet o nazwę i graczy i dopiero potem pokazuje go w zakładce
 „Serwery” każdego launchera tej wersji. Widać więc Twój publiczny adres IP, port, nazwę i liczbę graczy. Port UDP
 musi być otwarty z internetu, inaczej konsola pisze `[list] NOT listed: the list could not reach this server…`; gdy
 się uda: `[list] on the public list as '…'`. Serwer, który przestanie się zgłaszać, znika z listy po ok. 3 minutach.
-Adresy z sieci domowej (192.168…, 10…) nie trafiają na listę.
+Adresy z sieci domowej (192.168…, 10…) nie trafiają na listę, a serwer z `bind 127.0.0.1` w ogóle się nie zgłasza.
+Kto nie chce być na liście, wpisuje `public 0`: wtedy serwer znajdą tylko ci, którzy znają jego adres.
 
 Pierwszy administrator w `rp`: po zarejestrowaniu konta w grze wpisz w konsoli serwera `grant admin admin.*`, a potem
 `group <konto> add admin`.
