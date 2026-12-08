@@ -74,7 +74,7 @@ Konto i postać zakładasz w oknach serwera. `/pomoc` w czacie pokazuje komendy.
 - **Meble** stawiasz duchem, patrząc tam, gdzie mają stanąć. Łóżka, skrzynie i większość warsztatów tylko w twoim
   gotowym domu; ogniska, stoły i ławy też na dworze. Przy łóżku możesz wybrać, że po śmierci wracasz tam. Meble
   można zabrać z powrotem (materiały wracają).
-- **Domownicy:** właściciel gotowego budynku zaprasza w oknie budynku (**E** przy znaku, **Domownicy**) postacie stojące obok (do 10 m) i może je usunąć.
+- **Domownicy:** właściciel budynku (już od placu budowy) zaprasza w oknie budynku (**E** przy znaku, **Domownicy**) postacie stojące obok (do 10 m) i może je usunąć.
   Domownicy stawiają meble w budynku i otwierają jego skrzynie. **Zamknij dla obcych** zostawia budowę i warsztat
   budynku tylko właścicielowi i domownikom.
 - **Skórzany plecak** (u kupca) nosi się na plecach i daje 20 kg więcej udźwigu.
