@@ -46,7 +46,7 @@
             <div class="soft how" data-if="!full && nearby.size > 0">Dodaj kogoś, kto stoi obok:</div>
             <div class="soft how" data-if="!full && nearby.size == 0">Kto ma zostać domownikiem, niech podejdzie (do 10 m).</div>
             <div class="near" data-if="!full">
-                <button class="small accept" data-for="n : nearby" data-attr-data-action="'invite_' + n.id">{{ n.name }}</button>
+                <span data-for="n : nearby"><button class="small accept" data-attr-data-action="'invite_' + n.id">{{ n.name }}</button></span>
             </div>
             <div class="soft how" data-if="full">Więcej domowników nie można.</div>
         </div>
