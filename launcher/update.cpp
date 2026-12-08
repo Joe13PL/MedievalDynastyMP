@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <cstring>
 #include <fstream>
+#include <memory>
+#include <mutex>
 #include <set>
 #include <sstream>
 
@@ -322,21 +324,63 @@ Fetch HttpFetch(const std::string& url) {
     };
 }
 
-std::string FeedAddress(const fs::path& home) {
+Fetch FirstThatAnswers(std::vector<Fetch> fetches) {
+    struct Shared {
+        std::mutex mutex;
+        size_t first = 0;  // the one that answered last
+    };
+    auto shared = std::make_shared<Shared>();
+    return [fetches = std::move(fetches), shared](const std::string& name, uint64_t limit, std::string* out,
+                                                 std::string* error) {
+        size_t start = 0;
+        {
+            std::lock_guard<std::mutex> lock(shared->mutex);
+            start = shared->first;
+        }
+        std::string said;
+        for (size_t i = 0; i < fetches.size(); i++) {
+            const size_t which = (start + i) % fetches.size();
+            std::string why;
+            if (fetches[which](name, limit, out, &why)) {
+                std::lock_guard<std::mutex> lock(shared->mutex);
+                shared->first = which;
+                return true;
+            }
+            said += (said.empty() ? "" : "; ") + why;
+        }
+        *error = fetches.empty() ? "no address of the updates" : said;
+        return false;
+    };
+}
+
+Fetch HttpFetch(const std::vector<std::string>& urls) {
+    std::vector<Fetch> fetches;
+    for (const std::string& url : urls) fetches.push_back(HttpFetch(url));
+    return FirstThatAnswers(std::move(fetches));
+}
+
+std::vector<std::string> FeedAddresses(const fs::path& home) {
+    std::vector<std::string> out;
     std::ifstream in(home / kFeedFile, std::ios::binary);
     std::string line;
     bool first = true;
-    while (std::getline(in, line)) {
+    while (out.size() < 4 && std::getline(in, line)) {
         if (first && line.starts_with("\xEF\xBB\xBF")) line.erase(0, 3);
         first = false;
         while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) line.pop_back();
         if (line.empty() || line[0] == '#') continue;
-        if (!(line.starts_with("http://") || line.starts_with("https://")) || line.size() > 300) return {};
+        if (!(line.starts_with("http://") || line.starts_with("https://")) || line.size() > 300) continue;
+        bool clean = true;
         for (const unsigned char c : line)
-            if (c <= ' ' || c >= 127 || c == '"' || c == '\\') return {};
-        return line.back() == '/' ? line : line + "/";
+            if (c <= ' ' || c >= 127 || c == '"' || c == '\\') clean = false;
+        if (clean) out.push_back(line.back() == '/' ? line : line + "/");
     }
-    return {};
+    return out;
+}
+
+std::string FeedAddress(const fs::path& home) {
+    const std::vector<std::string> all = FeedAddresses(home);
+    return all.empty() ? std::string() : all.front();
 }
 
 uint64_t InstalledBuild(const fs::path& home) {

@@ -6,6 +6,9 @@
 //       The signed release of a client package's files: FEED_FOLDER/latest.txt and FEED_FOLDER/files/<sha256>.
 //   mdmp_update_tool verify LATEST_FILE
 //       Whether the launcher built from this source takes it.
+//   mdmp_update_tool check URL...
+//       Asks each feed address as the launcher does (WinHTTP, HTTPS certificates checked by Windows) for latest.txt
+//       and one of its files, and checks the signature: whether players get the release from there.
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -88,6 +91,33 @@ int Release(const fs::path& folder, const std::string& version, const std::strin
     return 0;
 }
 
+int Check(int count, char** urls) {
+    int failed = 0;
+    for (int i = 0; i < count; i++) {
+        std::string url = urls[i];
+        if (!url.empty() && url.back() != '/') url += '/';
+        const update::Fetch fetch = update::HttpFetch(url);
+        std::string text, error, file;
+        update::Release release;
+        if (!fetch("latest.txt", update::kMaxReleaseText, &text, &error) ||
+            !update::Read(text, update::PublicKey(), &release, &error)) {
+            std::printf("%s: %s\n", url.c_str(), error.c_str());
+            failed++;
+            continue;
+        }
+        if (!release.files.empty() &&
+            !fetch("files/" + release.files[0].sha256, release.files[0].size, &file, &error)) {
+            std::printf("%s: release %s, but its file %s: %s\n", url.c_str(), release.version.c_str(),
+                        release.files[0].path.c_str(), error.c_str());
+            failed++;
+            continue;
+        }
+        std::printf("%s: the owner's release %s, build %llu, %zu files\n", url.c_str(), release.version.c_str(),
+                    static_cast<unsigned long long>(release.build), release.files.size());
+    }
+    return failed ? 1 : 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -103,5 +133,6 @@ int main(int argc, char** argv) {
                     static_cast<unsigned long long>(release.build), release.files.size());
         return 0;
     }
-    return Fail("mdmp_update_tool keygen|release|verify ... (see tools/update_tool.cpp)");
+    if (what == "check" && argc >= 3) return Check(argc - 2, argv + 2);
+    return Fail("mdmp_update_tool keygen|release|verify|check ... (see tools/update_tool.cpp)");
 }

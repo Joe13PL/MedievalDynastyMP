@@ -1,0 +1,11 @@
+# Twice a day; a certificate is renewed 3 days after it was made (it is good for about 6).
+[Unit]
+Description=MDMP - renew the update feed's certificate
+
+[Timer]
+OnCalendar=*-*-* 03,15:17:00
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

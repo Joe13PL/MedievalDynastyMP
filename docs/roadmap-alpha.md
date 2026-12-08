@@ -47,7 +47,7 @@ Nie ma: łuku i walki pięściami, sadów, zwierząt, zadań. Animacje innych gr
 | 16 | **Konie i wozy** | pozycja na wierzchowcu niesprawdzona |
 | 17 | **Kupcy, zadania, podatki, wieś i dynastia** (N11) | dużo pracy, mało ryzyka technicznego |
 | 18 | **Mocniejsza kontrola ruchu** | serwer nie wykrywa przechodzenia przez ściany; częściowo: budynki graczy jako przeszkody |
-| 19 | **HTTPS i osobny port kanału aktualizacji** | aktualizacje są podpisane, więc to kwestia prywatności i wygody, nie bezpieczeństwa instalacji |
+| 19 | ~~HTTPS i osobny port kanału aktualizacji~~ | **zrobione** (po 0.19.0, [opis](releasing.md#kanał-przez-https)): usługa `mdmp-feed` na VPS (TCP 443, certyfikat Let's Encrypt na adres IP, odnawiany sam), launcher bierze kilka adresów kanału po kolei (HTTPS, potem HTTP), `mdmp_update_tool check`. Jeszcze: otworzyć TCP 443 w panelu dostawcy i dopisać `update_url https://...` przy najbliższym wydaniu |
 | 20 | ~~MariaDB na Linuksie~~ | **zrobione** (po 0.19.0, [opis](database.md#budowanie)): serwer Linux wczytuje systemową `libmariadb.so.3`, gdy ma `database_server`; `test_database` i 20 botów na VPS z MariaDB 11.8. Jeszcze: czy przełączyć serwer alpha (dane z SQLite nie przechodzą same) |
 
 ## P3 — największe niewiadome

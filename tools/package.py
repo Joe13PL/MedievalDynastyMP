@@ -94,7 +94,8 @@ def add_release_files(client):
     if values.get("update_url"):
         (client / "aktualizacje.txt").write_text(
             "# Skąd launcher bierze aktualizacje (tylko podpisane przez wydawcę). Bez tego pliku się nie aktualizuje.\n"
-            f"{values['update_url'][0]}\n", encoding="utf-8")
+            "# Kilka linii: launcher próbuje ich po kolei (najpierw HTTPS, potem zwykłe HTTP).\n" +
+            "".join(f"{url}\n" for url in values["update_url"][:4]), encoding="utf-8")
     (client / "lista.txt").unlink(missing_ok=True)
     if values.get("list"):
         (client / "lista.txt").write_text(
@@ -104,7 +105,7 @@ def add_release_files(client):
         (client / "servers.txt").write_text(
             "# Serwery w zakładce „Serwery”: jeden w wierszu, adres:port i nazwa.\n" +
             "".join(f"{one}\n" for one in values["server"]), encoding="utf-8")
-    print("the launcher updates from " + values["update_url"][0] if values.get("update_url") else
+    print("the launcher updates from " + ", ".join(values["update_url"][:4]) if values.get("update_url") else
           "the launcher does not update itself: no update_url in tools/release.local.cfg")
     return values
 

@@ -1,6 +1,7 @@
 # Wydawanie wersji (dla wydawcy)
 
-Gracze dostają paczkę klienta raz; potem launcher aktualizuje się sam z **kanału aktualizacji** (zwykłe pliki po HTTP).
+Gracze dostają paczkę klienta raz; potem launcher aktualizuje się sam z **kanału aktualizacji** (zwykłe pliki po HTTPS
+albo HTTP).
 Każde wydanie jest **podpisane** (ECDSA P-256); launcher ma wbudowany klucz publiczny
 ([`launcher/update_key.h`](../launcher/update_key.h)) i przyjmuje tylko wydania nim podpisane i nie starsze niż
 zainstalowane. Dzięki temu przejęty serwer plików albo ktoś w sieci po drodze nie podsunie graczom własnego programu.
@@ -20,7 +21,8 @@ Powstaje raz (`mdmp_update_tool keygen PLIK launcher/update_key.h`). Prywatny pl
 key C:/Users/TY/.mdmp/update-signing.key
 ssh g3mp                                  # alias z ~/.ssh/config (logowanie kluczem)
 remote /opt/mdmp-update                   # folder kanału na serwerze plików
-update_url http://ADRES:PORT/mdmp/        # skąd launchery biorą aktualizacje
+update_url https://ADRES/                 # skąd launchery biorą aktualizacje: do 4 linii, próbowane po kolei
+update_url http://ADRES:PORT/mdmp/        # (najpierw HTTPS, potem zwykłe HTTP jako zapas)
 server ADRES:PORT Nazwa                   # serwery na liście launchera (można kilka linii)
 list ADRES:PORT                           # publiczna lista serwerów (mdmp_list, niżej)
 ```
@@ -37,6 +39,8 @@ serwera; właściciel serwera sam decyduje linią `public 1`, czy chce na nią t
 3. Serwer na VPS (jeśli się zmienił): wgraj nową paczkę `server-linux` i zrestartuj usługę ([niżej](#vps)).
 4. `python tools\publish_update.py` — podpisuje paczkę klienta i wysyła na kanał; `latest.txt` podmienia na końcu, więc
    gracz nigdy nie dostanie pół wydania.
+5. `build\mdmp_update_tool.exe check https://ADRES/ http://ADRES:PORT/mdmp/` — pyta każdy adres kanału tak jak
+   launcher (WinHTTP, certyfikat sprawdza Windows) i sprawdza podpis wydania.
 
 **Cofnięcie błędnego wydania:** launcher nie wraca do starszych numerów, więc cofnij zmianę nowym commitem
 (`git revert`) i wydaj go jak zwykle.
@@ -47,7 +51,7 @@ serwera; właściciel serwera sam decyduje linią `public 1`, czy chce na nią t
 |---|---|
 | serwer gry | program i ustawienia w `/opt/mdmp-server` (`server.cfg`), usługa `mdmp-server` (UDP 7778), log `journalctl -u mdmp-server -f` |
 | bazy, klucz serwera, katalogi | `/var/lib/mdmp` (`data/`, `identity/`; usługa ma własnego, tymczasowego użytkownika) |
-| kanał aktualizacji | `/opt/mdmp-update`, udostępniany jako `/mdmp/` przez istniejący serwer plików na TCP 7780 (dowiązanie w jego folderze; osobny port wymagałby otwarcia go w panelu dostawcy) |
+| kanał aktualizacji | `/opt/mdmp-update`: **HTTPS** na TCP 443 (usługa `mdmp-feed`, [niżej](#kanał-przez-https)) i zwykłe HTTP jako `/mdmp/` przez istniejący serwer plików na TCP 7780 (dowiązanie w jego folderze) |
 | publiczna lista serwerów | `/opt/mdmp-server/mdmp_list`, usługa `mdmp-list` (UDP 7782), klucz w `/var/lib/mdmp-list`, log `journalctl -u mdmp-list -f` |
 
 Polecenie w konsoli serwera (odpowiedź widać w logu):
@@ -77,6 +81,31 @@ journalctl -u mdmp-list -n 5
 
 W `server.cfg` serwera alpha: `public 1` i `list ADRES:7782` z publicznym adresem VPS, nie `127.0.0.1` (lista nie
 pokazuje adresów lokalnych). Limity: 8 serwerów z jednego adresu, 500 razem.
+
+### Kanał przez HTTPS
+
+Wydania są podpisane, więc HTTPS nie chroni instalacji, tylko prywatność (kto i kiedy się aktualizuje) i pomaga w
+sieciach, które przepuszczają tylko HTTPS. Pliki z [`tools/feed/`](../tools/feed/):
+
+- `mdmp-feed.py`: serwer plików jednego folderu, tylko do odczytu (bez spisów folderów, bez adresów w logu, najwyżej 64
+  połączenia naraz); odnowiony certyfikat bierze przy następnym połączeniu, bez restartu;
+- `mdmp-feed.service` (TCP 443, osobny użytkownik `mdmp-feed`), `mdmp-feed-renew.timer` (dwa razy dziennie
+  `acme.sh --cron`);
+- `install.sh ADRES FOLDER_NA_PORCIE_80`: instaluje `acme.sh`, bierze certyfikat **Let's Encrypt na sam adres IP**
+  (VPS nie ma domeny; taki certyfikat jest krótki, ok. 6 dni, i odnawia się po 3 dniach) i włącza usługi. Let's
+  Encrypt sprawdza adres przez port 80, więc podaje się folder, który na nim już jest udostępniany (na VPS
+  `/opt/g3mp-update`; `acme.sh` kładzie tam na chwilę `.well-known/acme-challenge/`).
+
+```
+scp tools/feed/* g3mp:/tmp/mdmpfeed/
+ssh g3mp "sh /tmp/mdmpfeed/install.sh 31.220.91.214 /opt/g3mp-update"
+```
+
+Stan na 2026-12-08: usługa działa na VPS, a certyfikat jest wydany (Windows mu ufa: Let's Encrypt YE1, ISRG Root
+X1/X2). **Port TCP 443 trzeba jeszcze otworzyć w panelu dostawcy**; do tego czasu `update_url https://...` w
+`release.local.cfg` tylko opóźniałby sprawdzanie aktualizacji (launcher czekałby na HTTPS ok. 9 s i wtedy brał HTTP).
+Odnowienie sprawdza `acme.sh --home /var/lib/mdmp-feed/acme --list`, a jego log `journalctl -u mdmp-feed-renew`.
+Gdyby certyfikat wygasł, launchery z drugą linią `http://...` dalej się aktualizują.
 
 ### Kopie zapasowe
 

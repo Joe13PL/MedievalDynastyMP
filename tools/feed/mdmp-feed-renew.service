@@ -1,0 +1,9 @@
+# Renews the feed's certificate when it is due (acme.sh; the new one is taken by mdmp-feed at its next connection).
+[Unit]
+Description=MDMP - renew the update feed's certificate
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/acme.sh --home /var/lib/mdmp-feed/acme --cron

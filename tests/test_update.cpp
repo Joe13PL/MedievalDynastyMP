@@ -160,7 +160,48 @@ void TestFeedAddress(const fs::path& root) {
     for (const char* bad : {"ftp://x/", "example.test", "http://a b/", "http://\"x\"/"}) {
         Write(home / update::kFeedFile, bad);
         CHECK(update::FeedAddress(home).empty());
+        CHECK(update::FeedAddresses(home).empty());
     }
+    // several: in their order, what is no address left out, at most four
+    Write(home / update::kFeedFile, "# feed\nhttps://example.test/\nftp://x/\nhttp://example.test:7780/mdmp\n"
+                                    "http://b.test/\nhttp://c.test/\nhttp://d.test/\n");
+    const std::vector<std::string> all = update::FeedAddresses(home);
+    CHECK(all.size() == 4 && all[0] == "https://example.test/" && all[1] == "http://example.test:7780/mdmp/" &&
+          all[3] == "http://c.test/");
+    CHECK(update::FeedAddress(home) == "https://example.test/");
+
+    // the first that answers; the one that answered is asked first after that
+    int askedFirst = 0, askedSecond = 0;
+    bool firstUp = false;
+    const update::Fetch fetch = update::FirstThatAnswers(
+        {[&](const std::string& name, uint64_t, std::string* out, std::string* error) {
+             askedFirst++;
+             if (!firstUp) {
+                 *error = "no answer";
+                 return false;
+             }
+             *out = "1:" + name;
+             return true;
+         },
+         [&](const std::string& name, uint64_t, std::string* out, std::string*) {
+             askedSecond++;
+             *out = "2:" + name;
+             return true;
+         }});
+    std::string got, error;
+    CHECK(fetch("latest.txt", 100, &got, &error) && got == "2:latest.txt" && askedFirst == 1 && askedSecond == 1);
+    firstUp = true;
+    CHECK(fetch("files/a", 100, &got, &error) && got == "2:files/a" && askedFirst == 1 && askedSecond == 2);
+    const update::Fetch none = update::FirstThatAnswers(
+        {[](const std::string&, uint64_t, std::string*, std::string* why) {
+             *why = "first down";
+             return false;
+         },
+         [](const std::string&, uint64_t, std::string*, std::string* why) {
+             *why = "second down";
+             return false;
+         }});
+    CHECK(!none("latest.txt", 100, &got, &error) && error == "first down; second down");
 }
 
 void TestReport(const fs::path& root) {

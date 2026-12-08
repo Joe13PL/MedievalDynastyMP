@@ -1,6 +1,6 @@
 // The launcher's own updates. A release is a list of the client package's files with their SHA-256, signed with the
 // owner's key (ECDSA P-256; the public half is built in, update_key.h, the private one never leaves the owner's PC).
-// The feed is plain files over HTTP: <url>latest.txt (the release and its signature, replaced in one go) and
+// The feed is plain files over HTTPS or HTTP: <url>latest.txt (the release and its signature, replaced in one go) and
 // <url>files/<sha256>. A server, or anybody between, can only offer what the owner has signed, and nothing older than
 // what is installed.
 //
@@ -22,7 +22,7 @@ namespace mdmp::update {
 constexpr size_t kMaxFiles = 500;
 constexpr uint64_t kMaxFileSize = 64ull << 20, kMaxTotalSize = 256ull << 20;
 constexpr size_t kMaxReleaseText = 128 * 1024;
-constexpr char kFeedFile[] = "aktualizacje.txt";   // beside the launcher: the feed's address, one line
+constexpr char kFeedFile[] = "aktualizacje.txt";   // beside the launcher: the feed's addresses, one a line, the first first
 constexpr char kStateFile[] = "update_state.txt";  // beside the launcher: the installed build
 constexpr char kStaging[] = ".update";             // beside the launcher: where what is downloaded waits
 constexpr char kOldEnding[] = ".mdmp-old";         // a replaced file, deleted at the next start
@@ -61,7 +61,15 @@ bool FromFolder(const std::filesystem::path& folder, const std::string& version,
 // Gets <url><name> into `out`, at most `limit` bytes.
 using Fetch = std::function<bool(const std::string& name, uint64_t limit, std::string* out, std::string* error)>;
 Fetch HttpFetch(const std::string& url);
-// "http://host[:port]/path/" from the feed file beside the launcher; empty when there is none or it is no address.
+// The same from the first of the addresses that answers (HTTPS first, plain HTTP after it when HTTPS cannot be
+// reached); the one that answered is asked first from then on. Every release is signed either way.
+Fetch HttpFetch(const std::vector<std::string>& urls);
+// Several fetches as one: each name is asked of the first, and of the next when that one fails.
+Fetch FirstThatAnswers(std::vector<Fetch> fetches);
+// "http(s)://host[:port]/path/" from the feed file beside the launcher, each line that is one (at most 4), in their
+// order; none when there is no file or no address in it.
+std::vector<std::string> FeedAddresses(const std::filesystem::path& home);
+// the first of them; empty when there is none
 std::string FeedAddress(const std::filesystem::path& home);
 uint64_t InstalledBuild(const std::filesystem::path& home);
 // The files of the release that differ from what stands in `home`.

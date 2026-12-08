@@ -408,7 +408,7 @@ public:
         if (thread_.joinable()) thread_.join();
     }
     void Start(const fs::path& home) {
-        const std::string feed = mdmp::update::FeedAddress(home);
+        const std::vector<std::string> feed = mdmp::update::FeedAddresses(home);
         if (feed.empty()) return;
         Set(State::Checking, "");
         thread_ = std::thread([this, home, feed] { Run(home, mdmp::update::HttpFetch(feed)); });
