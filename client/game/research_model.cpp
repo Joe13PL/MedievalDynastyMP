@@ -11,14 +11,26 @@
 //     do model.bones 0          logs the bones of the character's body (client/game/research_skin.cpp)
 //     do model.skin B S [N P]   a cube of S cm made as a skeletal mesh of the engine, weighted to bone B of the body and
 //                               following its pose; with N P the picture on it as for model.cube
+//     do model.world 2 0        logs the classes of the world's actors, the most numerous first
+//     do model.world 1 K        hides the game's actors of the kinds K (1 the landscape, 2 foliage, 4 static meshes,
+//                               8 water, 16 the rest that is drawn, without lights, sky, fog and characters) and their
+//                               collision (K + 32: the landscape's collision destroyed); do model.world 0 0 shows them again
+//     do model.terrain N P DZ   the pieces of a map's terrain written by tools/map_editor.py (%LOCALAPPDATA%\MDMP\terrain\
+//                               c_*.glb, water.glb) where the files have them, DZ cm higher, with their pictures on
+//                               material N's parameter P (N = -1: the one model.glb takes); they collide
 #include "avatars.h"
 
 #ifdef MDMP_RESEARCH
 #include <windows.h>
 
+#include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
+
+#include "glb.h"
 
 namespace mdmp::game {
 namespace {
@@ -118,6 +130,10 @@ void Avatars::RunModelOrders(Unreal& unreal, const PlayerObjects& objects, const
         } else if (name == "skin" && a.size() >= 2) {
             SpawnSkin(unreal, objects, static_cast<int>(a[0]), static_cast<float>(a[1]), a.size() > 3 ? static_cast<int>(a[2]) : -1,
                       a.size() > 3 ? static_cast<int>(a[3]) : 0, log);
+        } else if (name == "world" && a.size() >= 2) {
+            HideWorld(unreal, objects, a[0], a[1], log);
+        } else if (name == "terrain" && a.size() >= 2) {
+            SpawnTerrain(unreal, objects, static_cast<int>(a[0]), static_cast<int>(a[1]), a.size() > 2 ? static_cast<float>(a[2]) : 0.0f, log);
         } else if (name == "cube" && a.size() >= 2) {
             SpawnCube(unreal, objects, static_cast<float>(a[0]), static_cast<int>(a[1]), a.size() > 2 ? static_cast<int>(a[2]) : 0, log);
         } else {
@@ -186,6 +202,176 @@ void Avatars::SpawnCube(Unreal& unreal, const PlayerObjects& objects, float size
     log("model: a cube of " + std::to_string(static_cast<int>(size)) + " cm, " + std::to_string(triangles.size() / 3) + " triangles");
 
     PutTexture(unreal, objects, mesh, material, slot, log);
+}
+
+// Which of model.world's kinds an actor of this class is: 0 = none (kept: lights, sky, fog, characters, the game's own
+// machinery and what we made).
+int64_t WorldKind(const std::string& cls) {
+    auto has = [&](const char* part) { return cls.find(part) != std::string::npos; };
+    if (has("Landscape")) return 1;
+    if (has("Foliage") || has("Grass")) return 2;
+    if (cls == "StaticMeshActor" || has("HLOD") || cls == "LODActor") return 4;
+    if (has("Water") || has("Ocean") || has("River") || has("Lake")) return 8;
+    for (const char* keep : {"Light", "Sky", "Fog", "Atmosphere", "PostProcess", "Character", "Pawn", "Controller", "Camera", "HUD",
+                             "Game", "Player", "WorldSettings", "Info", "Volume", "Manager", "Audio", "Sound", "Reflection", "Brush",
+                             "Emitter", "Niagara", "Weather", "Season", "Time", "Spawner", "Avatar"})
+        if (has(keep)) return 0;
+    return 16;
+}
+
+void Avatars::HideWorld(Unreal& unreal, const PlayerObjects& objects, int64_t mode, int64_t kinds, const Log& log) {
+    if (!model_.hide.object) {
+        const auto found = unreal.FindObjects({{"SetActorHiddenInGame", "Actor"}, {"SetCollisionEnabled", "PrimitiveComponent"}});
+        if (!found[0] || !found[1]) return log("world: the game has no Actor.SetActorHiddenInGame or SetCollisionEnabled");
+        model_.hide = unreal.Describe(found[0]);
+        model_.solid = unreal.Describe(found[1]);
+    }
+    // the landscape's ground does not follow its actor's collision: its collision components are turned off themselves
+    // (kinds & 32: the components are destroyed instead, for good: the map has to be entered again to have them back)
+    auto solid = [&](uintptr_t component, bool on) {
+        if (!on && (kinds & 32)) {
+            const Function how = unreal.Describe(unreal.FindFunction(component, "K2_DestroyComponent"));
+            Call destroy(how);
+            destroy.Set("Object", component);
+            return destroy.Valid() && unreal.Invoke(component, destroy);
+        }
+        Call call(model_.solid);
+        call.Set("NewType", uint8_t{on ? uint8_t{3} : uint8_t{0}});  // ECollisionEnabled: QueryAndPhysics / NoCollision
+        const bool done = unreal.Invoke(component, call);
+        std::string why;
+        // ECollisionResponse: Ignore / Block, to every channel
+        const bool answered = unreal.CallByName(component, "SetCollisionResponseToAllChannels", {on ? 2 : 0}, &why);
+        static bool told = false;
+        if (!answered && !told) told = true, log("world: SetCollisionResponseToAllChannels: " + why);
+        return done || answered;
+    };
+    if (mode == 0) {  // back as it was
+        size_t back = 0;
+        for (ObjectRef& one : model_.hidden) {
+            if (!unreal.Alive(one)) continue;
+            Call hide(model_.hide);
+            hide.Set("bNewHidden", false);
+            unreal.Invoke(one.object, hide);
+            Call collide(model_.collide);
+            collide.Set("bNewActorEnableCollision", true);
+            unreal.Invoke(one.object, collide);
+            back++;
+        }
+        model_.hidden.clear();
+        size_t ground = 0;
+        for (ObjectRef& one : model_.unsolid)
+            if (unreal.Alive(one) && solid(one.object, true)) ground++;
+        model_.unsolid.clear();
+        return log("world: " + std::to_string(back) + " actor(s) of the game shown again, " + std::to_string(ground) +
+                   " piece(s) of the landscape's ground solid again");
+    }
+    std::map<std::string, int> classes;
+    std::map<int64_t, int> hidden;
+    std::map<std::string, int> names;  // the landscape's classes that were hidden
+    std::vector<uintptr_t> ours;
+    for (const ObjectRef& one : model_.spawned)
+        if (unreal.Alive(one)) ours.push_back(one.object);
+    for (const uintptr_t actor : unreal.FindSubclassInstances("Actor")) {
+        const std::string cls = unreal.ClassName(actor);
+        if (cls.rfind("Default__", 0) == 0 || unreal.ObjectName(actor).rfind("Default__", 0) == 0) continue;
+        classes[cls]++;
+        if (mode != 1 || actor == objects.pawn || std::find(ours.begin(), ours.end(), actor) != ours.end()) continue;
+        const int64_t kind = WorldKind(cls);
+        if (!(kind & kinds)) continue;
+        Call hide(model_.hide);
+        hide.Set("bNewHidden", true);
+        if (!unreal.Invoke(actor, hide)) continue;
+        Call collide(model_.collide);
+        collide.Set("bNewActorEnableCollision", false);
+        unreal.Invoke(actor, collide);
+        model_.hidden.push_back(unreal.Reference(actor));
+        hidden[kind]++;
+        if (kind == 1) names[cls]++;
+    }
+    size_t ground = 0;
+    if (mode == 1 && (kinds & 1))
+        for (const uintptr_t component : unreal.FindSubclassInstances("LandscapeHeightfieldCollisionComponent")) {
+            if (unreal.ObjectName(component).rfind("Default__", 0) == 0 || !solid(component, false)) continue;
+            model_.unsolid.push_back(unreal.Reference(component));
+            ground++;
+        }
+    if (mode == 2) {
+        std::vector<std::pair<int, std::string>> top;
+        for (const auto& [cls, n] : classes) top.emplace_back(n, cls);
+        std::sort(top.rbegin(), top.rend());
+        std::string line;
+        for (size_t i = 0; i < top.size() && i < 80; i++)
+            line += " " + top[i].second + "=" + std::to_string(top[i].first) + "(k" + std::to_string(WorldKind(top[i].second)) + ")";
+        return log("world: " + std::to_string(top.size()) + " classes of actors:" + line);
+    }
+    std::string line;
+    for (const auto& [kind, n] : hidden) line += " kind " + std::to_string(kind) + ": " + std::to_string(n);
+    for (const auto& [cls, n] : names) line += " " + cls + "=" + std::to_string(n);
+    log("world: hidden" + (line.empty() ? std::string(" nothing") : line) + "; the landscape's ground off in " +
+        std::to_string(ground) + " piece(s)");
+}
+
+void Avatars::SpawnTerrain(Unreal& unreal, const PlayerObjects& objects, int material, int slot, float dz, const Log& log) {
+    wchar_t folder[MAX_PATH] = {};
+    GetEnvironmentVariableW(L"LOCALAPPDATA", folder, MAX_PATH);
+    const std::filesystem::path where = std::filesystem::path(folder) / L"MDMP" / L"terrain";
+    std::error_code ec;
+    std::vector<std::filesystem::path> files;
+    for (const auto& entry : std::filesystem::directory_iterator(where, ec))
+        if (entry.path().extension() == L".glb") files.push_back(entry.path());
+    if (files.empty()) return log("terrain: no .glb in %LOCALAPPDATA%\\MDMP\\terrain");
+    std::sort(files.begin(), files.end());
+    if (material < 0) material = FabricMaterial(unreal, objects, &slot);
+    size_t pieces = 0, triangles = 0;
+    float low = 1e9f, high = -1e9f;
+    for (const auto& path : files) {
+        std::ifstream file(path, std::ios::binary);
+        const std::string bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        SkinnedModel model;
+        std::string why;
+        if (!ReadStaticGlb(bytes, &model, &why)) {
+            log("terrain: " + path.filename().string() + ": " + why);
+            continue;
+        }
+        const bool water = path.stem() == L"water";
+        MoveState state{};
+        state.z = -meshZ_;  // SpawnActor lifts by meshZ_ and turns by meshYaw_: the actor stands at the world's origin
+        state.yaw = -meshYaw_;
+        const uintptr_t actor = SpawnActor(unreal, objects.world, actorClass_, state, log);
+        if (!actor) return;
+        model_.spawned.push_back(unreal.Reference(actor));
+        const Transform identity{0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 1, 0};
+        Call add(addComponent_);
+        add.Set("Class", model_.meshClass).Set("bManualAttachment", false).Set("RelativeTransform", identity).Set("bDeferredFinish", false);
+        const uintptr_t mesh = unreal.Invoke(actor, add) ? add.Get<uintptr_t>("ReturnValue") : 0;
+        if (!mesh) return log("terrain: no ProceduralMeshComponent was added");
+        std::vector<V3> vertices, normals;
+        std::vector<V2> uv;
+        std::vector<int32_t> indices(model.indices.begin(), model.indices.end());
+        for (size_t v = 0; v * 3 < model.positions.size(); v++) {
+            vertices.push_back({model.positions[v * 3], model.positions[v * 3 + 1], model.positions[v * 3 + 2] + dz});
+            normals.push_back({model.normals[v * 3], model.normals[v * 3 + 1], model.normals[v * 3 + 2]});
+            uv.push_back({model.uv[v * 2], model.uv[v * 2 + 1]});
+            low = std::min(low, vertices.back().z), high = std::max(high, vertices.back().z);
+        }
+        const std::vector<uint32_t> colors;
+        const std::vector<uint8_t> tangents;
+        Call section(model_.section);
+        section.Set("SectionIndex", int32_t{0}).Set("Vertices", ArrayOf(vertices)).Set("Triangles", ArrayOf(indices))
+            .Set("Normals", ArrayOf(normals)).Set("UV0", ArrayOf(uv)).Set("VertexColors", ArrayOf(colors))
+            .Set("Tangents", ArrayOf(tangents)).Set("bCreateCollision", !water);
+        if (!unreal.Invoke(mesh, section)) return log("terrain: CreateMeshSection failed");
+        if (!water) {
+            Call collide(model_.collide);
+            collide.Set("bNewActorEnableCollision", true);
+            unreal.Invoke(actor, collide);
+        }
+        if (!model.picture.empty()) PutTexture(unreal, objects, mesh, material, slot, log, &model.picture);
+        pieces++;
+        triangles += indices.size() / 3;
+    }
+    log("terrain: " + std::to_string(pieces) + " piece(s), " + std::to_string(triangles) + " triangles, heights " +
+        std::to_string(static_cast<int>(low)) + ".." + std::to_string(static_cast<int>(high)) + " cm");
 }
 
 void Avatars::PutTexture(Unreal& unreal, const PlayerObjects& objects, uintptr_t mesh, int material, int slot, const Log& log,

@@ -196,6 +196,9 @@ private:
     // models made at run time (client/game/research_model.cpp)
     void RunModelOrders(Unreal& unreal, const PlayerObjects& objects, const Log& log);
     void SpawnCube(Unreal& unreal, const PlayerObjects& objects, float size, int material, int slot, const Log& log);
+    // a map's own terrain (research_model.cpp): the pieces of tools/map_editor.py, and the game's world hidden or shown
+    void SpawnTerrain(Unreal& unreal, const PlayerObjects& objects, int material, int slot, float dz, const Log& log);
+    void HideWorld(Unreal& unreal, const PlayerObjects& objects, int64_t mode, int64_t kinds, const Log& log);
     // the picture of model_test.png on material `material` of model.materials, texture parameter `slot`, of `component`
     void PutTexture(Unreal& unreal, const PlayerObjects& objects, uintptr_t component, int material, int slot, const Log& log,
                     const std::vector<uint8_t>* picture = nullptr);
@@ -221,6 +224,9 @@ private:
         std::vector<ObjectRef> materials, spawned;
         Function spawnObject;           // GameplayStatics.SpawnObject
         uintptr_t skeletalMeshClass = 0;
+        Function hide, solid;            // Actor.SetActorHiddenInGame, PrimitiveComponent.SetCollisionEnabled
+        std::vector<ObjectRef> hidden;   // the game's actors model.world hid
+        std::vector<ObjectRef> unsolid;  // the landscape's collision components model.world turned off
     } model_;
 #endif
 

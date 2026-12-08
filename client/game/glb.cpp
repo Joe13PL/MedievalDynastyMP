@@ -217,7 +217,9 @@ void Picture(Reader& reader, int64_t material, std::vector<uint8_t>* out) {
 
 }  // namespace
 
-bool ReadGlb(std::string_view bytes, SkinnedModel* out, std::string* why) {
+namespace {
+
+bool Read(std::string_view bytes, bool skinned, SkinnedModel* out, std::string* why) {
     *out = SkinnedModel{};
     auto fail = [&](const std::string& text) {
         *why = text;
@@ -269,10 +271,14 @@ bool ReadGlb(std::string_view bytes, SkinnedModel* out, std::string* why) {
         int64_t meshIndex = 0, skin = 0;
         if (!node->Find("mesh")) continue;
         if (!Whole(node->Find("mesh"), 0, INT32_MAX, &meshIndex)) return fail("a node's mesh is wrong");
-        if (!node->Find("skin")) return fail("a mesh is not skinned to the template's skeleton");
-        if (!Whole(node->Find("skin"), 0, INT32_MAX, &skin) || (skinIndex >= 0 && skin != skinIndex))
+        if (!skinned) {
+            if (node->Find("skin")) return fail("a static model has a skin");
+        } else if (!node->Find("skin")) {
+            return fail("a mesh is not skinned to the template's skeleton");
+        }
+        if (skinned && (!Whole(node->Find("skin"), 0, INT32_MAX, &skin) || (skinIndex >= 0 && skin != skinIndex)))
             return fail("the meshes are not skinned to one skeleton");
-        if (skinIndex < 0) {
+        if (skinned && skinIndex < 0) {
             skinIndex = skin;
             const Json* s = Item(root, "skins", skin);
             const Json* joints = s ? s->Find("joints") : nullptr;
@@ -299,7 +305,8 @@ bool ReadGlb(std::string_view bytes, SkinnedModel* out, std::string* why) {
             if (!attributes || attributes->type != Json::Type::Object) return fail("a primitive has no attributes");
             int64_t position = 0, normal = -1, uv = -1, joints = 0, weights = 0;
             if (!Whole(attributes->Find("POSITION"), 0, INT32_MAX, &position)) return fail("a primitive has no positions");
-            if (!Whole(attributes->Find("JOINTS_0"), 0, INT32_MAX, &joints) || !Whole(attributes->Find("WEIGHTS_0"), 0, INT32_MAX, &weights))
+            if (skinned && (!Whole(attributes->Find("JOINTS_0"), 0, INT32_MAX, &joints) ||
+                            !Whole(attributes->Find("WEIGHTS_0"), 0, INT32_MAX, &weights)))
                 return fail("a primitive has no weights");
             if (attributes->Find("NORMAL") && !Whole(attributes->Find("NORMAL"), 0, INT32_MAX, &normal)) return fail("a primitive's normals are wrong");
             if (attributes->Find("TEXCOORD_0") && !Whole(attributes->Find("TEXCOORD_0"), 0, INT32_MAX, &uv))
@@ -335,31 +342,33 @@ bool ReadGlb(std::string_view bytes, SkinnedModel* out, std::string* why) {
                 out->uv.resize(static_cast<size_t>(base + count) * 2, 0.0f);
             }
             std::vector<double> numbers;
-            if (!reader.Values(joints, "VEC4", 4, true, room, &numbers, &other)) return fail(*why);
-            if (other != count) return fail("a primitive's joints do not match its positions");
-            if (!reader.Values(weights, "VEC4", 4, false, room, &values, &other)) return fail(*why);
-            if (other != count) return fail("a primitive's weights do not match its positions");
-            for (uint32_t v = 0; v < count; v++) {
-                double w[4], total = 0;
-                for (int k = 0; k < 4; k++) {
-                    const double joint = numbers[v * 4 + k];
-                    w[k] = std::max(0.0, values[v * 4 + k]);
-                    if (joint >= static_cast<double>(jointNodes.size()) && w[k] > 0) return fail("a vertex hangs on a joint the skin does not have");
-                    out->joints.push_back(joint < static_cast<double>(jointNodes.size()) ? static_cast<uint16_t>(joint) : 0);
-                    total += w[k];
-                }
-                // whole numbers adding up to 255: rounded down, the rest to the heaviest
-                uint8_t q[4] = {255, 0, 0, 0};
-                if (total > 0) {
-                    int sum = 0, heaviest = 0;
+            if (skinned) {
+                if (!reader.Values(joints, "VEC4", 4, true, room, &numbers, &other)) return fail(*why);
+                if (other != count) return fail("a primitive's joints do not match its positions");
+                if (!reader.Values(weights, "VEC4", 4, false, room, &values, &other)) return fail(*why);
+                if (other != count) return fail("a primitive's weights do not match its positions");
+                for (uint32_t v = 0; v < count; v++) {
+                    double w[4], total = 0;
                     for (int k = 0; k < 4; k++) {
-                        q[k] = static_cast<uint8_t>(std::floor(w[k] / total * 255.0));
-                        sum += q[k];
-                        if (w[k] > w[heaviest]) heaviest = k;
+                        const double joint = numbers[v * 4 + k];
+                        w[k] = std::max(0.0, values[v * 4 + k]);
+                        if (joint >= static_cast<double>(jointNodes.size()) && w[k] > 0) return fail("a vertex hangs on a joint the skin does not have");
+                        out->joints.push_back(joint < static_cast<double>(jointNodes.size()) ? static_cast<uint16_t>(joint) : 0);
+                        total += w[k];
                     }
-                    q[heaviest] = static_cast<uint8_t>(q[heaviest] + (255 - sum));
+                    // whole numbers adding up to 255: rounded down, the rest to the heaviest
+                    uint8_t q[4] = {255, 0, 0, 0};
+                    if (total > 0) {
+                        int sum = 0, heaviest = 0;
+                        for (int k = 0; k < 4; k++) {
+                            q[k] = static_cast<uint8_t>(std::floor(w[k] / total * 255.0));
+                            sum += q[k];
+                            if (w[k] > w[heaviest]) heaviest = k;
+                        }
+                        q[heaviest] = static_cast<uint8_t>(q[heaviest] + (255 - sum));
+                    }
+                    out->weights.insert(out->weights.end(), q, q + 4);
                 }
-                out->weights.insert(out->weights.end(), q, q + 4);
             }
             int64_t indexAccessor = -1;
             if (primitive.Find("indices") && !Whole(primitive.Find("indices"), 0, INT32_MAX, &indexAccessor)) return fail("a primitive's indices are wrong");
@@ -378,7 +387,8 @@ bool ReadGlb(std::string_view bytes, SkinnedModel* out, std::string* why) {
             if ((out->indices.size() - before) % 3) return fail("a primitive's triangles are not whole");
         }
     }
-    if (skinIndex < 0 || out->indices.empty()) return fail("the file has no skinned mesh");
+    if (skinned && (skinIndex < 0 || out->indices.empty())) return fail("the file has no skinned mesh");
+    if (out->indices.empty()) return fail("the file has no mesh");
 
     // the joints: names and parents among themselves
     for (const int64_t node : jointNodes) {
@@ -426,5 +436,11 @@ bool ReadGlb(std::string_view bytes, SkinnedModel* out, std::string* why) {
     if (firstMaterial >= 0) Picture(reader, firstMaterial, &out->picture);
     return true;
 }
+
+}  // namespace
+
+bool ReadGlb(std::string_view bytes, SkinnedModel* out, std::string* why) { return Read(bytes, true, out, why); }
+
+bool ReadStaticGlb(std::string_view bytes, SkinnedModel* out, std::string* why) { return Read(bytes, false, out, why); }
 
 }  // namespace mdmp::game

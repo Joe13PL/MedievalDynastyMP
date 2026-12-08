@@ -29,6 +29,9 @@ z kolizją (`ProceduralMeshComponent`) i teksturę z pliku PNG. Na tym ma staną
 `.glb` z zasobu serwera i postawi je w świecie. Dopóki to nie jest gotowe, mapa własna nie pokazuje się w grze, a
 `rp_mapa` stawia na mapie gry tylko obiekty z części „tak” tabeli.
 
+Próba w kliencie badawczym (2026-12-08, opis w `docs/plan-v2.md`) potwierdziła tę drogę: teren z edytora stanął
+w Valley z kolizją, a postać po zrzuceniu ląduje na nim także wtedy, gdy kolizja krajobrazu gry jest usunięta.
+
 ## Uruchomienie
 
 Potrzebny jest Python 3.9 lub nowszy z `tkinter`, który instalator dla Windows ma w zestawie. Innych bibliotek nie

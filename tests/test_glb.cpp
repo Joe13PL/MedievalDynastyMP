@@ -120,6 +120,29 @@ void Good() {
     CHECK(m.picture.size() == 28 && m.picture[1] == 'P');
 }
 
+// A model that stands still (a piece of a map's terrain from tools/map_editor.py): no skin, no joints; a skinned file is
+// not one, and a static file is not clothing.
+void Static() {
+    // the sample without its skin: the joint nodes stay as plain nodes
+    const std::string still = Sample("\"mesh\":0,\"skin\":0", "\"mesh\":0");
+    SkinnedModel m;
+    std::string why;
+    const std::string plain = Glb(R"({"asset":{"version":"2.0"},"nodes":[{"mesh":0}],
+"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],"buffers":[{"byteLength":36}],
+"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36}],
+"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}]})",
+                                  std::string(reinterpret_cast<const char*>(std::vector<float>{0, 0, 0, 0, 0, 1, 1, 0, 0}.data()), 36));
+    CHECK(ReadStaticGlb(plain, &m, &why));
+    CHECK(m.positions.size() == 9 && m.indices.size() == 3 && m.joints.empty() && m.weights.empty() && m.skeleton.empty());
+    // a ground triangle of glTF (y up, counter-clockwise from above) faces the engine's +Z
+    for (int v = 0; v < 3; v++) CHECK(Near(m.normals[v * 3 + 2], 1));
+    CHECK(Near(m.positions[4], 100) && Near(m.positions[5], 0) && Near(m.positions[6], 100));  // (x, z, y) * 100
+    CHECK(!ReadStaticGlb(Sample(), &m, &why) && why == "a static model has a skin");
+    CHECK(!ReadGlb(plain, &m, &why));
+    // the attributes a skin needs may be there: they are not read
+    CHECK(!ReadGlb(still, &m, &why) && ReadStaticGlb(still, &m, &why) && m.joints.empty() && m.picture.size() == 28);
+}
+
 // The sizes of pictures, and that one too large (or saying none) is left out while the model is read.
 void Pictures() {
     uint32_t w = 0, h = 0;
@@ -207,6 +230,7 @@ void Shaken() {
 
 int main(int argc, char** argv) {
     Good();
+    Static();
     Bad();
     Pictures();
     Shaken();

@@ -401,6 +401,45 @@ Pytanie: czy twórca serwera może dodać własne modele (budynki, meble, ubrani
 Wniosek: budynki, meble, ozdoby i rzeczy w ręce z serwera są możliwe (glTF/GLB + PNG, statyczne, z kolizją), a ubrania
 i zbroje jako prawdziwe siatki szkieletowe (następna sekcja).
 
+## Własny teren mapy zamiast terenu gry: próba techniczna (2026-12-08)
+
+**Wynik: da się.** (Valley, gra 2.7.0.5, jeden komputer; klient badawczy, `client/game/research_model.cpp`, rozkazy
+`do model.world` i `do model.terrain`; serwer z gamemode'em `welcome` i małym zasobem, który przenosił postać
+`spawnPlayer` i wypisywał jej położenie.)
+
+Teren zrobiony w [edytorze map](mapy.md) (wzgórza 192 × 192 m co 2 m, w czterech kawałkach `.glb` z obrazem podłoża,
+i woda) klient wczytał z plików nowym czytnikiem modeli bez szkieletu (`ReadStaticGlb` w `client/game/glb.cpp`).
+Postawił go jako `ProceduralMeshComponent` z kolizją: 5 kawałków i 18 434 trójkąty, razem z teksturami w około 50 ms.
+
+| Próba (postać zrzucona z 90 m w punkcie 42419, 14047) | Ląduje na | Znaczy |
+|---|---|---|
+| A: świat gry | 6398 (teren gry 6316 + 92) | punkt odniesienia |
+| B: teren z edytora, świat gry schowany | 7231 (nasz teren 7140 + 92) | stoi na naszym terenie |
+| C: bez naszego terenu, aktory krajobrazu schowane (`SetActorHiddenInGame`, `SetActorEnableCollision`) | 6387 | **kolizja krajobrazu zostaje** |
+| C2: jak C, a do tego `SetCollisionEnabled(NoCollision)` na 304 komponentach `LandscapeHeightfieldCollisionComponent` | 6400 | nie działa: promień nadal trafia w krajobraz |
+| C3: jak C2, a do tego `SetCollisionResponseToAllChannels(Ignore)` | 6394 | też nie działa |
+| C4: komponenty kolizji krajobrazu usunięte (`K2_DestroyComponent`) | spada bez końca | krajobraz nie ma kolizji, gra działa dalej |
+| E: C4 i teren z edytora, trzy punkty | 7233, 7144, 6792 | zgodnie z wysokościami edytora |
+
+Wnioski dla klienta map:
+
+- Kolizję krajobrazu gry da się zdjąć tylko na stałe, usuwając jej komponenty. Przywrócić ją może tylko ponowne
+  wczytanie mapy, czyli ponowne wejście do gry. Mapa z własnym terenem ukrywa więc świat gry na całą sesję.
+- Schowane są: krajobraz (6 aktorów), roślinność (8–9 `InstancedFoliageActor` i woluminy), 992–1091
+  `StaticMeshActor` i 104 aktory wody. Spis klas aktorów Valley (138 klas, `do model.world 2 0`): poza nimi zostają
+  budynki gry (`BP_Building_*`), meble i ozdoby, znaki, tablice, rzeczy do podniesienia (`BP_MasterItem_C`, 1106),
+  miejsca pojawiania się zwierząt i NPC (`BP_POI_Spawner_C`, 550), światła i dźwięki. Klient map musi je chować
+  (rodzaj 16 rozkazu) i wyłączać ich wytwarzanie.
+- **Kolizja roślinności i kamieni zostaje** po schowaniu ich aktorów: promień trafił w kamień
+  `BP_ResourceInfinity_Stone_C` (`InstancedFoliageActor`). Trzeba ją usunąć tak jak u krajobrazu albo przenieść
+  obiekty pod ziemię, jak robi to zbieranie.
+- **Obrazu nie sprawdziłem**: nie było zgody na zrzuty ekranu w tej próbie. Nie wiadomo jeszcze, jak wygląda nasz teren
+  z teksturą na materiale gry (`M_Item_SimpleShoes`, wybór jak dla ubrań), czy schowany świat gry znika z ekranu w całości
+  ani co z niebem, mgłą i odległymi LOD-ami.
+- Następny krok to klient map w zwykłej wersji: pobranie zasobu terenu (`terrain.json` z eksportu edytora), osobny
+  materiał terenu, zdjęcie świata gry przy wejściu na mapę własną i siatka serwera z eksportu dla `getGroundZ`.
+  Wymaga to nowej wersji protokołu, a wydanie zgody właściciela projektu.
+
 ## Ubrania i zbroje z Blendera: siatka szkieletowa w czasie gry (2026-12-07)
 
 Sprawdzone w grze (`client/game/research_skin.cpp`, tylko klient badawczy; `do model.bones 0`, `do model.skin 37 30 7 0`):

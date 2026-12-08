@@ -44,4 +44,8 @@ bool PictureSize(std::string_view picture, uint32_t* width, uint32_t* height);
 // False, with `why`, for a file that is not one of these or has anything wrong in it.
 bool ReadGlb(std::string_view bytes, SkinnedModel* out, std::string* why);
 
+// The same for a model that stands still (a piece of a map's terrain, a rock, a house): its meshes have no skin, and
+// `joints`, `weights` and `skeleton` stay empty. Node transforms are not read: the points are where the file has them.
+bool ReadStaticGlb(std::string_view bytes, SkinnedModel* out, std::string* why);
+
 }  // namespace mdmp::game
