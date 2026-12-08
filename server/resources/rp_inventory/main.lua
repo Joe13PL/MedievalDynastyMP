@@ -11,7 +11,8 @@ local QUICK = 8
 -- the places on the body, in the order the window shows them
 local PLACES = { { slot = "head", label = "Głowa", icon = "helmet" }, { slot = "hood", label = "Kaptur", icon = "helmet" },
     { slot = "chest", label = "Tułów", icon = "shirt" }, { slot = "gloves", label = "Dłonie", icon = "shield" },
-    { slot = "legs", label = "Nogi", icon = "shirt" }, { slot = "feet", label = "Stopy", icon = "boot" } }
+    { slot = "legs", label = "Nogi", icon = "shirt" }, { slot = "feet", label = "Stopy", icon = "boot" },
+    { slot = "backpack", label = "Plecy", icon = "backpack" } }
 local WORN = {}
 for _, place in ipairs(PLACES) do WORN[place.slot] = true end
 -- the picture of a tool, by what it works as
@@ -158,9 +159,11 @@ local function expire(key, stacks, done)
     return true
 end
 
-local function limits()
+-- what a character may carry: the settings, and more by what it wears (a backpack's `holds`, bag.holds)
+local function limits(bag)
     local slots = math.max(1, math.min(1000, math.tointeger(tonumber(get("slots"))) or 20))
     local kilograms = math.max(0, math.min(100000, tonumber(get("capacity")) or 30))
+    if kilograms > 0 then kilograms = kilograms + (bag and bag.holds or 0) end   -- 0: no limit, and so it stays
     return { slots = slots, capacity = math.floor(kilograms * 1000) }
 end
 
@@ -248,7 +251,7 @@ end
 -- the models of the gamemode's own clothes (items with `look`, a .glb file of this resource) over it, in the order of
 -- the places; stacks: what the character carries now
 local function protect(player, bag, stacks)
-    local cold, heat = 0, 0
+    local cold, heat, holds = 0, 0, 0
     local looks, outfit = {}, {}
     bag.wornItems = {}
     for _, stack in ipairs(stacks) do
@@ -256,11 +259,16 @@ local function protect(player, bag, stacks)
             local known = ITEMS[stack.item]
             bag.wornItems[known.slot] = stack.item
             cold, heat = cold + (known.cold or 0), heat + (known.heat or 0)
+            holds = holds + (known.holds or 0)
             if known.look then looks[known.slot] = known.look end
             if known.outfit then outfit[known.slot] = known.outfit end
         end
     end
     exports.rp_needs:setProtection(player, cold, heat)
+    if holds ~= (bag.holds or 0) then   -- a backpack put on or taken off: what was carried stays, over or not
+        bag.holds = holds
+        createContainer(bag.key, limits(bag))
+    end
     local models, pieces = {}, {}
     for _, place in ipairs(PLACES) do
         models[#models + 1] = looks[place.slot]
@@ -287,7 +295,8 @@ local function iconOf(item)
     end
     if known.health then return "potion" end
     if WORN[known.slot] then
-        return known.slot == "feet" and "boot" or (known.slot == "head" or known.slot == "hood") and "helmet" or "shirt"
+        return known.slot == "feet" and "boot" or (known.slot == "head" or known.slot == "hood") and "helmet" or
+            known.slot == "backpack" and "backpack" or "shirt"
     end
     return known.category == "crafting" and "anvil" or "backpack"
 end
@@ -1165,7 +1174,7 @@ local function start(player, id)
     local bag = { id = id, key = "rp:character:" .. id, items = {}, offered = {}, category = "all", worn = {}, quick = {} }
     playing[player] = bag
     setCarry(player, bag, nil, 0)
-    createContainer(bag.key, limits(), function(ok, why)
+    createContainer(bag.key, limits(bag), function(ok, why)
         if not ok then return print("cannot make an inventory: " .. why) end
         if playing[player] ~= bag or not isElement(player) then return end
         bag.ready = true
@@ -1222,7 +1231,7 @@ addEventHandler("onResourceStop", function()
 end)
 
 addEventHandler("onSettingChange", function()
-    for _, bag in pairs(playing) do createContainer(bag.key, limits()) end
+    for _, bag in pairs(playing) do createContainer(bag.key, limits(bag)) end
 end)
 
 addEventHandler("onPlayerQuit", function() playing[source] = nil end)

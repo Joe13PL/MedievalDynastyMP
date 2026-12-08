@@ -1,0 +1,9 @@
+models/plecak.glb
+
+"Vintage Leather Adventurer's Backpack" by Mobashir Tahsin
+https://sketchfab.com/3d-models/vintage-leather-adventurers-backpack-3b2dba722ab445adae27cdc7c29d5ae3
+Licence: Creative Commons Attribution 4.0 International (CC BY 4.0), http://creativecommons.org/licenses/by/4.0/
+
+Changed for MDMP (tools/blender/make_backpack.py): turned and sized for the character's back, its own shoulder straps
+replaced by new ones laid over the character's shoulders, fewer triangles, only the base colour picture kept, weighted
+to the character's skeleton.

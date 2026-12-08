@@ -17,6 +17,19 @@ Przykład w gamemodzie `rp`: przedmiot **Kirys** w `rp_inventory` (`look = "mode
 w ekwipunku pokazuje model, zdjęty go chowa. Każdy przedmiot z `slot` i `look` działa tak samo. Ubrania z gry (koszula,
 spodnie, buty i inne z `outfit` w `items.lua`) pokazuje sama gra: `setPlayerOutfit` w [Lua](lua.md).
 
+Drugi przykład to **plecak** (`look = "models/plecak.glb"`, miejsce `backpack`), zrobiony z cudzego modelu
+(Sketchfab, CC BY 4.0) narzędziem [`tools/blender/make_backpack.py`](../tools/blender/make_backpack.py). Skrypt obraca
+i skaluje model na plecy szablonu, zdejmuje jego sztywne szelki i kładzie nowe: łukiem przez bark, prosto w dół przez
+pierś i pod pachą do dołu plecaka. Do tego zmniejsza liczbę trójkątów, przyciemnia obraz (gra pokazuje go jaśniej niż
+Blender) i opcjonalnie robi podgląd postaci z plecakiem (`preview`):
+
+```
+blender --background --python tools/blender/make_backpack.py -- mdmp_skeleton.glb plecak_z_sketchfab.glb plecak.glb preview
+```
+
+Cudzy model wolno dać na serwer tylko wtedy, gdy licencja na to pozwala. CC BY wymaga podpisu autora, dlatego obok
+modelu leży plik z autorem i licencją.
+
 ## Jak zrobić model
 
 1. **Szablon postaci** `mdmp_skeleton.glb`: szkielet postaci (150 kości w pozie odniesienia) i siatki odniesienia

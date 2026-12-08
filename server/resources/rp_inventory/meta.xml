@@ -39,4 +39,5 @@
     <file src="ui/inventory.rml" />
     <file src="ui/quick.rml" />
     <file src="models/kirys.glb" />
+    <file src="models/plecak.glb" />
 </meta>

@@ -108,6 +108,11 @@ a oddane, wyrzucone albo sprzedane przestaje być założone. Serwer pamięta ub
 **Kirys** (`cuirass`, własny przedmiot gamemode'u, np. `/daj <gracz> cuirass`) ma własny model zrobiony w Blenderze:
 założony widać na postaci, u siebie i u innych ([ubrania i zbroje z Blendera](clothes.md)). Zajmuje tułów, więc zdejmuje
 koszulę: pod nim jest gołe ciało.
+**Skórzany plecak** (`backpack`, u kupca za 60 monet albo `/daj <gracz> backpack`) nosi się na plecach (miejsce
+**Plecy**): widać go na postaci, z szelkami przez barki, i póki jest założony, postać uniesie o 20 kg więcej (`holds` w
+`items.lua`). Zdjęty nie zabiera tego, co już jest w ekwipunku, ale nic więcej się nie zmieści. Model: „Vintage Leather
+Adventurer's Backpack”, Mobashir Tahsin, CC BY 4.0 (`rp_inventory/models/plecak-CREDITS.txt`). Plecaki z gry też
+zakłada się na plecy, ale na razie bez modelu i bez dodatkowego udźwigu.
 
 | Stan | Kiedy (bez ubrań) | Skutek |
 |---|---|---|
@@ -139,7 +144,7 @@ i chłodzących potraw, deszczu moczącego ubranie, ogniska, które grzeje, i da
 
 `I` otwiera okno z tym, co postać niesie, jego wagą i liczbą miejsc (domyślnie 100 miejsc i 30 kg); **Esc** zamyka.
 Kategorie (Jedzenie, Narzędzia, Ubrania, Surowce, Różne) są takie jak w grze. Po lewej są **miejsca na ciele**
-(głowa, kaptur, tułów, rękawice, nogi, stopy): klik zdejmuje to, co tam jest, albo zakłada zaznaczone ubranie. Pod
+(głowa, kaptur, tułów, rękawice, nogi, stopy, plecy): klik zdejmuje to, co tam jest, albo zakłada zaznaczone ubranie. Pod
 listą jest **osiem szybkich slotów**, jak w grze: zaznacz rzecz (jedzenie, ubranie, narzędzie i wszystko, co da się
 trzymać) i kliknij slot; klik bez zaznaczenia go opróżnia. Slot pamięta rodzaj rzeczy (zapisany w bazie, jeden slot
 na rodzaj) i widać go stale na pasku u dołu ekranu, z liczbą sztuk; wyszarzony, gdy postać nic z niego nie ma. Klawisze

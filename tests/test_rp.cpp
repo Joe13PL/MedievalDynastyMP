@@ -3538,6 +3538,25 @@ void TestTemperature() {
     fs::remove(seasons);
 }
 
+// ---- a backpack (rp_inventory): worn on the back, its model over the body, and more is carried while it is ----
+void TestBackpack() {
+    auto settings = Still();
+    settings["rp_inventory.starterKit"] = "backpack:1";
+    World w("off", settings);
+    Player wit("wedrowiec");
+    wit.Move(1000, 0, 0, 0);
+    CHECK(Enter(w, wit, "Wedrowiec", "Wedrek", "Wedrowiec"));
+    Press(wit, "i");
+    CHECK(w.Until([&] { return wit.Open(kBag) && Said(wit, "capacity") == "\"30,0\""; }));
+    CHECK(Said(wit, "body").find("\"slot\":\"backpack\"") != std::string::npos);
+    WithItem(w, wit, "wear", "Skórzany plecak");
+    CHECK(w.Until([&] { return Said(wit, "capacity") == "\"50,0\""; }));
+    CHECK(w.Until([&] { return Said(wit, "body").find("Skórzany plecak") != std::string::npos; }));
+    WithItem(w, wit, "unwear", "Skórzany plecak");
+    CHECK(w.Until([&] { return Said(wit, "capacity") == "\"30,0\""; }));
+    CHECK(w.lua->Errors() == 0);
+}
+
 // ---- a fight (rp_combat): the server finds the one hit, the gamemode what it takes ----
 void TestCombat() {
     auto settings = Still();
@@ -3667,7 +3686,8 @@ int main(int argc, char** argv) {  // with a word: only the parts whose name has
                                                         {"the calendar", TestCalendar},
                                                         {"skills", TestSkills},
                                                         {"the temperature", TestTemperature},
-                                                        {"a fight", TestCombat}};
+                                                        {"a fight", TestCombat},
+                                                        {"a backpack", TestBackpack}};
     for (const auto& [name, test] : tests) {
         if (argc > 1 && !std::strstr(name, argv[1])) continue;
         std::printf("== %s\n", name);

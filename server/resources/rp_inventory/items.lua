@@ -21,7 +21,8 @@
 --            game's 0..1, angle = the arc it sweeps (degrees), reach = cm, next = the share the next one hit takes,
 --            kind = "slashing" | "piercing" | "blunt", block = what a block with it takes off, 0..1 },
 --            armour = how it keeps off each kind of blow while worn (the game's DT_Armors): { slashing =, piercing =,
---            blunt = }, 0..1 }
+--            blunt = }, 0..1,
+--            holds = how many kilograms more the character carries while it is worn (a backpack) }
 ITEMS = {
     bread = { name = "Chleb", weight = 400, stack = 10, hunger = 25, model = "RyeBread", game = "ryebread",
         category = "food" },
@@ -58,6 +59,10 @@ ITEMS = {
     cuirass = { name = "Kirys", weight = 8000, stack = 1, slot = "chest", cold = 0.04, heat = -0.34, category = "clothes",
         look = "models/kirys.glb", about = "Żelazne płyty na tułów. Własny model serwera.",
         armour = { slashing = 0.6, piercing = 0.4, blunt = 0.2 } },
+    -- a backpack on the back, the gamemode's own model (tools/blender/make_backpack.py; "Vintage Leather Adventurer's
+    -- Backpack" by Mobashir Tahsin, CC-BY-4.0: models/plecak-CREDITS.txt): while worn, more is carried
+    backpack = { name = "Skórzany plecak", weight = 2500, stack = 1, slot = "backpack", category = "clothes",
+        look = "models/plecak.glb", holds = 20, about = "Skórzany plecak ze zwiniętym kocem: +20 kg udźwigu." },
 }
 
 -- the categories of the inventory window, as the game's
@@ -68,6 +73,8 @@ CATEGORIES = {
 
 -- the places on the body where the game shows its clothes: an item of the catalog worn there is its own `outfit`
 OUTFIT_SLOTS = { head = true, hood = true, chest = true, gloves = true, legs = true, feet = true }
+-- (the game's own backpacks, slot "backpack", are worn on the back too, without a model and without more to carry:
+-- what they add in the game is not in its catalog)
 
 local CATALOG = "items.json"
 KINDS = { slashing = true, piercing = true, blunt = true }   -- of blows (weapon.kind, armour)

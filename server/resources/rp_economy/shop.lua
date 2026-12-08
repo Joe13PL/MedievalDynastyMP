@@ -2,10 +2,11 @@
 -- are destroyed and coins for what he buys are made, both written into the books in the same transaction. He buys
 -- for less than he sells, so nothing can be sold back for a profit.
 -- (linen fabric and thread: the market stall, lamps and furniture are made of them, before anybody's flax is spun;
--- leather: beds are made of it, and without hunting nobody can get it; seeds, a sack and fertilizer start a farm.
+-- leather: beds are made of it, and without hunting nobody can get it; seeds, a sack and fertilizer start a farm;
+-- a backpack: more to carry.
 -- With the game's catalog.)
 local FOR_SALE = { { "bread", 6 }, { "apple", 3 }, { "water", 2 }, { "wood", 8 }, { "torch", 4 }, { "axe", 15 },
-    { "linenfabric", 80 }, { "linenthread", 20 }, { "leather", 40 },
+    { "backpack", 60 }, { "linenfabric", 80 }, { "linenthread", 20 }, { "leather", 40 },
     { "simplesack", 14 }, { "fertilizer", 4 }, { "wheatgrain", 5 }, { "oatgrain", 4 }, { "ryegrain", 4 },
     { "flaxgrain", 6 }, { "poppyseed", 3 }, { "beetrootseed", 5 }, { "onionseed", 5 }, { "cabbageseed", 5 },
     { "carrotseed", 5 } }
