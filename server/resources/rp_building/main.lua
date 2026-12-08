@@ -12,7 +12,8 @@ local MOST_OPERATIONS = 64
 local catalog = {}    -- row -> { row, name, tech, points, hx, hy, parts = { { bit, name, needs = { { item, count } } } },
                       --          full = the mask of a finished one }
 local sites = {}      -- number -> { number, kind = catalog entry, x, y, z, yaw, built, character, owner, handle, object,
-                      --             stock = bit -> item -> brought, claimed = bit -> player, writing }
+                      --             stock = bit -> item -> brought, claimed = bit -> player, writing,
+                      --             closed = only its household builds and works there, members = character -> name }
 local byObject = {}   -- the world's object -> site
 local nextNumber      -- nil until the database has said which are taken
 local furnitureMenu = false   -- rp_furniture is there: the menu offers the way to it
@@ -20,7 +21,7 @@ local fieldMenu = false       -- rp_farming has the game's field plants: the men
                               -- farm buildings ask the farming points its work gives
 local placing = {}    -- player -> row
 local menus = {}      -- player -> { selected, group, message }
-local windows = {}    -- player -> { site, confirm, message }
+local windows = {}    -- player -> { site, confirm, message, household = the household is shown }
 local jobs = {}       -- player -> { site, part, left, writing }
 
 dbMigrate({
@@ -30,6 +31,11 @@ dbMigrate({
     -- what has been brought for a part that is not built yet (part: its bit)
     "CREATE TABLE rp_building_stock(building INTEGER NOT NULL, part BIGINT NOT NULL, item VARCHAR(64) NOT NULL, " ..
         "amount INTEGER NOT NULL, PRIMARY KEY(building, part, item))",
+    -- 1: only the owner and the household build and work there
+    "ALTER TABLE rp_buildings ADD COLUMN closed INTEGER NOT NULL DEFAULT 0",
+    -- the household: characters the owner let in (they build, place furniture and open the chests inside)
+    "CREATE TABLE rp_building_members(building INTEGER NOT NULL, `character` INTEGER NOT NULL, " ..
+        "name VARCHAR(64) NOT NULL, PRIMARY KEY(building, `character`))",
 })
 
 local function number(name, least, most, otherwise)
@@ -329,7 +335,8 @@ local function readSites()
     dbQuery("SELECT COALESCE(MAX(id), 0) AS last FROM rp_buildings", function(ok, rows)
         if not ok then return print("cannot read the buildings: " .. rows) end
         local last = rows[1].last
-        dbQuery("SELECT id, kind, x, y, z, yaw, built, `character`, owner FROM rp_buildings WHERE map = ? ORDER BY id",
+        dbQuery("SELECT id, kind, x, y, z, yaw, built, `character`, owner, closed FROM rp_buildings WHERE map = ? " ..
+            "ORDER BY id",
             { MAP }, function(read, found)
                 if not read then return print("cannot read the buildings: " .. found) end
                 local unknown = 0
@@ -338,7 +345,7 @@ local function readSites()
                     if entry then
                         sites[row.id] = { number = row.id, kind = entry, x = row.x, y = row.y, z = row.z,
                             yaw = row.yaw, built = row.built, character = row.character, owner = row.owner,
-                            stock = {}, claimed = {} }
+                            stock = {}, claimed = {}, closed = row.closed ~= 0, members = {} }
                     else
                         unknown = unknown + 1
                     end
@@ -355,8 +362,15 @@ local function readSites()
                             site.stock[one.part][one.item] = one.amount
                         end
                     end
-                    for _, site in pairs(sites) do stand(site) end
-                    nextNumber = last + 1
+                    dbQuery("SELECT building, `character`, name FROM rp_building_members", function(found, rows)
+                        if not found then return print("cannot read the households: " .. rows) end
+                        for _, one in ipairs(rows) do
+                            local site = sites[one.building]
+                            if site then site.members[one.character] = one.name end
+                        end
+                        for _, site in pairs(sites) do stand(site) end
+                        nextNumber = last + 1
+                    end)
                 end)
             end)
     end)
@@ -572,7 +586,7 @@ addEventHandler("onPlayerPlace", function(row, x, y, z, yaw)
     local character = idOf(player)
     local owner = cut(exports.rp_characters:getCharacterName(player) or getPlayerName(player), 40)
     local site = { number = nextNumber, kind = entry, x = x, y = y, z = z, yaw = yaw, built = 0, character = character,
-        owner = owner, stock = {}, claimed = {}, writing = true }
+        owner = owner, stock = {}, claimed = {}, writing = true, closed = false, members = {} }
     nextNumber = nextNumber + 1
     sites[site.number] = site   -- already in the others' way while it is written
     dbQuery("INSERT INTO rp_buildings(id, map, kind, x, y, z, yaw, built, `character`, owner, at) " ..
@@ -600,6 +614,67 @@ end
 
 local function mayDemolish(player, site)
     return idOf(player) == site.character or hasPermission(player, "rp.admin.buildings")
+end
+
+-- who a player is to a building: "owner" (the staff too), "member" of its household, or nil
+local function roleIn(player, site)
+    local id = idOf(player)
+    if id and id == site.character then return "owner" end
+    if hasPermission(player, "rp.admin.buildings") then return "owner" end
+    if id and site.members[id] then return "member" end
+end
+
+-- whether a player may build on it and work in it: anybody while it is open, else only its household
+local function mayHelp(player, site)
+    return not site.closed or roleIn(player, site) ~= nil
+end
+
+local function memberCount(site)
+    local count = 0
+    for _ in pairs(site.members) do count = count + 1 end
+    return count
+end
+
+-- for the rest of the gamemode (rp_furniture): who the player is to building `number`: "owner" (the staff too),
+-- "member", or false
+function buildingRole(player, number)
+    local site = sites[math.tointeger(number) or -1]
+    return site and roleIn(player, site) or false
+end
+
+-- the characters near the owner that could join the household: { id, name }, the nearest first
+local function nearbyFor(player, site)
+    local x, y, z = getPlayerPosition(player)
+    if not x then return {} end
+    local reach = number("inviteReach", 100, 5000, 1000)
+    local found = {}
+    for _, other in ipairs(getPlayers()) do
+        local id = idOf(other)
+        if other ~= player and id and id ~= site.character and not site.members[id] and able(other) and
+            getPlayerDimension(other) == getPlayerDimension(player) then
+            local ox, oy, oz = getPlayerPosition(other)
+            local away = ox and ((ox - x) ^ 2 + (oy - y) ^ 2 + (oz - z) ^ 2) ^ 0.5
+            if away and away <= reach then
+                found[#found + 1] = { id = tostring(id), name = exports.rp_characters:getCharacterName(other) or
+                    getPlayerName(other), away = away }
+            end
+        end
+    end
+    table.sort(found, function(a, b) return a.away < b.away end)
+    while #found > 6 do found[#found] = nil end
+    for _, one in ipairs(found) do one.away = nil end
+    return found
+end
+
+local function householdData(player, site)
+    local members = {}
+    for id, name in pairs(site.members) do members[#members + 1] = { id = tostring(id), name = name } end
+    table.sort(members, function(a, b) return a.name < b.name end)
+    local role = roleIn(player, site)
+    local words = role == "member" and "Jesteś domownikiem tego budynku." or ""
+    if site.closed and not role then words = "Zamknięte: budują i pracują tu tylko domownicy." end
+    return { manage = role == "owner", members = members, nearby = role == "owner" and nearbyFor(player, site) or {},
+        closed = site.closed, role = words, full = memberCount(site) >= number("maxMembers", 0, 64, 8) }
 end
 
 -- what a character has of an item, counting what has not spoiled
@@ -648,6 +723,7 @@ end
 
 -- why this player cannot work on this part now; nil when it can
 local function hindrance(player, site, part, stacks)
+    if not mayHelp(player, site) then return "Zamknięte: budują tu tylko domownicy." end
     if site.built & part.bit ~= 0 then return "To już stoi." end
     if part.bit ~= 1 and site.built & 1 == 0 then return "Najpierw szkielet." end
     if site.claimed[part.bit] and site.claimed[part.bit] ~= player then return "Ktoś już to buduje." end
@@ -688,7 +764,10 @@ local function siteData(player, state)
         end
     end
     local job = jobs[player]
+    local household = householdData(player, site)
     return { title = site.kind.name, owner = site.owner, done = done, all = all, parts = rows,
+        manage = household.manage, members = household.members, nearby = household.nearby, closed = household.closed,
+        role = household.role, full = household.full, household = state.household == true and household.manage,
         complete = finished(site), canDemolish = mayDemolish(player, site), confirm = state.confirm == true,
         works = finished(site) and #site.kind.workshops > 0,
         workshops = finished(site) and site.kind.workshops or {},
@@ -863,6 +942,7 @@ local function demolish(site, why)
     end
     for _, player in ipairs(working) do stopJob(player, "Budynek został rozebrany.") end
     dbBatch({ { "DELETE FROM rp_building_stock WHERE building = ?", { site.number } },
+        { "DELETE FROM rp_building_members WHERE building = ?", { site.number } },
         { "DELETE FROM rp_buildings WHERE id = ?", { site.number } } }, function(ok, problem)
         site.writing = false
         if sites[site.number] ~= site then return end
@@ -901,6 +981,96 @@ function demolishNear(player)
     local done, reason = demolish(best, "the staff")
     if not done then return false, reason end
     return best.kind.name .. " (" .. best.owner .. ")"
+end
+
+-- ---- the household ----
+-- the player in the world as this character, or nil
+local function playerOf(character)
+    for _, player in ipairs(getPlayers()) do
+        if idOf(player) == character then return player end
+    end
+end
+
+-- who works on it without being let in any more stops
+local function stopStrangers(site)
+    local stopping = {}
+    for player, job in pairs(jobs) do
+        if job.site == site and not mayHelp(player, site) then stopping[#stopping + 1] = player end
+    end
+    for _, player in ipairs(stopping) do stopJob(player, "Budowa przerwana: budują tu tylko domownicy.") end
+end
+
+local function household(player, state, action)
+    local site = state.site
+    if sites[site.number] ~= site or site.writing or roleIn(player, site) ~= "owner" then return end
+    local function done(message)
+        state.message = message
+        refreshAll(site)
+    end
+    if action == "lock" or action == "unlock" then
+        local closed = action == "lock"
+        site.writing = true
+        return dbQuery("UPDATE rp_buildings SET closed = ? WHERE id = ?", { closed and 1 or 0, site.number },
+            function(ok, problem)
+                site.writing = false
+                if not ok then
+                    print("cannot change a building's door: " .. problem)
+                    return done("Nie udało się.")
+                end
+                site.closed = closed
+                if closed then stopStrangers(site) end
+                print(string.format("[building] number %d is %s by %s", site.number, closed and "closed" or "open",
+                    getPlayerName(player)))
+                done(closed and "Zamknięte: budują i pracują tu tylko domownicy." or "Otwarte: pomagać może każdy.")
+            end)
+    end
+    local invite = math.tointeger(tonumber(action:match("^invite_(%d+)$")))
+    if invite then
+        if memberCount(site) >= number("maxMembers", 0, 64, 8) then return done("Więcej domowników nie można.") end
+        local other
+        for _, one in ipairs(nearbyFor(player, site)) do
+            if tonumber(one.id) == invite then other = one end
+        end
+        if not other then return done("Tej osoby nie ma już obok.") end
+        local name = cut(other.name, 64)
+        site.writing = true
+        return dbQuery("INSERT INTO rp_building_members(building, `character`, name) VALUES(?, ?, ?)",
+            { site.number, invite, name }, function(ok, problem)
+                site.writing = false
+                if not ok then
+                    print("cannot add to a household: " .. problem)
+                    return done("Nie udało się.")
+                end
+                site.members[invite] = name
+                print(string.format("[building] %s joined the household of number %d (by %s)", name, site.number,
+                    getPlayerName(player)))
+                local joined = playerOf(invite)
+                if joined then
+                    tell(joined, "Jesteś teraz domownikiem: " .. site.kind.name .. " (" .. site.owner .. ").")
+                end
+                done(name .. " jest teraz domownikiem.")
+            end)
+    end
+    local remove = math.tointeger(tonumber(action:match("^remove_(%d+)$")))
+    if remove and site.members[remove] then
+        local name = site.members[remove]
+        site.writing = true
+        return dbQuery("DELETE FROM rp_building_members WHERE building = ? AND `character` = ?", { site.number, remove },
+            function(ok, problem)
+                site.writing = false
+                if not ok then
+                    print("cannot take from a household: " .. problem)
+                    return done("Nie udało się.")
+                end
+                site.members[remove] = nil
+                print(string.format("[building] %s left the household of number %d (by %s)", name, site.number,
+                    getPlayerName(player)))
+                local gone = playerOf(remove)
+                if gone then tell(gone, "Nie jesteś już domownikiem: " .. site.kind.name .. " (" .. site.owner .. ").") end
+                stopStrangers(site)
+                done(name .. " nie jest już domownikiem.")
+            end)
+    end
 end
 
 -- ---- the windows' asking ----
@@ -950,6 +1120,10 @@ addEventHandler("onPlayerUIEvent", function(file, action)
         if kind then
             local site = state.site
             if sites[site.number] ~= site or not finished(site) or not able(player) then return end
+            if not mayHelp(player, site) then
+                state.message = "Zamknięte: pracują tu tylko domownicy."
+                return refreshSite(player, state)
+            end
             for _, workshop in ipairs(site.kind.workshops) do
                 if workshop.id == kind then
                     if not there(player, site) then
@@ -977,6 +1151,14 @@ addEventHandler("onPlayerUIEvent", function(file, action)
         end
         local index = math.tointeger(tonumber(action:match("^build_(%d+)$")))
         if index then return startPart(player, state, index) end
+        if action == "household" or action == "parts" then
+            state.household = action == "household" and roleIn(player, state.site) == "owner"
+            state.message = nil
+            return refreshSite(player, state)
+        end
+        if action == "lock" or action == "unlock" or action:match("^invite_%d+$") or action:match("^remove_%d+$") then
+            return household(player, state, action)
+        end
         if action == "demolish" and mayDemolish(player, state.site) then
             state.confirm = true
             return refreshSite(player, state)

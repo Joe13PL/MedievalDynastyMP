@@ -20,6 +20,11 @@
         .actions { text-align: center; margin-bottom: 10dp; }
         .actions button { margin: 0 4dp; }
         .warning { text-align: center; color: #ffb4a4; margin-bottom: 6dp; }
+        .member { display: flex; align-items: center; }
+        .member .words { flex: 1; }
+        .near { margin: 4dp 0; }
+        .near button { margin: 2dp 4dp 2dp 0; }
+        .role { text-align: center; color: #ffd892; margin-bottom: 6dp; }
     </style>
 </head>
 <body data-model="server" data-cancel="close">
@@ -27,8 +32,25 @@
         <div class="window-header">{{ title }}</div>
         <div class="state">Stawia: {{ owner }} — zbudowane {{ done }} z {{ all }}</div>
         <div class="message fixed">{{ message }}</div>
-        <div class="soft how" data-if="!complete">Materiały możesz donosić po trochu: „Dołóż” zostawia na placu to, co masz.</div>
-        <div class="list parts">
+        <div class="role" data-if="role != ''">{{ role }}</div>
+        <div class="soft how" data-if="!complete && !household">Materiały możesz donosić po trochu: „Dołóż” zostawia na placu to, co masz.</div>
+        <div class="soft how" data-if="household">Domownicy budują i pracują tu także wtedy, gdy budynek jest zamknięty, stawiają w nim meble i otwierają skrzynie. Rozebrać może tylko właściciel.</div>
+        <div class="list parts" data-if="household">
+            <div class="soft how" data-if="members.size == 0">Nikt jeszcze tu nie mieszka.</div>
+            <div data-for="m : members">
+                <div class="row member">
+                    <div class="words">{{ m.name }}</div>
+                    <button class="small danger" data-attr-data-action="'remove_' + m.id">Usuń</button>
+                </div>
+            </div>
+            <div class="soft how" data-if="!full && nearby.size > 0">Dodaj kogoś, kto stoi obok:</div>
+            <div class="soft how" data-if="!full && nearby.size == 0">Kto ma zostać domownikiem, niech podejdzie (do 10 m).</div>
+            <div class="near" data-if="!full">
+                <button class="small accept" data-for="n : nearby" data-attr-data-action="'invite_' + n.id">{{ n.name }}</button>
+            </div>
+            <div class="soft how" data-if="full">Więcej domowników nie można.</div>
+        </div>
+        <div class="list parts" data-if="!household">
             <div data-for="p : parts">
                 <div class="row part">
                     <div class="words">
@@ -48,9 +70,13 @@
         </div>
         <div class="progress">{{ progress }}</div>
         <div class="actions">
-            <button class="small accept" data-if="!working && !complete" data-action="next">Buduj następną część</button>
+            <button class="small accept" data-if="!working && !complete && !household" data-action="next">Buduj następną część</button>
             <button class="small danger" data-if="working" data-action="stop">Przerwij</button>
-            <button class="small danger" data-if="canDemolish && !confirm" data-action="demolish">Rozbierz</button>
+            <button class="small" data-if="manage && !household" data-action="household">Domownicy</button>
+            <button class="small" data-if="household" data-action="parts">Budowa</button>
+            <button class="small" data-if="manage && !closed" data-action="lock">Zamknij dla obcych</button>
+            <button class="small" data-if="manage && closed" data-action="unlock">Otwórz dla wszystkich</button>
+            <button class="small danger" data-if="canDemolish && !confirm && !household" data-action="demolish">Rozbierz</button>
         </div>
         <div data-if="confirm">
             <div class="warning">Rozebrać? Włożone materiały przepadną.</div>

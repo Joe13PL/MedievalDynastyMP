@@ -25,6 +25,8 @@
     <setting name="techPerPart" value="2" />      <!-- building technology points a part gives -->
     <setting name="spacing" value="100" />        <!-- the least between two buildings, in centimetres -->
     <setting name="buildReach" value="500" />     <!-- how far from a building's ground its work goes on -->
+    <setting name="inviteReach" value="1000" />   <!-- how near the owner a character must stand to be asked into the household -->
+    <setting name="maxMembers" value="8" />       <!-- the household of one building, the owner not counted -->
     <!-- where nothing is built: "x y radius; x y radius; ..." in centimetres. Valley: the start, the bank, the
          merchant, the well and the gamemode's workshops. -->
     <setting name="protectValley" value="39419 12047 900; 39100 12500 400; 39900 12400 400; 39700 11560 300; 39900 11950 250; 39500 11850 250; 40050 11300 250; 39300 11250 250" />
@@ -39,6 +41,7 @@
     <export function="fieldsOpen" />
     <export function="groundBarred" />
     <export function="openMenuFor" />
+    <export function="buildingRole" />
     <script src="names.lua" />
     <script src="main.lua" />
     <file src="ui/build.rml" />

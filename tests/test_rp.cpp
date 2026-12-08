@@ -2936,6 +2936,57 @@ void TestFurniture() {
         CHECK(AskPiece(w, late, "SimpleBed"));
         PutPiece(w, late, "SimpleBed", 1100, -100);
         CHECK(w.Until([&] { return late.Heard("To nie twój budynek."); }));
+
+        // ---- the household: the owner lets the other in; the chest inside opens to it, the pieces stay the owner's ----
+        b.Move(1150, 0, 0, 0);
+        CHECK(Interact(w, b, SignAt(b, 1300), kSite));
+        CHECK(w.Until([&] { return SiteSays(b, "manage") == "true" && SiteSays(b, "closed") == "false"; }));
+        b.client.UiEvent(kSite, "household");
+        CHECK(w.Until([&] { return SiteSays(b, "household") == "true" && b.Shows(kSite, "Zbyszek Głodny"); }));
+        const std::string invited = Part(SiteSays(b, "nearby"), "id");
+        CHECK(!invited.empty());
+        b.client.UiEvent(kSite, "remove_" + invited);  // not one of them yet: nothing happens
+        b.client.UiEvent(kSite, "invite_" + invited);
+        CHECK(w.Until([&] {
+            return b.Shows(kSite, "Zbyszek Głodny jest teraz domownikiem.") && late.Heard("Jesteś teraz domownikiem");
+        }));
+        CHECK(Counted("SELECT COUNT(*) FROM rp_building_members") == 1);
+        late.client.UiEvent(kSite, "invite_" + invited);  // only the owner manages the household
+        late.client.UiEvent(kSite, "lock");
+        w.For(500);
+        CHECK(SiteSays(b, "closed") == "false");
+        late.client.Interact(PromptAt(late, 1200, 50, "Otwórz"));
+        CHECK(w.Until([&] { return late.Open(kChestWindow) && late.Shows(kChestWindow, "Patyk"); }));
+        CHECK(late.Shows(kChestWindow, "\"canTake\":false"));
+        late.client.UiEvent(kChestWindow, "close");
+        CHECK(w.Until([&] { return !late.Open(kChestWindow); }));
+
+        // ---- closed to strangers, and the other taken out again: the chest is shut to it, the workshop too ----
+        b.client.UiEvent(kSite, "lock");
+        CHECK(w.Until([&] { return SiteSays(b, "closed") == "true"; }));
+        CHECK(Counted("SELECT closed FROM rp_buildings") == 1);
+        b.client.UiEvent(kSite, "remove_" + invited);
+        CHECK(w.Until([&] {
+            return b.Shows(kSite, "Zbyszek Głodny nie jest już domownikiem.") && late.Heard("Nie jesteś już domownikiem");
+        }));
+        CHECK(Counted("SELECT COUNT(*) FROM rp_building_members") == 0);
+        late.events.clear();
+        w.For(1100);  // the same place used again: not sooner than the server lets it
+        late.client.Interact(PromptAt(late, 1200, 50, "Otwórz"));
+        CHECK(w.Until([&] { return late.Heard("Zamknięte: to nie twoja skrzynia."); }));
+        late.Move(1150, 40, 0, 0);
+        CHECK(Interact(w, late, SignAt(late, 1300), kSite));
+        CHECK(w.Until([&] { return late.Shows(kSite, "Zamknięte: budują i pracują tu tylko domownicy."); }));
+        CHECK(SiteSays(late, "manage") == "false");
+        late.client.UiEvent(kSite, "work_campfire");
+        CHECK(w.Until([&] { return late.Shows(kSite, "Zamknięte: pracują tu tylko domownicy."); }));
+        CHECK(!late.Open(kCraftWindow));
+        late.client.UiEvent(kSite, "close");
+        b.client.UiEvent(kSite, "unlock");
+        CHECK(w.Until([&] { return SiteSays(b, "closed") == "false"; }));
+        CHECK(Counted("SELECT closed FROM rp_buildings") == 0);
+        b.client.UiEvent(kSite, "close");
+        CHECK(w.Until([&] { return !b.Open(kSite); }));
         w.Leave(late);
 
         // ---- the bed: where its owner comes back ----

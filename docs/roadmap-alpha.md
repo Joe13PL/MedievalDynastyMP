@@ -35,7 +35,7 @@ Nie ma: łuku i walki pięściami, sadów, zwierząt, zadań. Animacje innych gr
 | 9 | ~~Warsztaty z postawionych budynków~~ | **zrobione** (po 0.15.1, [opis](gamemode.md#budowanie)): gotowy budynek jest warsztatem tego, co wytwarza w nim rzemieślnik gry; w grze sprawdzona kuźnia (opis w menu, **E**, trzy warsztaty, nóż wykuty na kowadle), pozostałe budynki tylko na liście serwera z danych gry |
 | 10 | ~~Rolnictwo~~ (N9) | **zrobione** w kodzie ([opis](gamemode.md#rolnictwo), [sprawdzone w grze](plan-v2.md#rolnictwo-gotowe-sprawdzone-w-grze)), wydane w 0.16.0-alpha (2026-12-05: serwer alpha i aktualizacja launcherem). Do sprawdzenia: dwóch graczy, nawóz, inne rośliny, duże pole; sadów nie ma |
 | 11 | **Animacje czynności** | ścinanie, budowanie, siadanie widoczne u innych; bez tego świat wygląda martwo |
-| 12 | **Uprawnienia do budynków** | współwłaściciele, zamykanie, kto może rozbierać i budować; ulepszenia i naprawy |
+| 12 | ~~Uprawnienia do budynków~~ | **zrobione** (po 0.19.0, [opis](gamemode.md#budowanie)): domownicy (meble w budynku, skrzynie), „Zamknij dla obcych” (budują i pracują tylko domownicy), rozbiera tylko właściciel; test `rp` (furniture). Ulepszeń i napraw nie ma, bo budynki się nie zużywają; jeszcze: sprawdzić w grze |
 | 13 | **Oxbow i Backwood** | katalogi zbierania i miejsca gamemode'u na pozostałych mapach |
 | 14 | ~~Lista serwerów~~ | **zrobiona** (po 0.19.0): `mdmp_list` na VPS, serwer z `public 1` zgłasza się sam, lista sprawdza go zapytaniem i launcher pokazuje go w „Serwerach” ([opis](creators.md#1-uruchom-serwer), [VPS](releasing.md#lista-serwerów)); test `list`. Jeszcze: włączyć usługę na VPS przy najbliższym wydaniu |
 

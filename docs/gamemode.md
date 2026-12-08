@@ -352,6 +352,11 @@ trzeba: technologii z gry (same punkty, bez schematu), materiałów razem i ile 
   `technology false` otwiera wszystko od razu.
 - **Budować może każdy** (także pomagać innym), **rozebrać** tylko właściciel albo administracja (przycisk w oknie,
   z potwierdzeniem, albo `/rozbierz`). Materiały z rozebranego przepadają.
+- **Domownicy**: właściciel w oknie budynku (**E** przy znaku, „Domownicy”) zaprasza postacie stojące obok
+  (`inviteReach`, 10 m; najwyżej `maxMembers`, 8) i je usuwa; zaproszony dostaje wiadomość. Domownik stawia meble
+  w budynku i otwiera jego skrzynie; nie rozbiera budynku, nie zabiera cudzych mebli i nie zmienia domowników.
+- **„Zamknij dla obcych”**: w zamkniętym budynku budują i pracują (warsztat budynku) tylko właściciel, domownicy
+  i administracja; „Otwórz dla wszystkich” wraca do zwykłego. Domownicy i zamknięcie przetrwają restart serwera.
 - Gotowe domy mają **drzwi z gry** (otwierają się po wejściu w nie, także gdy wchodzi inny gracz).
 - **Gotowy budynek jest warsztatem** tego, co w nim w grze wytwarza jego rzemieślnik: **E**, potem przycisk w
   „Pracuj w tym budynku”. Każdy może w nim pracować. Menu budowania mówi to przy wyborze. Z danymi gry 2.7.0.5:
@@ -377,7 +382,8 @@ trzeba: technologii z gry (same punkty, bez schematu), materiałów razem i ile 
   `buildReach` od niego.
 
 **Inaczej niż w singlu:** nie ma animacji uderzania młotkiem ani wnoszenia kłód; nie ma jeszcze ulepszeń (wyższych
-poziomów), zmiany ścian, napraw, niszczenia ani własności z gry. Kowadła, pieca czy krosna nie widać w środku, dopóki
+poziomów), zmiany ścian, napraw ani niszczenia (budynki się nie zużywają), a własność to właściciel i domownicy,
+nie mieszkańcy z gry. Kowadła, pieca czy krosna nie widać w środku, dopóki
 nie postawisz ich jako [mebli](#meble).
 
 ## Meble
@@ -395,7 +401,7 @@ gamemode'u (`rp_furniture/costs.lua`).
 - **Serwer sprawdza** materiały, technologię, limit (`maxPerPlayer`, 60), zasięg (`reach`, 7 m), czyj to budynek i
   czy jest gotowy. Postawienie zabiera materiały w jednej transakcji.
 - **Skrzynia** (**E**): okno z twoimi rzeczami i zawartością; wkładasz i wyjmujesz po tyle sztuk, ile chcesz. Otwiera
-  ją tylko właściciel i obsługa serwera. `chestCapacity` (150 kg) i miejsca z katalogu.
+  ją właściciel, w budynku także jego [domownicy](#budowanie), i obsługa serwera. `chestCapacity` (150 kg) i miejsca z katalogu.
 - **Łóżko** (**E**, „Tu się odradzam”): po śmierci wracasz tam, gdzie wtedy stałeś, zamiast na start mapy.
 - **Warsztaty** (ognisko, stół warsztatowy, kowadło, piec, krosno ...): **E**, „Pracuj”: okno rzemiosła tego
   warsztatu. Pracować może każdy, zabrać mebel tylko właściciel.
@@ -620,7 +626,7 @@ od `/`, do [`executeCommand`](lua.md#wejście-do-świata-i-zasady-klienta), wię
 | `rp_skills` | [umiejętności i technologie](#umiejętności-i-technologie), okno `K`, kupione schematy | `rate` |
 | `rp_crafting` | [rzemiosło](#rzemiosło): receptury z gry, pod ręką i w warsztatach | `workshopsValley` (`rodzaj x y z; ...`, tak samo dla `Oxbow`, `Backwood`), `workshopRange`, `handRange` (cm), `maxBatch`, `locks` |
 | `rp_gathering` | [zbieranie](#zbieranie) tego, co rośnie i leży w świecie gry | `season`, `pickSeconds`, `fellSeconds`, `mineSeconds`, `fellWear`, `mineWear`, `reach`, `moveAway` (cm) |
-| `rp_building` | [budowanie](#budowanie): budynki gry, okno `B`, place budowy; nazwy i grupy w `names.lua` | `technology`, `farmingTechnology`, `maxPerPlayer`, `maxPerServer`, `partSeconds`, `hammerWear`, `techPerPart`, `spacing` (cm), `buildReach` (cm, 500), `protectValley` (`x y promień; ...`, tak samo dla `Oxbow`, `Backwood`) |
+| `rp_building` | [budowanie](#budowanie): budynki gry, okno `B`, place budowy; nazwy i grupy w `names.lua` | `technology`, `farmingTechnology`, `maxPerPlayer`, `maxPerServer`, `partSeconds`, `hammerWear`, `techPerPart`, `spacing` (cm), `buildReach` (cm, 500), `inviteReach` (cm, 1000), `maxMembers` (8), `protectValley` (`x y promień; ...`, tak samo dla `Oxbow`, `Backwood`) |
 | `rp_furniture` | [meble](#meble) gry: stawianie, skrzynie, łóżka, warsztaty; koszty w `costs.lua` | `technology`, `farmingTechnology`, `maxPerPlayer`, `maxPerServer`, `reach`, `spacing` (cm), `refund`, `chestCapacity` (kg) |
 | `rp_farming` | [rolnictwo](#rolnictwo): pola gry, orka, siew, wzrost, zbiór | `maxSide`, `maxSquares`, `maxPerPlayer`, `maxPerServer`, `anyoneWorks`, `ploughSeconds`, `fertilizeSeconds`, `sowSeconds`, `harvestSeconds`, `workWear`, `seedsPerSquare`, `fertilizerPerSquare`, `fertilizerBonus`, `skillPerWork`, `techPerWork`, `workReach` (cm) |
 | `rp_mapa` | [mapa serwera](mapy.md) z edytora map: budynki i meble gry, wycinka, start, miejsca, zakazy budowy, znaczniki; `/mapa` | `file`, `setStart` |

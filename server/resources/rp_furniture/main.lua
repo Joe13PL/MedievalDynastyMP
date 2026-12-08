@@ -152,7 +152,7 @@ local function placeWords(entry)
 end
 
 local ABOUT = {
-    chest = "Przechowuje rzeczy: E otwiera. Otworzy ją tylko właściciel (i obsługa serwera).",
+    chest = "Przechowuje rzeczy: E otwiera. Otworzy ją właściciel, a w budynku także jego domownicy.",
     bed = "Przy łóżku (E) wybierzesz, że po śmierci wracasz tutaj.",
     workshop = "Warsztat: przy nim (E) wytwarzasz to, co robi się w takim warsztacie.",
     decor = "Ozdoba lub sprzęt do domu i gospodarstwa.",
@@ -229,9 +229,7 @@ local function misplaced(player, entry, x, y, z)
     end
     local home = exports.rp_building:buildingAt(x, y, z)
     if home then
-        if home.character ~= idOf(player) and not hasPermission(player, "rp.admin.buildings") then
-            return "To nie twój budynek."
-        end
+        if not exports.rp_building:buildingRole(player, home.number) then return "To nie twój budynek." end
         if not home.complete then return "Najpierw dokończ ten budynek." end
         if entry.landscape and not entry.floor and not entry.wall then return "Tego nie stawia się w budynku." end
         return nil, home.number
@@ -479,8 +477,16 @@ local function near(player, piece)
     return (x - piece.x) ^ 2 + (y - piece.y) ^ 2 + (z - piece.z - ABOVE) ^ 2 <= range * range
 end
 
+-- taking a piece back: who placed it, the owner of the building it stands in, and the staff
 local function mayUse(player, piece)
-    return idOf(player) == piece.character or hasPermission(player, "rp.admin.buildings")
+    if idOf(player) == piece.character or hasPermission(player, "rp.admin.buildings") then return true end
+    return piece.building ~= 0 and exports.rp_building:buildingRole(player, piece.building) == "owner"
+end
+
+-- opening a chest: also the household of the building it stands in
+local function mayOpen(player, piece)
+    return mayUse(player, piece) or
+        (piece.building ~= 0 and exports.rp_building:buildingRole(player, piece.building) == "member")
 end
 
 local function pieceData(player, state)
@@ -667,6 +673,10 @@ local PUT = { full = "W skrzyni nie ma już miejsca.", ["too-heavy"] = "Skrzynia
 local function move(player, state, side, typed)
     local piece = state.piece
     if state.busy or piece.writing or pieces[piece.number] ~= piece or not able(player) then return end
+    if not mayOpen(player, piece) then
+        state.message = "Zamknięte: to nie twoja skrzynia."
+        return refreshChest(player, state)
+    end
     if not near(player, piece) then
         state.message = "Za daleko od skrzyni."
         return refreshChest(player, state)
@@ -705,7 +715,7 @@ addEventHandler("onPlayerInteract", function(object)
         return
     end
     if piece.kind.kind == "chest" then
-        if not mayUse(player, piece) then return tell(player, "Zamknięte: to nie twoja skrzynia.") end
+        if not mayOpen(player, piece) then return tell(player, "Zamknięte: to nie twoja skrzynia.") end
         local state = { piece = piece, mine = {}, theirs = {} }
         chests[player] = state
         return refreshChest(player, state)
