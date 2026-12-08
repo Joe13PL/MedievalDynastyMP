@@ -6,3 +6,5 @@ third_party/mariadb-connector-LGPL-2.1.txt -text
 server/resources/rp_theme/fonts/** -text
 # models of clothes (glTF binary)
 *.glb binary
+# copied as they are to the VPS (Linux): their lines end in LF on every checkout
+tools/feed/** text eol=lf
