@@ -201,7 +201,22 @@ local function distanceTo(x, y, site, hx, hy)
     return math.sqrt(over * over + aside * aside)
 end
 
+-- ground other resources keep for themselves (the map's own buildings, rp_mapa): owner -> { { x, y, radius } or
+-- { x, y, hx, hy, yaw } }
+local reserved = {}
+
 local function protected(entry, x, y, yaw)
+    for _, areas in pairs(reserved) do
+        for _, area in ipairs(areas) do
+            if area.radius then
+                if distanceTo(area.x, area.y, { x = x, y = y, yaw = yaw }, entry.hx, entry.hy) <= area.radius then
+                    return true
+                end
+            elseif overlap(corners(x, y, entry.hx, entry.hy, yaw, 0), corners(area.x, area.y, area.hx, area.hy, area.yaw, 0)) then
+                return true
+            end
+        end
+    end
     local text = tostring(get("protect" .. MAP:sub(1, 1):upper() .. MAP:sub(2)) or "")
     for part in text:gmatch("[^;]+") do
         local px, py, radius = part:match("^%s*(%S+)%s+(%S+)%s+(%S+)%s*$")
@@ -485,6 +500,24 @@ function buildingAt(x, y, z)
         end
     end
     return false
+end
+
+-- for the rest of the gamemode: the ground `owner` keeps (replacing what it kept before), where nothing is built nor
+-- placed, as in a protected place: a list of { x, y, radius } and { x, y, hx, hy, yaw } (centimetres, degrees). How many.
+function reserve(owner, areas)
+    if type(owner) ~= "string" or owner == "" then return 0 end
+    local kept = {}
+    for _, area in ipairs(type(areas) == "table" and areas or {}) do
+        local fine = type(area) == "table" and type(area.x) == "number" and type(area.y) == "number"
+        if fine and type(area.radius) == "number" and area.radius > 0 then
+            kept[#kept + 1] = { x = area.x, y = area.y, radius = area.radius }
+        elseif fine and type(area.hx) == "number" and type(area.hy) == "number" and area.hx > 0 and area.hy > 0 then
+            kept[#kept + 1] = { x = area.x, y = area.y, hx = area.hx, hy = area.hy, yaw = tonumber(area.yaw) or 0 }
+        end
+        if #kept >= 4000 then break end
+    end
+    reserved[owner] = #kept > 0 and kept or nil
+    return #kept
 end
 
 -- whether a thing of that radius there would be in a protected place

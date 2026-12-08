@@ -1,0 +1,15 @@
+<!-- Roleplay: the map's own content, made with the map editor (tools/map_editor.py, docs/mapy.md) and saved as
+     data/rp_mapa/<map>.json: the game's buildings and furniture, ground cleared of the game's trees, plants and stones,
+     the start of new characters, named places, places where nothing may be built, and signs with [E]. The game's
+     terrain is the game's: the file only says what stands on it. Without a file for the server's map nothing changes. -->
+<meta autostart="false">
+    <include resource="rp_characters" />
+    <include resource="rp_chat" />
+    <include resource="rp_ui" />
+    <include resource="rp_gathering" />   <!-- the game's things under buildings and cleared ground go out of the world -->
+    <include resource="rp_building" />    <!-- players do not build on the map's buildings and protected places -->
+    <setting name="file" value="" />         <!-- the map file in data/rp_mapa/; empty: <map>.json, e.g. valley.json -->
+    <setting name="setStart" value="true" /> <!-- the map's start becomes the start of the map (as /punktstartu) -->
+    <export function="getStart" />
+    <script src="main.lua" />
+</meta>

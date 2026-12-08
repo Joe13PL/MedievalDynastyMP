@@ -19,6 +19,7 @@
     <include resource="rp_building" />    <!-- building the game's houses and workshops (B), part by part -->
     <include resource="rp_furniture" />   <!-- the game's furniture: chests, beds, workshops (B, then Meble) -->
     <include resource="rp_farming" />     <!-- farming on the game's fields (B, then Pole): ploughing, sowing, harvest -->
+    <include resource="rp_mapa" />        <!-- the map's content from the map editor: buildings, cleared ground, places -->
     <include resource="rp_npc" />         <!-- villagers the server moves: they stand and walk about (N12) -->
     <include resource="rp_admin" />       <!-- the staff: panel, punishments, teleports, the log -->
     <script src="main.lua" />

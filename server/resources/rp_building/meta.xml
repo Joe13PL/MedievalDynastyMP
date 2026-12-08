@@ -33,6 +33,7 @@
     <export function="demolishNear" />
     <export function="buildingAt" />
     <export function="isProtected" />
+    <export function="reserve" />
     <export function="setFurnitureMenu" />
     <export function="setFieldMenu" />
     <export function="fieldsOpen" />
