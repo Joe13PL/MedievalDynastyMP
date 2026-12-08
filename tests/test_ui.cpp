@@ -794,7 +794,8 @@ void TestRoleplay() {
         "act":"Dołóż","ready":true},{"id":"2","name":"Ściana 1","needs":"Patyk 0/12 (masz 0)","enough":true,
         "act":"Buduj","ready":false},{"id":"3","name":"Dach 1","needs":"Słoma 0/8 (masz 8)","enough":true,"act":"Buduj",
         "ready":false}],"complete":false,"canDemolish":true,
-        "confirm":false,"working":false,"progress":"","message":"","works":false,"workshops":{}})j"));
+        "confirm":false,"working":false,"progress":"","message":"","works":false,"workshops":{},"role":"",
+        "manage":true,"members":{},"nearby":{},"closed":false,"full":false,"household":false})j"));
     // what waits for the skeleton, with its materials there, is not shown as lacking
     CHECK(h.Count(site, "b") == 0 && h.Count(site, ".part") == 3 && h.Count(site, ".needs.lacking") == 1);
     CHECK(!h.Find(site, ".done")->IsVisible(true) && !h.Find(site, ".warning")->IsVisible(true) &&
@@ -815,6 +816,33 @@ void TestRoleplay() {
     CHECK(actions.size() == 1 && actions[0].action == "stop");
     CHECK(h.ui.SetData(site, R"({"working":false,"progress":""})", &error));
     h.ui.Update();
+    // the owner's household: nobody yet, then one member and one character standing near
+    CHECK(h.Find(site, "button[data-action=household]")->IsVisible(true) &&
+          h.Find(site, "button[data-action=lock]")->IsVisible(true) &&
+          !h.Find(site, "button[data-action=unlock]")->IsVisible(true));
+    CHECK(h.Click("button[data-action=household]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "household");
+    CHECK(h.ui.SetData(site, R"({"household":true})", &error));
+    h.ui.Update();
+    CHECK(!h.Find(site, ".part")->IsVisible(true) && h.Count(site, ".member") == 0 &&
+          !h.Find(site, "button[data-action=next]")->IsVisible(true) &&
+          !h.Find(site, "button[data-action=demolish]")->IsVisible(true));
+    CHECK(h.ui.SetData(site, R"j({"members":[{"id":"7","name":"Zbyszek Głodny"}],"nearby":[{"id":"9","name":"Ola Sroka"}],
+        "closed":true})j", &error));
+    h.ui.Update();
+    CHECK(h.Count(site, ".member") == 1 && h.Text(site, "button[data-action=invite_9]") == "Ola Sroka" &&
+          h.Find(site, "button[data-action=unlock]")->IsVisible(true) &&
+          !h.Find(site, "button[data-action=lock]")->IsVisible(true));
+    CHECK(h.Click("button[data-action=invite_9]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "invite_9");
+    CHECK(h.Click("button[data-action=remove_7]"));
+    actions = h.Actions();
+    CHECK(actions.size() == 1 && actions[0].action == "remove_7");
+    CHECK(h.ui.SetData(site, R"j({"household":false,"members":{},"nearby":{},"closed":false})j", &error));
+    h.ui.Update();
+    CHECK(h.Find(site, ".part")->IsVisible(true));
     CHECK(h.Click("button[data-action=demolish]"));
     actions = h.Actions();
     CHECK(actions.size() == 1 && actions[0].action == "demolish");
