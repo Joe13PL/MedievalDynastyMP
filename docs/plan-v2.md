@@ -251,7 +251,7 @@ i gdzie postawił budynek, a administracja będzie mogła go usunąć.
 
 ### Budowanie w grze: gotowe
 
-**Zrobione** ([jak działa](gamemode.md#budowanie), [protokół](protocol.md#budynki), [Lua](lua.md#budynki)):
+**Zrobione** ([jak działa](gamemode.md#budowanie), [protokół](protocol.md#budynki-i-meble), [Lua](lua.md#budynki)):
 budynki są obiektami serwera (protokół 13), klient stawia je u wszystkich klasami gry i pokazuje tylko to, co
 zbudowane; miejsce wybiera się duchem gry; `rp_building` pilnuje technologii, limitów, odstępów, chronionych miejsc
 i materiałów, a każda część to jedna transakcja. Katalog 29 budynków (poziom 1) robi `tools\make_items.py`.
@@ -335,7 +335,7 @@ Własna postać przez cały czas stała w miejscu, w logu klienta nie było bł�
 **Niesprawdzone:** dwie prawdziwe gry, ruch przy opóźnieniach i stratach przez internet, inne rodzaje drzwi (domy
 z drewna i kamienia, budynki warsztatowe, wioski), inne przedmioty fizyki obok, wiele postaci naraz.
 
-## Ekwipunek, praca i ścinanie jak w grze (0.17.0, jeszcze niewydane)
+## Ekwipunek, praca i ścinanie jak w grze (0.17.0)
 
 Protokół 16. [Opis dla graczy](players.md), [zasady](gamemode.md#praca).
 
@@ -708,9 +708,9 @@ kończy się próbą w grze.
 | N5 | rzemiosło i warsztaty (receptury 1:1) | transakcje: składniki → produkt, czas po stronie serwera | realne |
 | N6 | zbieranie: drzewa, kamienie, rośliny | serwer pamięta, co ścięte i kiedy odrośnie; klient pokazuje i prosi | próba udana ([wyżej](#n6-zbieranie-próba-techniczna)) |
 | N7 | umiejętności i doświadczenie, potrzeby, temperatura, pory roku, pogoda | liczby i czas na serwerze | realne |
-| N8 | budowanie i meble | budynek jako obiekt serwera, stawiany u wszystkich | budowanie **zrobione** ([wyżej](#budowanie-w-grze-gotowe)); meble [od 0.15.0](#meble-gotowe-0150); drzwi dla innych graczy [wbudowane](#drzwi-u-wszystkich-wbudowane), jeszcze niewydane |
+| N8 | budowanie i meble | budynek jako obiekt serwera, stawiany u wszystkich | budowanie **zrobione** ([wyżej](#budowanie-w-grze-gotowe)); meble [od 0.15.0](#meble-gotowe-0150); drzwi dla innych graczy [wbudowane](#drzwi-u-wszystkich-wbudowane), wydane w 0.17.0 |
 | N9 | rolnictwo i zwierzęta gospodarskie | wzrost i stan na serwerze | rolnictwo **zrobione** ([wyżej](#rolnictwo-gotowe-sprawdzone-w-grze)); sady i zwierzęta nie |
-| N10 | walka między graczami | trafienia sprawdzane na serwerze | broń białą i pancerze **wbudowano** ([niżej](#walka-między-graczami-n10-2026-12-07)), jeszcze niewydane; łuk i pięści nie |
+| N10 | walka między graczami | trafienia sprawdzane na serwerze | broń białą i pancerze **wydano** w 0.19.0 ([niżej](#walka-między-graczami-n10-2026-12-07)); łuk i pięści nie |
 | N11 | handel z kupcami, zadania, podatki, wieś i dynastia | Lua na danych gry | dużo pracy, mało ryzyka technicznego |
 | N12 | zwierzęta dzikie i NPC | ktoś musi prowadzić ich sztuczną inteligencję | **największe ryzyko**: serwer nie ma gry; „wybrana gra liczy NPC” łamie zasadę serwera. Pierwszy krok zrobiony: [postacie prowadzone przez serwer](#npc-prowadzone-przez-serwer-n12-pierwszy-krok) |
 

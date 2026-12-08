@@ -101,7 +101,7 @@ Potrzebne są [pory roku z gry](#wszystkie-przedmioty-z-gry) (`seasons.json`); b
 **Ubrania** zakłada się w [ekwipunku](#ekwipunek) („Załóż”, „Zdejmij”). Jest sześć miejsc: głowa, kaptur
 z kołnierzem, tułów, rękawice, nogi i buty; nowa rzecz zastępuje starą w tym samym miejscu. Ubrania z gry ciało
 pokazuje tak jak w singlu, u siebie (także w pierwszej osobie) i u innych; gdzie nic nie ma, ciało jest gołe (zdjęta
-koszula odsłania tors). Postać zaczyna w ubraniach wybranych w [kreatorze](#postacie) (`starterClothes`: gdy kreator
+koszula odsłania tors). Postać zaczyna w ubraniach wybranych w [kreatorze](#wygląd-i-nick) (`starterClothes`: gdy kreator
 nic nie wybrał; puste wyłącza ubrania startowe). Szczegóły rzeczy pokazują,
 jak chroni **przed zimnem i przed upałem** (liczby gry razy 100). Założone zostaje w ekwipunku (zajmuje miejsce i waży),
 a oddane, wyrzucone albo sprzedane przestaje być założone. Serwer pamięta ubiór po wyjściu i restarcie.
@@ -137,8 +137,7 @@ rzeczy i zbroje mają ją ujemną). Po zsumowaniu najcieplejszych rzeczy z kateg
 i jego skutki, nie znamy. Wszystkie liczby są ustawieniami `rp_needs` (`comfortLow`, `comfortHigh`,
 `coldPerProtection`, `heatPerProtection`, `severeDegrees`, `exposureMinutes`); `temperature` = `false` wyłącza pogodę.
 
-**Czego jeszcze nie ma:** ubrań na postaci (ani u siebie, ani u innych nie zmieniają wyglądu), rozgrzewających
-i chłodzących potraw, deszczu moczącego ubranie, ogniska, które grzeje, i dachu nad głową.
+**Czego jeszcze nie ma:** rozgrzewających i chłodzących potraw, deszczu moczącego ubranie, ogniska, które grzeje, i dachu nad głową.
 
 ## Ekwipunek
 
@@ -333,7 +332,7 @@ trzeba: technologii z gry (same punkty, bez schematu), materiałów razem i ile 
   ponowne **B**). Postawienie nic nie kosztuje: powstaje **plac budowy** (sam fundament).
 - **Serwer sprawdza** to, co wie: technologię, limit budynków postaci (`maxPerPlayer`, 5) i serwera, odstęp od innych
   budynków (`spacing`, 1 m) i [chronione miejsca](#zasoby) (`protectValley`: start, bank, kupiec, studnia, warsztaty).
-  **Teren i przeszkody świata ocenia gra gracza**, bo serwer nie ma mapy ([dlaczego](protocol.md#budynki)).
+  **Teren i przeszkody świata ocenia gra gracza**, bo serwer nie ma mapy ([dlaczego](protocol.md#budynki-i-meble)).
 - **Drzewa, kamienie i rośliny** pod budynkiem znikają u wszystkich i nie da się ich zbierać, dopóki budynek stoi.
 - **Budowanie** po kawałku: **E** przy placu otwiera okno z częściami. Najpierw **fundament i szkielet**, potem ściany,
   drzwi, okna, szczyty i dach, każda część z materiałami z gry, **młotkiem** i czasem (`partSeconds`, 3 s). Trzeba

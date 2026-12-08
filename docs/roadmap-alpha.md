@@ -1,67 +1,172 @@
-# Roadmapa po wydaniu alpha (od 0.14.0-alpha)
+# Roadmapa po wydaniu alpha
 
-Co dalej, w kolejności. Priorytet wynika z tego, co najbardziej przeszkodzi ludziom grającym w alphę. Terminów nie ma;
-rzeczy z „najpierw próba” mogą się okazać niemożliwe albo droższe, niż wyglądają. Historia dotychczasowych etapów:
-[plan-v2.md](plan-v2.md), pierwszy plan: [roadmap.md](roadmap.md).
+Co dalej i w jakiej kolejności, a na końcu wszystko, co trzeba wiedzieć, żeby rozwijać platformę dalej. Priorytet
+wynika z tego, co najbardziej przeszkodzi ludziom grającym w alphę. Terminów nie ma; rzeczy z „najpierw próba” mogą
+się okazać niemożliwe albo droższe, niż wyglądają. Stan na **2026-12-08**. Historia: [plan-v2.md](plan-v2.md)
+(etapy N1–N12 i próby techniczne), pierwszy plan platformy: [roadmap.md](roadmap.md) (M0–M15).
 
-## Teraz, czyli stan alphy
+## Stan teraz
 
-Jest: serwer dedykowany bez gry (Windows i Linux), launcher z automatycznymi podpisanymi aktualizacjami, konta,
-postacie, HUD, potrzeby, temperatura i pory roku, ekwipunek, rzemiosło, zbieranie, budowanie, meble (od 0.15.0:
-skrzynie, łóżka, warsztaty; bez wieszanych na ścianach), rolnictwo (od 0.16.0), drzwi u wszystkich i kłody na barku
-(od 0.17.0), mieszkańcy prowadzeni przez serwer (od 0.18.0), walka bronią białą z pancerzami i ubrania gry jako
-przedmioty (od 0.19.0), umiejętności, ekonomia, frakcje, prace, administracja, Lua i RmlUi dla twórców
+**Wydane: 0.19.0-alpha** (2026-12-07, protokół 18): serwer dedykowany bez gry (Windows i Linux), launcher
+z automatycznymi podpisanymi aktualizacjami, konta, postacie z kreatorem jak w singlu, HUD, potrzeby, temperatura
+i pory roku, ekwipunek ze slotami, rzemiosło, zbieranie i ścinanie, budowanie, meble (bez wieszanych na ścianach),
+rolnictwo, drzwi u wszystkich, kłody na barku, mieszkańcy prowadzeni przez serwer, walka bronią białą z pancerzami,
+ubrania gry i z Blendera na postaci, umiejętności, ekonomia, frakcje, prace, administracja, Lua i RmlUi dla twórców
 ([spis funkcji](lua-reference.md)).
 
-Nie ma: łuku i walki pięściami, sadów, zwierząt, zadań. Animacje innych graczy są proste (chodzenie i bieganie).
+**Gotowe, ale jeszcze niewydane** (w `main`, czeka na 0.20.0):
 
-## P0 — pierwsze dni alphy (to może zepsuć granie)
+| Co | Opis |
+|---|---|
+| publiczna lista serwerów | `mdmp_list`, serwer z `public 1` zgłasza się sam ([opis](creators.md#1-uruchom-serwer), [VPS](releasing.md#lista-serwerów)) |
+| domownicy i zamykanie budynków | [opis](gamemode.md#budowanie) |
+| plecak na plecach | skórzany, z Blendera, +20 kg ([ubrania](clothes.md)) |
+| edytor map i `rp_mapa` | budynki, wycinki, starty, miejsca, zakazy budowy na mapie gry ([mapy.md](mapy.md)) |
+| raporty awarii serwera | `crashes/` obok baz ([opis](creators.md#gdy-coś-nie-działa)) |
+| MariaDB na Linuksie | systemowa `libmariadb.so.3` ([opis](database.md#budowanie)) |
+| kanał aktualizacji przez HTTPS | usługa `mdmp-feed` na VPS, launcher z zapasowym HTTP ([opis](releasing.md#kanał-przez-https)) |
+| `status` z czasem skryptów | ile z najdłuższego przebiegu pętli zajęły skrypty ([pomiar](capacity.md#pomiar-na-vps-2026-12-08)) |
 
-| # | Zadanie | Dlaczego | Jak sprawdzić |
+**Nie ma:** łuku i walki pięściami, sadów, zwierząt, zadań, kupców z gry, mebli na ścianach, siadania i spania,
+animacji czynności u innych (inni gracze tylko chodzą i biegają), własnego terenu map w zwykłym kliencie.
+
+## Zrobione z poprzedniej wersji tej roadmapy
+
+| # | Punkt | Wynik |
+|---|---|---|
+| P0-2 | zgłaszanie błędów | przycisk „Zbierz logi” w launcherze; **kanału na zgłoszenia nadal brak** (etap B) |
+| P0-3 | kopie bazy | codziennie na VPS (`mdmp-backup.timer`); **kopii poza VPS brak** (etap B) |
+| P0-5 | stabilność serwera | restart w usłudze, raport awarii, próba obciążenia na VPS (200 graczy w tłumie to granica tego VPS); **długie przebiegi pętli niewyjaśnione** (etap A) |
+| P0-6 | drzwi u wszystkich | 0.17.0 |
+| P0-7 | nowe wersje gry | procedura w [game-versions.md](game-versions.md) |
+| P1-9 | warsztaty z budynków | po 0.15.1 |
+| P1-10 | rolnictwo | 0.16.0 (bez sadów) |
+| P1-12 | uprawnienia do budynków | domownicy, zamykanie; ulepszeń i napraw nie ma, bo budynki się nie zużywają |
+| P1-14 | lista serwerów | gotowa; włączenie przy 0.20.0 |
+| P2-15 | walka | broń biała i pancerze (0.19.0); łuk i pięści w etapie F |
+| P2-19 | HTTPS kanału | gotowe; port 443 czeka na panel dostawcy |
+| P2-20 | MariaDB na Linuksie | gotowe; serwer alpha nadal na SQLite |
+
+**Doszło poza roadmapą:** mapy własne (edytor, `rp_mapa`, udana próba własnego terenu z kolizją), modele z Blendera
+(ubrania, zbroje, plecak; [clothes.md](clothes.md)), mieszkańcy chodzący po siatce terenu z wyszukiwaniem drogi A*
+([plan-v2.md](plan-v2.md#npc-prowadzone-przez-serwer-n12-pierwszy-krok)), siatki terenu Valley i Oxbow w paczkach
+serwera.
+
+## Etap A: wydanie 0.20.0
+
+Wszystko gotowe w kodzie; potrzebne decyzje i kroki właściciela projektu (oznaczone **W**).
+
+| Krok | Co | Kto |
+|---|---|---|
+| 1 | otworzyć w panelu dostawcy VPS: **TCP 443** (HTTPS kanału), **UDP 7782** (lista serwerów), **UDP 7783** (boty z zewnątrz) | **W** |
+| 2 | zdecydować, czy nowy serwer domyślnie jest na liście (`public 1`), czy dopiero po włączeniu (`public 0`, teraz) | **W** |
+| 3 | `tools\package.bat`, próba w grze: domownicy (dwie postacie), plecak, budynki z `rp_mapa` | ja |
+| 4 | zgoda na wydanie, potem serwer na VPS i usługa `mdmp-list` ([releasing.md](releasing.md#lista-serwerów)) | **W**, ja |
+| 5 | `update_url https://31.220.91.214/` jako pierwsza linia w `tools/release.local.cfg`, publikacja, `mdmp_update_tool check` | ja |
+| 6 | próba obciążenia botami z innego komputera przez internet: wyjaśnić długie przebiegi pętli (P0-5) | ja |
+
+## Etapy dalej
+
+Kolejność wynika z zależności. Etapy C i D zaczynają się od prób technicznych i od ich wyniku zależy reszta.
+
+| Etap | Zakres | Zależy od | Ryzyko |
 |---|---|---|---|
-| 1 | **Dwie i więcej prawdziwych gier naraz przez internet** | nigdy niesprawdzone; wszystko dotąd na jednym komputerze i z botami | 2–5 testerów na serwerze alpha: wchodzenie, widoczność, ruch przy opóźnieniach, handel, budowanie na oczach innych |
-| 2 | **Zgłaszanie błędów** | bez logów od graczy nie da się naprawiać | **jest** przycisk „Zbierz logi” w launcherze (z datami awarii gry, bez ich treści); jeszcze: kanał na zgłoszenia |
-| 3 | **Kopie zapasowe bazy na VPS** | postacie i budynki graczy | **działają** na VPS codziennie (`mdmp-backup.timer`, [releasing.md](releasing.md#kopie-zapasowe)); jeszcze: kopie poza VPS |
-| 4 | **Antywirusy i SmartScreen** | launcher ładuje DLL do gry, co antywirusy lubią blokować; niepodpisany exe | Windows Defender nie zgłosił nic w plikach 0.14.0-alpha (skan lokalny, 2026-11-29); opisane w instrukcji gracza. Jeszcze: czysty komputer i SmartScreen; certyfikat podpisywania kodu |
-| 5 | **Stabilność serwera** | jeden proces dla wszystkich | automatyczny restart (jest w usłudze); **raport awarii** jest (`crashes/`, [opis](creators.md#gdy-coś-nie-działa)); **próba obciążenia na VPS** zrobiona (boty na tym samym VPS, [wyniki](capacity.md#pomiar-na-vps-2026-12-08)): 200 graczy w tłumie to granica, nikt nie odpadł; jeszcze: wyjaśnić długie przebiegi pętli (próba z botami przez internet) |
-| 6 | ~~Drzwi w budynkach u wszystkich~~ | otwierały się tylko u tego, kto wchodzi | **wydane** w 0.17.0-alpha: niewidzialne ciało przy postaci innego gracza popycha drzwi ([sprawdzone w grze z botem](plan-v2.md#drzwi-u-wszystkich-wbudowane)). Do sprawdzenia: dwie prawdziwe gry, opóźnienia, inne rodzaje drzwi |
-| 7 | ~~Nowe wersje gry~~ | aktualizacja gry w Steam zablokuje klienta (sprawdzane są tylko znane wersje) | **procedura opisana** w [game-versions.md](game-versions.md): sprawdzić nową wersję, dopisać sumę, wydać aktualizację launcherem |
+| **B. Stabilność z ludźmi** | dwie i więcej prawdziwych gier przez internet; kanał zgłoszeń; kopie bazy poza VPS; czysty komputer, SmartScreen, certyfikat podpisywania kodu | A, testerzy | wymaga ludzi i pieniędzy (certyfikat) |
+| **C. Świat żyje** | animacje czynności u innych (ścinanie, budowanie, praca); siadanie i spanie; meble na ścianach | próba w grze | **wysokie**: najpierw próba |
+| **D. Mapy własne w grze** | klient map w zwykłej wersji: pobranie terenu z zasobu, ukrycie świata gry, usunięcie kolizji roślinności, własne modele `.glb` w świecie, siatka terenu z eksportu edytora; nowy protokół | próba z 2026-12-08 | średnie: obrazu jeszcze nie sprawdzono |
+| **E. Pozostałe mapy** | Oxbow: katalog zbierania, miejsca gamemode'u, chronione miejsca; Backwood, jeśli będzie DLC | — | niskie dla Oxbow |
+| **F. Pełniejsza rozgrywka** | kupcy, zadania, podatki, wieś i dynastia (Lua na danych gry); łuk i pięści; konie i wozy; drzewka umiejętności | C przy łuku i koniach | kupcy i zadania niskie, reszta wysokie |
+| **G. Mocniejsza kontrola ruchu** | przechodzenie przez ściany: najpierw budynki graczy, potem siatka terenu | D (siatki) | średnie |
+| **H. Zwierzęta i NPC** | sztuczna inteligencja NPC i zwierząt na serwerze (na siatce terenu), polowanie, łowienie | pierwszy krok NPC, D | **największe** |
 
-## P1 — to, czego gracze będą chcieli od razu
+### Szczegóły etapów
 
-| # | Zadanie | Uwagi |
-|---|---|---|
-| 8 | **Meble na ścianach i animacje mebli** | meble na podłodze i na dworze są od 0.15.0 ([opis](gamemode.md#meble)); do zrobienia: półki, lampy i trofea na ścianach (gra odrzuca je jako przeszkodę), siadanie i spanie |
-| 9 | ~~Warsztaty z postawionych budynków~~ | **zrobione** (po 0.15.1, [opis](gamemode.md#budowanie)): gotowy budynek jest warsztatem tego, co wytwarza w nim rzemieślnik gry; w grze sprawdzona kuźnia (opis w menu, **E**, trzy warsztaty, nóż wykuty na kowadle), pozostałe budynki tylko na liście serwera z danych gry |
-| 10 | ~~Rolnictwo~~ (N9) | **zrobione** w kodzie ([opis](gamemode.md#rolnictwo), [sprawdzone w grze](plan-v2.md#rolnictwo-gotowe-sprawdzone-w-grze)), wydane w 0.16.0-alpha (2026-12-05: serwer alpha i aktualizacja launcherem). Do sprawdzenia: dwóch graczy, nawóz, inne rośliny, duże pole; sadów nie ma |
-| 11 | **Animacje czynności** | ścinanie, budowanie, siadanie widoczne u innych; bez tego świat wygląda martwo |
-| 12 | ~~Uprawnienia do budynków~~ | **zrobione** (po 0.19.0, [opis](gamemode.md#budowanie)): domownicy (meble w budynku, skrzynie), „Zamknij dla obcych” (budują i pracują tylko domownicy), rozbiera tylko właściciel; test `rp` (furniture). Ulepszeń i napraw nie ma, bo budynki się nie zużywają; jeszcze: sprawdzić w grze |
-| 13 | **Oxbow i Backwood** | katalogi zbierania i miejsca gamemode'u na pozostałych mapach |
-| 14 | ~~Lista serwerów~~ | **zrobiona** (po 0.19.0): `mdmp_list` na VPS, serwer z `public 1` zgłasza się sam, lista sprawdza go zapytaniem i launcher pokazuje go w „Serwerach” ([opis](creators.md#1-uruchom-serwer), [VPS](releasing.md#lista-serwerów)); test `list`. Jeszcze: włączyć usługę na VPS przy najbliższym wydaniu |
+**B. Stabilność z ludźmi**
+- 2–5 testerów na serwerze alpha: wejście, widoczność, ruch przy opóźnieniach, handel, budowanie na oczach innych,
+  walka, drzwi, domownicy. Wynik zapisać tutaj.
+- Kanał zgłoszeń: gdzie gracz wysyła paczkę z „Zbierz logi” (np. Discord albo formularz); decyzja **W**.
+- Kopie poza VPS: `mdmp-backup` kopiuje na inny serwer albo dysk (np. `rsync` po SSH); decyzja **W**, dokąd.
+- Antywirusy: czysty Windows, SmartScreen; certyfikat podpisywania kodu kosztuje, decyzja **W**.
 
-## P2 — pełniejsza rozgrywka
+**C. Świat żyje** (próba techniczna jak przy drzwiach i kłodach)
+- Czy da się odtworzyć montaż animacji gry (uderzenie, praca młotkiem, siadanie) na postaci innego gracza; z czego
+  korzysta postać lokalna; czy wystarczy wiadomość „zaczął czynność X”.
+- Meble na ścianach: gra odrzuca je jako przeszkodę (opis w [plan-v2.md](plan-v2.md#meble-próba-techniczna)).
 
-| # | Zadanie | Ryzyko |
-|---|---|---|
-| 15 | ~~Walka między graczami~~ (N10) | **wydana** w 0.19.0-alpha: broń biała i pancerze z gry, trafienia rozstrzyga serwer ([opis](gamemode.md#walka)); jeszcze: łuk i pięści, dwie prawdziwe gry |
-| 16 | **Konie i wozy** | pozycja na wierzchowcu niesprawdzona |
-| 17 | **Kupcy, zadania, podatki, wieś i dynastia** (N11) | dużo pracy, mało ryzyka technicznego |
-| 18 | **Mocniejsza kontrola ruchu** | serwer nie wykrywa przechodzenia przez ściany; częściowo: budynki graczy jako przeszkody |
-| 19 | ~~HTTPS i osobny port kanału aktualizacji~~ | **zrobione** (po 0.19.0, [opis](releasing.md#kanał-przez-https)): usługa `mdmp-feed` na VPS (TCP 443, certyfikat Let's Encrypt na adres IP, odnawiany sam), launcher bierze kilka adresów kanału po kolei (HTTPS, potem HTTP), `mdmp_update_tool check`. Jeszcze: otworzyć TCP 443 w panelu dostawcy i dopisać `update_url https://...` przy najbliższym wydaniu |
-| 20 | ~~MariaDB na Linuksie~~ | **zrobione** (po 0.19.0, [opis](database.md#budowanie)): serwer Linux wczytuje systemową `libmariadb.so.3`, gdy ma `database_server`; `test_database` i 20 botów na VPS z MariaDB 11.8. Jeszcze: czy przełączyć serwer alpha (dane z SQLite nie przechodzą same) |
+**D. Mapy własne w grze** (plan w [plan-v2.md](plan-v2.md#własny-teren-mapy-zamiast-terenu-gry-próba-techniczna-2026-12-08))
+- Kolizję krajobrazu gry da się zdjąć tylko na całą sesję; trzeba chować budynki, rzeczy do podniesienia, miejsca
+  pojawiania się zwierząt i usuwać kolizję roślinności i kamieni.
+- Do sprawdzenia: wygląd terenu z teksturą, niebo, mgła, odległe LOD-y. Potrzebna zgoda na zrzuty ekranu w próbie.
 
-## P3 — największe niewiadome
+## Informacje do dalszego rozwoju
 
-| # | Zadanie | Dlaczego trudne |
-|---|---|---|
-| 21 | **Zwierzęta dzikie i NPC** (N12) | ktoś musi liczyć ich sztuczną inteligencję; serwer nie ma gry. „Jedna z gier liczy NPC” łamie zasadę serwera |
-| 22 | **Polowanie, łowienie** | zależą od 15 i 21 |
-
-## Zasady na każdym etapie
+### Zasady
 
 1. O wszystkim, co się liczy, decyduje serwer; wyjątki (jak teren przy stawianiu budynku) są zapisane i uzgodnione.
-2. **Wszystko ma działać od razu po rozpakowaniu**: nowe funkcje nie wymagają ręcznych kroków ani komend
-   administratora, a test sprawdza je z prawdziwymi danymi gry (testy ze sztucznymi katalogami nie wykryły, że
-   części budynków były za ciężkie do uniesienia).
-3. Przy niepewnych rzeczach najpierw próba techniczna z odpowiedzią „da się / nie da się”.
-4. Każde wydanie: testy, próba w grze, podpisana aktualizacja; zapisy gry dla jednego gracza zawsze bez zmian.
+2. **Wszystko ma działać od razu po rozpakowaniu**: bez ręcznych kroków i komend administratora; test sprawdza
+   nowe funkcje z prawdziwymi danymi gry.
+3. Przy niepewnych rzeczach najpierw próba techniczna z odpowiedzią „da się / nie da się”, zapisana w
+   [plan-v2.md](plan-v2.md).
+4. Wszystkie zasady gry są w gamemodzie Lua (`server/resources/rp_*`), rdzeń C++ daje mechanizmy.
+5. Każde wydanie: testy, próba w grze, podpisana aktualizacja; zapisy gry dla jednego gracza zawsze bez zmian.
+6. Opisy uczciwe: co sprawdzone automatycznie, co w grze, co niesprawdzone.
+
+### Gdzie co jest
+
+| Folder | Co |
+|---|---|
+| `server/` | serwer: sieć, ruch, konta (`core/`), bazy (`db/`: SQLite, MariaDB), Lua (`scripting/`), lista serwerów (`list_*`), `linux/` (usługi systemd) |
+| `server/resources/` | gamemode `rp` i jego zasoby `rp_*` (każdy: `meta.xml`, `main.lua`, `ui/`), przykład `welcome` |
+| `client/` | DLL w grze: `core/` (połączenie), `game/` (wywołania gry, awatary, ubrania, badania), `ui/` (RmlUi w DX12), `dll/` |
+| `launcher/` | launcher z oknem, aktualizacje (`update.*`), zbieranie logów (`report.*`) |
+| `shared/` | protokół (`protocol.h`), DTLS (`secure_transport.*`), lista serwerów, ENet |
+| `tools/` | budowa i paczki, edytor map, eksport danych gry, próby obciążenia, fuzzing, kanał HTTPS (`feed/`) |
+| `tests/` | testy (`test_*.cpp`, harness gamemode'u `rp_harness.h`) |
+| `sdk/` | definicje dla edytora twórców (LuaLS) |
+| `gamedata/` | eksport danych gry: **poza repozytorium**, nie commitować |
+
+Dokumenty: dla graczy [players.md](players.md); dla twórców serwerów [creators.md](creators.md), [lua.md](lua.md),
+[lua-reference.md](lua-reference.md), [ui.md](ui.md), [gamemode.md](gamemode.md), [mapy.md](mapy.md),
+[clothes.md](clothes.md), [database.md](database.md), [linux.md](linux.md); techniczne [protocol.md](protocol.md),
+[security.md](security.md), [capacity.md](capacity.md), [game-versions.md](game-versions.md); dla wydawcy
+[releasing.md](releasing.md).
+
+### Budowa i testy
+
+| Co | Polecenie |
+|---|---|
+| budowa, testy, paczki | `tools\build.bat`, potem `tools\package.bat` (paczki w `release\`) |
+| wszystkie testy (ok. 10 min) | `cd build`, `ctest` |
+| część gamemode'u | `build\test_rp.exe furniture` (nazwa części jako argument) |
+| testy na MariaDB | `tools\test_mariadb.bat` ([opis](database.md#testy-na-mariadb)) |
+| serwer dla Linuksa | `tools\build_linux.bat` (Zig; testy Linux: tylko `test_database`) |
+| obciążenie | `python tools\load_run.py --players 50 100 --seconds 60` ([capacity.md](capacity.md)) |
+| fuzzing | `tools\fuzz.bat` |
+| próba w grze | tylko przez `dist\client\mdmp_launcher.exe --server 127.0.0.1:PORT --name Test`, przed próbą kopia zapisów |
+
+Pilnujące testy: `coverage` (każda funkcja Lua platformy jest używana przez `rp_*` albo ma powód na liście),
+`lua_reference` (spis funkcji zgodny z kodem), pusty gamemode nic nie daje.
+
+### Wydanie i VPS
+
+Opis w [releasing.md](releasing.md). VPS (Ubuntu 26.04, 4 rdzenie, 8 GB): serwer alpha `mdmp-server` (UDP 7778),
+kanał aktualizacji (TCP 7780 `/mdmp/` i HTTPS 443 `mdmp-feed`), lista serwerów `mdmp-list` (UDP 7782, po 0.20.0),
+kopie `mdmp-backup.timer`. Na tym samym VPS działają inne projekty (G3MP na 7777, 7780, 7781, 80; G1R:MP na 7790,
+7791): ich nie ruszamy. **Zapora jest w panelu dostawcy**, nie na VPS: nowy port otwiera właściciel projektu.
+Klucz podpisywania wydań zostaje tylko na komputerze wydawcy.
+
+### Ograniczenia techniczne
+
+- Gra to Unreal Engine 4 z podpisanymi plikami `.pak`: nowych poziomów i zasobów do gry dodać się nie da; własne
+  modele i teren klient tworzy w trakcie gry (`ProceduralMeshComponent`, siatka szkieletowa z GLB).
+- Klient obsługuje tylko znane wersje gry (suma pliku): aktualizacja gry w Steam wymaga wydania
+  ([game-versions.md](game-versions.md)).
+- Mbed TLS jest zbudowany bez wątków: całe DTLS i ENet w jednym wątku.
+- Serwer nie ma gry: nie zna geometrii świata poza siatkami terenu (`gamedata`, Valley i Oxbow; Backwood wymaga DLC).
+- Certyfikat HTTPS kanału jest na adres IP i żyje ok. 6 dni (odnawia się sam; zapasowe HTTP zostaje).
+- Postacie kobiece mają szkielet mężczyzny (animacje męskie); ciosu ze szkieletem mieszkanki nie ma.
+
+### Co wymaga zgody właściciela projektu
+
+Każde wydanie i publikacja (VPS, kanał aktualizacji), zmiany w panelu dostawcy, pobieranie bibliotek i narzędzi,
+zmiany ustawień gry, zrzuty ekranu w próbach, wydatki (certyfikat podpisywania kodu, DLC).
