@@ -138,7 +138,71 @@ struct Player {
         return "(closed)";
     }
     bool Open(const std::string& doc) const { return Window(doc) != "(closed)"; }
-    bool Shows(const std::string& doc, const std::string& part) const { return Window(doc).find(part) != std::string::npos; }
+    // whether the window holds this now. setUIData gives only the keys it names and the client keeps the others, so a
+    // later {"time": ...} does not take the name away: the keys are put together here as the client does.
+    bool Shows(const std::string& doc, const std::string& part) const {
+        size_t from = 0;  // the last showing, or what is left when the events were cleared after it
+        bool any = false;
+        for (size_t i = events.size(); i-- > 0;) {
+            const ClientEvent& e = events[i];
+            if (e.doc != doc) continue;
+            if (e.type == Type::UiHide) return false;
+            any = any || e.type == Type::UiShow || e.type == Type::UiData;
+            if (e.type == Type::UiShow) {
+                from = i;
+                break;
+            }
+        }
+        if (!any) return false;
+        std::map<std::string, std::string> keys;  // "\"key\"" -> its whole value, as written
+        for (size_t i = from; i < events.size(); i++)
+            if (events[i].doc == doc && (events[i].type == Type::UiShow || events[i].type == Type::UiData))
+                for (auto& [key, value] : TopKeys(events[i].data)) keys[key] = value;
+        if (keys.empty()) return Window(doc).find(part) != std::string::npos;  // not an object: as it came
+        std::string merged;
+        for (const auto& [key, value] : keys) merged += key + ":" + value + ",";
+        return merged.find(part) != std::string::npos;
+    }
+    // the keys of a JSON object and their values as written ({"a":1,"b":{"c":2}} -> "\"a\"" "1", "\"b\"" "{\"c\":2}")
+    static std::vector<std::pair<std::string, std::string>> TopKeys(const std::string& json) {
+        std::vector<std::pair<std::string, std::string>> out;
+        size_t i = json.find('{');
+        if (i == std::string::npos) return out;
+        auto skipString = [&json](size_t at) {  // at the opening quote; returns past the closing one
+            for (at++; at < json.size(); at++) {
+                if (json[at] == '\\') at++;
+                else if (json[at] == '"') return at + 1;
+            }
+            return at;
+        };
+        i++;
+        while (i < json.size()) {
+            while (i < json.size() && (json[i] == ' ' || json[i] == ',' || json[i] == '\n')) i++;
+            if (i >= json.size() || json[i] != '"') break;
+            const size_t keyEnd = skipString(i);
+            std::string key = json.substr(i, keyEnd - i);
+            i = json.find(':', keyEnd);
+            if (i == std::string::npos) break;
+            const size_t start = ++i;
+            int depth = 0;
+            while (i < json.size()) {
+                const char c = json[i];
+                if (c == '"') {
+                    i = skipString(i);
+                    continue;
+                }
+                if (c == '{' || c == '[') depth++;
+                else if (c == '}' || c == ']') {
+                    if (depth == 0) break;
+                    depth--;
+                } else if (c == ',' && depth == 0) break;
+                i++;
+            }
+            out.emplace_back(std::move(key), json.substr(start, i - start));
+            if (i < json.size() && json[i] == '}') break;
+        }
+        return out;
+    }
     // whether any chat line the player was ever shown holds this
     bool Heard(const std::string& part) const {
         for (const ClientEvent& e : events)
