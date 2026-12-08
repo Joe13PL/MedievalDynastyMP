@@ -1,7 +1,7 @@
 @echo off
 rem The server for Linux, cross-built with Zig (cmake\zig-linux.cmake), installed into the folder given (by default
 rem release\stage-linux\server). Set MDMP_ZIG to zig.exe when it is not at C:\zg\zig-x86_64-windows-0.17.0\zig.exe.
-rem SQLite only: a MariaDB connector for Linux is not here.
+rem MariaDB: built with the headers of the Windows installation; the server loads the system's libmariadb.so.3 when used.
 setlocal
 if not defined MDMP_ZIG set "MDMP_ZIG=C:\zg\zig-x86_64-windows-0.17.0\zig.exe"
 set "STAGE=%~1"

@@ -18,6 +18,7 @@ struct Server {
 inline const Server& TestServer() {
     static const Server server = [] {
         Server out;
+#ifdef _WIN32
         char* value = nullptr;
         size_t length = 0;
         if (_dupenv_s(&value, &length, "MDMP_TEST_DB") != 0 || !value || !*value) {
@@ -26,6 +27,11 @@ inline const Server& TestServer() {
         }
         const std::string path = value;
         std::free(value);
+#else
+        const char* value = std::getenv("MDMP_TEST_DB");
+        if (!value || !*value) return out;
+        const std::string path = value;
+#endif
         out.wanted = true;
         if (!db::ReadServerSettings(path, &out.game, &out.accounts, &out.problem)) return out;
         if (!db::ServerSupported()) out.problem = "this build has no MariaDB";

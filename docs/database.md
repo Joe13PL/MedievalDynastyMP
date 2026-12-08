@@ -2,8 +2,8 @@
 
 Serwer ma dwie bazy: **kont** (konta, skróty haseł, bany, grupy; skrypty jej nie widzą) i **gry**, do której piszą
 skrypty (postacie, pieniądze, przedmioty). Domyślnie to dwa pliki SQLite: `data/core.db` i `data/game.db`. Można
-zamiast nich użyć serwera **MariaDB** (sprawdzone z MariaDB 13.0.2 na tym samym komputerze). **MySQL od Oracle nie
-był sprawdzany.**
+zamiast nich użyć serwera **MariaDB** (sprawdzone z MariaDB 13.0.2 na Windows i 11.8.6 na Ubuntu 26.04, za każdym
+razem na tym samym komputerze). **MySQL od Oracle nie był sprawdzany.**
 
 Nie ma narzędzia przenoszącego dane z SQLite do MariaDB: po przełączeniu serwer zaczyna z pustymi bazami.
 
@@ -15,6 +15,11 @@ Bez niej serwer buduje się tylko z SQLite i odmawia startu z `database_server`.
 `libmariadb.dll`, wtyczki logowania (`mariadb-plugins\`) i [informację o bibliotece](../third_party/mariadb-connector-NOTICE.txt).
 Paczka dostaje też [tekst licencji LGPL 2.1](../third_party/mariadb-connector-LGPL-2.1.txt) (instalacja MariaDB go nie
 zawiera, więc leży w repozytorium); bez niego [`tools\package.bat`](../tools/package.bat) odmawia złożenia paczki.
+
+**Linux** (`tools\build_linux.bat`): do budowy wystarczą nagłówki z tej samej instalacji (`include\mysql`, inne
+miejsce: `-DMDMP_MARIADB_HEADERS=...`; przy budowie na Linuksie domyślnie `/usr/include/mariadb`). Biblioteki program
+nie dołącza i paczka jej nie zawiera: serwer wczytuje systemową `libmariadb.so.3` (pakiet `libmariadb3`) dopiero przy
+`database_server`, więc z SQLite działa także bez niej. Gdy jej brak, nie startuje i mówi, co doinstalować.
 
 ## Włączanie
 
@@ -117,3 +122,8 @@ tools\test_mariadb.bat
 Domyślnie czyta `tests\mariadb\test.local.cfg` (plik z hasłami, **poza gitem**) w formacie jak wyżej. Testy
 **opróżniają** obie bazy i odmawiają, gdy nazwa bazy nie zaczyna się od `mdmp_test`. Seria to `test_database`,
 `test_accounts`, `test_items`, `test_rp` i `test_economy`.
+
+Na Linuksie buduje się tylko `test_database` (`cmake --build build-linux --target test_database` po
+`tools\build_linux.bat`); uruchamia się go tak samo, ze zmienną `MDMP_TEST_DB`. 2026-12-08 na VPS (Ubuntu 26.04,
+MariaDB 11.8.6, osobna instancja tylko na 127.0.0.1): 284 sprawdzenia bez błędu, a serwer z gamemode'em `rp` na tej
+bazie przyjął 20 botów (konta i postacie zapisane w MariaDB).

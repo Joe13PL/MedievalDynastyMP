@@ -5,10 +5,13 @@ Paczka `server-linux` to ten sam serwer i te same skrypty co na Windows, zbudowa
 podstawowymi bibliotekami systemu niczego nie potrzebuje.
 
 > **Stan:** uruchomiony na Ubuntu 26.04 (VPS, 2026-11-29): wystartował z całym gamemode'em, bot połączył się przez
-> internet, pobrał pliki i dostał okno logowania. Testy automatyczne działają tylko na Windows, a rozgrywki prawdziwych
+> internet, pobrał pliki i dostał okno logowania. Testy automatyczne działają na Windows (na Linuksie tylko `test_database`, [z MariaDB](database.md#testy-na-mariadb)), a rozgrywki prawdziwych
 > graczy na serwerze linuksowym jeszcze nie sprawdzono.
 
-**Tylko SQLite.** Połączenie z MariaDB nie jest wbudowane (biblioteki dla Linuksa tu nie było).
+**Bazy:** domyślnie SQLite, jak na Windows. [MariaDB](database.md) działa także tutaj: serwer używa wtedy systemowej
+biblioteki `libmariadb.so.3` (Debian, Ubuntu: `sudo apt install libmariadb3`; jest razem z pakietem `mariadb-server`).
+Paczka jej nie zawiera, a bez niej serwer startuje normalnie z SQLite; dopiero `database_server` jej wymaga i bez niej
+serwer nie wystartuje, mówiąc, co doinstalować.
 
 ## Uruchomienie
 

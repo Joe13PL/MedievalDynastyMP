@@ -1,7 +1,12 @@
 // SQL on a MariaDB or MySQL server: how the platform's way of writing it is translated, what a script may not run, the
 // settings file, and, with MDMP_TEST_DB (tests/server_db.h), a real server: its constraints, how it compares text,
 // transactions, limits and a connection that is lost.
-#include <windows.h>
+#ifdef _WIN32
+#include <process.h>
+#define getpid _getpid
+#else
+#include <unistd.h>
+#endif
 
 #include <cstdio>
 #include <filesystem>
@@ -147,7 +152,7 @@ void TestSandbox() {
 }
 
 void TestSettings() {
-    const fs::path folder = fs::temp_directory_path() / ("mdmp_db_" + std::to_string(GetCurrentProcessId()));
+    const fs::path folder = fs::temp_directory_path() / ("mdmp_db_" + std::to_string(getpid()));
     fs::create_directories(folder);
     const std::string file = (folder / "database.cfg").string();
     auto read = [&](const std::string& text, mdmp::db::ServerSettings* game, mdmp::db::ServerSettings* accounts,

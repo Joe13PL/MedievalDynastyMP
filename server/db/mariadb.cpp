@@ -1,9 +1,13 @@
 #include "mariadb.h"
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 #include <mysql.h>
 #include <errmsg.h>
+
+#include "mariadb_library.h"  // on Linux: the system's library, loaded when it is first needed
 
 #include <charconv>
 #include <cstdlib>
@@ -36,13 +40,17 @@ void ForThisThread() {
 
 bool Loopback(const std::string& host) { return host == "127.0.0.1" || host == "::1" || host == "localhost"; }
 
-// where the server's own plugins for signing in lie: next to the program
+// where the server's own plugins for signing in lie: next to the program on Windows; on Linux the system's own
 std::string PluginFolder() {
+#ifndef _WIN32
+    return {};
+#else
     wchar_t program[MAX_PATH] = {};
     GetModuleFileNameW(nullptr, program, MAX_PATH);
     const auto folder = std::filesystem::path(program).parent_path() / "mariadb-plugins";
     std::error_code ec;
     return std::filesystem::is_directory(folder, ec) ? folder.string() : std::string();
+#endif
 }
 
 struct Statement_ {
@@ -143,6 +151,9 @@ bool MariaDb::Open(std::string* error) {
 bool MariaDb::Connect(const ServerSettings& settings, const Options& options, std::string* error) {
     settings_ = settings;
     options_ = options;
+#ifndef _WIN32
+    if (!library::Load(error)) return false;
+#endif
     if (!settings_.verify && !Loopback(settings_.host)) {
         *error = "without TLS only a server on this computer";
         return false;
