@@ -8,22 +8,24 @@ rzeczy z „najpierw próba” mogą się okazać niemożliwe albo droższe, ni�
 
 Jest: serwer dedykowany bez gry (Windows i Linux), launcher z automatycznymi podpisanymi aktualizacjami, konta,
 postacie, HUD, potrzeby, temperatura i pory roku, ekwipunek, rzemiosło, zbieranie, budowanie, meble (od 0.15.0:
-skrzynie, łóżka, warsztaty; bez wieszanych na ścianach), rolnictwo (od 0.16.0), umiejętności, ekonomia, frakcje, prace, administracja, Lua i
-RmlUi dla twórców ([spis funkcji](lua-reference.md)).
+skrzynie, łóżka, warsztaty; bez wieszanych na ścianach), rolnictwo (od 0.16.0), drzwi u wszystkich i kłody na barku
+(od 0.17.0), mieszkańcy prowadzeni przez serwer (od 0.18.0), walka bronią białą z pancerzami i ubrania gry jako
+przedmioty (od 0.19.0), umiejętności, ekonomia, frakcje, prace, administracja, Lua i RmlUi dla twórców
+([spis funkcji](lua-reference.md)).
 
-Nie ma: walki, sadów, zwierząt i NPC, zadań. Animacje innych graczy są proste.
+Nie ma: łuku i walki pięściami, sadów, zwierząt, zadań. Animacje innych graczy są proste (chodzenie i bieganie).
 
 ## P0 — pierwsze dni alphy (to może zepsuć granie)
 
 | # | Zadanie | Dlaczego | Jak sprawdzić |
 |---|---|---|---|
 | 1 | **Dwie i więcej prawdziwych gier naraz przez internet** | nigdy niesprawdzone; wszystko dotąd na jednym komputerze i z botami | 2–5 testerów na serwerze alpha: wchodzenie, widoczność, ruch przy opóźnieniach, handel, budowanie na oczach innych |
-| 2 | **Zgłaszanie błędów** | bez logów od graczy nie da się naprawiać | **jest** przycisk „Zbierz logi” w launcherze; jeszcze: kanał na zgłoszenia, zrzut awarii klienta |
-| 3 | **Kopie zapasowe bazy na VPS** | postacie i budynki graczy | skrypt i próba odtworzenia **gotowe** ([releasing.md](releasing.md#kopie-zapasowe)); włączenie na VPS; kopie poza VPS |
+| 2 | **Zgłaszanie błędów** | bez logów od graczy nie da się naprawiać | **jest** przycisk „Zbierz logi” w launcherze (z datami awarii gry, bez ich treści); jeszcze: kanał na zgłoszenia |
+| 3 | **Kopie zapasowe bazy na VPS** | postacie i budynki graczy | **działają** na VPS codziennie (`mdmp-backup.timer`, [releasing.md](releasing.md#kopie-zapasowe)); jeszcze: kopie poza VPS |
 | 4 | **Antywirusy i SmartScreen** | launcher ładuje DLL do gry, co antywirusy lubią blokować; niepodpisany exe | Windows Defender nie zgłosił nic w plikach 0.14.0-alpha (skan lokalny, 2026-11-29); opisane w instrukcji gracza. Jeszcze: czysty komputer i SmartScreen; certyfikat podpisywania kodu |
-| 5 | **Stabilność serwera** | jeden proces dla wszystkich | automatyczny restart (jest w usłudze), log awarii, próba obciążenia botami na VPS |
-| 6 | **Drzwi w budynkach u wszystkich** | otwierają się tylko u tego, kto wchodzi: inni mogą widzieć gracza przechodzącego przez zamknięte | **zrobione** w kliencie, jeszcze niewydane: niewidzialne ciało przy postaci innego gracza popycha drzwi ([sprawdzone w grze z botem](plan-v2.md#drzwi-u-wszystkich-wbudowane)). Do sprawdzenia: dwie prawdziwe gry, opóźnienia, inne rodzaje drzwi |
-| 7 | **Nowe wersje gry** | aktualizacja gry w Steam zablokuje klienta (sprawdzane są tylko znane wersje) | procedura: sprawdzić nową wersję, dopisać sumę, wydać aktualizację launcherem |
+| 5 | **Stabilność serwera** | jeden proces dla wszystkich | automatyczny restart (jest w usłudze); **raport awarii** jest (`crashes/`, [opis](creators.md#gdy-coś-nie-działa)); jeszcze: próba obciążenia botami na VPS |
+| 6 | ~~Drzwi w budynkach u wszystkich~~ | otwierały się tylko u tego, kto wchodzi | **wydane** w 0.17.0-alpha: niewidzialne ciało przy postaci innego gracza popycha drzwi ([sprawdzone w grze z botem](plan-v2.md#drzwi-u-wszystkich-wbudowane)). Do sprawdzenia: dwie prawdziwe gry, opóźnienia, inne rodzaje drzwi |
+| 7 | ~~Nowe wersje gry~~ | aktualizacja gry w Steam zablokuje klienta (sprawdzane są tylko znane wersje) | **procedura opisana** w [game-versions.md](game-versions.md): sprawdzić nową wersję, dopisać sumę, wydać aktualizację launcherem |
 
 ## P1 — to, czego gracze będą chcieli od razu
 
@@ -41,7 +43,7 @@ Nie ma: walki, sadów, zwierząt i NPC, zadań. Animacje innych graczy są prost
 
 | # | Zadanie | Ryzyko |
 |---|---|---|
-| 15 | **Walka między graczami** (N10) | trudne: serwer nie zna geometrii; uczciwość przy opóźnieniach; najpierw próba |
+| 15 | ~~Walka między graczami~~ (N10) | **wydana** w 0.19.0-alpha: broń biała i pancerze z gry, trafienia rozstrzyga serwer ([opis](gamemode.md#walka)); jeszcze: łuk i pięści, dwie prawdziwe gry |
 | 16 | **Konie i wozy** | pozycja na wierzchowcu niesprawdzona |
 | 17 | **Kupcy, zadania, podatki, wieś i dynastia** (N11) | dużo pracy, mało ryzyka technicznego |
 | 18 | **Mocniejsza kontrola ruchu** | serwer nie wykrywa przechodzenia przez ściany; częściowo: budynki graczy jako przeszkody |

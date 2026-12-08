@@ -110,9 +110,12 @@ if(MDMP_MARIADB_FOUND)
        "${MDMP_MARIADB_DIR}/lib/plugin/caching_sha2_password.dll" "${MDMP_MARIADB_DIR}/lib/plugin/sha256_password.dll"
        "${MDMP_MARIADB_DIR}/lib/plugin/client_ed25519.dll" "${MDMP_MARIADB_DIR}/lib/plugin/parsec.dll")
 endif()
-add_executable(mdmp_server server/main.cpp)
+add_executable(mdmp_server server/main.cpp server/crash.cpp)
 if(WIN32)
   target_sources(mdmp_server PRIVATE launcher/mdmp.rc)  # the platform's icon
+  target_link_libraries(mdmp_server PRIVATE dbghelp)  # crash reports
+else()
+  target_link_options(mdmp_server PRIVATE -rdynamic)  # names in a crash report's stack
 endif()
 target_link_libraries(mdmp_server PRIVATE mdmp_server_core)
 
@@ -202,6 +205,8 @@ add_executable(test_client_game tests/test_client_game.cpp client/game/entry.cpp
 add_test(NAME client_game COMMAND test_client_game)
 add_executable(test_glb tests/test_glb.cpp client/game/glb.cpp client/ui/json.cpp)
 add_test(NAME glb COMMAND test_glb)
+add_executable(test_crash tests/test_crash.cpp)
+add_test(NAME crash COMMAND test_crash $<TARGET_FILE:mdmp_server>)
 add_executable(test_platform tests/test_platform.cpp)
 target_link_libraries(test_platform PRIVATE mdmp_server_core mdmp_client_core)
 add_test(NAME platform COMMAND test_platform)

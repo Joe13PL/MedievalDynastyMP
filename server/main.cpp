@@ -18,6 +18,8 @@
 #include <windows.h>
 #endif
 
+#include "../shared/protocol.h"
+#include "crash.h"
 #include "scripting/lua_host.h"
 #include "server.h"
 
@@ -163,15 +165,23 @@ int Serve(int argc, char** argv) {
 
     std::string configPath = "server.cfg";
     bool console = true;
+    const std::string crashes = "crashes";  // beside the databases (the working folder)
+    const std::string version = std::string(mdmp::kClientVersion) + ", protocol " + std::to_string(mdmp::kProtocolVersion);
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
         if (a == "--config" && i + 1 < argc) configPath = argv[++i];
         else if (a == "--no-console") console = false;
-        else {
+        else if (a == "--crash-selftest" && i + 1 < argc) {  // for the tests: a report is written, then the crash
+            mdmp::crash::Install(argv[++i], version);
+            volatile int* nowhere = nullptr;
+            *nowhere = 1;
+            return 1;
+        } else {
             std::puts("mdmp_server [--config server.cfg] [--no-console]");
             return 2;
         }
     }
+    mdmp::crash::Install(crashes, version);
     Settings settings;
     if (!LoadSettings(configPath, &settings)) std::printf("No %s: using the default settings.\n", configPath.c_str());
 
@@ -203,6 +213,9 @@ int Serve(int argc, char** argv) {
         settings.lua.databaseServer = game;
         if (!settings.server.accounts.empty()) settings.server.accountsServer = accounts;
     }
+    if (const auto reports = mdmp::crash::Reports(crashes); !reports.empty())
+        log("the server crashed before: " + std::to_string(reports.size()) + " report(s) in " + crashes + "/, the newest " +
+            reports.front());
     mdmp::Server server(log);
     if (!server.Start(settings.server, &error)) {
         log("cannot start: " + error);

@@ -191,3 +191,11 @@ Jest w paczce klienta jako `CZYTAJ.md`.
 | „This build of the game was not tested” | [wersje gry](game-versions.md) |
 | „this is not the server this client knows” | serwer ma nowy klucz (inny `identity\`); gracz usuwa linię z `known_servers.txt` |
 | postać jest cofana | limity ruchu: `rp_policy` (`walkSpeed`, `sprintSpeed`), [sprawdzanie ruchu](lua.md#sprawdzanie-ruchu) |
+| serwer się wyłączył sam | raport awarii w `crashes\` obok baz (folder roboczy serwera): `crash-<czas>.txt`, na Windows też `.dmp` |
+
+**Awarie serwera.** Gdy serwer się wysypie, zapisuje raport w folderze `crashes` w swoim folderze roboczym: tam, gdzie
+`data\` (na Linuksie jako usługa: `/var/lib/mdmp/crashes`). Na Windows to `crash-<czas>.txt` (wyjątek i moduł) oraz
+`crash-<czas>.dmp` (zrzut pamięci samego serwera, do otwarcia w Visual Studio z `mdmp_server.pdb` z tej samej
+wersji). Na Linuksie to `crash-<czas>.txt` ze stosem wywołań; ten sam stos trafia do dziennika (`journalctl -u
+mdmp-server`). Po ponownym starcie serwer mówi w konsoli, ile raportów leży w folderze. W zrzucie jest pamięć serwera,
+w tym dane graczy, więc wysyłaj go tylko komuś zaufanemu.
