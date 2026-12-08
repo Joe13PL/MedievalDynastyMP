@@ -23,6 +23,17 @@ CONFIG = os.path.join(os.path.expanduser("~"), ".mdmp", "map_editor.json")
 THING_COLOURS = {"fell": "#1f5a24", "mine": "#8a8a8a", "pick": "#8fcf5f"}
 
 
+def beside_server():
+    """the server folder of a package (dist/tools/ beside dist/server/) or of a build in the repository (dist/server/),
+    so that the editor knows the catalogs right after unpacking"""
+    root = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+    for folder in (os.path.join(root, "server"), os.path.join(root, "dist", "server")):
+        if os.path.isdir(os.path.join(folder, "resources")) and any(
+                os.path.isfile(os.path.join(folder, exe)) for exe in ("mdmp_server.exe", "mdmp_server")):
+            return folder
+    return None
+
+
 def fmt(v):
     return f"{v:.2f}".rstrip("0").rstrip(".") if isinstance(v, float) else str(v)
 
@@ -31,6 +42,10 @@ class Editor:
     def __init__(self, root, path=None):
         self.root = root
         self.config = self._read_config()
+        if not self.config.get("server") or not os.path.isdir(self.config["server"]):
+            found = beside_server()
+            if found:
+                self.config["server"] = found
         self.catalog = Catalog()
         self.catalog.load(self.config.get("server"))
         self.doc = None

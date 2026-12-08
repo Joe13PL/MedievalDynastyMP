@@ -11,7 +11,7 @@ Wbudowany co-op gry **nie jest używany**.
 - Transport: ENet, zawsze szyfrowany (DTLS 1.2, [opis](docs/security.md)).
 
 **Wersja 0.14.1-alpha.** Co dalej: [roadmapa](docs/roadmap-alpha.md). Dla twórców serwerów:
-[przewodnik](docs/creators.md) i [spis funkcji Lua](docs/lua-reference.md). Wydawanie wersji: [releasing.md](docs/releasing.md).
+[przewodnik](docs/creators.md), [spis funkcji Lua](docs/lua-reference.md) i [edytor map](docs/mapy.md). Wydawanie wersji: [releasing.md](docs/releasing.md).
 
 ## Stan (2026-11-29)
 

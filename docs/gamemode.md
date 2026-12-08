@@ -623,6 +623,7 @@ od `/`, do [`executeCommand`](lua.md#wejście-do-świata-i-zasady-klienta), wię
 | `rp_building` | [budowanie](#budowanie): budynki gry, okno `B`, place budowy; nazwy i grupy w `names.lua` | `technology`, `farmingTechnology`, `maxPerPlayer`, `maxPerServer`, `partSeconds`, `hammerWear`, `techPerPart`, `spacing` (cm), `buildReach` (cm, 500), `protectValley` (`x y promień; ...`, tak samo dla `Oxbow`, `Backwood`) |
 | `rp_furniture` | [meble](#meble) gry: stawianie, skrzynie, łóżka, warsztaty; koszty w `costs.lua` | `technology`, `farmingTechnology`, `maxPerPlayer`, `maxPerServer`, `reach`, `spacing` (cm), `refund`, `chestCapacity` (kg) |
 | `rp_farming` | [rolnictwo](#rolnictwo): pola gry, orka, siew, wzrost, zbiór | `maxSide`, `maxSquares`, `maxPerPlayer`, `maxPerServer`, `anyoneWorks`, `ploughSeconds`, `fertilizeSeconds`, `sowSeconds`, `harvestSeconds`, `workWear`, `seedsPerSquare`, `fertilizerPerSquare`, `fertilizerBonus`, `skillPerWork`, `techPerWork`, `workReach` (cm) |
+| `rp_mapa` | [mapa serwera](mapy.md) z edytora map: budynki i meble gry, wycinka, start, miejsca, zakazy budowy, znaczniki; `/mapa` | `file`, `setStart` |
 | `rp_world` | czas, [pory roku i pogoda](#świat), nazwane miejsca, studnia | `dayMinutes`, `startHour`, `wellSeconds`, `wellValley` (`x y z`), `placeValley` (`x y z promień nazwa`) i tak samo dla `Oxbow`, `Backwood` |
 | `rp_factions` | frakcje i rangi | `inviteSeconds`; frakcje w `factions.lua` |
 | `rp_economy` | bank, kupiec, handel, księga | `bankValley`, `shopValley` (`x y z`, tak samo dla `Oxbow`, `Backwood`), `tradeRange` (cm), `tradeSeconds`, `auditMinutes`; ceny w `shop.lua` |
@@ -656,7 +657,8 @@ a w `rp:help` zasób dopisuje swoje komendy do `/pomoc`. `exports.rp_ui:setPlace
 `rp:character:<numer z getCharacterId>`: inne zasoby dają i zabierają rzeczy przez `inventoryTransaction`.
 `exports.rp_gathering:cover(nazwa, x, y, połowaX, połowaY, obrót)` chowa wszystko ze świata gry na tym prostokącie
 (i nie da się tego zbierać), `uncover(nazwa)` przywraca to, czego nikt nie zebrał;
-`exports.rp_building:demolishNear(gracz)` rozbiera najbliższy budynek.
+`exports.rp_building:demolishNear(gracz)` rozbiera najbliższy budynek, a `reserve(właściciel, obszary)` zakazuje budowy na kołach `{ x, y, radius }` i
+prostokątach `{ x, y, hx, hy, yaw }` (zastępuje obszary tego właściciela).
 `exports.rp_needs:mealStatement(gracz, { hunger, thirst })` daje instrukcję do tej transakcji, a po niej
 `exports.rp_needs:ate(gracz, numer, posiłek)` nakarmi postać.
 

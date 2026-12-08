@@ -126,8 +126,9 @@ def main(argv):
     if len(argv) == 4 and argv[1] == "--render":
         from mapedit.gui import save_render
         from mapedit.model import Catalog, MapDoc
+        from mapedit.gui import beside_server
         cat = Catalog()
-        cat.load(None)
+        cat.load(beside_server())
         save_render(MapDoc.load(argv[2], cat), argv[3])
         return 0
     if len(argv) == 4 and argv[1] == "--export":
