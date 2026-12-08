@@ -34,7 +34,6 @@ const std::map<std::string, std::string> kNotByRp = {
     {"call", "rp writes exports.name:function(), which is the same call and reads better"},
     {"dbBatchAwait", "rp's batches are answered in callbacks"},
     {"dbMigrateAwait", "rp makes its tables as it starts; the questions after dbMigrate wait their turn by themselves"},
-    {"destroyZone", "rp's zones live as long as their resource, and go when it stops"},
     {"destroyNpc", "rp_npc's villagers live as long as their resource, and go when it stops"},
     {"getNpcs", "rp_npc keeps its own villagers"},
     {"findPath", "rp_npc's villagers find their way with walkNpcTo; findPath is for scripts that want the places themselves"},
