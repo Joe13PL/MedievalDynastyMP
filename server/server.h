@@ -178,6 +178,12 @@ public:
     bool Start(const ServerConfig& config, std::string* error);
     void Stop();
     void Poll(uint32_t timeoutMs);
+    // How long the parts of the last Poll took, in ms ("status"): ENet's own work of taking in (with the waiting),
+    // handling what came (the scripts' events among it), the world's updates, snapshots, files, and sending out.
+    struct PollParts {
+        double enet = 0, handling = 0, world = 0, snapshots = 0, files = 0, sending = 0;
+    };
+    const PollParts& LastPoll() const { return lastPoll_; }
     uint16_t Port() const { return port_; }
     const std::string& Fingerprint() const { return fingerprint_; }  // of the server's certificate
     const secure::Statistics* Connections() const { return host_ ? secure::StatisticsOf(host_) : nullptr; }
@@ -406,6 +412,7 @@ private:
     std::unique_ptr<core::Accounts> accounts_;
     struct Attempts;                        // limits on logging in
     std::unique_ptr<Attempts> attempts_;
+    PollParts lastPoll_;
     std::map<PlayerId, std::unique_ptr<Session>> sessions_;
     struct Npc {
         Player player;

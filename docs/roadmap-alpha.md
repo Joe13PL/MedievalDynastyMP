@@ -25,7 +25,7 @@ ubrania gry i z Blendera na postaci, umiejętności, ekonomia, frakcje, prace, a
 | raporty awarii serwera | `crashes/` obok baz ([opis](creators.md#gdy-coś-nie-działa)) |
 | MariaDB na Linuksie | systemowa `libmariadb.so.3` ([opis](database.md#budowanie)) |
 | kanał aktualizacji przez HTTPS | usługa `mdmp-feed` na VPS, launcher z zapasowym HTTP ([opis](releasing.md#kanał-przez-https)) |
-| `status` z czasem skryptów | ile z najdłuższego przebiegu pętli zajęły skrypty ([pomiar](capacity.md#pomiar-na-vps-2026-12-08)) |
+| `status` z częściami pętli | ile z najdłuższego przebiegu zajęły skrypty, ENet, świat, migawki i reszta ([pomiar](capacity.md#pomiar-na-vps-2026-12-08)) |
 
 **Nie ma:** łuku i walki pięściami, sadów, zwierząt, zadań, kupców z gry, mebli na ścianach, siadania i spania,
 animacji czynności u innych (inni gracze tylko chodzą i biegają), własnego terenu map w zwykłym kliencie.
@@ -36,7 +36,7 @@ animacji czynności u innych (inni gracze tylko chodzą i biegają), własnego t
 |---|---|---|
 | P0-2 | zgłaszanie błędów | przycisk „Zbierz logi” w launcherze; **kanału na zgłoszenia nadal brak** (etap B) |
 | P0-3 | kopie bazy | codziennie na VPS (`mdmp-backup.timer`); **kopii poza VPS brak** (etap B) |
-| P0-5 | stabilność serwera | restart w usłudze, raport awarii, próba obciążenia na VPS (200 graczy w tłumie to granica tego VPS); **długie przebiegi pętli niewyjaśnione** (etap A) |
+| P0-5 | stabilność serwera | restart w usłudze, raport awarii, próba obciążenia na VPS (200 graczy w tłumie to granica tego VPS); długie przebiegi pętli to przestoje maszyny wirtualnej VPS, nie kod ([pomiar](capacity.md#pomiar-na-vps-2026-12-08)); płynniej będzie tylko na dedykowanych rdzeniach |
 | P0-6 | drzwi u wszystkich | 0.17.0 |
 | P0-7 | nowe wersje gry | procedura w [game-versions.md](game-versions.md) |
 | P1-9 | warsztaty z budynków | po 0.15.1 |
@@ -58,12 +58,12 @@ Wszystko gotowe w kodzie; potrzebne decyzje i kroki właściciela projektu (ozna
 
 | Krok | Co | Kto |
 |---|---|---|
-| 1 | otworzyć w panelu dostawcy VPS: **TCP 443** (HTTPS kanału), **UDP 7782** (lista serwerów), **UDP 7783** (boty z zewnątrz) | **W** |
+| 1 | ~~otworzyć w panelu dostawcy VPS: TCP 443, UDP 7782, UDP 7783~~ zrobione 2026-12-08, wszystkie trzy sprawdzone | **W** |
 | 2 | zdecydować, czy nowy serwer domyślnie jest na liście (`public 1`), czy dopiero po włączeniu (`public 0`, teraz) | **W** |
 | 3 | `tools\package.bat`, próba w grze: domownicy (dwie postacie), plecak, budynki z `rp_mapa` | ja |
 | 4 | zgoda na wydanie, potem serwer na VPS i usługa `mdmp-list` ([releasing.md](releasing.md#lista-serwerów)) | **W**, ja |
 | 5 | `update_url https://31.220.91.214/` jako pierwsza linia w `tools/release.local.cfg`, publikacja, `mdmp_update_tool check` | ja |
-| 6 | próba obciążenia botami z innego komputera przez internet: wyjaśnić długie przebiegi pętli (P0-5) | ja |
+| 6 | ~~próba botami przez internet, wyjaśnienie długich przebiegów (P0-5)~~ zrobione 2026-12-08: przestoje VPS | ja |
 
 ## Etapy dalej
 

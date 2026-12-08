@@ -53,12 +53,24 @@ Nikt nie odpadł, w logach nie było błędów, wejście 200 graczy trwało 25 s
 niż na komputerze z pomiaru wyżej, więc **200 graczy w jednym miejscu to granica tego VPS**, a domyślne 100 się
 mieści.
 
-**Długie przebiegi pętli** (dziesiątki i setki milisekund, nawet przy 25 graczach i 15% procesora) to część sieciowa
-(`status` pokazuje teraz, ile z najdłuższego przebiegu zajęły skrypty: prawie zawsze 0–6 ms). Nie są to wstrzymania
-maszyny wirtualnej (pomiar pętlą: najwyżej 20 ms) ani zapis bazy (osobny wątek, fsync ok. 2 ms). Przy botach na tym
-samym komputerze wysyłka do 127.0.0.1 wykonuje w procesie serwera także odbiór pakietów po stronie botów; profil
-pokazuje blokady jądra, więc ten pomiar może zawyżać koszt. **Przyczyna jeszcze niepotwierdzona**: rozstrzygnie
-dopiero próba z botami z innego komputera przez internet (potrzebny otwarty port UDP).
+**Długie przebiegi pętli** (dziesiątki i setki milisekund) to **przestoje maszyny wirtualnej VPS**, nie kod
+serwera. Sprawdzone 2026-12-08:
+
+- zdarzają się także przy **0 graczy** (do 577 ms) i w całości przypadają na czekanie ENet na pakiety
+  (`enet_host_service` z limitem 1 ms); skrypty, obsługa wiadomości, świat, migawki, pliki i wysyłka zajmują wtedy 0 ms
+  (`status` pokazuje teraz każdą z tych części osobno);
+- zwykła pętla w Pythonie, która tylko czeka 1 ms na gnieździe UDP (`poll`), ma na tym samym VPS takie same przerwy:
+  w minucie p99 4,6 ms, 45 przerw dłuższych niż 33 ms, najdłuższa **275 ms**; serwer alpha w tej samej minucie miał
+  najdłuższe przebiegi 59–168 ms;
+- grupa procesów nie jest dławiona (`nr_throttled 0`), a „steal” w `vmstat` pokazuje 0, więc przestojów nie widać
+  w zwykłych licznikach systemu.
+
+20 botów z komputera z Windows **przez internet** (UDP 7783) weszło do świata bez błędów; odstęp pozycji p50 / p99 /
+max: 33 / 88 / 495 ms, czyli tyle samo co przy botach na samym VPS.
+
+Wniosek: na tym VPS (współdzielone rdzenie wirtualne) gracze co jakiś czas zobaczą szarpnięcie innych postaci,
+niezależnie od liczby graczy. Kod tego nie naprawi; pomoże serwer z **dedykowanymi rdzeniami**. Przed zmianą
+dostawcy uruchom na nowej maszynie tę samą pętlę `poll(1 ms)` przez minutę i sprawdź najdłuższą przerwę.
 
 ## Co z tego wynika
 
@@ -81,7 +93,8 @@ dopiero próba z botami z innego komputera przez internet (potrzebny otwarty por
 
 ## Sprawdź u siebie
 
-W działającym serwerze komenda `status` pokazuje procesor, najdłuższy przebieg pętli (i ile z niego zajęły skrypty),
+W działającym serwerze komenda `status` pokazuje procesor, najdłuższy przebieg pętli (i ile z niego zajęły skrypty,
+czekanie ENet, obsługa wiadomości, świat, migawki, pliki i wysyłka),
 liczbę przebiegów dłuższych niż 33 ms i ruch z ostatnich 10 sekund. Gdy przebiegi stale przekraczają ok. 33 ms,
 serwer nie nadąża z migawkami. Pomiar na własnym komputerze
 (ze źródeł, po `tools\build.bat`):

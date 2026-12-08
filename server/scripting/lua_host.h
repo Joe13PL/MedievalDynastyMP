@@ -47,6 +47,8 @@ public:
     std::string Describe() const;
     int Errors() const;  // script errors so far
     size_t MemoryUsed() const;
+    // How long script code ran since the last call: timers, and the events the server's own work fired ("status").
+    double TakeSpentMs();
 
     struct Impl;
 

@@ -45,6 +45,7 @@ double ProcessorSeconds() {
 struct Load {
     struct Window {
         double seconds = 0, longestMs = 0, longestScriptsMs = 0, processor = 0;
+        mdmp::Server::PollParts longestParts;  // what the longest pass was made of
         uint64_t passes = 0, slow = 0, received = 0, sent = 0;  // slow: passes longer than a snapshot's 33 ms
     };
     Window now, last;
@@ -52,7 +53,7 @@ struct Load {
     uint32_t received = 0, sent = 0;
     double processorAtStart = ProcessorSeconds();
     // after each pass of the loop; `took`: how long it was, without the millisecond it may wait for something to come;
-    // `scripts`: how much of it the scripts' turn (timers, events) was
+    // `scripts`: how much of it was script code (timers, and the events fired while what came was handled)
     void Pass(const mdmp::Server& server, double tookMs, double scriptsMs) {
         uint32_t in = 0, out = 0;
         server.Traffic(&in, &out);
@@ -64,6 +65,7 @@ struct Load {
         if (tookMs > now.longestMs) {
             now.longestMs = tookMs;
             now.longestScriptsMs = scriptsMs;
+            now.longestParts = server.LastPoll();
         }
         if (tookMs > 33) now.slow++;
         const auto at = std::chrono::steady_clock::now();
@@ -78,13 +80,15 @@ struct Load {
     }
     std::string Words() const {
         if (!last.passes) return "not measured yet: ask again in ten seconds";
-        char text[260];
+        const mdmp::Server::PollParts& p = last.longestParts;
+        char text[400];
         std::snprintf(text, sizeof(text),
-                      "last 10 s: processor %.0f%% of one core, longest pass %.1f ms (scripts %.1f ms), passes over "
-                      "33 ms: %llu, out %.0f KB/s, in %.0f KB/s",
-                      last.processor / last.seconds * 100, last.longestMs, last.longestScriptsMs,
-                      static_cast<unsigned long long>(last.slow), last.sent / last.seconds / 1024,
-                      last.received / last.seconds / 1024);
+                      "last 10 s: processor %.0f%% of one core, longest pass %.1f ms (scripts %.1f; ENet %.1f, handling "
+                      "%.1f, world %.1f, snapshots %.1f, files %.1f, sending %.1f), passes over 33 ms: %llu, out %.0f "
+                      "KB/s, in %.0f KB/s",
+                      last.processor / last.seconds * 100, last.longestMs, last.longestScriptsMs, p.enet, p.handling,
+                      p.world, p.snapshots, p.files, p.sending, static_cast<unsigned long long>(last.slow),
+                      last.sent / last.seconds / 1024, last.received / last.seconds / 1024);
         return text;
     }
 };
@@ -263,10 +267,8 @@ int Serve(int argc, char** argv) {
         // ENet sets the 1 ms timer: the snapshot rhythm stays even
         const auto before = std::chrono::steady_clock::now();
         server.Poll(1);
-        const auto scriptsFrom = std::chrono::steady_clock::now();
         lua.Tick(enet_time_get());
-        const double scripts =
-            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - scriptsFrom).count();
+        const double scripts = lua.TakeSpentMs();  // the timers just now, and the events Poll fired
         announcer.Tick(enet_time_get(), log);
         const double took = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before).count();
         load.Pass(server, std::max(0.0, took - 1.0), scripts);  // up to a millisecond of it is the waiting

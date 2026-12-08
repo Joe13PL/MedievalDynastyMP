@@ -6,8 +6,9 @@
 //   mdmp_load --server 127.0.0.1:7777 --players 100 [--spread CM] [--seconds 60] [--rate 10] [--threads 4]
 //             [--chat 20] [--pid SERVER_PID]
 //
-// Each player connects from an address of its own (127.0.x.y), as players on the internet do: the limits for one
-// address do not add up. So the server has to be on this computer.
+// To a server on this computer (127.x.x.x) each player connects from an address of its own (127.0.x.y), as players on
+// the internet do: the limits for one address do not add up. To a server elsewhere they all come from this computer's
+// one address, so that server needs connections_per_address at least --players.
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -247,7 +248,8 @@ void Work(const Options& options, std::vector<Bot*> bots, Worker& worker, const 
                 bot->startedAt = now;
                 const fs::path own = folder / std::to_string(bot->index);
                 bot->client = std::make_unique<mdmp::Client>(own / "cache", own / "known.txt");
-                bot->client->BindTo("127.0." + std::to_string(1 + bot->index / 200) + "." + std::to_string(2 + bot->index % 200));
+                if (options.host.rfind("127.", 0) == 0)  // a loopback address cannot send to the internet
+                    bot->client->BindTo("127.0." + std::to_string(1 + bot->index / 200) + "." + std::to_string(2 + bot->index % 200));
                 std::string error;
                 if (!bot->client->Connect(options.host, options.port, "Load " + bot->Name(), &error)) Fail(*bot, error);
                 continue;

@@ -1,6 +1,7 @@
 #include "server.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
@@ -936,16 +937,28 @@ void Server::HandleEvent(ENetEvent& event) {
 
 void Server::Poll(uint32_t timeoutMs) {
     if (!host_) return;
+    using Clock = std::chrono::steady_clock;
+    const auto ms = [](Clock::time_point from, Clock::time_point to) {
+        return std::chrono::duration<double, std::milli>(to - from).count();
+    };
+    lastPoll_ = {};
+    auto mark = Clock::now();
     ENetEvent event{};
     int result = enet_host_service(host_, &event, timeoutMs);
+    lastPoll_.enet += ms(mark, Clock::now());
     // bounded, so that a flood cannot keep the server from its timers
     for (int handled = 0; result > 0 && host_; handled++) {
+        mark = Clock::now();
         HandleEvent(event);
         ProcessKicks();
+        const auto handledAt = Clock::now();
+        lastPoll_.handling += ms(mark, handledAt);
         if (handled >= 2000) break;
         result = enet_host_service(host_, &event, 0);
+        lastPoll_.enet += ms(handledAt, Clock::now());
     }
     if (!host_) return;
+    mark = Clock::now();
     if (accounts_) accounts_->Poll();
     const uint32_t now = enet_time_get();
     for (auto it = pending_.begin(); it != pending_.end();) {
@@ -983,9 +996,16 @@ void Server::Poll(uint32_t timeoutMs) {
     if (!host_) return;
     for (auto& kv : sessions_) SendClock(*kv.second, now);
     StepNpcs(now);
+    auto at = Clock::now();
+    lastPoll_.world = ms(mark, at);
     SendSnapshots(now);
+    mark = Clock::now();
+    lastPoll_.snapshots = ms(at, mark);
     SendFiles(now);
+    at = Clock::now();
+    lastPoll_.files = ms(mark, at);
     enet_host_flush(host_);
+    lastPoll_.sending = ms(at, Clock::now());
 }
 
 void Server::SendSnapshots(uint32_t now) {

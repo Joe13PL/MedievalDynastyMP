@@ -165,6 +165,7 @@ struct LuaHost::Impl {
     int errors = 0;
     size_t memoryUsed = 0, memoryLimit = 0;
     std::chrono::steady_clock::time_point started;
+    double spentMs = 0;  // in script code since the last TakeSpentMs: timers and events alike
 
     Impl(Server& s, Server::Log l, LuaOptions o) : server(s), log(std::move(l)), options(std::move(o)) {}
     void Out(const std::string& text) const {

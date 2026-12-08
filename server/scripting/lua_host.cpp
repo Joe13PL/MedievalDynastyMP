@@ -75,7 +75,8 @@ bool LuaHost::Impl::Run(Resource* resource, lua_State* L, int arguments, int res
         tripped = false;
     }
     const int status = lua_pcall(L, arguments, results, base);
-    depth--;
+    if (--depth == 0)
+        spentMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
     current = previous;
     lua_remove(L, base);
     if (status == LUA_OK) return true;
@@ -550,5 +551,11 @@ std::string LuaHost::Describe() const {
 
 int LuaHost::Errors() const { return impl_->errors; }
 size_t LuaHost::MemoryUsed() const { return impl_->memoryUsed; }
+
+double LuaHost::TakeSpentMs() {
+    const double spent = impl_->spentMs;
+    impl_->spentMs = 0;
+    return spent;
+}
 
 }  // namespace mdmp
