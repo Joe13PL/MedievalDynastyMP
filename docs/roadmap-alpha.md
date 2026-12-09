@@ -2,7 +2,7 @@
 
 Co dalej i w jakiej kolejności, a na końcu wszystko, co trzeba wiedzieć, żeby rozwijać platformę dalej. Priorytet
 wynika z tego, co najbardziej przeszkodzi ludziom grającym w alphę. Terminów nie ma; rzeczy z „najpierw próba” mogą
-się okazać niemożliwe albo droższe, niż wyglądają. Stan na **2026-12-08**. Historia: [plan-v2.md](plan-v2.md)
+się okazać niemożliwe albo droższe, niż wyglądają. Stan na **2026-12-09**. Historia: [plan-v2.md](plan-v2.md)
 (etapy N1–N12 i próby techniczne), pierwszy plan platformy: [roadmap.md](roadmap.md) (M0–M15).
 
 ## Stan teraz
@@ -16,9 +16,10 @@ umiejętności, ekonomia, frakcje, prace, administracja, mapy z edytora (`rp_map
 jest na niej domyślnie), raporty awarii, MariaDB także na Linuksie, Lua i RmlUi dla twórców
 ([spis funkcji](lua-reference.md)).
 
-Na VPS (2026-12-09): serwer alpha 0.20.0 na UDP 7778, lista `mdmp-list` na UDP 7782 (serwer alpha na niej jest),
+Na VPS (2026-12-09): serwer alpha 0.20.0 (od commita 3ea04c1: budowanie z kłodą na barku) na UDP 7778, lista `mdmp-list` na UDP 7782 (serwer alpha na niej jest),
 kanał aktualizacji na `https://31.220.91.214/` i `http://31.220.91.214:7780/mdmp/` (wydanie 1796774170); poprzedni
-program w `/opt/mdmp-server.prev-0.19.0`, kopia baz przed wydaniem `mdmp-20261209-010738.tar.gz`.
+program w `/opt/mdmp-server.prev-0.20.0` (starszy: `.prev-0.19.0`), kopia baz przed ostatnim wgraniem
+`mdmp-20261209-013827.tar.gz`.
 
 **Sprawdzone przy wydaniu:** 23 testy; w grze z paczek jak nowy gracz: konto, postać, plecak (+20 kg), dom, miejsce
 i tablica z `rp_mapa`, domownicy z drugą postacią (bot): zaproszenie, zamknięcie, usunięcie; launcher 0.20.0 ze
@@ -67,6 +68,9 @@ Wszystkie kroki zrobione; **W** to kroki właściciela projektu.
 
 Kolejność wynika z zależności. Etapy C i D zaczynają się od prób technicznych i od ich wyniku zależy reszta.
 
+**Kolejność ustalona 2026-12-09 (W):** najpierw C (animacje czynności u innych), potem zwierzyna (pierwsza część H),
+potem I (walka w czterech kierunkach) i J (walka i strzelanie z konia). B idzie równolegle, gdy będą testerzy.
+
 | Etap | Zakres | Zależy od | Ryzyko |
 |---|---|---|---|
 | **B. Stabilność z ludźmi** | dwie i więcej prawdziwych gier przez internet; kanał zgłoszeń; kopie bazy poza VPS; czysty komputer, SmartScreen, certyfikat podpisywania kodu | A, testerzy | wymaga ludzi i pieniędzy (certyfikat) |
@@ -75,7 +79,9 @@ Kolejność wynika z zależności. Etapy C i D zaczynają się od prób technicz
 | **E. Pozostałe mapy** | Oxbow: katalog zbierania, miejsca gamemode'u, chronione miejsca; Backwood, jeśli będzie DLC | — | niskie dla Oxbow |
 | **F. Pełniejsza rozgrywka** | kupcy, zadania, podatki, wieś i dynastia (Lua na danych gry); łuk i pięści; konie i wozy; drzewka umiejętności | C przy łuku i koniach | kupcy i zadania niskie, reszta wysokie |
 | **G. Mocniejsza kontrola ruchu** | przechodzenie przez ściany: najpierw budynki graczy, potem siatka terenu | D (siatki) | średnie |
-| **H. Zwierzęta i NPC** | sztuczna inteligencja NPC i zwierząt na serwerze (na siatce terenu), polowanie, łowienie | pierwszy krok NPC, D | **największe** |
+| **H. Zwierzęta i NPC** | sztuczna inteligencja NPC i zwierząt na serwerze (na siatce terenu), polowanie, łowienie; **najpierw zwierzyna** (sarny, dziki, zające: chodzenie, ucieczka, polowanie, mięso i skóry) | pierwszy krok NPC (jest) | **największe** |
+| **I. Walka w czterech kierunkach** | cios i blok z góry, z dołu, z lewej i z prawej (kierunek z ruchu myszy), blok tylko w tym samym kierunku, przełamanie, kontra; serwer rozstrzyga | C (animacje u innych) | wysokie: animacje gry mają mało kierunków, najpierw próba |
+| **J. Walka z konia** | koń gracza (dosiadanie, ruch na serwerze), cios z konia z prędkością, łuk z konia i z ziemi (pociski na serwerze) | I, łuk z F | **bardzo wysokie**: koń i łuk z gry, najpierw próba |
 
 ### Szczegóły etapów
 
