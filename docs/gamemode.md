@@ -82,6 +82,7 @@ innych ([walka w Lua](lua.md#walka)). Ile zabiera, liczy `rp_combat` liczbami z 
   miecza 27%;
 - blok, przodem do ciosu, zabiera tyle, ile mówi gra o broni trafionego (`BlockDamageReduction`, miecz 0,95);
 - trafienie zużywa broń (`weaponWear`, 1); przy zdrowiu 0 postać umiera („zabity przez: …”).
+- tak samo trafia [zwierzęta](#zwierzyna-i-polowanie) (bez pancerza i bloku).
 
 Bez [katalogu z gry](#wszystkie-przedmioty-z-gry) bronią są tylko siekiera i miecz tego gamemode'u, a chroni tylko
 kirys. Katalog zrobiony przed tą wersją nie ma broni ani pancerzy: zrób go od nowa (krok 4).
@@ -356,6 +357,45 @@ ma, serwer nic nie robi. Ilości kłód i gałęzi są z gry; czasy i zużycie n
 **Inaczej niż w singlu:** drzewo pada po czasie, nie po liczbie i miejscu ciosów; nie ma pniaka (więc i kopania go
 łopatą), obróbki leżącego pnia ani noszenia kłody na ramieniu; zbieranie ręką jest bez animacji, a inni gracze nie
 widzą machania.
+
+## Zwierzyna i polowanie
+
+W lasach wokół Rozstajów żyją **sarny, jelenie, dziki i zające** (`rp_hunting`). To zwierzęta z gry, ale nie jej
+własna sztuczna inteligencja: każde jest postacią serwera ([`createNpc`](lua.md#postacie-serwera-npc)), którą wszyscy
+widzą jako zwierzę z gry ([`setNpcCreature`](lua-reference.md#setnpccreature)). Co robi, postanawia skrypt dwa razy na
+sekundę, a idzie po [terenie mapy](lua.md#teren-mapy) (`walkNpcTo`):
+
+- **pasie się** (5–20 s) i **chodzi** po swoim miejscu (do 18 m od niego);
+- **sarna, jeleń i zając uciekają** biegiem 40–60 m od każdego, kto podejdzie bliżej niż mówi gra
+  (`FirstReactionDistance`: 25 m, zając 15 m; ustawienie `fear` w procentach); zranione uciekają zawsze;
+- **dzik nie znosi nikogo bliżej niż 5 m** ani tego, kto go zranił: biegnie do niego i **gryzie** co `biteMs` (2 s);
+  ugryzienie zabiera obrażenia z gry × `bite` (dzik 0,35 × 40 = 14 zdrowia). Odpuszcza, gdy cel jest dalej niż 40 m,
+  nie żyje albo minęło 20 s;
+- **wilki** polują na ludzi z 15 m (0,25 × 40); domyślnie ich nie ma (`wolves` 0).
+
+**Polowanie.** [Broń](#walka) w ręce trafia zwierzę tak jak człowieka, w miarę jego wielkości (bez pancerza i bloku).
+Zdrowie to liczba z gry × `healthScale` (50): sarna 65, jeleń 80, dzik 70, zając 1, czyli miecz (32) zabija sarnę
+trzema ciosami. Martwe zwierzę **leży na boku** tam, gdzie padło; kto je zabił, uczy się łowiectwa (12, jak w grze).
+
+**Oprawianie.** `E` przy martwym („[E] Oprawić”) z **nożem** w ekwipunku (najpierw ten w ręce): `skinSeconds` (6 s)
+[pracy](#praca), nóż zużywa się o `skinWear` (2). Daje to, co mówi gra (`DT_ListOfAnimals`): sarna 10 mięsa, 4 skóry
+i czaszkę jelenia, jeleń 12, 6 i czaszkę, dzik 21 mięsa i 5 skór, zając 2 mięsa i 2 futra, wilk 10 mięsa i 4 futra;
+do tego łowiectwo (3). Wynik, zużycie noża i nauka to **jedna transakcja**; oprawia jedna osoba naraz. Mięso, skóra,
+futro i kamienny nóż są w gamemodzie także bez [katalogu z gry](#wszystkie-przedmioty-z-gry) (czaszka tylko z nim);
+kupiec sprzedaje nóż i kupuje to, co daje polowanie.
+
+**Ile ich jest i gdzie.** Każde ma swoje miejsce w pierścieniu `near`–`far` (60–250 m) wokół `centre` (pusty: dla
+doliny Rozstaje; dla innych map trzeba go podać). Liczby: `does` (6), `bucks` (3), `boars` (3), `hares` (6),
+`wolves` (0). Nieoprawione leży `carcassMinutes` (15 min), a po `respawnMinutes` (10 min) od zniknięcia przychodzi
+nowe, co najmniej 50 m od ludzi. Zmiana ustawień (poza tymi od oprawiania, ugryzień i strachu) zaczyna stada od nowa.
+
+**Bez terenu mapy nie ma zwierząt**: nie wiedziałyby, gdzie da się chodzić (serwer pisze to w logu). Teren to plik
+`data/terrain/<mapa>.bin`, zrobiony jak [katalog z gry](#wszystkie-przedmioty-z-gry) z kopii gry właściciela
+(`tools/make_items.py`); paczka serwera doliny go ma.
+
+**Inaczej niż w singlu:** zwierzęta nie mają animacji śmierci ani ataku (dzik gryzie biegając), nie omijają się
+nawzajem, nie chodzą stadami za przewodnikiem i nie słyszą ani nie węszą: widzą ludzi na odległość. Łuku jeszcze nie
+ma (etap J), a ciała nie da się nieść.
 
 ## Budowanie
 
@@ -661,6 +701,7 @@ od `/`, do [`executeCommand`](lua.md#wejście-do-świata-i-zasady-klienta), wię
 | `rp_skills` | [umiejętności i technologie](#umiejętności-i-technologie), okno `K`, kupione schematy | `rate` |
 | `rp_crafting` | [rzemiosło](#rzemiosło): receptury z gry, pod ręką i w warsztatach | `workshopsValley` (`rodzaj x y z; ...`, tak samo dla `Oxbow`, `Backwood`), `workshopRange`, `handRange` (cm), `maxBatch`, `locks` |
 | `rp_gathering` | [zbieranie](#zbieranie) tego, co rośnie i leży w świecie gry | `season`, `pickSeconds`, `fellSeconds`, `mineSeconds`, `fellWear`, `mineWear`, `reach`, `moveAway` (cm) |
+| `rp_hunting` | [zwierzyna i polowanie](#zwierzyna-i-polowanie): sarny, jelenie, dziki, zające, oprawianie nożem | `enabled`, `centre` (`x y`), `near`, `far` (cm), `does`, `bucks`, `boars`, `hares`, `wolves`, `healthScale`, `bite`, `biteMs`, `fear` (%), `respawnMinutes`, `carcassMinutes`, `skinSeconds`, `skinWear`, `reach`, `moveAway` (cm) |
 | `rp_building` | [budowanie](#budowanie): budynki gry, okno `B`, place budowy; nazwy i grupy w `names.lua` | `technology`, `farmingTechnology`, `maxPerPlayer`, `maxPerServer`, `partSeconds`, `hammerWear`, `techPerPart`, `spacing` (cm), `buildReach` (cm, 500), `inviteReach` (cm, 1000), `maxMembers` (8), `protectValley` (`x y promień; ...`, tak samo dla `Oxbow`, `Backwood`) |
 | `rp_furniture` | [meble](#meble) gry: stawianie, skrzynie, łóżka, warsztaty; koszty w `costs.lua` | `technology`, `farmingTechnology`, `maxPerPlayer`, `maxPerServer`, `reach`, `spacing` (cm), `refund`, `chestCapacity` (kg) |
 | `rp_farming` | [rolnictwo](#rolnictwo): pola gry, orka, siew, wzrost, zbiór | `maxSide`, `maxSquares`, `maxPerPlayer`, `maxPerServer`, `anyoneWorks`, `ploughSeconds`, `fertilizeSeconds`, `sowSeconds`, `harvestSeconds`, `workWear`, `seedsPerSquare`, `fertilizerPerSquare`, `fertilizerBonus`, `skillPerWork`, `techPerWork`, `workReach` (cm) |

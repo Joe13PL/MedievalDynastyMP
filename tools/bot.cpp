@@ -227,10 +227,11 @@ int main(int argc, char** argv) {
                 for (size_t i = 0; i < mdmp::kLookPartCount; i++)
                     if (look.parts[i] != mdmp::kNoPart)
                         parts += std::string(" ") + mdmp::kLookParts[i] + " " + std::to_string(look.parts[i]);
-                std::printf("look of player %u: %s%s, holds '%s', carries %u x '%s', does '%s', name '%s' colour %06x\n",
+                std::printf("look of player %u: %s%s, holds '%s', carries %u x '%s', does '%s', animal '%s'%s, name '%s' "
+                            "colour %06x\n",
                             e.id, !look.dressed ? "not said" : look.female ? "woman" : "man", parts.c_str(),
                             look.held.c_str(), look.carriedCount, look.carried.c_str(), look.activity.c_str(),
-                            look.tag.c_str(), look.tagColor);
+                            look.creature.c_str(), look.dead ? " dead" : "", look.tag.c_str(), look.tagColor);
                 break;
             }
             case Type::ObjectAdd:

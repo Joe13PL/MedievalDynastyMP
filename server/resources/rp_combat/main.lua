@@ -77,7 +77,15 @@ addEventHandler("onPlayerSwing", function(hits)
     local share, struck = 1, false
     for _, hit in ipairs(hits) do
         local victim = hit.player
-        if isElement(victim) and not isPlayerDead(victim) and exports.rp_characters:getCharacterId(victim) then
+        if isElement(victim) and isNpc(victim) then
+            -- an animal of rp_hunting (when it runs): no armour, no block
+            local amount = weapon.damage * number("damage", 40, 0, 1000) * share
+            local ok, animal = pcall(function() return exports.rp_hunting:hit(attacker, victim, amount) end)
+            if ok and animal then
+                share = share * weapon.next
+                struck = true
+            end
+        elseif isElement(victim) and not isPlayerDead(victim) and exports.rp_characters:getCharacterId(victim) then
             local amount = weapon.damage * number("damage", 40, 0, 1000) * share * (1 - resistance(victim, weapon.kind))
             if hit.blocked then amount = amount * (1 - block(victim)) end
             hurt(attacker, victim, amount, hit.blocked)

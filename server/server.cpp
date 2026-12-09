@@ -552,6 +552,20 @@ void Server::Swing(Session& s, uint32_t now) {
         const bool blocked = o.guard && AngleBetween(Heading(tx, ty), o.state.yaw) <= kFacingBlock;
         hits.push_back({o.serial, best, blocked});
     }
+    // the server's own animals (an animal's look), as big as they are; dead ones are not hit again, nor its people
+    for (const auto& [id, npc] : npcs_) {
+        const Player& o = npc.player;
+        const Creature* creature = o.look.creature.empty() || o.look.dead ? nullptr : FindCreature(o.look.creature);
+        if (!creature || o.dimension != p.dimension) continue;
+        const float dx = o.state.x - p.state.x, dy = o.state.y - p.state.y;
+        const float flat = std::sqrt(dx * dx + dy * dy);
+        if (flat > weapon.reach + creature->radius + kReachSlack || std::fabs(o.state.z - p.state.z) > kHitHeight) continue;
+        if (flat > creature->radius) {
+            const float widen = std::atan(creature->radius / flat) * 57.29578f;
+            if (AngleBetween(Heading(dx, dy), p.state.yaw) > weapon.angle / 2 + widen + kArcSlack) continue;
+        }
+        hits.push_back({id, flat, false});
+    }
     std::sort(hits.begin(), hits.end(), [](const SwingHit& a, const SwingHit& b) { return a.distance < b.distance; });
     if (hits.size() > weapon.targets) hits.resize(weapon.targets);
     if (hooks.swing) hooks.swing(p.serial, hits, p.weaponOwner);

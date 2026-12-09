@@ -568,6 +568,26 @@ Sprawdzone w grze 2026-12-10 na postaci bota (`/czynnosc` od administratora, obs
 - **Ograniczenia:** własna postać nie pokazuje czynności. Animacje z gry mają szkielet mężczyzny, ciało kobiety też;
   wersje `_Fem` są tam, gdzie gra je ma. Ciało poruszające się jak kobiety z wioski (inny szkielet) nie gra czynności.
 
+## Zwierzyna (pierwsza część etapu H)
+
+Sprawdzone w grze 2026-12-10 (zasób `rp_hunting`, teren doliny z `data/terrain/valley.bin`):
+
+- **Próba:** klient badawczy (`client/game/research_animal.cpp`, rozkazy `model.animal`, `model.aspawn`,
+  `model.aplay`) znalazł klasy zwierząt gry (`/Game/Blueprints/Animals/GroundAnimals/Prey/...`), ich siatki i próbki
+  przestrzeni chodu (`BS_Deer_WalkRun`: stanie, chód, kłus, bieg, sprint; dzik, zając i wilk bez kłusa). Animacji
+  śmierci zwierzęta gry nie mają.
+- **Jak:** zwierzę to postać serwera z `PlayerLook.creature` (protokół 19, klucz z
+  [`shared/creatures.h`](../shared/creatures.h)) i flagą „martwe”. Klient nie robi istoty gry (jej AI), tylko
+  `SkeletalMeshActor` z siatką zwierzęcia i gra jedną z czterech animacji zależnie od prędkości (szybkość animacji
+  dopasowana do prędkości, 0,6–1,8). Martwe leży na boku (obrót 90°). Serwer trafia zwierzęta ciosem w miarę ich
+  promienia (`Server::Swing`); co robią, postanawia Lua.
+- **Wynik:** sarny stoją i chodzą po gruncie, uciekają przed postacią; martwa sarna leży na boku na ziemi (bez
+  zapadania się i wiszenia); oprawianie nożem: pasek pracy, „Oprawiono: 10 × Mięso, 4 × Skóra.”, ciało znika; dzik
+  podbiega i gryzie (przy 21 co 1,5 s postać stojąca w miejscu ginęła, więc domyślnie 14 co 2 s). Zapisy gry bez zmian.
+- **Niesprawdzone w grze:** wygląd biegu przy ucieczce z bliska (zwierzę widziane tylko z daleka), jeleń i zając
+  z bliska, wilk.
+- **Ograniczenia:** brak animacji śmierci i ataku, zwierzęta nie omijają się nawzajem, nie ma stad za przewodnikiem.
+
 ## Meble: gotowe (0.15.0)
 
 Meble działają jako część gamemode'u ([opis](gamemode.md#meble)): `rp_furniture`, katalog z gry

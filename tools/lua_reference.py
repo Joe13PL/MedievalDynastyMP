@@ -115,6 +115,8 @@ FUNCTIONS = {
     "findPath": "Droga z miejsca do miejsca po terenie mapy: lista `{x, y, z}` (cel ostatni), drogi są preferowane; miejsce, na którym nie da się stanąć, zostaje przesunięte do najbliższego dobrego (do 15 m). `false` i powód, gdy drogi nie ma.",
     "setNpcPosition": "Postać od razu w tym miejscu, stoi.",
     "stopNpc": "Postać staje tam, gdzie jest.",
+    "setNpcCreature": "Wszyscy widzą postać jako zwierzę z gry (`\"doe\"` – sarna, `\"buck\"` – jeleń, `\"boar\"` – dzik, `\"hare\"` – zając, `\"wolf\"` – wilk): idzie, kłusuje albo biegnie zależnie od prędkości, martwe leży na boku. Zamachy bronią (`onPlayerSwing`) trafiają je, póki żyje, w miarę jego wielkości. `false`: znów zwykła postać. Tylko obraz: co zwierzę robi, decyduje skrypt.",
+    "getNpcCreature": "Jakim zwierzęciem jest postać i czy martwym; `false`, gdy nie jest zwierzęciem.",
     "createWorldObject": "Miejsce w świecie ze znacznikiem i podpowiedzią `[E]` (`onPlayerInteract`).",
     "destroyWorldObject": "Usuwa miejsce.",
     "createZone": "Strefa: `onPlayerEnterZone` i `onPlayerLeaveZone`.",

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "activities.h"
+#include "creatures.h"
 #include "assets.h"
 
 namespace mdmp {
@@ -43,7 +44,8 @@ constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
 // 18: fighting: the server arms a player (Armed), who swings and guards (Swing, Guard); others see the swing
 //     (PlayerSwing) and the one hit feels it (Hurt). The server finds who was hit.
 // 19: what a character is seen doing: one of the game's animations by a key of shared/activities.h (PlayerLook's
-//     activity).
+//     activity); a figure of the server's seen as one of the game's animals, alive or dead (PlayerLook's creature and
+//     the flag 8, shared/creatures.h).
 constexpr uint16_t kProtocolVersion = 19;
 constexpr const char* kClientVersion = "0.20.0-alpha";  // of this client (the DLL, the launcher and the bot)
 constexpr size_t kMaxVersion = 32;
@@ -185,6 +187,10 @@ struct PlayerLook {
     std::string carried;       // what is carried on the shoulder (a log): a row of the game's table of items; empty = nothing
     uint8_t carriedCount = 0;  // ... and how many of it, up to kMaxCarried; 0 when nothing is carried
     std::string activity;      // what it is seen doing (IsActivityKey, shared/activities.h); empty = it walks or stands
+    // an animal of the game in place of a body (IsCreatureKey, shared/creatures.h), and whether it lies dead; empty = a
+    // character. An animal has no clothes, nothing in hand or on the shoulder and does nothing of activities.h
+    std::string creature;
+    bool dead = false;
     std::vector<std::string> worn;  // models worn over the body (IsWornPath), up to kMaxWorn; drawn in this order
     // outfitted: the body is dressed as the game dresses its own character, in the game's clothes of `outfit` (rows of its
     // table of items, up to kMaxOutfit) and bare where none is, in place of the villager modules' torso, legs, feet, hat
@@ -196,12 +202,12 @@ struct PlayerLook {
     float tagRange = kDefaultTagRange;  // seen from no further than this
 
     bool SameBody(const PlayerLook& o) const {
-        return dressed == o.dressed && female == o.female && parts == o.parts && created == o.created &&
-               (!created || creator == o.creator) && outfitted == o.outfitted && outfit == o.outfit;
+        return creature == o.creature && dressed == o.dressed && female == o.female && parts == o.parts &&
+               created == o.created && (!created || creator == o.creator) && outfitted == o.outfitted && outfit == o.outfit;
     }
     bool operator==(const PlayerLook& o) const {
         return SameBody(o) && held == o.held && carried == o.carried && carriedCount == o.carriedCount &&
-               activity == o.activity && worn == o.worn &&
+               activity == o.activity && creature == o.creature && dead == o.dead && worn == o.worn &&
                tag == o.tag && tagColor == o.tagColor && tagRange == o.tagRange;
     }
     bool operator!=(const PlayerLook& o) const { return !(*this == o); }
@@ -495,6 +501,8 @@ inline bool IsLook(const PlayerLook& look) {
         (!look.carried.empty() && !IsGameName(look.carried)))
         return false;
     if (!look.activity.empty() && !IsActivityKey(look.activity)) return false;
+    if (!look.creature.empty() && !IsCreatureKey(look.creature)) return false;
+    if (look.dead && look.creature.empty()) return false;
     if (look.worn.size() > kMaxWorn) return false;
     for (const std::string& path : look.worn)
         if (!IsWornPath(path)) return false;
@@ -559,16 +567,19 @@ public:
         U8(look.female ? 1 : 0);
         for (const uint8_t value : look.values) U8(value);
     }
-    // u8 flags (1 dressed, 2 female, 4 created), kLookPartCount * u8 part, a creator look when created, str held,
-    // str carried, u8 carriedCount, str activity, u8 worn count, worn * str path, an outfit, str tag, u32 tagColor, f32 tagRange
+    // u8 flags (1 dressed, 2 female, 4 created, 8 dead), kLookPartCount * u8 part, a creator look when created, str held,
+    // str carried, u8 carriedCount, str activity, str creature, u8 worn count, worn * str path, an outfit, str tag,
+    // u32 tagColor, f32 tagRange
     void Look(const PlayerLook& look) {
-        U8(static_cast<uint8_t>((look.dressed ? 1 : 0) | (look.female ? 2 : 0) | (look.created ? 4 : 0)));
+        U8(static_cast<uint8_t>((look.dressed ? 1 : 0) | (look.female ? 2 : 0) | (look.created ? 4 : 0) |
+                                (look.dead ? 8 : 0)));
         for (const uint8_t part : look.parts) U8(part);
         if (look.created) Creator(look.creator);
         Str(look.held);
         Str(look.carried);
         U8(look.carriedCount);
         Str(look.activity);
+        Str(look.creature);
         Worn(look.worn);
         Outfit(look.outfitted, look.outfit);
         Str(look.tag);
@@ -663,18 +674,20 @@ public:
         look.dressed = (flags & 1) != 0;
         look.female = (flags & 2) != 0;
         look.created = (flags & 4) != 0;
+        look.dead = (flags & 8) != 0;
         for (uint8_t& part : look.parts) part = U8();
         if (look.created) look.creator = Creator();
         look.held = Str(kMaxGameName);
         look.carried = Str(kMaxGameName);
         look.carriedCount = U8();
         look.activity = Str(kMaxActivity);
+        look.creature = Str(kMaxCreature);
         look.worn = Worn();
         Outfit(&look.outfitted, &look.outfit);
         look.tag = Str(kMaxNameTag);
         look.tagColor = U32();
         look.tagRange = F32();
-        if (flags > 7 || !IsLook(look)) ok_ = false;
+        if (flags > 15 || !IsLook(look)) ok_ = false;
         return look;
     }
 

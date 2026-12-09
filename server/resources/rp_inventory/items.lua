@@ -39,6 +39,12 @@ ITEMS = {
         category = "tools",
         weapon = { damage = 0.8, angle = 120, reach = 150, next = 0.5, kind = "slashing", block = 0.95 } },
     coin = { name = "Moneta", weight = 5, stack = 1000000, game = "coin", category = "misc" },
+    -- hunting (rp_hunting): what an animal gives, and the knife that skins it
+    meat = { name = "Mięso", weight = 200, stack = 30, hunger = 6, game = "meat", category = "food" },
+    leather = { name = "Skóra", weight = 250, stack = 20, game = "leather", category = "crafting" },
+    fur = { name = "Futro", weight = 250, stack = 20, game = "fur", category = "crafting" },
+    knife = { name = "Kamienny nóż", weight = 500, stack = 1, game = "stoneskinningknife", category = "tools",
+        tool = "knife", wear = 40 },
     -- the game's plain clothes, which a new character wears (the setting starterClothes)
     shirt = { name = "Zwykła koszula", weight = 250, stack = 1, slot = "chest", cold = 0.04, heat = 0.02,
         category = "clothes", outfit = "Shirt_A", game = "shirt_a" },

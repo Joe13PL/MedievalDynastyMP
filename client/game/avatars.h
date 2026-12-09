@@ -7,6 +7,7 @@
 // animations (idle, walk, run, sprint, backwards, a man's or a woman's), without blending between them.
 // Everything here runs on the game thread.
 #pragma once
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -118,6 +119,10 @@ private:
         bool own = false;               // the local character's: its parts are components of the pawn, not actors
         std::vector<ObjectRef> ownParts;  // those that follow the body (torso, hair, hat, beard)
         Clothes clothes;                // the server's models over the body
+        // an animal of the game's (shared/creatures.h) in place of a character: none of the above but the body
+        const Creature* creature = nullptr;
+        int creatureGait = -1;          // what it plays: 0 stands, 1 walks, 2 trots, 3 runs, 4 lies dead; -1 nothing yet
+        bool dead = false;              // as it is drawn: lying on its side
     };
     struct ClothingModel {
         std::filesystem::path file;                 // the file it was read from (named by its content)
@@ -234,6 +239,16 @@ private:
     // fighting with the game's weapons (client/game/research_combat.cpp)
     void ResearchCombat(Unreal& unreal, const PlayerObjects& objects, const std::string& name, const std::vector<int64_t>& a,
                         const Log& log);
+    // the game's wild animals as figures of the server's (client/game/research_animal.cpp)
+    void ResearchAnimal(Unreal& unreal, const PlayerObjects& objects, const std::string& name, const std::vector<int64_t>& a,
+                        const Log& log);
+    struct AnimalResearch {
+        ObjectRef mesh, animClass, body, instance;
+        float meshOffset = 0, meshYaw = 0;
+        std::vector<ObjectRef> animations, spawned;
+        std::vector<uintptr_t> variables;  // fields of the animation blueprint
+        Function setClass;                 // SkeletalMeshComponent.SetAnimInstanceClass
+    } animal_;
     std::vector<std::pair<std::string, std::vector<int64_t>>> modelOrders_;
     struct ModelResearch {
         bool ready = false;
@@ -251,6 +266,11 @@ private:
     void LoadAnimations(Unreal& unreal, uintptr_t mesh, bool womanMoves, const Log& log);
     void Animate(Unreal& unreal, Avatar& avatar, const MoveState& state, const Log& log);
     bool Spawn(Unreal& unreal, const PlayerObjects& objects, const Remote& remote, Avatar* out, const Log& log);
+    // ---- animals (shared/creatures.h): the game's mesh and the animations of its walking, no game animal behind ----
+    bool SpawnCreature(Unreal& unreal, const PlayerObjects& objects, const Creature& creature, const Remote& remote,
+                       Avatar* out, const Log& log);
+    void AnimateCreature(Unreal& unreal, Avatar& avatar, const MoveState& state, bool dead);
+    std::map<std::string, std::array<ObjectRef, 4>> creatureAnimations_;  // by key: stands, walks, trots, runs
     bool SpawnCopy(Unreal& unreal, const PlayerObjects& objects, const MoveState& state, Avatar* out, const Log& log);
     // A new actor of the class at that place, without collision.
     uintptr_t SpawnActor(Unreal& unreal, uintptr_t world, uintptr_t actorClass, const MoveState& state, const Log& log);

@@ -58,7 +58,7 @@ Konto i postać zakładasz w oknach serwera. `/pomoc` w czacie pokazuje komendy.
 | Klawisz | Co |
 |---|---|
 | **T** | czat (`/me`, `/do`, krzyk i szept: `/pomoc`) |
-| **E** | użycie: zbieranie (patyki, kamienie, rośliny; drzewa siekierą, skały kilofem), warsztaty, skrzynie, łóżka, kupiec, bank, studnia |
+| **E** | użycie: zbieranie (patyki, kamienie, rośliny; drzewa siekierą, skały kilofem), oprawianie upolowanej zwierzyny (nożem), warsztaty, skrzynie, łóżka, kupiec, bank, studnia |
 | **I** | ekwipunek: jedzenie i picie, ubrania, branie do ręki, szybkie sloty, dawanie i wyrzucanie rzeczy |
 | **1–8** | szybkie sloty (pasek u dołu): zjada, zakłada albo wyjmuje do ręki; sloty przypinasz w ekwipunku |
 | **Backspace** | przerywa pracę (zbieranie, ścinanie, budowanie, pole); w czasie pracy postać stoi |
@@ -86,11 +86,15 @@ Konto i postać zakładasz w oknach serwera. `/pomoc` w czacie pokazuje komendy.
   (**C**) albo kupisz worek u kupca, tam też są ziarno i nasiona.
 - **Walka:** weź broń do ręki (**I** albo szybki slot). Trafienie i obrażenia liczy serwer, liczbami z gry; pancerz
   chroni tam, gdzie go nosisz, a blok bronią zabiera większość ciosu. Przy zerze zdrowia postać umiera.
+- **Polowanie:** w lasach wokół Rozstajów są sarny, jelenie, zające i dziki. Sarny i zające uciekają, gdy podejdziesz;
+  dzik atakuje, gdy podejdziesz za blisko albo go zranisz. Ubite zwierzę oprawiasz **E** z nożem w ekwipunku (kamienny
+  nóż jest u kupca): mięso, skóra albo futro, z jelenia i sarny czaszka.
 - **Siadanie i gesty:** `/siad` siada na ziemi (wstajesz Backspace albo znowu `/siad`). `/gest czesc` macha ręką;
   samo `/gest` pokazuje wszystkie gesty (pa, dzieki, brawo, tak, nie, taniec i inne).
 - **Co widzą inni:** twoją pracę (rękami, narzędziem, przy kowadle, krośnie, piecu i innych warsztatach), siedzenie
   i gesty, animacjami z gry. Sam tych animacji na swojej postaci nie widzisz.
-- **Czego jeszcze nie ma:** łuku i walki pięściami, zwierząt i NPC, sadów, zadań, mebli wieszanych na ścianach.
+- **Czego jeszcze nie ma:** łuku i walki pięściami, wilków i innych zwierząt z gry (łosie, żubry, niedźwiedzie),
+  rozmów z NPC, sadów, zadań, mebli wieszanych na ścianach.
 
 ## Zgłaszanie błędów
 

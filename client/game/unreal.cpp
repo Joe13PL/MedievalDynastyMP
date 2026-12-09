@@ -466,6 +466,17 @@ uintptr_t Unreal::FieldOf(uintptr_t structure, const char* prefix) {
     return 0;
 }
 
+void Unreal::ForEachField(uintptr_t structure, bool parents, const std::function<bool(uintptr_t)>& visit) {
+    for (int depth = 0; structure && depth < 32; depth++, structure = Pointer(structure + kStructSuper)) {
+        uintptr_t field = Pointer(structure + kStructProperties);
+        for (int n = 0; field && n < 4096; n++, field = Pointer(field + kFieldNext))
+            if (!visit(field)) return;
+        if (!parents) return;
+    }
+}
+
+std::string Unreal::FieldName(uintptr_t field) { return field ? Name(Value<int32_t>(field + kFieldName)) : std::string(); }
+
 int32_t Unreal::FieldOffset(uintptr_t field) {
     const int32_t offset = field ? Value<int32_t>(field + kPropertyOffset) : -1;
     return offset >= 0 && offset <= 0x100000 ? offset : -1;

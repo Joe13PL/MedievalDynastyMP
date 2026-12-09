@@ -156,6 +156,9 @@ public:
     // The property of the struct (or one it inherits from) whose name starts with `prefix`: the game's own structs have
     // a number and an id after each name. 0 = none.
     uintptr_t FieldOf(uintptr_t structure, const char* prefix);
+    // every field of the structure (parents: those of the structures it is made from too); visit(field) false stops
+    void ForEachField(uintptr_t structure, bool parents, const std::function<bool(uintptr_t)>& visit);
+    std::string FieldName(uintptr_t field);
     int32_t FieldOffset(uintptr_t field);  // -1 = not there
     int32_t FieldSize(uintptr_t field);    // of one element
     std::string FieldType(uintptr_t field);

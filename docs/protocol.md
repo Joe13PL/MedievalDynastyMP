@@ -202,7 +202,7 @@ właściciela, narzędzia, nasiona i porę roku. Wytyczone miejsce (teren, przes
 
 | Wiadomość | Treść | Uwagi |
 |---|---|---|
-| serwer: `PlayerLook` | numer gracza, flagi (ma wygląd, kobieta, twarz z kreatora), 7 numerów części (255 = brak), przy twarzy z kreatora jej wybory, przedmiot w ręce, przedmiot na barku z ilością (`u8`, 0–1), czynność (klucz z [`shared/activities.h`](../shared/activities.h), do 24 bajtów; pusty: nic), noszone modele (`u8` liczba, 0–4, i tyle ścieżek `.glb`), ubrania z gry (`u8` czy są, `u8` liczba, 0–6, i tyle nazw wierszy), napis nad głową, jego kolor i zasięg | patrz niżej |
+| serwer: `PlayerLook` | numer gracza, flagi (ma wygląd, kobieta, twarz z kreatora, martwe zwierzę), 7 numerów części (255 = brak), przy twarzy z kreatora jej wybory, przedmiot w ręce, przedmiot na barku z ilością (`u8`, 0–1), czynność (klucz z [`shared/activities.h`](../shared/activities.h), do 24 bajtów; pusty: nic), zwierzę (klucz z [`shared/creatures.h`](../shared/creatures.h), do 16 bajtów; pusty: człowiek; flaga „martwe” tylko przy zwierzęciu), noszone modele (`u8` liczba, 0–4, i tyle ścieżek `.glb`), ubrania z gry (`u8` czy są, `u8` liczba, 0–6, i tyle nazw wierszy), napis nad głową, jego kolor i zasięg | patrz niżej |
 
 Serwer wysyła ją dopiero temu, komu pokazuje tego gracza w `Snapshot`: gdy zobaczy go pierwszy raz, a potem po każdej
 zmianie, dopóki go widzi. Zmiana poza zasięgiem dociera, gdy znów się zobaczą. Gracz, o którego wyglądzie żaden

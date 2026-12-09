@@ -1,0 +1,37 @@
+<!-- Roleplay: game in the woods. The server's own figures (createNpc) seen as the game's animals (setNpcCreature): deer
+     graze and walk about their places and run from whoever comes near, a boar stands its ground and goes for who hurts
+     it or comes too close. A weapon's swing (rp_combat) hurts them; a dead one lies where it fell, and E by it skins it
+     with a knife: meat, leather or fur, a skull, as the game's list of animals says. Nothing is shipped from the game:
+     the animals are the game's own, drawn by each player's copy. Without the ground of the map (data/terrain/<map>.bin)
+     there are no animals: they would not know where they can walk. -->
+<meta autostart="false">
+    <include resource="rp_characters" />
+    <include resource="rp_inventory" />
+    <include resource="rp_chat" />
+    <include resource="rp_skills" />
+    <include resource="rp_ui" />
+    <include resource="rp_needs" />
+    <setting name="enabled" value="true" />          <!-- false: no animals -->
+    <!-- where the animals live, "x y" (cm); empty: the map's own (valley: about the crossroads, Rozstaje); none: no animals -->
+    <setting name="centre" value="" />
+    <setting name="near" value="6000" />             <!-- how near the centre they may have their places, cm -->
+    <setting name="far" value="25000" />             <!-- ... and how far -->
+    <setting name="does" value="6" />                <!-- how many of each kind -->
+    <setting name="bucks" value="3" />
+    <setting name="boars" value="3" />
+    <setting name="hares" value="6" />
+    <setting name="wolves" value="0" />              <!-- wolves hunt people: none unless the owner wants them -->
+    <setting name="healthScale" value="50" />        <!-- an animal's health: the game's (a doe 1.3) times this -->
+    <setting name="bite" value="40" />               <!-- what a boar's or a wolf's bite takes: the game's damage times this -->
+    <setting name="biteMs" value="2000" />           <!-- the least between two bites -->
+    <setting name="fear" value="100" />              <!-- how far they notice people, % of the game's distance -->
+    <setting name="respawnMinutes" value="10" />     <!-- when another one comes in the place of one killed -->
+    <setting name="carcassMinutes" value="15" />     <!-- how long a dead one lies unskinned -->
+    <setting name="skinSeconds" value="6" />         <!-- skinning takes -->
+    <setting name="skinWear" value="2" />            <!-- what skinning takes from the knife -->
+    <setting name="reach" value="300" />             <!-- from how far one skins, cm -->
+    <setting name="moveAway" value="150" />          <!-- how far the character may step from where the skinning began -->
+    <export function="hit" />
+    <export function="isAnimal" />
+    <script src="main.lua" />
+</meta>

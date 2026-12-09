@@ -126,6 +126,7 @@ function getServerMap() end
 
 ---@alias mdmp.Feature "hud"|"sprint"|"inventory"|"interaction"|"building"|"combat"|"pause"|"npcs"|"animals"|"uierrors"
 ---@alias mdmp.Activity "swing"|"craft"|"cook"|"campfire"|"stove"|"forge"|"anvil"|"tailor"|"loom"|"spin"|"thresh"|"quern"|"carpenter"|"wicker"|"pottery"|"brew"|"herbs"|"well"|"lumberjack"|"sit_ground"|"sit"|"sleep"|"hurt"|"emote_thanks"|"emote_goodjob"|"emote_bravo"|"emote_lovely"|"emote_love"|"emote_sorry"|"emote_hello"|"emote_goodbye"|"emote_help"|"emote_here"|"emote_follow"|"emote_protect"|"emote_stay"|"emote_aside"|"emote_attack"|"emote_fight"|"emote_yes"|"emote_no"|"emote_hurt"|"emote_hungry"|"emote_thirsty"|"emote_rock"|"emote_paper"|"emote_scissors"|"emote_damn"|"emote_party"|"emote_partyhard"|"emote_chicken"|"emote_peekaboo"
+---@alias mdmp.Creature "doe"|"buck"|"boar"|"hare"|"wolf"
 
 ---Turns a feature of the game on for a player, or takes that back. All are off until turned on; a feature is on while
 ---any resource keeps it on. These happen in the player's game, so they do not stop a cheat.
@@ -515,6 +516,19 @@ function setNpcPosition(npc, x, y, z, yaw) end
 ---@param npc mdmp.Player
 ---@return boolean
 function stopNpc(npc) end
+
+---Everyone sees the figure as one of the game's animals, walking, trotting or running as fast as it moves; dead, it
+---lies on its side. Swings of weapons (onPlayerSwing) reach it while it lives. false: a figure as before.
+---@param npc mdmp.Player
+---@param key mdmp.Creature|false
+---@param dead? boolean
+---@return boolean
+function setNpcCreature(npc, key, dead) end
+
+---@param npc mdmp.Player
+---@return mdmp.Creature|false key
+---@return boolean dead
+function getNpcCreature(npc) end
 
 -- ---- the world: places, zones, dimensions and time; what a resource put there goes with it ----
 

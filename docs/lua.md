@@ -395,6 +395,11 @@ addEventHandler("onNpcArrive", function() print(getPlayerName(source) .. " dosze
 - **Teren:** bez [terenu mapy](#teren-mapy) postać idzie **po prostej przez podane wysokości** (długą drogę tnij na
   krótkie odcinki). Z terenem: `walkNpcTo` sama szuka drogi, a `walkNpc` zna tylko x i y; stoi zawsze na gruncie.
 - Wzór: zasób `rp_npc` gamemode `rp` (trzech mieszkańców Rozstajów chodzących po trasach z przerwami).
+- **Zwierzę:** `setNpcCreature(postać, "doe")` (`"buck"`, `"boar"`, `"hare"`, `"wolf"`) pokazuje postać wszystkim
+  jako zwierzę z gry: idzie, kłusuje albo biegnie zależnie od tego, jak szybko ją prowadzisz; z trzecim argumentem
+  `true` leży martwe na boku. Ciosy bronią ([walka](#walka)) trafiają żywe zwierzę w miarę jego wielkości: hity
+  dostaje zasób, który uzbroił gracza, z postacią w `player` (`isNpc`). Klient bierze model i animacje z własnej kopii
+  gry; samej istoty gry (jej sztucznej inteligencji) nie robi. Wzór: `rp_hunting`.
 
 ## Teren mapy
 

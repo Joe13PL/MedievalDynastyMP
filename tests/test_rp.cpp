@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "rp_harness.h"
+#include "../server/core/terrain.h"
 
 namespace {
 
@@ -3736,6 +3737,116 @@ void TestCombat() {
     CHECK(w.lua->Errors() == 0);
 }
 
+
+// ---- game in the woods (rp_hunting): animals on a flat ground, a kill, skinning, a new one, a boar that bites ----
+void TestHunting() {
+    // a flat ground of 200 m by 200 m: the animals need one to know where they can walk
+    const fs::path ground = g_root / "data" / "terrain" / "valley.bin";
+    {
+        constexpr int kSide = 81;
+        std::vector<int16_t> heights(kSide * kSide, 0);
+        std::vector<uint8_t> flags(kSide * kSide, mdmp::core::Terrain::kGround);
+        for (int y = 0; y < kSide; y++)
+            for (int x = 0; x < kSide; x++)
+                if (x == 0 || y == 0 || x == kSide - 1 || y == kSide - 1) flags[y * kSide + x] |= mdmp::core::Terrain::kEdge;
+        fs::create_directories(ground.parent_path());
+        std::ofstream out(ground, std::ios::binary | std::ios::trunc);
+        out << "{\"map\": \"valley\", \"x0\": 0, \"y0\": 0, \"step\": 250, \"width\": 81, \"height\": 81}\n";
+        out.write(reinterpret_cast<const char*>(heights.data()), static_cast<std::streamsize>(heights.size() * 2));
+        out.write(reinterpret_cast<const char*>(flags.data()), static_cast<std::streamsize>(flags.size()));
+    }
+    {
+        auto settings = Still();
+        settings["rp_inventory.starterKit"] = "sword:1 knife:1";
+        settings["rp_needs.regenMinutes"] = "0";
+        settings["rp_hunting.centre"] = "5000 5000";
+        settings["rp_hunting.near"] = "500";
+        settings["rp_hunting.far"] = "1500";
+        settings["rp_hunting.does"] = "1";
+        settings["rp_hunting.bucks"] = "0";
+        settings["rp_hunting.boars"] = "0";
+        settings["rp_hunting.hares"] = "0";
+        settings["rp_hunting.fear"] = "0";          // it does not run: it is easier to hit
+        settings["rp_hunting.respawnMinutes"] = "0.05";
+        World w("off", settings);
+        // the animal of this kind the server has, alive or dead; 0 = none
+        const auto animal = [&](const char* kind, bool dead) -> mdmp::PlayerId {
+            for (const mdmp::PlayerId id : w.server.Npcs()) {
+                const mdmp::Player* p = w.server.Get(id);
+                if (p && p->look.creature == kind && p->look.dead == dead) return id;
+            }
+            return 0;
+        };
+        CHECK(w.Until([&] { return animal("doe", false) != 0; }));
+        Player ada("lowczyni");
+        ada.Move(15000, 15000, 110, 0);
+        CHECK(Enter(w, ada, "Mysliwa", "Mysliwka", "Dobrawa"));
+        const std::string kAda = "Dobrawa Głodny";
+        WithItem(w, ada, "hold", "Żelazny miecz");
+        ada.client.UiEvent(kBag, "close");
+        CHECK(w.Until([&] { return ada.Hand() == "IronSword"; }));
+
+        // a doe of the game's 1.3 × 50 health: three blows of the iron sword (32 each); hurt, it runs, so each blow is
+        // from just behind it, facing the way it runs
+        const mdmp::PlayerId doe = animal("doe", false);
+        const auto behind = [&](mdmp::PlayerId id) {
+            const mdmp::Player* p = w.server.Get(id);
+            if (!p) return;
+            const float yaw = p->state.yaw * 3.14159265f / 180;
+            ada.Move(p->state.x - std::cos(yaw) * 60, p->state.y - std::sin(yaw) * 60, p->state.z, p->state.yaw);
+            w.For(80);
+        };
+        for (int i = 0; i < 5 && animal("doe", false) == doe; i++) {
+            w.For(1000);
+            behind(doe);
+            ada.client.Swing();
+            w.For(300);
+        }
+        CHECK(w.Until([&] { return animal("doe", true) == doe; }));
+        CHECK(Count("Dobrawa Głodny killed Sarna") == 1);
+        CHECK(w.Until([&] { return Marked(ada, "Martwa sarna") != 0; }));
+        ada.client.Swing();  // the dead are not hit again
+        w.For(1200);
+        CHECK(Count("Dobrawa Głodny killed Sarna") == 1);
+
+        // skinning needs a knife
+        Drop(w, ada, "Kamienny nóż", "1");
+        CHECK(w.Until([&] { return Marked(ada, "Kamienny nóż × 1") != 0; }));
+        ada.client.UiEvent(kBag, "close");
+        ada.client.Interact(Marked(ada, "Martwa sarna"));
+        CHECK(w.Until([&] { return ada.Heard("Potrzebujesz noża."); }));
+        w.For(1100);  // one thing a second
+        ada.client.Interact(Marked(ada, "Kamienny nóż × 1"));
+        CHECK(w.Until([&] { return Carried(kAda).count("knife") != 0; }));
+        w.For(1100);
+        ada.client.Interact(Marked(ada, "Martwa sarna"));
+        CHECK(w.Until([&] { return ada.Shows(kWork, "Oprawiasz: Sarna") && ada.Frozen(); }));
+        w.Advance(7000);
+        CHECK(w.Until([&] { return ada.Heard("Oprawiono: 10 × Mięso, 4 × Skóra."); }));
+        const auto got = Carried(kAda);
+        CHECK(got.count("meat") && got.at("meat") == 10 && got.count("leather") && got.at("leather") == 4);
+        CHECK(w.Until([&] { return Marked(ada, "Martwa sarna") == 0 && animal("doe", true) == 0 && !ada.Frozen(); }));
+
+        // another comes in its place, where nobody is
+        ada.Move(15000, 15000, 110, 0);
+        w.Advance(4000);
+        CHECK(w.Until([&] { return animal("doe", false) != 0; }));
+
+        // a boar does not suffer anybody near: it comes and bites (the game's 0.35 × 40 = 14)
+        std::string why;
+        CHECK(w.lua->SetSetting("rp_hunting.does", "0", &why));
+        CHECK(w.lua->SetSetting("rp_hunting.boars", "1", &why));
+        CHECK(w.Until([&] { return animal("boar", false) != 0 && animal("doe", false) == 0; }));
+        const mdmp::PlayerId boar = animal("boar", false);
+        const mdmp::Player* b = w.server.Get(boar);
+        if (b) ada.Move(b->state.x - 350, b->state.y, b->state.z, 0);
+        CHECK(w.Until([&] { return ada.Last(Type::Hurt) != nullptr; }, 8000));
+        CHECK(w.Until([&] { return Stat(w, "Mysliwa", "health") <= 86.5; }));
+        CHECK(w.lua->Errors() == 0);
+    }
+    fs::remove(ground);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {  // with a word: only the parts whose name has it
@@ -3773,7 +3884,8 @@ int main(int argc, char** argv) {  // with a word: only the parts whose name has
                                                         {"the temperature", TestTemperature},
                                                         {"a fight", TestCombat},
                                                         {"a backpack", TestBackpack},
-                                                        {"what characters are seen doing", TestActivities}};
+                                                        {"what characters are seen doing", TestActivities},
+                                                        {"hunting", TestHunting}};
     for (const auto& [name, test] : tests) {
         if (argc > 1 && !std::strstr(name, argv[1])) continue;
         std::printf("== %s\n", name);

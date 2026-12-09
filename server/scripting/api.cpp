@@ -920,6 +920,46 @@ int stopNpc(lua_State* L) {
     return Bool(L, Self(L)->server.StopNpc(id));
 }
 
+// setNpcCreature(npc, key | false [, dead = false]) -> true, or false when it is not a figure (any more). Everyone sees
+// the figure as one of the game's animals (a key of the platform's list: "doe", "buck", "boar", "hare", "wolf"), walking,
+// trotting or running as fast as it moves; dead, it lies on its side. Swings of weapons (onPlayerSwing) reach it, as big
+// as the animal is, while it lives. false: a figure as before. Only a picture: what it does is the script's.
+int setNpcCreature(lua_State* L) {
+    const PlayerId id = CheckSerial(L, 1);
+    std::string key;
+    if (!(lua_isboolean(L, 2) && !lua_toboolean(L, 2))) {
+        key = Text(L, 2);
+        luaL_argcheck(L, FindCreature(key) != nullptr, 2, "an animal of the platform's list");
+    }
+    const bool dead = !key.empty() && lua_toboolean(L, 3);
+    Impl* self = Self(L);
+    if (!self->server.IsNpc(id)) return Bool(L, false);
+    const Player* p = self->server.Get(id);
+    if (!p) return Bool(L, false);
+    PlayerLook look = p->look;
+    look.creature = key;
+    look.dead = dead;
+    if (!key.empty()) {  // an animal has none of a character's things
+        look.held.clear();
+        look.carried.clear();
+        look.carriedCount = 0;
+        look.activity.clear();
+        look.worn.clear();
+    }
+    return Bool(L, self->server.SetLook(id, look));
+}
+
+// getNpcCreature(npc) -> key, dead; false when it is no animal (or no figure)
+int getNpcCreature(lua_State* L) {
+    const PlayerId id = CheckSerial(L, 1);
+    Impl* self = Self(L);
+    const Player* p = self->server.IsNpc(id) ? self->server.Get(id) : nullptr;
+    if (!p || p->look.creature.empty()) return Bool(L, false);
+    lua_pushlstring(L, p->look.creature.data(), p->look.creature.size());
+    lua_pushboolean(L, p->look.dead);
+    return 2;
+}
+
 // setPlayerFrozen(player, frozen [, swing = false]) -> true, or false when the player left. While any resource keeps
 // it so, the character stands where it is: the player may look about, but not walk or jump. With swing, it works with
 // the tool in its hand meanwhile (the game's own swing; what it hits is left alone). This resource's hold goes with it.
@@ -1700,7 +1740,7 @@ const luaL_Reg* LuaHost::Impl::Api() {
         MDMP_API(setPlayerOutfit), MDMP_API(getPlayerOutfit),
         // figures the server moves
         MDMP_API(createNpc), MDMP_API(destroyNpc), MDMP_API(isNpc), MDMP_API(getNpcs), MDMP_API(walkNpc), MDMP_API(walkNpcTo), MDMP_API(getGroundZ), MDMP_API(isWalkable), MDMP_API(findPath),
-        MDMP_API(setNpcPosition), MDMP_API(stopNpc),
+        MDMP_API(setNpcPosition), MDMP_API(stopNpc), MDMP_API(setNpcCreature), MDMP_API(getNpcCreature),
         // the world
         MDMP_API(createWorldObject), MDMP_API(destroyWorldObject), MDMP_API(createZone), MDMP_API(destroyZone),
         MDMP_API(setResourceKinds), MDMP_API(setResourceTaken),

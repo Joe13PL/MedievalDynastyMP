@@ -26,12 +26,14 @@ i tablica z `rp_mapa`, domownicy z drugą postacią (bot): zaproszenie, zamknię
 starszym numerem sam się zaktualizował i uruchomił ponownie. **Niesprawdzone:** dwie prawdziwe gry przez internet,
 model plecaka na plecach widziany z zewnątrz.
 
-**Nie ma:** łuku i walki pięściami, sadów, zwierząt, zadań, kupców z gry, mebli na ścianach, spania w łóżku
+**Nie ma (w 0.20.0):** łuku i walki pięściami, sadów, zwierząt, zadań, kupców z gry, mebli na ścianach, spania w łóżku
 i siadania na meblach, własnego terenu map w zwykłym kliencie.
 
 **Po 0.20.0, jeszcze niewydane (protokół 19, wymaga nowego klienta):** czynności widziane przez innych (etap C):
 praca rękami, zamach narzędziem, animacje warsztatów, `/siad`, `/gest`, `/czynnosc` dla administracji
-([opis](gamemode.md#czynności-widziane-przez-innych)).
+([opis](gamemode.md#czynności-widziane-przez-innych)). Zwierzyna (pierwsza część H): sarny, jelenie, dziki
+i zające prowadzone przez serwer po terenie mapy, ucieczka, szarża dzika, polowanie bronią, oprawianie nożem
+([opis](gamemode.md#zwierzyna-i-polowanie)).
 
 ## Zrobione z poprzedniej wersji tej roadmapy
 
@@ -83,7 +85,7 @@ potem I (walka w czterech kierunkach) i J (walka i strzelanie z konia). B idzie 
 | **E. Pozostałe mapy** | Oxbow: katalog zbierania, miejsca gamemode'u, chronione miejsca; Backwood, jeśli będzie DLC | — | niskie dla Oxbow |
 | **F. Pełniejsza rozgrywka** | kupcy, zadania, podatki, wieś i dynastia (Lua na danych gry); łuk i pięści; konie i wozy; drzewka umiejętności | C przy łuku i koniach | kupcy i zadania niskie, reszta wysokie |
 | **G. Mocniejsza kontrola ruchu** | przechodzenie przez ściany: najpierw budynki graczy, potem siatka terenu | D (siatki) | średnie |
-| **H. Zwierzęta i NPC** | sztuczna inteligencja NPC i zwierząt na serwerze (na siatce terenu), polowanie, łowienie; **najpierw zwierzyna** (sarny, dziki, zające: chodzenie, ucieczka, polowanie, mięso i skóry) | pierwszy krok NPC (jest) | **największe** |
+| **H. Zwierzęta i NPC** | sztuczna inteligencja NPC i zwierząt na serwerze (na siatce terenu), polowanie, łowienie; ~~zwierzyna (sarny, jelenie, dziki, zające: chodzenie, ucieczka, polowanie, mięso i skóry)~~ zrobione 2026-12-10; zostało: łosie, żubry, niedźwiedzie, stada, łowienie ryb, rozmowy z NPC | pierwszy krok NPC (jest) | **największe** |
 | **I. Walka w czterech kierunkach** | cios i blok z góry, z dołu, z lewej i z prawej (kierunek z ruchu myszy), blok tylko w tym samym kierunku, przełamanie, kontra; serwer rozstrzyga | C (animacje u innych) | wysokie: animacje gry mają mało kierunków, najpierw próba |
 | **J. Walka z konia** | koń gracza (dosiadanie, ruch na serwerze), cios z konia z prędkością, łuk z konia i z ziemi (pociski na serwerze) | I, łuk z F | **bardzo wysokie**: koń i łuk z gry, najpierw próba |
 
@@ -107,6 +109,13 @@ potem I (walka w czterech kierunkach) i J (walka i strzelanie z konia). B idzie 
 - Kolizję krajobrazu gry da się zdjąć tylko na całą sesję; trzeba chować budynki, rzeczy do podniesienia, miejsca
   pojawiania się zwierząt i usuwać kolizję roślinności i kamieni.
 - Do sprawdzenia: wygląd terenu z teksturą, niebo, mgła, odległe LOD-y. Potrzebna zgoda na zrzuty ekranu w próbie.
+
+**H. Zwierzęta i NPC** (zwierzyna zrobiona 2026-12-10, wynik w [plan-v2.md](plan-v2.md#zwierzyna-pierwsza-część-etapu-h))
+- Zrobione: `PlayerLook.creature` i `setNpcCreature` (klient rysuje siatkę i chód zwierzęcia z gry), trafienia
+  w zwierzęta w `Server::Swing`, zasób `rp_hunting` (pasienie, chodzenie, ucieczka, szarża dzika, śmierć, oprawianie,
+  nowe zwierzęta w miejsce ubitych). Bez terenu mapy zwierząt nie ma.
+- Zostało: łosie, żubry i niedźwiedzie (klasy gry są, brak wpisów w `shared/creatures.h`), stada za przewodnikiem,
+  omijanie się, łowienie ryb, łuk (etap J), rozmowy z NPC.
 
 ## Informacje do dalszego rozwoju
 

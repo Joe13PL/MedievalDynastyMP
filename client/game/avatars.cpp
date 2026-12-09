@@ -315,6 +315,8 @@ bool Avatars::Spawn(Unreal& unreal, const PlayerObjects& objects, const Remote& 
         meshZ_ = offset.z;
         meshYaw_ = turn.yaw;
     }
+    if (const Creature* creature = FindCreature(remote.look.creature))
+        return SpawnCreature(unreal, objects, *creature, remote, out, log);
     if (!remote.look.dressed || !dressing_) return SpawnCopy(unreal, objects, state, out, log);
     PlayerLook body = remote.look;
     if (body.created) {
@@ -609,8 +611,10 @@ void Avatars::Push(Unreal& unreal, Avatar& avatar, const MoveState& state) {
 bool Avatars::Move(Unreal& unreal, const Avatar& avatar, const MoveState& state) {
     if (avatar.parts.empty() || !unreal.Alive(avatar.parts[0])) return false;
     Call move(setLocation_);
-    move.Set("NewLocation", Vector{state.x, state.y, state.z + meshZ_})
-        .Set("NewRotation", Rotator{0, state.yaw + meshYaw_, 0})
+    // an animal lies dead on its side: turned about its own length (the mesh's length is the actor's Y)
+    const bool lying = avatar.creature && avatar.dead;
+    move.Set("NewLocation", Vector{state.x, state.y, state.z + meshZ_ + (lying ? avatar.creature->lying : 0.0f)})
+        .Set("NewRotation", Rotator{lying ? 90.0f : 0.0f, state.yaw + meshYaw_, 0})
         .Set("bSweep", false)
         .Set("bTeleport", true);
     return unreal.Invoke(avatar.parts[0].object, move);
@@ -1017,7 +1021,11 @@ void Avatars::Update(Unreal& unreal, const PlayerObjects& objects, const std::ma
             if (failed_.count(id)) continue;
             Avatar avatar;
             log("spawning an avatar for player " + std::to_string(id));
-            if (Spawn(unreal, objects, remote, &avatar, log)) {
+            const bool spawned = Spawn(unreal, objects, remote, &avatar, log);
+            if (spawned && avatar.creature) {
+                AnimateCreature(unreal, avatar, remote.state, remote.look.dead);
+                avatars_.emplace(id, std::move(avatar));
+            } else if (spawned) {
                 Animate(unreal, avatar, remote.state, log);
                 if (!remote.look.held.empty()) Hold(unreal, objects, avatar, remote, log);
                 if (remote.look.carriedCount) Carry(unreal, objects, avatar, remote, log);
@@ -1035,6 +1043,8 @@ void Avatars::Update(Unreal& unreal, const PlayerObjects& objects, const std::ma
             if (unreal.CallsEnabled()) Destroy(unreal, found->second);
             avatars_.erase(found);
             failed_.insert(id);
+        } else if (found->second.creature) {
+            AnimateCreature(unreal, found->second, remote.state, remote.look.dead);
         } else {
             Push(unreal, found->second, remote.state);
             if (found->second.held != remote.look.held) {
@@ -1196,6 +1206,78 @@ void Avatars::Act(Unreal& unreal, const PlayerObjects& objects, Avatar& avatar, 
     avatar.actingUntil = activity->loop && !intro
                              ? UINT64_MAX
                              : GetTickCount64() + static_cast<uint64_t>(std::clamp(seconds, 0.3f, 20.0f) * 1000);
+}
+
+// ---- animals ----
+// The game's own mesh in an actor of the engine, as a character's body is, and the animations of its blend space of
+// walking and running, one at a time, played faster or slower to fit how fast the server moves it. Dead, it lies on its
+// side (Move) with its standing pose held still.
+bool Avatars::SpawnCreature(Unreal& unreal, const PlayerObjects& objects, const Creature& creature, const Remote& remote,
+                            Avatar* out, const Log& log) {
+    out->look = remote.look;
+    out->creature = &creature;
+    if (!dressing_) return false;
+    const uintptr_t mesh = data_.Load(unreal, creature.mesh);
+    if (!mesh) {
+        log(std::string("animal ") + creature.key + ": the game has no mesh at " + creature.mesh);
+        return false;
+    }
+    uintptr_t component = 0;
+    const uintptr_t actor = SpawnMesh(unreal, objects.world, mesh, remote.state, &component, log);
+    if (!actor) return false;
+    out->parts.push_back(unreal.Reference(actor));
+    if (!component) return false;
+    out->body = unreal.Reference(component);
+    auto& animations = creatureAnimations_[creature.key];
+    bool missing = false;
+    const uintptr_t skeleton = unreal.Member(mesh, "Skeleton");
+    const char* paths[4] = {creature.idle, creature.walk, creature.trot, creature.run};
+    for (int i = 0; i < 4; i++) {
+        if (!paths[i] || unreal.Alive(animations[i])) continue;
+        const uintptr_t found = data_.Load(unreal, paths[i]);
+        if (found && skeleton && unreal.Member(found, "Skeleton") == skeleton) animations[i] = unreal.Reference(found);
+        else missing = true;
+    }
+    if (missing) log(std::string("animal ") + creature.key + ": some of its animations cannot be had");
+    return true;
+}
+
+void Avatars::AnimateCreature(Unreal& unreal, Avatar& avatar, const MoveState& state, bool dead) {
+    const Creature& creature = *avatar.creature;
+    if (!playAnimation_.object || !unreal.Alive(avatar.body)) return;
+    avatar.dead = dead;
+    const auto& animations = creatureAnimations_[creature.key];
+    const float speed = std::hypot(state.vx, state.vy);
+    int gait = 0;
+    float natural = 0;
+    if (dead) {
+        gait = 4;
+    } else if (speed > 25) {
+        // the one whose own speed is nearest
+        const float speeds[4] = {0, creature.walkSpeed, creature.trot ? creature.trotSpeed : 0, creature.runSpeed};
+        float nearest = 1e9f;
+        for (int i = 1; i < 4; i++) {
+            if (speeds[i] <= 0 || !unreal.Alive(animations[i])) continue;
+            const float off = std::fabs(std::log(speed / speeds[i]));
+            if (off < nearest) nearest = off, gait = i, natural = speeds[i];
+        }
+    }
+    const float rate = gait == 4 ? 0.0f : natural > 0 ? std::clamp(speed / natural, 0.6f, 1.8f) : 1.0f;
+    if (gait != avatar.creatureGait) {
+        const ObjectRef& animation = animations[gait == 4 ? 0 : gait];
+        if (!unreal.Alive(animation)) return;
+        Call play(playAnimation_);
+        play.Set("NewAnimToPlay", animation.object).Set("bLooping", gait != 4);
+        if (!unreal.Invoke(avatar.body.object, play)) return;
+        avatar.creatureGait = gait;
+        avatar.rate = -1;  // the rate is set below
+    }
+    if (setPlayRate_.object && std::fabs(rate - avatar.rate) > 0.08f) {
+        avatar.rate = rate;
+        Call set(setPlayRate_);
+        set.Set("Rate", rate);
+        unreal.Invoke(avatar.body.object, set);
+    }
 }
 
 void Avatars::RemoveAll(Unreal& unreal, const Log& log) {

@@ -34,7 +34,7 @@ CATALOG = re.compile(r"data/(rp_inventory/items|rp_crafting/recipes|rp_skills/sk
 CATALOGS_NEEDED = ["data/rp_inventory/items.json", "data/rp_crafting/recipes.json", "data/rp_skills/skills.json",
                    "data/rp_building/buildings.json", "data/rp_furniture/furniture.json", "data/rp_world/seasons.json",
                    "data/rp_farming/crops.json",
-                   "data/rp_gathering/valley/layers.json"]
+                   "data/rp_gathering/valley/layers.json", "data/terrain/valley.bin"]
 NOTE = """Dane z gry Medieval Dynasty (przedmioty, receptury, budynki, meble, rośliny na pola, świat do zbierania, teren map, pory roku), zrobione przez
 tools/make_items.py z kopii gry właściciela tej paczki. Dzięki nim serwer działa od razu po rozpakowaniu.
 To treść gry: jest dla Twoich serwerów. Nie udostępniaj jej publicznie.

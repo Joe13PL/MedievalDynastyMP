@@ -5,7 +5,7 @@ Wszystko, co serwer MDMP daje skryptom. Plik tworzy `python tools/lua_reference.
 [sdk](../sdk/README.md)). Jak to działa i przykłady: [lua.md](lua.md); od czego zacząć:
 [creators.md](creators.md).
 
-133 funkcji i 25 zdarzeń. Skrypty działają **tylko na serwerze**; `[x]` to argument
+135 funkcji i 25 zdarzeń. Skrypty działają **tylko na serwerze**; `[x]` to argument
 opcjonalny, `g` / `player` to gracz.
 
 ## Spis
@@ -195,6 +195,8 @@ Pola tabel:
 | `findPath(x1, y1, x2, y2)` | table[]\|false, string? | Droga z miejsca do miejsca po terenie mapy: lista `{x, y, z}` (cel ostatni), drogi są preferowane; miejsce, na którym nie da się stanąć, zostaje przesunięte do najbliższego dobrego (do 15 m). `false` i powód, gdy drogi nie ma. |
 | `setNpcPosition(npc, x, y, z, [yaw])` | boolean | Postać od razu w tym miejscu, stoi. |
 | `stopNpc(npc)` | boolean | Postać staje tam, gdzie jest. |
+| `setNpcCreature(npc, key, [dead])` | boolean | Wszyscy widzą postać jako zwierzę z gry (`"doe"` – sarna, `"buck"` – jeleń, `"boar"` – dzik, `"hare"` – zając, `"wolf"` – wilk): idzie, kłusuje albo biegnie zależnie od prędkości, martwe leży na boku. Zamachy bronią (`onPlayerSwing`) trafiają je, póki żyje, w miarę jego wielkości. `false`: znów zwykła postać. Tylko obraz: co zwierzę robi, decyduje skrypt. |
+| `getNpcCreature(npc)` | mdmp.Creature\|false, boolean | Jakim zwierzęciem jest postać i czy martwym; `false`, gdy nie jest zwierzęciem. |
 
 ## Świat: obiekty, strefy, budynki, zasoby świata, wymiary, czas
 
