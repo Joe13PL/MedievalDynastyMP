@@ -237,6 +237,23 @@ void Avatars::ResearchCombat(Unreal& unreal, const PlayerObjects& objects, const
         }
         std::fclose(file);
         log("combat: " + std::to_string(found) + " of " + std::to_string(tried) + " candidates exist");
+    } else if (name == "find") {  // every object (in memory) whose name has one of the lines of find.txt in it
+        char folder[MAX_PATH] = {};
+        GetEnvironmentVariableA("LOCALAPPDATA", folder, MAX_PATH);
+        FILE* file = std::fopen((std::string(folder) + "/MDMP/find.txt").c_str(), "r");
+        if (!file) return log("find: no find.txt");
+        char line[256];
+        while (std::fgets(line, sizeof(line), file)) {
+            std::string text(line);
+            while (!text.empty() && static_cast<unsigned char>(text.back()) <= ' ') text.pop_back();
+            if (text.empty()) continue;
+            const size_t limit = a.empty() || a[0] <= 0 ? 150 : static_cast<size_t>(a[0]);
+            const auto found = unreal.FindByName(text, limit);
+            log("find: '" + text + "': " + std::to_string(found.size()) + (found.size() >= limit ? "+" : "") + " object(s)");
+            for (const uintptr_t object : found)
+                log("find:   " + unreal.ClassName(object) + " " + unreal.OuterName(object) + "." + unreal.ObjectName(object));
+        }
+        std::fclose(file);
     } else if (name == "aplay" && !a.empty()) {
         if (a[0] < 0 || a[0] >= static_cast<int64_t>(g_montages.size()) || !unreal.Alive(g_montages[a[0]]))
             return log("combat: no such montage (do model.combos first)");

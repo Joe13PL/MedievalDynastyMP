@@ -32,6 +32,7 @@ local coming = {}    -- number -> a pile another part of the gamemode is making 
 
 -- source: the player; the item it holds now in its own hand (not what work shows there for a while), or false
 addEvent("rp:hand")
+addEvent("rp:arrows")
 local expected = 0   -- how many
 
 dbMigrate({
@@ -348,18 +349,32 @@ end
 -- something up (bag.takeLog), a thick thing (a log) among their things that they do not carry yet goes onto the shoulder by
 -- itself, as in the game: with a log in the bag they walk carrying it. Not at other times: work that gives wood (the
 -- lumberjack's) must not end up with a burden the next swing cannot be done with.
+-- an arrow: anything of the catalog named ...arrow, but a poisoned one (the game's poison is not worked out yet)
+local function isArrow(item)
+    return type(item) == "string" and item:match("arrow$") ~= nil and item:match("^poisoned") == nil
+end
+
 local function checkHand(player, bag)
     if not bag.ready then return end
     getContainerItems(bag.key, function(ok, stacks)
         if not ok or playing[player] ~= bag then return end
         local item = bag.holding
         local there, found, owned, thick = {}, false, 0, nil
+        local arrows, arrowItem = 0, nil
         for _, stack in ipairs(stacks) do
+            if isArrow(stack.item) and stack.amount > 0 then
+                arrows = arrows + stack.amount
+                arrowItem = arrowItem or stack.item
+            end
             if isWorn(bag, stack) then there[placeOf(stack)] = true end
             if stack.item == item then found = true end
             if stack.item == bag.carried then owned = owned + stack.amount end
             local known = ITEMS[stack.item]
             if known and known.carry and stack.amount > 0 and not thick then thick = stack.item end
+        end
+        if bag.arrows ~= arrows or bag.arrowItem ~= arrowItem then   -- the quiver, for a bow (rp_combat)
+            bag.arrows, bag.arrowItem = arrows, arrowItem
+            triggerEvent("rp:arrows", player, arrows, arrowItem)
         end
         if bag.carried and owned < bag.carriedCount then setCarry(player, bag, bag.carried, owned) end
         if bag.takeLog and able(player) then
@@ -705,6 +720,24 @@ function wearTool(player, tool, by)
             if playing[player] ~= bag or not isElement(player) then return end
             if result[1].uses == 0 then exports.rp_chat:notice(player, "Zepsuło się: " .. known.name .. ".") end
             refresh(player, bag)
+        end)
+    end)
+    return true
+end
+
+-- A bow lets an arrow go (rp_combat): one is taken from the quiver. false: the character is not there.
+function spendArrow(player)
+    local bag = playing[player]
+    if not bag or not bag.ready then return false end
+    getContainerItems(bag.key, function(ok, stacks)
+        if not ok or playing[player] ~= bag then return end
+        local best
+        for _, stack in ipairs(stacks) do
+            if isArrow(stack.item) and stack.amount > 0 and (not best or stack.item == bag.arrowItem) then best = stack end
+        end
+        if not best then return end
+        inventoryTransaction({ { "take", bag.key, best.id, 1 } }, function(done)
+            if done and playing[player] == bag and isElement(player) then refresh(player, bag) end
         end)
     end)
     return true
@@ -1235,3 +1268,12 @@ addEventHandler("onSettingChange", function()
 end)
 
 addEventHandler("onPlayerQuit", function() playing[source] = nil end)
+
+-- the quiver of a bow in the hand (rp:arrows, rp_combat): the arrows may come into the bag in many ways, none of which
+-- need open the window, so it is looked at every second while a bow is held
+setTimer(function()
+    for player, bag in pairs(playing) do
+        local held = bag.holding and ITEMS[bag.holding]
+        if held and held.tool == "bow" and bag.ready and isElement(player) then checkHand(player, bag) end
+    end
+end, 1000, 0)

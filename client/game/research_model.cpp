@@ -124,9 +124,9 @@ void Avatars::RunModelOrders(Unreal& unreal, const PlayerObjects& objects, const
         } else if (name == "outfit" || name == "unwear" || name == "remove" || name == "wear" || name == "meshes") {
             ResearchOutfit(unreal, objects, name, a, log);
         } else if (name == "weapons" || name == "swing" || name == "block" || name == "hurt" || name == "aswing" || name == "lmb" || name == "fn" ||
-                   name == "combos" || name == "cplay" || name == "cload" || name == "aplay") {
+                   name == "combos" || name == "cplay" || name == "cload" || name == "aplay" || name == "find") {
             ResearchCombat(unreal, objects, name, a, log);
-        } else if (name == "animal" || name == "aspawn" || name == "avar" || name == "aplay" || name == "aremove") {
+        } else if (name == "animal" || name == "abp" || name == "aspawn" || name == "avar" || name == "aplay" || name == "aremove") {
             ResearchAnimal(unreal, objects, name, a, log);
         } else if (name == "bones") {
             SkinBones(unreal, objects, log);

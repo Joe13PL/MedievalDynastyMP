@@ -1,5 +1,6 @@
 #include "client.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <fstream>
@@ -329,11 +330,31 @@ void Client::Handle(const uint8_t* data, size_t size) {
         const uint8_t on = r.U8();
         e.number = r.U16();
         e.windupMs = r.U16();
-        if (r.Done() && on <= 1 && e.windupMs <= kMaxWindupMs &&
+        if (r.Done() && on <= 2 && e.windupMs <= kMaxWindupMs &&
             (on ? e.number >= kMinSwingMs && e.number <= kMaxSwingMs : e.number == 0 && e.windupMs == 0)) {
             e.armed = on != 0;
+            e.ranged = on == 2;
             Push(std::move(e));
         }
+        break;
+    }
+    case Msg::Arrow: {
+        ClientEvent e{ClientEvent::Type::Arrow};
+        e.number = r.U32();
+        e.id = r.U16();
+        for (float& v : e.arrow) v = r.F32();
+        bool finite = true;
+        for (const float v : e.arrow) finite = finite && std::isfinite(v);
+        if (r.Done() && finite) Push(std::move(e));
+        break;
+    }
+    case Msg::ArrowEnd: {
+        ClientEvent e{ClientEvent::Type::ArrowEnd};
+        e.number = r.U32();
+        e.arrowHow = r.U8();
+        for (int i = 0; i < 3; i++) e.arrow[i] = r.F32();
+        if (r.Done() && e.arrowHow <= kArrowHit && std::isfinite(e.arrow[0]) && std::isfinite(e.arrow[1]) && std::isfinite(e.arrow[2]))
+            Push(std::move(e));
         break;
     }
     case Msg::PlayerSwing: {
@@ -823,11 +844,12 @@ void Client::UseField(uint32_t field, int square) {
     net::Send(peer_, net::kChanEvents, w.Data());
 }
 
-void Client::Swing(uint8_t phase, Blow blow) {
+void Client::Swing(uint8_t phase, Blow blow, int16_t pitch) {
     if (!joined_ || phase > kSwingStop) return;
     Writer w(Msg::Swing);
     w.U8(phase);
     w.U8(static_cast<uint8_t>(blow));
+    w.U16(static_cast<uint16_t>(std::clamp<int16_t>(pitch, -kMaxAimPitch, kMaxAimPitch)));
     net::Send(peer_, net::kChanEvents, w.Data());
 }
 

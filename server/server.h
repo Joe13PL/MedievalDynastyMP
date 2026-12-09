@@ -70,6 +70,11 @@ struct Weapon {
     uint8_t targets = 1;        // the most it hits in one swing, the nearest first
     uint32_t windupMs = 0;      // the least wind-up: a blow let go sooner goes when it is over
     uint32_t strikeMs = 0;      // from the blow going to its landing: who is reached and who blocks then counts
+    // a bow: > 0 = the speed of its arrow at a full draw (cm/s); then `windupMs` is the least draw (a shot let go sooner
+    // is not loosed), `drawMs` the draw that is a full one, and reach, angle and strike mean nothing
+    float arrowSpeed = 0;
+    uint32_t drawMs = 0;
+    bool Ranged() const { return arrowSpeed > 0; }
 };
 
 // Someone a swing hit (ServerHooks::swing), the nearest first.
@@ -83,6 +88,9 @@ struct SwingHit {
 struct SwingBlow {
     Blow blow = Blow::Right;
     uint32_t heldMs = 0;
+    bool ranged = false;  // an arrow's hit (the blow is Thrust, `distance` of a hit is how far it flew)
+    float power = 1;      // 0..1: how far a bow was drawn; 1 for a blow of a hand weapon
+    float speed = 0;      // cm/s: how fast the arrow went when it hit
 };
 
 using UiValues = std::vector<std::pair<std::string, std::string>>;
@@ -176,6 +184,9 @@ struct ServerHooks {
     // reached where the attacker saw them (the server goes back in time by the attacker's delay), the nearest first; it
     // may be empty. `owner` armed the player: what the swing does is its to say.
     std::function<void(PlayerId, const std::vector<SwingHit>& hits, const SwingBlow& blow, const std::string& owner)> swing;
+    // A player's bow is let go and may shoot (drawn long enough, in time, alive): false = no arrow (it has none). `power`:
+    // how far it was drawn, 0 to 1. `owner` armed the player.
+    std::function<bool(PlayerId, float power, const std::string& owner)> shoot;
 };
 
 class Server {
@@ -287,6 +298,14 @@ public:
     bool LoadTerrain(const std::string& path, std::string* why) { return terrain_.Load(path, why); }
     const core::Terrain& Ground() const { return terrain_; }
     bool PlaceNpc(PlayerId id, float x, float y, float z, float yaw);  // at once, standing
+    // ---- riders. A player sits on a figure that is an animal that can be ridden (its creature's rider animations): the
+    // figure goes wherever the rider's accepted movement goes, with its speed, and the others see the rider's look
+    // mounted (PlayerLook's mount). The player moves as before: it is only a picture, and what a horse may do (how fast)
+    // is the movement limits'. A rider is taken off when it dies, enters the world again, leaves, or its animal is removed. ----
+    bool MountPlayer(PlayerId player, PlayerId animal);  // false: no such player or figure, or not an animal to ride
+    bool DismountPlayer(PlayerId player);                // false: it sat on none
+    PlayerId MountOf(PlayerId player) const;             // the figure it sits on, or 0
+    PlayerId RiderOf(PlayerId animal) const;             // who sits on that figure, or 0
     bool StopNpc(PlayerId id);  // where it is now
 
     // ---- the movement check (server/core/movement.h) ----
@@ -406,7 +425,7 @@ private:
     void FlushCarry(Session& s);  // tells the client what its character carries on its shoulder
     void FlushWear(Session& s);   // ... and what it wears over its body
     void FlushArmed(Session& s);  // ... and whether it fights
-    void Swing(Session& s, uint8_t phase, Blow blow, uint32_t now);  // a wind-up begins, or its blow goes
+    void Swing(Session& s, uint8_t phase, Blow blow, int16_t pitch, uint32_t now);  // a wind-up begins, or its blow goes
     void Land(Session& s, uint32_t now);  // the blow lands: whom it hit
     void EndFight(Session& s);            // no wind-up, blow or block any more (disarmed, dead): the others see it
     void Guard(Session& s, bool on, Blow side, uint32_t now);
@@ -441,6 +460,23 @@ private:
     std::map<PlayerId, Npc> npcs_;
     uint32_t lastNpcStep_ = 0;
     void StepNpcs(uint32_t now);
+    std::map<PlayerId, PlayerId> mounts_;  // rider -> the figure it sits on
+    // arrows in flight (Arrow): flown by StepArrows, each ends at the ground, at someone, or when it is too far or old
+    struct FlyingArrow {
+        uint32_t id = 0;
+        PlayerId shooter = 0;
+        std::string owner;      // who armed the shooter: hears of the hit
+        float x = 0, y = 0, z = 0, vx = 0, vy = 0, vz = 0;
+        float startX = 0, startY = 0;
+        uint16_t dimension = 0;
+        uint32_t born = 0, heldMs = 0;
+        float power = 1;
+    };
+    std::vector<FlyingArrow> arrows_;
+    uint32_t nextArrow_ = 1, lastArrowStep_ = 0;
+    void StepArrows(uint32_t now);
+    void ShootArrow(Session& s, uint32_t heldMs, float power, int16_t pitchTenths, uint32_t now);
+    void SendNearPoint(float x, float y, float z, uint16_t dimension, PlayerId also, const std::vector<uint8_t>& data);
     uint16_t FreeWireId() const;
     bool NameTaken(const std::string& name) const;  // by a player or a figure, not counting case
     std::map<ENetPeer*, Pending> pending_;  // connected, no Hello yet

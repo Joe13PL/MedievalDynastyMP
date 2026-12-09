@@ -35,6 +35,8 @@ constexpr const char* kAnimals[] = {
     "/Game/Blueprints/Animals/GroundAnimals/Prey/Moose/BP_Prey_Moose_Male",
     "/Game/Blueprints/Animals/GroundAnimals/Lynx/BP_Lynx_Male",
     "/Game/Blueprints/Animals/GroundAnimals/Badger/BP_Badger_Male",
+    "/Game/Blueprints/Animals/GroundAnimals/HusbandryAnimals/Horse/BP_Horse_Male",
+    "/Game/Blueprints/Animals/GroundAnimals/HusbandryAnimals/Horse/BP_Horse_Female",
 };
 
 struct Vec {
@@ -196,6 +198,68 @@ void Avatars::ResearchAnimal(Unreal& unreal, const PlayerObjects& objects, const
         animal_.animClass = animClass ? unreal.Reference(animClass) : ObjectRef{};
         animal_.meshOffset = offset.z;
         animal_.meshYaw = turn.yaw;
+    } else if (name == "abp") {  // do model.abp 0: the animation blueprint named in the first line of find.txt (a package)
+        char folder[MAX_PATH] = {};
+        GetEnvironmentVariableA("LOCALAPPDATA", folder, MAX_PATH);
+        FILE* file = std::fopen((std::string(folder) + "/MDMP/find.txt").c_str(), "r");
+        char line[256] = {};
+        if (!file || !std::fgets(line, sizeof(line), file)) return log("abp: no find.txt");
+        std::fclose(file);
+        std::string path(line);
+        while (!path.empty() && static_cast<unsigned char>(path.back()) <= ' ') path.pop_back();
+        const uintptr_t animClass = data_.LoadClass(unreal, path);
+        if (!animClass) return log("abp: no class at " + path);
+        log("abp: " + unreal.ObjectName(animClass));
+        const uintptr_t animDefaults = unreal.Pointer(animClass + kClassDefaultObject);
+        std::set<uintptr_t> seen;
+        unreal.ForEachField(animClass, false, [&](uintptr_t field) {
+            const std::string type = unreal.FieldType(field);
+            const int32_t at = unreal.FieldOffset(field);
+            if (type == "FloatProperty" || type == "BoolProperty" || type == "ByteProperty" || type == "EnumProperty" || type == "IntProperty") {
+                log("abp: variable " + unreal.FieldName(field) + " (" + type + ")");
+                return true;
+            }
+            const uintptr_t structure = unreal.FieldStruct(field);
+            if (!structure || at < 0) return true;
+            for (const char* member : {"Sequence", "BlendSpace"}) {
+                const uintptr_t inner = unreal.FieldOf(structure, member);
+                const int32_t innerAt = inner ? unreal.FieldOffset(inner) : -1;
+                if (innerAt < 0 || unreal.FieldType(inner) != "ObjectProperty") continue;
+                const uintptr_t animation = unreal.Pointer(animDefaults + at + innerAt);
+                if (animation && seen.insert(animation).second) log("abp: animation " + Asset(unreal, animation) + " in " + unreal.FieldName(field));
+            }
+            return true;
+        });
+        const std::vector<uintptr_t> spaces(seen.begin(), seen.end());
+        for (const uintptr_t space : spaces) {
+            const std::string kind = unreal.ClassName(space);
+            if (kind != "BlendSpace" && kind != "BlendSpace1D") continue;
+            const uintptr_t field = unreal.FieldOf(unreal.Pointer(space + 0x10), "SampleData");
+            const uintptr_t item = field ? unreal.FieldItem(field) : 0;
+            const uintptr_t structure = item ? unreal.FieldStruct(item) : 0;
+            const uintptr_t animationField = structure ? unreal.FieldOf(structure, "Animation") : 0;
+            const uintptr_t valueField = structure ? unreal.FieldOf(structure, "SampleValue") : 0;
+            const int32_t at = unreal.FieldOffset(field), size = unreal.FieldSize(item);
+            struct {
+                uintptr_t data;
+                int32_t num, max;
+            } array{};
+            if (!animationField || at < 0 || size <= 0 || !unreal.Read(space + at, &array, sizeof(array))) continue;
+            for (int32_t i = 0; i < array.num && i < 40; i++) {
+                const uintptr_t sample = array.data + static_cast<uintptr_t>(i) * size;
+                Vec value{};
+                if (valueField) unreal.Read(sample + unreal.FieldOffset(valueField), &value, sizeof(value));
+                const uintptr_t animation = unreal.Pointer(sample + unreal.FieldOffset(animationField));
+                float length = 0;
+                if (animation) {
+                    const int32_t lengthAt = unreal.PropertyOffset(animation, "SequenceLength");
+                    if (lengthAt > 0) unreal.Read(animation + lengthAt, &length, sizeof(length));
+                }
+                char place[96];
+                std::snprintf(place, sizeof(place), " %.2f s at (%.0f %.0f) of ", length, value.x, value.y);
+                log("abp:   sample " + Asset(unreal, animation) + place + unreal.ObjectName(space));
+            }
+        }
     } else if (name == "aspawn") {
         const uintptr_t cls = find(a.empty() ? 0 : a[0]);
         uintptr_t component = 0;

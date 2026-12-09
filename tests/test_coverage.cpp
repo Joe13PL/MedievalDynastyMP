@@ -37,7 +37,6 @@ const std::map<std::string, std::string> kNotByRp = {
     {"getNpcs", "rp_npc keeps its own villagers"},
     {"getNpcCreature", "rp_hunting keeps its own animals and knows what each one is"},
     {"findPath", "rp_npc's villagers find their way with walkNpcTo; findPath is for scripts that want the places themselves"},
-    {"setNpcPosition", "rp_npc's villagers start at their route's first point (createNpc) and walk from there"},
     {"fileDelete", "rp keeps everything in the database"},
     {"fileWrite", "rp keeps everything in the database"},
     {"getCancelReason", "for listeners that care what others refused; rp has one that refuses (the mute)"},

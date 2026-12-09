@@ -228,6 +228,15 @@ int getPlayerPosition(lua_State* L) {
     lua_pushnumber(L, p->state.z);
     return 3;
 }
+// getPlayerVelocity(player) -> vx, vy, vz in cm/s, as the server last accepted the movement; false while it is nowhere
+int getPlayerVelocity(lua_State* L) {
+    const Player* p = CheckPlayer(L, 1);
+    if (!p || !p->hasPos) return Bool(L, false);
+    lua_pushnumber(L, p->state.vx);
+    lua_pushnumber(L, p->state.vy);
+    lua_pushnumber(L, p->state.vz);
+    return 3;
+}
 // The way the character faces, in the game's degrees: spawnPlayer's yaw.
 int getPlayerRotation(lua_State* L) {
     const Player* p = CheckPlayer(L, 1);
@@ -949,6 +958,47 @@ int setNpcCreature(lua_State* L) {
     return Bool(L, self->server.SetLook(id, look));
 }
 
+// mountPlayer(player, npc) -> true, or false and why. The player sits on that figure, an animal that can be ridden (a
+// creature key whose entry has rider animations: "horse"), and everyone sees it so. The animal goes where its rider goes,
+// at the rider's pace; the rider moves as before, a gamemode that lets a horse go faster than a man sets the movement
+// limits (setPlayerMovementLimits). A rider is taken off by dismountPlayer, by death, by entering the world again, by
+// leaving, and when the animal goes. Only the platform's picture: who may ride what is the script's.
+int mountPlayer(lua_State* L) {
+    const Player* p = CheckPlayer(L, 1);
+    const PlayerId animal = CheckSerial(L, 2);
+    if (!p) return Bool(L, false);
+    Impl* self = Self(L);
+    if (!self->server.IsNpc(animal)) return Failed(L, "a figure");
+    if (self->server.MountOf(p->serial) == animal) return Bool(L, true);
+    if (!self->server.MountPlayer(p->serial, animal))
+        return Failed(L, "an animal of the platform's list that can be ridden, alive, with no rider, and a player who is no animal");
+    return Bool(L, true);
+}
+
+// dismountPlayer(player) -> true, or false when it sat on none
+int dismountPlayer(lua_State* L) {
+    const Player* p = CheckPlayer(L, 1);
+    return Bool(L, p && Self(L)->server.DismountPlayer(p->serial));
+}
+
+// getPlayerMount(player) -> npc, or false when it sits on none
+int getPlayerMount(lua_State* L) {
+    const Player* p = CheckPlayer(L, 1);
+    const PlayerId animal = p ? Self(L)->server.MountOf(p->serial) : 0;
+    if (!animal) return Bool(L, false);
+    Self(L)->PushPlayer(L, animal);
+    return 1;
+}
+
+// getNpcRider(npc) -> player, or false when nobody sits on it (or it is no figure)
+int getNpcRider(lua_State* L) {
+    const PlayerId animal = CheckSerial(L, 1);
+    const PlayerId rider = Self(L)->server.RiderOf(animal);
+    if (!rider) return Bool(L, false);
+    Self(L)->PushPlayer(L, rider);
+    return 1;
+}
+
 // getNpcCreature(npc) -> key, dead; false when it is no animal (or no figure)
 int getNpcCreature(lua_State* L) {
     const PlayerId id = CheckSerial(L, 1);
@@ -982,7 +1032,13 @@ int isPlayerFrozen(lua_State* L) {
 }
 
 // setPlayerWeapon(player, { reach = cm, angle = degrees, cooldown = ms [, targets = 1] [, windup = 0] [, strike = 0] }
-// | false) -> true, or false when the player left. The player fights with what is in its hand, as in Mount & Blade: the
+// | { ranged = cm/s, draw = ms, cooldown = ms [, windup = 0] } | false) -> true, or false when the player left. A bow
+// (`ranged`: the speed of its arrow at a full draw): the left button held draws it, let go the arrow flies - a draw
+// shorter than `windup` ms is not loosed, one of `draw` ms or more is a full one, the arrow is as fast as it is drawn -
+// the server flies it (falling as arrows fall, along a rider's way too) and judges what it hits: the resource hears
+// onPlayerSwing with the fourth argument true, the draw as `power` (0 to 1) and the arrow's speed; a hit's `distance` is
+// how far it flew. A bow does not block.
+// The player fights as follows, for a weapon of the hand: The player fights with what is in its hand, as in Mount & Blade: the
 // left button held winds a blow up in the direction the mouse went last (from the right, from the left, from above, a
 // thrust), let go it swings - no sooner than `windup` ms after the wind-up began, no oftener than `cooldown` - and the
 // blow lands `strike` ms later; the right button holds the weapon up to block on the side the mouse went. Everyone near
@@ -995,8 +1051,22 @@ int setPlayerWeapon(lua_State* L) {
     Weapon weapon;
     if (!(lua_isboolean(L, 2) && !lua_toboolean(L, 2))) {
         luaL_checktype(L, 2, LUA_TTABLE);
-        OnlyNames(L, 2, {"reach", "angle", "cooldown", "targets", "windup", "strike"});
-        float cooldown = 0, targets = 1, windup = 0, strike = 0;
+        OnlyNames(L, 2, {"reach", "angle", "cooldown", "targets", "windup", "strike", "ranged", "draw"});
+        float cooldown = 0, targets = 1, windup = 0, strike = 0, draw = 0;
+        if (OptionNumber(L, 2, "ranged", &weapon.arrowSpeed)) {
+            if (!(weapon.arrowSpeed > 0 && weapon.arrowSpeed <= kMaxArrowSpeed))
+                return luaL_error(L, "setPlayerWeapon: 'ranged' is more than 0 and up to %d", static_cast<int>(kMaxArrowSpeed));
+            if (!OptionNumber(L, 2, "draw", &draw) || !(draw >= 100 && draw <= 10000))
+                return luaL_error(L, "setPlayerWeapon: 'draw' is from 100 to 10000");
+            if (!OptionNumber(L, 2, "cooldown", &cooldown) || !(cooldown >= kMinSwingMs && cooldown <= kMaxSwingMs))
+                return luaL_error(L, "setPlayerWeapon: 'cooldown' is from %d to %d", kMinSwingMs, kMaxSwingMs);
+            OptionNumber(L, 2, "windup", &windup);
+            if (!(windup >= 0 && windup <= draw)) return luaL_error(L, "setPlayerWeapon: 'windup' is from 0 to 'draw'");
+            weapon.reach = 1, weapon.angle = 1, weapon.targets = 1;  // armed, as far as the rest of the server cares
+            weapon.cooldownMs = static_cast<uint32_t>(cooldown);
+            weapon.windupMs = static_cast<uint32_t>(windup);
+            weapon.drawMs = static_cast<uint32_t>(draw);
+        } else {
         if (!OptionNumber(L, 2, "reach", &weapon.reach) || !(weapon.reach > 0 && weapon.reach <= kMaxWeaponReach))
             return luaL_error(L, "setPlayerWeapon: 'reach' is more than 0 and up to %d", static_cast<int>(kMaxWeaponReach));
         if (!OptionNumber(L, 2, "angle", &weapon.angle) || !(weapon.angle >= 1 && weapon.angle <= 360))
@@ -1016,6 +1086,7 @@ int setPlayerWeapon(lua_State* L) {
         weapon.targets = static_cast<uint8_t>(targets);
         weapon.windupMs = static_cast<uint32_t>(windup);
         weapon.strikeMs = static_cast<uint32_t>(strike);
+        }
     }
     const std::string owner = Current(L)->name;
     const Player* p = CheckPlayer(L, 1);
@@ -1023,7 +1094,7 @@ int setPlayerWeapon(lua_State* L) {
     return Bool(L, Self(L)->server.SetWeapon(p->serial, owner, weapon));
 }
 
-// getPlayerWeapon(player) -> { reach, angle, cooldown, targets, windup, strike }, or false: unarmed (or the player left)
+// getPlayerWeapon(player) -> { reach, angle, cooldown, targets, windup, strike [, ranged, draw] }, or false: unarmed (or the player left)
 int getPlayerWeapon(lua_State* L) {
     const Player* p = CheckPlayer(L, 1);
     if (!p || p->weapon.reach <= 0) return Bool(L, false);
@@ -1040,6 +1111,12 @@ int getPlayerWeapon(lua_State* L) {
     lua_setfield(L, -2, "cooldown");
     lua_pushinteger(L, p->weapon.targets);
     lua_setfield(L, -2, "targets");
+    if (p->weapon.Ranged()) {
+        lua_pushnumber(L, p->weapon.arrowSpeed);
+        lua_setfield(L, -2, "ranged");
+        lua_pushinteger(L, p->weapon.drawMs);
+        lua_setfield(L, -2, "draw");
+    }
     return 1;
 }
 
@@ -1755,7 +1832,7 @@ const luaL_Reg* LuaHost::Impl::Api() {
         MDMP_API(getPlayerFeatures), MDMP_API(executeCommand),
         // players and the interface
         MDMP_API(getPlayers), MDMP_API(isElement), MDMP_API(getPlayerName), MDMP_API(getPlayerID),
-        MDMP_API(getPlayerPosition), MDMP_API(getPlayerRotation), MDMP_API(isPlayerReady), MDMP_API(kickPlayer), MDMP_API(showUI), MDMP_API(hideUI),
+        MDMP_API(getPlayerPosition), MDMP_API(getPlayerVelocity), MDMP_API(getPlayerRotation), MDMP_API(isPlayerReady), MDMP_API(kickPlayer), MDMP_API(showUI), MDMP_API(hideUI),
         MDMP_API(setUIData), MDMP_API(bindKey), MDMP_API(unbindKey), MDMP_API(setPlayerMovementLimits),
         MDMP_API(getPlayerMovementLimits), MDMP_API(setPlayerStat), MDMP_API(getPlayerStat), MDMP_API(killPlayer),
         MDMP_API(isPlayerDead), MDMP_API(setPlayerFrozen), MDMP_API(isPlayerFrozen),
@@ -1769,6 +1846,7 @@ const luaL_Reg* LuaHost::Impl::Api() {
         // figures the server moves
         MDMP_API(createNpc), MDMP_API(destroyNpc), MDMP_API(isNpc), MDMP_API(getNpcs), MDMP_API(walkNpc), MDMP_API(walkNpcTo), MDMP_API(getGroundZ), MDMP_API(isWalkable), MDMP_API(findPath),
         MDMP_API(setNpcPosition), MDMP_API(stopNpc), MDMP_API(setNpcCreature), MDMP_API(getNpcCreature),
+        MDMP_API(mountPlayer), MDMP_API(dismountPlayer), MDMP_API(getPlayerMount), MDMP_API(getNpcRider),
         // the world
         MDMP_API(createWorldObject), MDMP_API(destroyWorldObject), MDMP_API(createZone), MDMP_API(destroyZone),
         MDMP_API(setResourceKinds), MDMP_API(setResourceTaken),

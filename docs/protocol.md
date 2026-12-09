@@ -107,12 +107,22 @@ w ręce nie istnieje w żadnym pojemniku.
 
 | Wiadomość | Treść | Uwagi |
 |---|---|---|
-| serwer: `Armed` | uzbrojony (`u8`), najkrótszy odstęp między ciosami (`u16`, ms, 200–10 000; 0, gdy nie), najkrótszy zamach (`u16`, ms, 0–3000) | `setPlayerWeapon`: lewy przycisk myszy bierze zamach i zadaje cios, prawy podnosi broń do bloku; po każdej zmianie |
-| klient: `Swing` | faza (`u8`: 0 zamach, 1 cios, 2 zwód), kierunek (`u8`: 0 z prawej, 1 z lewej, 2 z góry, 3 pchnięcie) | serwer nie bierze od klienta ani miejsca, ani celu; cios idzie nie wcześniej niż po najkrótszym zamachu |
+| serwer: `Armed` | uzbrojony (`u8`: 0 nie, 1 broń biała, 2 łuk), najkrótszy odstęp między ciosami (`u16`, ms, 200–10 000; 0, gdy nie), najkrótszy zamach (`u16`, ms, 0–3000) | `setPlayerWeapon`: lewy przycisk myszy bierze zamach i zadaje cios, prawy podnosi broń do bloku (łuk: lewy napina i puszcza strzałę, bloku nie ma); po każdej zmianie |
+| klient: `Swing` | faza (`u8`: 0 zamach, 1 cios, 2 zwód), kierunek (`u8`: 0 z prawej, 1 z lewej, 2 z góry, 3 pchnięcie), wysokość celowania (`i16`, dziesiąte części stopnia, w górę dodatnie, do ±900) | serwer nie bierze od klienta ani miejsca, ani celu; cios idzie nie wcześniej niż po najkrótszym zamachu; wysokość służy tylko łukowi (zwolnienie fazy 1 wypuszcza strzałę) |
 | klient: `Guard` | podniesiona (`u8`, 0–1), strona (`u8`, jak kierunek, tak jak widzi to broniący się) | trzyma broń do bloku po tej stronie albo ją opuścił; blok w trakcie zamachu przerywa zamach |
 | serwer: `PlayerSwing` | numer gracza (`u16`), faza (`u8`: 0 zamach, 1 cios, 2 zamach przerwany), kierunek (`u8`) | jego postać gra zamach, cios albo opuszcza broń (trzecia osoba) |
 | serwer: `PlayerGuard` | numer gracza (`u16`), podniesiona (`u8`), strona (`u8`) | jego postać trzyma blok albo go opuszcza |
+| serwer: `Arrow` | numer strzały (`u32`), strzelec (`u16`, numer gracza), początek (3 × `f32`), prędkość (3 × `f32`, cm/s) | strzała wyleciała; klient rysuje ją na krzywej serwera (prędkość, grawitacja `kArrowGravity` = 980 cm/s²) |
+| serwer: `ArrowEnd` | numer strzały (`u32`), jak (`u8`: 0 zgubiona, 1 wbita, 2 trafiła), miejsce (3 × `f32`) | koniec lotu; wbita zostaje 10 s |
 | serwer: `Hurt` | zablokowany (`u8`), ile (`f32`, 0–1 000 000) | `showPlayerHurt`: własna postać pokazuje trafienie (drgnięcie z gry albo cios przyjęty na broń); tylko obraz |
+
+Łuk (`setPlayerWeapon { ranged, draw }`): zamach napina łuk, puszczenie wypuszcza strzałę, jeśli napięcie trwało
+co najmniej `windup`; moc to napięcie / `draw` (0,15–1), prędkość strzały to `ranged` × moc (cm/s). Zasób może wstrzymać
+strzał (`onPlayerShoot`, np. brak strzał w kołczanie). Strzałę lecącą po paraboli (grawitacja, początek tuż przed twarzą
+strzelca, w kierunku jego spojrzenia i wysokości celowania z `Swing`) liczy serwer co krok, aż trafi gracza, zwierzę,
+teren albo przeleci 7 s / 120 m; trafienie idzie do `onPlayerSwing` (`ranged`, `power`, `speed`). Blok po stronie
+strzału wstrzymuje strzałę. Jeździec: `look.mount` (`PlayerLook`, klucz zwierzęcia) mówi, że gracz siedzi na figurze
+serwera (`mountPlayer`), która kopiuje jego ruch.
 
 Kogo cios sięga, liczy **serwer**. Zamach (`Swing` w fazie 0) przyjmuje, gdy: postać jest w świecie i żyje, ma przyjęte
 położenie, jej ruch nie jest korygowany, ma broń, nie trzyma bloku, żaden zasób jej nie trzyma w miejscu, nie trwa inny
@@ -206,7 +216,7 @@ właściciela, narzędzia, nasiona i porę roku. Wytyczone miejsce (teren, przes
 
 | Wiadomość | Treść | Uwagi |
 |---|---|---|
-| serwer: `PlayerLook` | numer gracza, flagi (ma wygląd, kobieta, twarz z kreatora, martwe zwierzę), 7 numerów części (255 = brak), przy twarzy z kreatora jej wybory, przedmiot w ręce, przedmiot na barku z ilością (`u8`, 0–1), czynność (klucz z [`shared/activities.h`](../shared/activities.h), do 24 bajtów; pusty: nic), zwierzę (klucz z [`shared/creatures.h`](../shared/creatures.h), do 16 bajtów; pusty: człowiek; flaga „martwe” tylko przy zwierzęciu), noszone modele (`u8` liczba, 0–4, i tyle ścieżek `.glb`), ubrania z gry (`u8` czy są, `u8` liczba, 0–6, i tyle nazw wierszy), napis nad głową, jego kolor i zasięg | patrz niżej |
+| serwer: `PlayerLook` | numer gracza, flagi (ma wygląd, kobieta, twarz z kreatora, martwe zwierzę), 7 numerów części (255 = brak), przy twarzy z kreatora jej wybory, przedmiot w ręce, przedmiot na barku z ilością (`u8`, 0–1), czynność (klucz z [`shared/activities.h`](../shared/activities.h), do 24 bajtów; pusty: nic), zwierzę (klucz z [`shared/creatures.h`](../shared/creatures.h), do 16 bajtów; pusty: człowiek; flaga „martwe” tylko przy zwierzęciu), zwierzę, na którym siedzi (klucz jak wyżej, do 16 bajtów; pusty: pieszo), noszone modele (`u8` liczba, 0–4, i tyle ścieżek `.glb`), ubrania z gry (`u8` czy są, `u8` liczba, 0–6, i tyle nazw wierszy), napis nad głową, jego kolor i zasięg | patrz niżej |
 
 Serwer wysyła ją dopiero temu, komu pokazuje tego gracza w `Snapshot`: gdy zobaczy go pierwszy raz, a potem po każdej
 zmianie, dopóki go widzi. Zmiana poza zasięgiem dociera, gdy znów się zobaczą. Gracz, o którego wyglądzie żaden

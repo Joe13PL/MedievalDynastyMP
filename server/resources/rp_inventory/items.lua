@@ -38,6 +38,13 @@ ITEMS = {
     sword = { name = "Żelazny miecz", weight = 1250, stack = 1, model = "IronSword", game = "ironsword",
         category = "tools",
         weapon = { damage = 0.8, angle = 120, reach = 150, next = 0.5, kind = "slashing", block = 0.95 } },
+    -- a bow (rp_combat): drawn with the left button, let go it shoots an arrow of the quiver (any item named ...arrow)
+    bow = { name = "Łuk", weight = 900, stack = 1, model = "Bow", game = "bow", category = "tools", tool = "bow",
+        weapon = { damage = 0.2, angle = 25, reach = 200, next = 0.25, kind = "piercing", block = 0 } },
+    stonearrow = { name = "Kamienna strzała", weight = 30, stack = 50, model = "StoneArrow", game = "stonearrow",
+        category = "tools" },
+    ironarrow = { name = "Żelazna strzała", weight = 40, stack = 50, model = "IronArrow", game = "ironarrow",
+        category = "tools" },
     coin = { name = "Moneta", weight = 5, stack = 1000000, game = "coin", category = "misc" },
     -- hunting (rp_hunting): what an animal gives, and the knife that skins it
     meat = { name = "Mięso", weight = 200, stack = 30, hunger = 6, game = "meat", category = "food" },

@@ -18,6 +18,13 @@
     <setting name="overhead" value="1.2" />     <!-- what an overhead blow takes, times one from the side -->
     <setting name="thrust" value="1.1" />       <!-- ... and a thrust -->
     <setting name="targets" value="3" />        <!-- the most one swing hits, the nearest first -->
+    <setting name="rideBonus" value="0.5" />    <!-- what a blow from a galloping horse takes more: this times the speed / 700 -->
+    <setting name="arrowSpeed" value="4500" />  <!-- a bow's arrow at a full draw, cm/s -->
+    <setting name="drawMs" value="1200" />      <!-- the draw that is a full one -->
+    <setting name="drawMinMs" value="350" />    <!-- the least draw: let go sooner, no arrow goes -->
+    <setting name="shotMs" value="1200" />      <!-- the least between two shots -->
+    <setting name="arrowDamage" value="150" />  <!-- what an arrow of the game's damage 1 takes at a full draw, before armour -->
+    <setting name="arrowBlock" value="0.5" />   <!-- what a block (facing the shooter) takes off an arrow -->
     <setting name="weaponWear" value="1" />     <!-- what a swing that hits takes from the weapon's strength; 0 = none -->
     <script src="main.lua" />
 </meta>

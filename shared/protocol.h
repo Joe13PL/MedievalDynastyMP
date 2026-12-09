@@ -49,7 +49,10 @@ constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
 // 20: fighting in four directions: a swing is a wind-up in a direction and its release (Swing's phase and blow), the
 //     blow lands a moment later; a block holds one side (Guard's side). Others see the wind-up, the blow and the block
 //     (PlayerSwing's phase and blow, PlayerGuard); Armed tells the least wind-up.
-constexpr uint16_t kProtocolVersion = 20;
+// 21: a rider and a bow: a player seen on a horse (PlayerLook's mount, the animal under it is a figure of the server's
+//     that goes where the rider goes); a ranged weapon (Armed's ranged flag: drawn and let go with Swing, which carries
+//     the pitch of the aim) whose arrows the server flies and judges (Arrow, ArrowEnd).
+constexpr uint16_t kProtocolVersion = 21;
 constexpr const char* kClientVersion = "0.20.0-alpha";  // of this client (the DLL, the launcher and the bot)
 constexpr size_t kMaxVersion = 32;
 constexpr size_t kMaxMapName = 32;
@@ -194,6 +197,9 @@ struct PlayerLook {
     // character. An animal has no clothes, nothing in hand or on the shoulder and does nothing of activities.h
     std::string creature;
     bool dead = false;
+    // the animal (a creature key that can be ridden: Creature's rider animations) this character sits on, empty = none;
+    // the animal itself is another figure of the server's, at the same place
+    std::string mount;
     std::vector<std::string> worn;  // models worn over the body (IsWornPath), up to kMaxWorn; drawn in this order
     // outfitted: the body is dressed as the game dresses its own character, in the game's clothes of `outfit` (rows of its
     // table of items, up to kMaxOutfit) and bare where none is, in place of the villager modules' torso, legs, feet, hat
@@ -210,7 +216,7 @@ struct PlayerLook {
     }
     bool operator==(const PlayerLook& o) const {
         return SameBody(o) && held == o.held && carried == o.carried && carriedCount == o.carriedCount &&
-               activity == o.activity && creature == o.creature && dead == o.dead && worn == o.worn &&
+               activity == o.activity && creature == o.creature && dead == o.dead && mount == o.mount && worn == o.worn &&
                tag == o.tag && tagColor == o.tagColor && tagRange == o.tagRange;
     }
     bool operator!=(const PlayerLook& o) const { return !(*this == o); }
@@ -247,8 +253,9 @@ enum class Msg : uint8_t {
                    // (zeros). A field: its least corner and its size in squares; for the rest the size is zero
     UseField,      // u32 field, u16 square: the player wants to work on that square of a field
     Swing,         // u8 phase (kSwingReady: the wind-up begins, kSwingRelease: the blow goes, kSwingStop: a feint, the
-                   // wind-up lowered), u8 blow (Blow): the player
-                   // swings the weapon in its hand, the way its character faces when the blow lands
+                   // wind-up lowered), u8 blow (Blow), i16 pitch (tenths of a degree, up positive: where a bow is aimed;
+                   // clamped): the player swings the weapon in its hand, the way its character faces when the blow
+                   // lands; a ranged weapon is drawn by the wind-up and its arrow flies when it is let go
     Guard,         // u8 on, u8 side (Blow): the player holds its weapon up to block on that side, or lowers it
 
     // server -> client
@@ -304,7 +311,8 @@ enum class Msg : uint8_t {
                     // to kMaxOutfit, count * str row): what the player's own character wears; the models over its body
                     // (none: nothing any more) and the game's clothes it is dressed in (not outfitted: as the game
                     // leaves it)
-    Armed,          // u8 on, u16 cooldownMs, u16 windupMs: the player's own character fights with what is in its hand:
+    Armed,          // u8 on (1 melee, 2 ranged: a bow), u16 cooldownMs, u16 windupMs: the player's own character
+                    // fights with what is in its hand:
                     // the left button held winds a blow up, let go it swings (Swing, no oftener than cooldownMs; the
                     // blow goes no sooner than windupMs after the wind-up began), the right one holds it up to block
                     // (Guard); the way the mouse went last chooses the direction of either
@@ -320,7 +328,16 @@ enum class Msg : uint8_t {
     ServerList,     // u16 count, count * (str host, u16 port, str name, u16 players, u16 maxPlayers, u16 protocol)
     // a game server again (after the list's: their numbers stay)
     PlayerGuard,    // u16 id, u8 on, u8 side (Blow): that player holds its weapon up to block on that side, or lowers it
+    Arrow,          // u32 id, u16 shooter (wire id), f32 x, y, z, f32 vx, vy, vz: an arrow flew from there with that
+                    // velocity (cm and cm/s); it falls as kArrowGravity pulls it, until ArrowEnd
+    ArrowEnd,       // u32 id, u8 how (ArrowEnd: 0 lost, 1 stuck in the ground, 2 hit someone), f32 x, y, z: the arrow's end
 };
+
+// Arrows (Arrow, ArrowEnd): the server flies them and the clients draw the same flight from the start and the velocity.
+constexpr float kArrowGravity = 980.0f;   // cm/s^2
+constexpr uint8_t kArrowLost = 0, kArrowStuck = 1, kArrowHit = 2;
+constexpr float kMaxArrowSpeed = 12000.0f;  // cm/s
+constexpr int16_t kMaxAimPitch = 900;       // tenths of a degree
 
 // Fighting (Armed, Swing): a weapon's reach and the most it may be swung.
 constexpr float kMaxWeaponReach = 500;      // cm
@@ -338,6 +355,13 @@ constexpr Blow GuardAgainst(Blow blow) {
     return blow == Blow::Right ? Blow::Left : blow == Blow::Left ? Blow::Right : blow;
 }
 constexpr uint8_t kSwingReady = 0, kSwingRelease = 1, kSwingStop = 2;
+// Rows of the game's table of items that are bows: what is in the hand of someone who shoots
+constexpr const char* kBowItems[] = {"Bow", "LongBow", "RecursiveBow"};
+inline bool IsBowItem(std::string_view row) {
+    for (const char* bow : kBowItems)
+        if (row == bow) return true;
+    return false;
+}
 
 // The world's calendar, as the game counts it: seasons from spring, the weather of the day as one of the season's day
 // presets in the game, the day within the season and the year.
@@ -525,6 +549,10 @@ inline bool IsLook(const PlayerLook& look) {
     if (!look.activity.empty() && !IsActivityKey(look.activity)) return false;
     if (!look.creature.empty() && !IsCreatureKey(look.creature)) return false;
     if (look.dead && look.creature.empty()) return false;
+    if (!look.mount.empty()) {
+        const Creature* under = FindCreature(look.mount);
+        if (!under || !under->riderIdle || !look.creature.empty()) return false;
+    }
     if (look.worn.size() > kMaxWorn) return false;
     for (const std::string& path : look.worn)
         if (!IsWornPath(path)) return false;
@@ -590,7 +618,7 @@ public:
         for (const uint8_t value : look.values) U8(value);
     }
     // u8 flags (1 dressed, 2 female, 4 created, 8 dead), kLookPartCount * u8 part, a creator look when created, str held,
-    // str carried, u8 carriedCount, str activity, str creature, u8 worn count, worn * str path, an outfit, str tag,
+    // str carried, u8 carriedCount, str activity, str creature, str mount, u8 worn count, worn * str path, an outfit, str tag,
     // u32 tagColor, f32 tagRange
     void Look(const PlayerLook& look) {
         U8(static_cast<uint8_t>((look.dressed ? 1 : 0) | (look.female ? 2 : 0) | (look.created ? 4 : 0) |
@@ -602,6 +630,7 @@ public:
         U8(look.carriedCount);
         Str(look.activity);
         Str(look.creature);
+        Str(look.mount);
         Worn(look.worn);
         Outfit(look.outfitted, look.outfit);
         Str(look.tag);
@@ -704,6 +733,7 @@ public:
         look.carriedCount = U8();
         look.activity = Str(kMaxActivity);
         look.creature = Str(kMaxCreature);
+        look.mount = Str(kMaxCreature);
         look.worn = Worn();
         Outfit(&look.outfitted, &look.outfit);
         look.tag = Str(kMaxNameTag);

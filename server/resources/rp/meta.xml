@@ -22,6 +22,7 @@
     <include resource="rp_mapa" />        <!-- the map's content from the map editor: buildings, cleared ground, places -->
     <include resource="rp_npc" />         <!-- villagers the server moves: they stand and walk about (N12) -->
     <include resource="rp_hunting" />     <!-- game in the woods: deer, boars, hares; hunting and skinning (H) -->
+    <include resource="rp_riding" />      <!-- riding: a horse that comes at /kon, fighting and shooting from the saddle (J) -->
     <include resource="rp_admin" />       <!-- the staff: panel, punishments, teleports, the log -->
     <script src="main.lua" />
 </meta>

@@ -87,7 +87,7 @@ potem I (walka w czterech kierunkach) i J (walka i strzelanie z konia). B idzie 
 | **G. Mocniejsza kontrola ruchu** | przechodzenie przez ściany: najpierw budynki graczy, potem siatka terenu | D (siatki) | średnie |
 | **H. Zwierzęta i NPC** | sztuczna inteligencja NPC i zwierząt na serwerze (na siatce terenu), polowanie, łowienie; ~~zwierzyna (sarny, jelenie, dziki, zające: chodzenie, ucieczka, polowanie, mięso i skóry)~~ zrobione 2026-12-10; zostało: łosie, żubry, niedźwiedzie, stada, łowienie ryb, rozmowy z NPC | pierwszy krok NPC (jest) | **największe** |
 | **I. Walka w czterech kierunkach** | ~~cios i blok z góry, z dołu, z lewej i z prawej (kierunek z ruchu myszy), blok tylko po stronie ciosu, zamach widoczny dla innych, zwód, przerwanie ciosu trafieniem; serwer rozstrzyga~~ zrobione 2026-12-10 (protokół 20, [plan-v2](plan-v2.md#walka-w-czterech-kierunkach-etap-i)); zostało: własny widok w pierwszej osobie do sprawdzenia, wskaźnik kierunku na ekranie, kontra | C (animacje u innych) | średnie: pierwsza osoba niesprawdzona |
-| **J. Walka z konia** | koń gracza (dosiadanie, ruch na serwerze), cios z konia z prędkością, łuk z konia i z ziemi (pociski na serwerze) | I, łuk z F | **bardzo wysokie**: koń i łuk z gry, najpierw próba |
+| **J. Walka z konia** | ~~koń gracza (dosiadanie, ruch na serwerze), cios z konia z prędkością, łuk z konia i z ziemi (pociski na serwerze)~~ zrobione 2026-12-10 (protokół 21, [plan-v2](plan-v2.md#walka-z-konia-i-łuk-etap-j)); zostało: animacje łuku z gry, własny widok jeźdźca z kamerą w siodle, prędkość gracza na koniu, trafienie strzałą w grze, cios z konia jako cios jeźdźca | I, łuk z F | wysokie: własny widok jeźdźca i animacje |
 
 ### Szczegóły etapów
 

@@ -134,7 +134,7 @@ struct Server::Session {
         float x, y, z;
     };
     std::deque<TrailPoint> trail;  // where the character was lately (kTrailMs): a swing is judged where its attacker saw it
-    bool armedSent = false;
+    bool armedSent = false, rangedSent = false;
     uint16_t cooldownSent = 0, windupSent = 0;
     uint32_t swungAt = 0;      // when its last blow went
     uint32_t windupSince = 0;  // when the wind-up (Player::windup) began
@@ -462,7 +462,11 @@ bool Server::SetWeapon(PlayerId id, const std::string& owner, const Weapon& weap
     Session* s = Find(id);
     if (!s) return false;
     const bool none = weapon.reach <= 0;
-    if (!none && (!std::isfinite(weapon.reach) || weapon.reach > kMaxWeaponReach || !std::isfinite(weapon.angle) ||
+    if (!none && weapon.Ranged() &&
+        (!std::isfinite(weapon.arrowSpeed) || weapon.arrowSpeed > kMaxArrowSpeed || weapon.drawMs < 100 || weapon.drawMs > 10000 ||
+         weapon.cooldownMs < kMinSwingMs || weapon.cooldownMs > kMaxSwingMs || weapon.windupMs > weapon.drawMs))
+        return false;
+    if (!none && !weapon.Ranged() && (!std::isfinite(weapon.reach) || weapon.reach > kMaxWeaponReach || !std::isfinite(weapon.angle) ||
                   weapon.angle < 1 || weapon.angle > 360 || weapon.cooldownMs < kMinSwingMs ||
                   weapon.cooldownMs > kMaxSwingMs || weapon.targets < 1 || weapon.targets > kMaxSwingTargets))
         return false;
@@ -492,12 +496,14 @@ void Server::FlushArmed(Session& s) {
     const bool armed = s.player.weapon.reach > 0;
     const uint16_t cooldown = armed ? static_cast<uint16_t>(s.player.weapon.cooldownMs) : 0;
     const uint16_t windup = armed ? static_cast<uint16_t>(s.player.weapon.windupMs) : 0;
-    if (armed == s.armedSent && cooldown == s.cooldownSent && windup == s.windupSent) return;
+    const bool ranged = armed && s.player.weapon.Ranged();
+    if (armed == s.armedSent && ranged == s.rangedSent && cooldown == s.cooldownSent && windup == s.windupSent) return;
     s.armedSent = armed;
+    s.rangedSent = ranged;
     s.cooldownSent = cooldown;
     s.windupSent = windup;
     Writer w(Msg::Armed);
-    w.U8(armed ? 1 : 0);
+    w.U8(armed ? (ranged ? 2 : 1) : 0);
     w.U16(cooldown);
     w.U16(windup);
     net::Send(s.peer, net::kChanEvents, w.Data());
@@ -526,7 +532,7 @@ std::vector<uint8_t> SwingSeen(uint16_t wireId, uint8_t phase, Blow blow) {
 void Server::Guard(Session& s, bool on, Blow side, uint32_t now) {
     if (!s.guards.Take(now)) return;
     Player& p = s.player;
-    const bool guard = on && p.weapon.reach > 0 && !p.dead && p.spawned;
+    const bool guard = on && p.weapon.reach > 0 && !p.weapon.Ranged() && !p.dead && p.spawned;
     if (guard && p.windup) {  // the wind-up is given up for the block
         p.windup = false;
         SendNear(p, SwingSeen(p.wireId, kSwingStop, p.windupBlow));
@@ -571,7 +577,7 @@ bool Server::StopSwing(PlayerId id) {
 
 // A swing is a wind-up in a direction and then its blow (or a feint: the wind-up lowered): the others see both. The blow goes when the player lets go,
 // but not before the weapon's least wind-up is over, and lands strikeMs later (Land): what it reaches is judged then.
-void Server::Swing(Session& s, uint8_t phase, Blow blow, uint32_t now) {
+void Server::Swing(Session& s, uint8_t phase, Blow blow, int16_t pitch, uint32_t now) {
     Player& p = s.player;
     if (!s.swings.Take(now)) return;
     const bool able = p.spawned && !p.dead && p.hasPos && !p.correcting && p.weapon.reach > 0 && s.freezers.empty();
@@ -595,6 +601,18 @@ void Server::Swing(Session& s, uint8_t phase, Blow blow, uint32_t now) {
         SendNear(p, SwingSeen(p.wireId, kSwingStop, p.windupBlow));
         return;
     }
+    if (p.weapon.Ranged()) {  // a bow: drawn long enough, the arrow flies now; let go too soon, it is not loosed
+        const uint32_t held = now - s.windupSince;
+        if (held < p.weapon.windupMs) {
+            SendNear(p, SwingSeen(p.wireId, kSwingStop, p.windupBlow));
+            return;
+        }
+        s.swungAt = now;
+        SendNear(p, SwingSeen(p.wireId, kSwingRelease, p.windupBlow));
+        const float power = std::clamp(static_cast<float>(held) / static_cast<float>(p.weapon.drawMs), 0.15f, 1.0f);
+        ShootArrow(s, held, power, pitch, now);
+        return;
+    }
     const uint32_t goes = std::max(now, s.windupSince + p.weapon.windupMs);
     s.swungAt = goes;
     s.striking = true;
@@ -615,7 +633,8 @@ void Server::Land(Session& s, uint32_t now) {
     Player& p = s.player;
     if (!p.spawned || p.dead || !p.hasPos || p.weapon.reach <= 0) return;  // died, or disarmed, while it went
     const Weapon weapon = s.strikeWeapon;
-    const SwingBlow blow = s.strike;
+    SwingBlow blow = s.strike;
+    blow.ranged = false, blow.power = 1;
     const uint32_t delay = s.peer ? s.peer->roundTripTime : 0;
     const uint32_t back = std::min(delay + kSeenLateMs, kMostRewindMs);
     const float reach = weapon.reach + kBodyRadius + kReachSlack;
@@ -673,6 +692,7 @@ bool Server::Kill(PlayerId id, const std::string& reason) {
     s = Find(id);
     if (!s || s->player.dead) return false;
     EndFight(*s);  // before the death: the others see it lower its weapon while they still see it
+    DismountPlayer(id);
     s->player.dead = true;
     s->player.hasPos = false;  // nobody sees it, and nothing it says about moving counts, until it is spawned again
     s->player.correcting = false;
@@ -693,6 +713,7 @@ bool Server::Spawn(PlayerId id, SpawnPlace place) {
     if (!s) return false;
     FlushPolicy(*s);   // the rules and the files of the world come before the way into it
     FlushManifest();
+    DismountPlayer(id);  // a new entry: nobody rides into it
     Player& p = s->player;
     if (p.dead) {
         p.dead = false;
@@ -738,6 +759,9 @@ void Server::RemovePlayer(PlayerId id, const std::string& reason) {
     if (!s) return;
     LogLine("[quit] " + s->player.name + " (" + reason + ")");
     if (hooks.quit) hooks.quit(id, reason);  // the player is still there while the scripts run
+    s = Find(id);
+    if (!s) return;
+    DismountPlayer(id);
     s = Find(id);
     if (!s) return;
     Writer w(Msg::PlayerLeft);
@@ -916,7 +940,9 @@ void Server::HandleMessage(Session& s, Msg type, Reader& r) {
     }
     case Msg::Swing: {
         const uint8_t phase = r.U8(), blow = r.U8();
-        if (r.Done() && phase <= kSwingStop && blow < kBlows) Swing(s, phase, static_cast<Blow>(blow), now);
+        const int16_t pitch = static_cast<int16_t>(r.U16());
+        if (r.Done() && phase <= kSwingStop && blow < kBlows)
+            Swing(s, phase, static_cast<Blow>(blow), std::clamp<int16_t>(pitch, -kMaxAimPitch, kMaxAimPitch), now);
         break;
     }
     case Msg::Guard: {
@@ -1112,6 +1138,7 @@ void Server::Poll(uint32_t timeoutMs) {
     if (!host_) return;
     for (auto& kv : sessions_) SendClock(*kv.second, now);
     StepNpcs(now);
+    StepArrows(now);
     auto at = Clock::now();
     lastPoll_.world = ms(mark, at);
     SendSnapshots(now);
@@ -1241,6 +1268,7 @@ bool Server::RemoveNpc(PlayerId id) {
     if (it == npcs_.end()) return false;
     Writer w(Msg::PlayerLeft);
     w.U16(it->second.player.wireId);
+    if (const PlayerId rider = RiderOf(id)) DismountPlayer(rider);
     npcs_.erase(it);
     Broadcast(w.Data());
     return true;
@@ -1310,6 +1338,13 @@ void Server::StepNpcs(uint32_t now) {
     for (auto& [id, npc] : npcs_) {
         MoveState& s = npc.player.state;
         npc.player.stateTime = now;  // the picture of it stays fresh also while it stands
+        if (const PlayerId rider = RiderOf(id)) {  // an animal that is ridden goes where its rider goes
+            if (const Session* r = Find(rider); r && r->player.hasPos) {
+                s = r->player.state;
+                npc.player.dimension = r->player.dimension;
+            }
+            continue;
+        }
         if (!npc.walking) continue;
         // with the ground of the map, only x and y are walked: the height is the ground's
         const bool onGround = terrain_.Ready();
@@ -1348,6 +1383,201 @@ void Server::StepNpcs(uint32_t now) {
     }
     for (const auto& [id, owner] : arrived)
         if (hooks.npcArrived && npcs_.count(id)) hooks.npcArrived(id, owner);
+}
+
+// ---------------------------------------------------------------- riders
+
+bool Server::MountPlayer(PlayerId player, PlayerId animal) {
+    Session* s = Find(player);
+    const auto npc = npcs_.find(animal);
+    if (!s || npc == npcs_.end()) return false;
+    const Creature* creature = FindCreature(npc->second.player.look.creature);
+    if (!creature || !creature->riderIdle || npc->second.player.look.dead) return false;
+    for (const auto& [rider, under] : mounts_)
+        if (under == animal && rider != player) return false;  // it carries one
+    if (!s->player.look.creature.empty()) return false;
+    PlayerLook look = s->player.look;
+    look.mount = creature->key;
+    if (!SetLook(player, look)) return false;
+    mounts_[player] = animal;
+    npc->second.walking = false;
+    npc->second.rest.clear();
+    return true;
+}
+
+bool Server::DismountPlayer(PlayerId player) {
+    const auto it = mounts_.find(player);
+    if (it == mounts_.end()) return false;
+    const PlayerId animal = it->second;
+    mounts_.erase(it);
+    if (const auto npc = npcs_.find(animal); npc != npcs_.end()) {
+        MoveState& m = npc->second.player.state;  // it stands where it was ridden to
+        m.vx = m.vy = m.vz = 0;
+    }
+    if (const Session* s = Find(player); s && !s->player.look.mount.empty()) {
+        PlayerLook look = s->player.look;
+        look.mount.clear();
+        SetLook(player, look);
+    }
+    return true;
+}
+
+PlayerId Server::MountOf(PlayerId player) const {
+    const auto it = mounts_.find(player);
+    return it == mounts_.end() ? 0 : it->second;
+}
+
+PlayerId Server::RiderOf(PlayerId animal) const {
+    for (const auto& [rider, under] : mounts_)
+        if (under == animal) return rider;
+    return 0;
+}
+
+// ---------------------------------------------------------------- arrows
+
+void Server::SendNearPoint(float x, float y, float z, uint16_t dimension, PlayerId also, const std::vector<uint8_t>& data) {
+    const float view = config_.viewDistance * config_.viewDistance;
+    for (auto& kv : sessions_) {
+        const Player& o = kv.second->player;
+        if (!o.hasPos || o.dimension != dimension) continue;
+        const float dx = o.state.x - x, dy = o.state.y - y, dz = o.state.z - z;
+        if (o.serial == also || dx * dx + dy * dy + dz * dz <= view) net::Send(kv.second->peer, net::kChanEvents, data);
+    }
+}
+
+namespace {
+constexpr float kArrowEyeUp = 60;       // cm: where an arrow leaves, above a character's middle
+constexpr float kArrowAhead = 60;       // cm: ... and in front of it
+constexpr float kArrowMaxMs = 7000;     // an arrow that has flown this long is lost
+constexpr float kArrowMaxRange = 12000; // cm from where it left
+constexpr float kRiderLift = 70;        // cm: a rider's body is this much above its character's middle
+}  // namespace
+
+void Server::ShootArrow(Session& s, uint32_t heldMs, float power, int16_t pitchTenths, uint32_t now) {
+    const Player& p = s.player;
+    if (arrows_.size() >= 256) return;
+    if (hooks.shoot && !hooks.shoot(p.serial, power, p.weaponOwner)) return;
+    if (!Find(p.serial)) return;
+    const float yaw = p.state.yaw * 0.017453293f, pitch = static_cast<float>(pitchTenths) * 0.1f * 0.017453293f;
+    const float cp = std::cos(pitch), dx = cp * std::cos(yaw), dy = cp * std::sin(yaw), dz = std::sin(pitch);
+    FlyingArrow a;
+    a.id = nextArrow_++;
+    a.shooter = p.serial;
+    a.owner = p.weaponOwner;
+    a.x = p.state.x + dx * kArrowAhead;
+    a.y = p.state.y + dy * kArrowAhead;
+    a.z = p.state.z + kArrowEyeUp + dz * kArrowAhead;
+    a.startX = a.x, a.startY = a.y;
+    const float speed = p.weapon.arrowSpeed * power;
+    // a rider's arrow keeps the horse's way: what is shot from a gallop goes faster along it
+    a.vx = dx * speed + p.state.vx;
+    a.vy = dy * speed + p.state.vy;
+    a.vz = dz * speed;
+    a.dimension = p.dimension;
+    a.born = now;
+    a.heldMs = heldMs;
+    a.power = power;
+    Writer w(Msg::Arrow);
+    w.U32(a.id);
+    w.U16(p.wireId);
+    for (const float v : {a.x, a.y, a.z, a.vx, a.vy, a.vz}) w.F32(v);
+    SendNearPoint(a.x, a.y, a.z, a.dimension, p.serial, w.Data());
+    arrows_.push_back(std::move(a));
+}
+
+// Each arrow goes on by the time since the last step, in short stretches that are looked along for the ground and for
+// a body: a character (a cylinder around its middle) or an animal, other than the shooter's own and the one it sits on.
+void Server::StepArrows(uint32_t now) {
+    if (arrows_.empty()) {
+        lastArrowStep_ = now;
+        return;
+    }
+    const float seconds = std::min(0.25f, static_cast<float>(now - lastArrowStep_) / 1000.0f);
+    lastArrowStep_ = now;
+    struct Landed {
+        FlyingArrow arrow;
+        uint8_t how;
+        PlayerId victim;
+        bool blocked;
+    };
+    std::vector<Landed> done;
+    for (auto it = arrows_.begin(); it != arrows_.end();) {
+        FlyingArrow& a = *it;
+        const Session* shooter = Find(a.shooter);
+        const PlayerId own = MountOf(a.shooter);
+        uint8_t how = 255;
+        PlayerId victim = 0;
+        bool blocked = false;
+        const int pieces = std::max(1, static_cast<int>(std::ceil(std::sqrt(a.vx * a.vx + a.vy * a.vy + a.vz * a.vz) * seconds / 25.0f)));
+        const float dt = seconds / static_cast<float>(pieces);
+        for (int i = 0; i < pieces && how == 255; i++) {
+            a.x += a.vx * dt;
+            a.y += a.vy * dt;
+            a.z += a.vz * dt;
+            a.vz -= kArrowGravity * dt;
+            float ground;
+            if (terrain_.Ready() && terrain_.Ground(a.x, a.y, &ground) && a.z <= ground) {
+                a.z = ground;
+                how = kArrowStuck;
+                break;
+            }
+            float best = 1e9f;
+            for (auto& kv : sessions_) {
+                const Player& o = kv.second->player;
+                if (o.serial == a.shooter || !o.spawned || o.dead || !o.hasPos || o.dimension != a.dimension) continue;
+                const float lift = !o.look.mount.empty() ? kRiderLift : 0.0f;
+                const float dx = a.x - o.state.x, dy = a.y - o.state.y, dz = a.z - (o.state.z + lift);
+                const float flat = std::sqrt(dx * dx + dy * dy);
+                if (flat > kBodyRadius || std::fabs(dz) > 100) continue;
+                if (flat < best) {
+                    best = flat;
+                    victim = o.serial;
+                    const float tx = a.startX - o.state.x, ty = a.startY - o.state.y;
+                    blocked = o.guard && AngleBetween(Heading(tx, ty), o.state.yaw) <= kFacingBlock;
+                }
+                how = kArrowHit;
+            }
+            if (how == 255)
+                for (const auto& [id, npc] : npcs_) {
+                    const Player& o = npc.player;
+                    const Creature* creature = o.look.creature.empty() || o.look.dead ? nullptr : FindCreature(o.look.creature);
+                    if (!creature || id == own || o.dimension != a.dimension) continue;
+                    const float dx = a.x - o.state.x, dy = a.y - o.state.y, dz = a.z - o.state.z;
+                    if (std::sqrt(dx * dx + dy * dy) > creature->radius * 0.6f || std::fabs(dz) > 90) continue;
+                    victim = id;
+                    blocked = false;
+                    how = kArrowHit;
+                    break;
+                }
+        }
+        const float fx = a.x - a.startX, fy = a.y - a.startY;
+        if (how == 255 && (now - a.born > kArrowMaxMs || fx * fx + fy * fy > kArrowMaxRange * kArrowMaxRange || a.z < -50000)) how = kArrowLost;
+        if (how == 255) {
+            ++it;
+            continue;
+        }
+        done.push_back({a, how, victim, blocked});
+        it = arrows_.erase(it);
+        (void)shooter;
+    }
+    for (const Landed& d : done) {
+        Writer w(Msg::ArrowEnd);
+        w.U32(d.arrow.id);
+        w.U8(d.how);
+        w.F32(d.arrow.x);
+        w.F32(d.arrow.y);
+        w.F32(d.arrow.z);
+        SendNearPoint(d.arrow.x, d.arrow.y, d.arrow.z, d.arrow.dimension, d.arrow.shooter, w.Data());
+        if (d.how != kArrowHit || !hooks.swing || !Find(d.arrow.shooter)) continue;
+        const float fx = d.arrow.x - d.arrow.startX, fy = d.arrow.y - d.arrow.startY;
+        SwingBlow blow;
+        blow.blow = Blow::Thrust;
+        blow.heldMs = d.arrow.heldMs;
+        blow.ranged = true;
+        blow.power = d.arrow.power;
+        blow.speed = std::sqrt(d.arrow.vx * d.arrow.vx + d.arrow.vy * d.arrow.vy + d.arrow.vz * d.arrow.vz);
+        hooks.swing(d.arrow.shooter, {{d.victim, std::sqrt(fx * fx + fy * fy), d.blocked}}, blow, d.arrow.owner);
+    }
 }
 
 bool Server::SetCreator(PlayerId id, const std::string& owner, const CreatorLook* look, uint8_t camera) {

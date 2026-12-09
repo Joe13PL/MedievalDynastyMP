@@ -261,6 +261,41 @@ serwer z położeń, które sam przyjął, także tam, gdzie atakujący widział
 broni i śmierć to sprawa skryptu (np. [`rp_combat`](gamemode.md#walka)). Broń znika, gdy zasób się zatrzyma; martwy
 gracz nie macha i nie jest trafiany.
 
+## Konie i strzały
+
+```lua
+-- łuk: trzymany lewy przycisk naciąga, puszczony wypuszcza strzałę; tor liczy serwer
+setPlayerWeapon(gracz, { ranged = 4500, draw = 1200, windup = 350, cooldown = 1200, reach = 200, angle = 25 })
+addEventHandler("onPlayerShoot", function(naciag)          -- 0..1; cancelEvent() = nie ma strzały (zabrakło ich)
+    if iloscStrzal[source] <= 0 then cancelEvent() end
+end)
+addEventHandler("onPlayerSwing", function(trafieni, kierunek, zamachMs, strzal, naciag, predkosc)
+    -- strzal == true: to strzała; naciag 0..1, predkosc cm/s (strzały razem z ruchem jeźdźca)
+end)
+
+-- koń: postać serwera, którą wszyscy widzą jako konia z gry; jeździec siedzi w siodle
+local kon = createNpc("Gniady", x, y, z, yaw)
+setNpcCreature(kon, "horse")
+mountPlayer(gracz, kon)       -- koń idzie tam, gdzie jeździec
+dismountPlayer(gracz)
+```
+
+| Funkcja | Wynik |
+|---|---|
+| `setPlayerWeapon(g, { ranged = cm/s, draw = ms, windup = ms, cooldown = ms, ... })` | uzbraja do łuku: `ranged` to prędkość strzały przy pełnym naciągu (500–12000), `draw` – po ilu ms naciąg jest pełny, `windup` – najkrótszy naciąg, który wypuszcza strzałę. Zasięg i kąt (`reach`, `angle`) służą do trafienia strzałą we wroga; strzała opada (980 cm/s²) i ginie po wbiciu się w teren lub trafieniu |
+| `mountPlayer(g, npc)` | `true` albo `false, powód`: gracz siada na żywym zwierzęciu do jazdy (`"horse"`) bez jeźdźca; wszyscy widzą go w siodle z animacjami jeźdźca z gry |
+| `dismountPlayer(g)` | `false`, gdy nie siedział na niczym |
+| `getPlayerMount(g)` | postać (NPC), na której siedzi, albo `false` |
+| `getNpcRider(npc)` | gracz na nim albo `false` |
+| `getPlayerVelocity(g)` | `vx, vy, vz` w cm/s, z jaką serwer ostatnio przyjął ruch (do ciosu z konia) |
+
+`onPlayerShoot(naciag)`: łuk **tego** zasobu został puszczony; `cancelEvent()` zabiera strzałę. Potem lecąca strzała
+przychodzi do `onPlayerSwing` z `trafieni`, a ten, kogo trafiła, jest `blocked`, jeśli broniąc się przodem do strzelca
+trzymał blok. Zwierzę i koń to NPC, więc w `trafieni` jest ich `player`: o tym, czy zabierze życie, decyduje skrypt
+(przykład: [`rp_combat`](gamemode.md#łuk) i [`rp_riding`](gamemode.md#koń)). Jeździec zsiada przy śmierci, przy
+ponownym wejściu do świata, przy wyjściu i gdy koń znika. O tym, że koń jest szybszy od człowieka, decydują limity
+ruchu (`setPlayerMovementLimits`).
+
 ## Wygląd, nick i przedmiot w ręce
 
 Jak gracza widzą **inni** (przedmiot w ręce widzi też on sam):

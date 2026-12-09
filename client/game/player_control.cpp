@@ -626,6 +626,7 @@ void PlayerControl::KeepAim(Unreal& unreal, uintptr_t controller) {
     const int32_t at = unreal.PropertyOffset(controller, "ControlRotation");
     if (at < 0 || !unreal.Read(controller + at, &view, sizeof(view)) || !std::isfinite(view.pitch) || !std::isfinite(view.yaw)) return;
     const uint64_t now = GetTickCount64();
+    viewPitch_ = std::remainder(view.pitch, 360.0f);
     looks_.push_back({now, view.pitch, view.yaw});
     while (looks_.size() > 2 && now - looks_.front().at > kAimWindowMs) looks_.pop_front();
     const auto turn = [](float to, float from) { return std::remainder(to - from, 360.0f); };

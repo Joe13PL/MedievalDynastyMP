@@ -61,6 +61,7 @@ FUNCTIONS = {
     "getPlayerName": "Nick.",
     "getPlayerID": "Krótki numer gracza (ten, który widzą inni).",
     "getPlayerPosition": "Ostatnie miejsce przyjęte przez serwer.",
+    "getPlayerVelocity": "Prędkość (cm/s: vx, vy, vz), z jaką serwer ostatnio przyjął ruch; `false`, gdy gracza nigdzie nie ma.",
     "getPlayerRotation": "Obrót w stopniach.",
     "isPlayerReady": "Czy ma już pliki zasobów.",
     "kickPlayer": "Wyrzuca gracza.",
@@ -82,10 +83,14 @@ FUNCTIONS = {
     "setPlayerWeapon": "Uzbraja gracza (`false` rozbraja) do walki w czterech kierunkach: trzymany lewy przycisk myszy "
                        "bierze zamach w stronę, w którą idzie mysz (prawo, lewo, góra: z góry, dół: pchnięcie), puszczony "
                        "zadaje cios (nie wcześniej niż po `windup` ms zamachu i nie częściej niż `cooldown`; ląduje `strike` ms "
-                       "później); prawy podnosi broń do bloku po stronie, w którą poszła mysz. Kogo cios sięga, ustala serwer: "
+                       "później); prawy podnosi broń do bloku po stronie, w którą poszła mysz. Łuk (`ranged` = prędkość strzały przy pełnym naciągu, cm/s; "
+                       "wtedy też `draw` i `cooldown`): trzymany przycisk naciąga, puszczony wypuszcza strzałę, jeśli naciąg trwał "
+                       "co najmniej `windup` ms (pełny po `draw` ms); strzałę leci i trafia serwer (opada jak prawdziwa, "
+                       "zachowuje ruch jeźdźca), zasób dostaje `onPlayerShoot` przed wystrzałem (`cancelEvent()` = brak strzały) "
+                       "i `onPlayerSwing` z trafieniem. Łuk nie blokuje. Kogo cios sięga, ustala serwer: "
                        "przed atakującym, w łuku `angle` i zasięgu `reach`, tam gdzie atakujący go widział; ten zasób dostaje "
                        "`onPlayerSwing`. Ile cios zabiera, decyduje skrypt. Znika z zasobem.",
-    "getPlayerWeapon": "Broń gracza (`reach`, `angle`, `cooldown`, `targets`, `windup`, `strike`) albo `false`.",
+    "getPlayerWeapon": "Broń gracza (`reach`, `angle`, `cooldown`, `targets`, `windup`, `strike`; łuk: też `ranged`, `draw`) albo `false`.",
     "isPlayerGuarding": "Czy gracz trzyma teraz broń podniesioną do bloku, i po której stronie (`\"right\"`, `\"left\"`, "
                         "`\"overhead\"`, `\"thrust\"`).",
     "stopPlayerSwing": "Zamach albo puszczony cios, który jeszcze nie doszedł, kończy się bez trafienia (np. przerwany "
@@ -120,8 +125,16 @@ FUNCTIONS = {
     "findPath": "Droga z miejsca do miejsca po terenie mapy: lista `{x, y, z}` (cel ostatni), drogi są preferowane; miejsce, na którym nie da się stanąć, zostaje przesunięte do najbliższego dobrego (do 15 m). `false` i powód, gdy drogi nie ma.",
     "setNpcPosition": "Postać od razu w tym miejscu, stoi.",
     "stopNpc": "Postać staje tam, gdzie jest.",
-    "setNpcCreature": "Wszyscy widzą postać jako zwierzę z gry (`\"doe\"` – sarna, `\"buck\"` – jeleń, `\"boar\"` – dzik, `\"hare\"` – zając, `\"wolf\"` – wilk): idzie, kłusuje albo biegnie zależnie od prędkości, martwe leży na boku. Zamachy bronią (`onPlayerSwing`) trafiają je, póki żyje, w miarę jego wielkości. `false`: znów zwykła postać. Tylko obraz: co zwierzę robi, decyduje skrypt.",
+    "setNpcCreature": "Wszyscy widzą postać jako zwierzę z gry (`\"doe\"` – sarna, `\"buck\"` – jeleń, `\"boar\"` – dzik, `\"hare\"` – zając, `\"wolf\"` – wilk, `\"horse\"` – koń): idzie, kłusuje albo biegnie zależnie od prędkości, martwe leży na boku. Zamachy bronią (`onPlayerSwing`) trafiają je, póki żyje, w miarę jego wielkości. `false`: znów zwykła postać. Tylko obraz: co zwierzę robi, decyduje skrypt.",
     "getNpcCreature": "Jakim zwierzęciem jest postać i czy martwym; `false`, gdy nie jest zwierzęciem.",
+    "mountPlayer": "Gracz siada na postaci, która jest zwierzęciem do jazdy (`\"horse\"`), żywym i bez jeźdźca; wszyscy widzą go "
+                   "w siodle. Zwierzę idzie tam, gdzie jeździec, z jego prędkością; jeździec porusza się jak dotąd (o tym, "
+                   "że koń jest szybszy od człowieka, decydują limity ruchu: `setPlayerMovementLimits`). Zsiada przez "
+                   "`dismountPlayer`, przy śmierci, przy ponownym wejściu do świata, przy wyjściu i gdy zwierzę znika. "
+                   "Tylko obraz: kto może jeździć na czym, decyduje skrypt.",
+    "dismountPlayer": "Zdejmuje gracza z siodła; `false`, gdy na niczym nie siedział.",
+    "getPlayerMount": "Postać, na której gracz siedzi, albo `false`.",
+    "getNpcRider": "Gracz, który siedzi na postaci, albo `false`.",
     "createWorldObject": "Miejsce w świecie ze znacznikiem i podpowiedzią `[E]` (`onPlayerInteract`).",
     "destroyWorldObject": "Usuwa miejsce.",
     "createZone": "Strefa: `onPlayerEnterZone` i `onPlayerLeaveZone`.",
@@ -205,9 +218,11 @@ EVENTS = {
     "onPlayerEnterZone": ("strefa", "wszedł do strefy"),
     "onPlayerLeaveZone": ("strefa", "wyszedł ze strefy"),
     "onPlayerPlace": ("nazwa, x, y, z, obrót [, wszerz, wzdłuż]", "postawił duchem to, o co prosiłeś (pole: róg i rozmiar w kwadratach)"),
-    "onPlayerSwing": ("trafieni, kierunek, zamachMs", "cios bronią, którą dał mu ten zasób, doszedł; `{ { player, distance, "
+    "onPlayerSwing": ("trafieni, kierunek, zamachMs, strzała, naciąg, prędkość", "cios bronią, którą dał mu ten zasób, doszedł; `{ { player, distance, "
                       "blocked } }`, najbliżsi najpierw (pusta, gdy nikogo nie sięgnął); kierunek: `\"right\"`, `\"left\"`, "
-                      "`\"overhead\"` albo `\"thrust\"`; zamachMs: jak długo trwał zamach"),
+                      "`\"overhead\"` albo `\"thrust\"`; zamachMs: jak długo trwał zamach; trafienie strzałą: `strzała` = `true`, "
+                      "`distance` to droga, którą przeleciała, naciąg 0..1, prędkość strzały w cm/s"),
+    "onPlayerShoot": ("naciąg", "łuk tego zasobu puszczony: `cancelEvent()` zabiera strzałę (gracz nie ma żadnej); naciąg 0..1"),
     "onPlayerUseField": ("pole, kwadrat", "prosi o pracę na kwadracie (od 1) pola tego zasobu, blisko niego"),
     "onPlayerPlaceCancel": ("nazwa", "zrezygnował ze stawiania (także gdy zginął)"),
     "onNpcArrive": ("", "`source`: postać serwera doszła do punktu, do którego ją posłano; słyszy tylko zasób, który ją zrobił"),

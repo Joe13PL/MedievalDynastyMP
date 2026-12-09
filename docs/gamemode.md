@@ -96,8 +96,43 @@ kirys. Katalog zrobiony przed tą wersją nie ma broni ani pancerzy: zrób go od
 wyłącza walkę, `swingMs` (900) to najkrótszy odstęp ciosów, `windupMs` (350) najkrótszy zamach, a `strikeMs` (250) czas
 od puszczenia przycisku do trafienia.
 
-**Czego jeszcze nie ma:** łuku i walki pięściami, postawy bloku i drgnięcia u innych (widać tylko cios), ciosu
-kobiecych postaci ze szkieletem mieszkanki, zużycia pancerza i combo z gry.
+### Łuk
+
+Łuk z gry (`Bow`; krótki, długi i refleksyjny wpisuje katalog) w ręce uzbraja postać do strzelania: **trzymany lewy
+przycisk napina łuk**, puszczony wypuszcza strzałę w kierunku, w którym patrzy kamera (także w górę i w dół).
+Strzałę bierze z ekwipunku (kamienna i żelazna są w katalogu gamemode'u, spiżowa i miedziana w [katalogu z gry](#wszystkie-przedmioty-z-gry);
+zatrutych jeszcze nie liczy, bo trucizny gry nie rozpracowano; `/daj` je daje, żaden kupiec ich nie sprzedaje); bez
+strzał strzelić nie można: „Nie masz strzał.”. Strzała leci po łuku (grawitacja 980 cm/s²), tor
+liczy **serwer**, a inni widzą ją jako model strzały z gry, która wbija się w to, w co trafiła, i po 10 sekundach znika.
+Prawy przycisk przy łuku nic nie robi (blokować łukiem się nie da).
+
+- Siła zależy od napięcia: poniżej `drawMinMs` (350) strzała nie wychodzi, pełne napięcie to `drawMs` (1200). Prędkość
+  to `arrowSpeed` (4500 cm/s) × siła, więc słabo napięty łuk bije bliżej i słabiej.
+- Obrażenia: obrażenia łuku z gry (`DT_WeaponDamage`: 0,2 / 0,4 / 0,3) × `arrowDamage` (150) × siła × mnożnik strzały
+  (kamienna 1, żelazna 1,4, spiżowa 1,25, miedziana 1,15); pancerz chroni jak przed ciosem kłutym, strzała
+  przyjęta na blok (broń w bloku, przodem do strzelca) zabiera tylko `arrowBlock` (0,5) tego, co by zabrała.
+- Odstęp strzałów to `shotMs` (1200). Strzała trafia graczy, [zwierzęta](#zwierzyna-i-polowanie) i konie.
+
+### Koń
+
+Zasób `rp_riding`: `/kon` przywołuje konia gracza (stoi tam, gdzie go zostawiono, a gdy jest dalej niż `callRange`,
+zjawia się obok) i **wsiada** na niego, gdy stoi w zasięgu 4 m; `/kon` albo `/zsiadz` zsiada. Jeździec **siedzi na
+koniu w grze innych graczy** (animacje jeźdźca z gry, tak szybkie jak koń: stoi, stęp, kłus, galop), a koń idzie tam,
+gdzie jeździec (`mountPlayer`, `getPlayerMount`, [Lua](lua.md#konie-i-strzały)).
+
+- **Cios z konia:** zamach i cios działają jak na piechotę, a cios z galopu (`GALLOP` 700 cm/s) bije do `rideBonus`
+  (0,5) mocniej, w zależności od prędkości jeźdźca (`getPlayerVelocity`).
+- **Strzał z konia:** tak samo jak z ziemi, strzała wychodzi z wysokości siedzącego.
+- Koń ma zdrowie (3 × `healthScale`), da się go zabić ciosem i strzałą; zabity zrzuca jeźdźca, leży `carcassMinutes`
+  i znika. Koń znika, gdy właściciel wychodzi z gry.
+
+**Własny widok jeźdźca jest uproszczony:** gracz nie siedzi we własnym widoku (kamera zostaje na wysokości stojącej
+postaci, a koń pod nim nie jest rysowany, żeby kamera nie była w jego głowie); widzą go tak, jak trzeba, inni.
+
+**Czego jeszcze nie ma:** walki pięściami, postawy bloku i drgnięcia u innych (widać tylko cios), ciosu kobiecych
+postaci ze szkieletem mieszkanki, zużycia pancerza i combo z gry; animacji napinania łuku z gry (strzelec robi ruch
+pchnięcia), własnego łuku w rękach w trzeciej osobie, kamery jeźdźca na wysokości siodła, zmiany prędkości gracza na
+koniu (jedzie tak szybko, jak biegnie) i ciosu z konia widocznego jako cios jeźdźca (inni widzą go bez siedzenia).
 
 ## Temperatura i ubrania
 
@@ -400,8 +435,8 @@ nowe, co najmniej 50 m od ludzi. Zmiana ustawień (poza tymi od oprawiania, ugry
 (`tools/make_items.py`); paczka serwera doliny go ma.
 
 **Inaczej niż w singlu:** zwierzęta nie mają animacji śmierci ani ataku (dzik gryzie biegając), nie omijają się
-nawzajem, nie chodzą stadami za przewodnikiem i nie słyszą ani nie węszą: widzą ludzi na odległość. Łuku jeszcze nie
-ma (etap J), a ciała nie da się nieść.
+nawzajem, nie chodzą stadami za przewodnikiem i nie słyszą ani nie węszą: widzą ludzi na odległość. Strzała trafia
+zwierzę jak człowieka ([łuk](#łuk)), a ciała nie da się nieść.
 
 ## Budowanie
 
@@ -703,11 +738,12 @@ od `/`, do [`executeCommand`](lua.md#wejście-do-świata-i-zasady-klienta), wię
 | `rp_ui` | HUD i [pasek pracy](#praca) | `title` |
 | `rp_needs` | zdrowie, sytość, nawodnienie, [pogoda](#temperatura-i-ubrania), śmierć i odrodzenie | `hungerMinutes`, `thirstMinutes`, `starveMinutes`, `regenMinutes`, `respawnSeconds`, `saveSeconds`, `temperature`, `comfortLow`, `comfortHigh`, `coldPerProtection`, `heatPerProtection`, `severeDegrees`, `exposureMinutes` |
 | `rp_inventory` | ekwipunek: miejsca na ciele, szybkie sloty, jedzenie, picie, porcje, psucie się, narzędzia, przekazywanie, rzeczy na ziemi i w ręce; [katalog z gry](#wszystkie-przedmioty-z-gry) | `slots`, `capacity` (kg), `giveRange` (cm), `maxPiles`, `daysPerSeason`, `spoilSeconds`, `starterKit` (`przedmiot:ile ...`), `starterClothes` (`przedmiot ...`) |
-| `rp_combat` | [walka](#walka): cztery kierunki, broń w ręce, pancerz, blok, śmierć | `enabled`, `damage`, `swingMs`, `windupMs`, `strikeMs`, `overhead`, `thrust`, `targets`, `weaponWear` |
+| `rp_combat` | [walka](#walka): cztery kierunki, [łuk](#łuk), broń w ręce, pancerz, blok, śmierć | `enabled`, `damage`, `swingMs`, `windupMs`, `strikeMs`, `overhead`, `thrust`, `targets`, `weaponWear`, `rideBonus`, `arrowSpeed`, `drawMs`, `drawMinMs`, `shotMs`, `arrowDamage`, `arrowBlock` |
 | `rp_skills` | [umiejętności i technologie](#umiejętności-i-technologie), okno `K`, kupione schematy | `rate` |
 | `rp_crafting` | [rzemiosło](#rzemiosło): receptury z gry, pod ręką i w warsztatach | `workshopsValley` (`rodzaj x y z; ...`, tak samo dla `Oxbow`, `Backwood`), `workshopRange`, `handRange` (cm), `maxBatch`, `locks` |
 | `rp_gathering` | [zbieranie](#zbieranie) tego, co rośnie i leży w świecie gry | `season`, `pickSeconds`, `fellSeconds`, `mineSeconds`, `fellWear`, `mineWear`, `reach`, `moveAway` (cm) |
 | `rp_hunting` | [zwierzyna i polowanie](#zwierzyna-i-polowanie): sarny, jelenie, dziki, zające, oprawianie nożem | `enabled`, `centre` (`x y`), `near`, `far` (cm), `does`, `bucks`, `boars`, `hares`, `wolves`, `healthScale`, `bite`, `biteMs`, `fear` (%), `respawnMinutes`, `carcassMinutes`, `skinSeconds`, `skinWear`, `reach`, `moveAway` (cm) |
+| `rp_riding` | [koń](#koń): `/kon`, `/zsiadz`, jeździec na koniu, koń ginie od ciosu i strzały | `enabled`, `callRange` (cm), `healthScale`, `carcassMinutes` |
 | `rp_building` | [budowanie](#budowanie): budynki gry, okno `B`, place budowy; nazwy i grupy w `names.lua` | `technology`, `farmingTechnology`, `maxPerPlayer`, `maxPerServer`, `partSeconds`, `hammerWear`, `techPerPart`, `spacing` (cm), `buildReach` (cm, 500), `inviteReach` (cm, 1000), `maxMembers` (8), `protectValley` (`x y promień; ...`, tak samo dla `Oxbow`, `Backwood`) |
 | `rp_furniture` | [meble](#meble) gry: stawianie, skrzynie, łóżka, warsztaty; koszty w `costs.lua` | `technology`, `farmingTechnology`, `maxPerPlayer`, `maxPerServer`, `reach`, `spacing` (cm), `refund`, `chestCapacity` (kg) |
 | `rp_farming` | [rolnictwo](#rolnictwo): pola gry, orka, siew, wzrost, zbiór | `maxSide`, `maxSquares`, `maxPerPlayer`, `maxPerServer`, `anyoneWorks`, `ploughSeconds`, `fertilizeSeconds`, `sowSeconds`, `harvestSeconds`, `workWear`, `seedsPerSquare`, `fertilizerPerSquare`, `fertilizerBonus`, `skillPerWork`, `techPerWork`, `workReach` (cm) |

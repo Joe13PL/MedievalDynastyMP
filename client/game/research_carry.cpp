@@ -25,6 +25,17 @@ void Avatars::Research(const std::string& name, const std::vector<int64_t>& a, c
     } else if (name == "pole" && direction(tuning_.pole)) {
     } else if (name == "finger" && a.size() >= 3) {
         if (!direction(tuning_.finger)) tuning_.finger[0] = tuning_.finger[1] = tuning_.finger[2] = 0;
+    } else if (name == "arrow" && a.size() >= 5) {
+        // an arrow standing at x y z, yaw and pitch in degrees, for a minute
+        ArrowFlies(0x7000 + static_cast<uint32_t>(arrows_.size()), 0,
+                   {at(0), at(1), at(2), std::cos(at(3) * 0.017453293f), std::sin(at(3) * 0.017453293f), 0});
+        ArrowEnded(arrows_.back().id, kArrowStuck, {at(0), at(1), at(2), 0, 0, 0});
+        arrows_.back().endPitch = at(4);
+        arrows_.back().gone = GetTickCount64() + 60000;
+        return log("arrow: put at " + std::to_string(a[0]) + " " + std::to_string(a[1]) + " " + std::to_string(a[2]));
+    } else if (name == "seat" && a.size() >= 2) {
+        SetRiderSeat(at(0), at(1));
+        return log("rider: seat " + std::to_string(a[0]) + " forward, " + std::to_string(a[1]) + " up");
     } else if (name == "probe") {
         probe_ = true;
         return;

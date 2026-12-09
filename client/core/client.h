@@ -38,7 +38,7 @@ struct ClientEvent {
     enum class Type {
         Welcome, Rejected, Disconnected, PlayerJoined, PlayerLeft, Snapshot, AssetsReady, UiShow, UiHide, UiData, Policy,
         EnterWorld, Keys, Correct, Life, ObjectAdd, ObjectRemove, Clock, Look, Creator, ResourceKinds, Resources, Buildings, Placing, Fields, FieldPrompts, Frozen, Hand, Carry, Wear, Armed,
-        PlayerSwing, Hurt, PlayerGuard, Error
+        PlayerSwing, Hurt, PlayerGuard, Arrow, ArrowEnd, Error
     };
     Type type;
     uint16_t id = 0;        // Welcome (own id), PlayerJoined / PlayerLeft, Look, PlayerSwing, PlayerGuard (whose)
@@ -55,6 +55,9 @@ struct ClientEvent {
     bool frozen = false;    // Frozen
     bool swing = false;     // ... and working with the tool in its hand
     bool armed = false;     // Armed: the character fights with what is in its hand (number: the least ms between swings)
+    bool ranged = false;    // Armed: ... with a bow
+    std::array<float, 6> arrow{};  // Arrow: where it leaves and its velocity (cm, cm/s); ArrowEnd: where it ended (x, y, z)
+    uint8_t arrowHow = 0;   // ArrowEnd: kArrowLost, kArrowStuck or kArrowHit (Arrow, ArrowEnd: `number` is the arrow's id)
     uint32_t windupMs = 0;  // Armed: the least wind-up of a blow
     uint8_t phase = 0;      // PlayerSwing: kSwingReady, kSwingRelease or kSwingStop
     Blow blow = Blow::Right;  // PlayerSwing: the blow's direction; PlayerGuard: the side held (on: `alive`)
@@ -134,7 +137,8 @@ public:
     // While armed (an Armed event): the player winds a blow up in a direction (kSwingReady) or lets it go
     // (kSwingRelease), or holds the weapon up to block on a side (or not any more). The server decides whom it hit, and
     // ignores swings that come too often. Swing(blow): both at once (the blow goes when the least wind-up is over).
-    void Swing(uint8_t phase, Blow blow);
+    // pitch: where a bow is aimed, in tenths of a degree (up positive); it goes with every swing, the server uses it for arrows
+    void Swing(uint8_t phase, Blow blow, int16_t pitch = 0);
     void Swing(Blow blow = Blow::Right) {
         Swing(kSwingReady, blow);
         Swing(kSwingRelease, blow);

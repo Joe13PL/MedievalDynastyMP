@@ -8,6 +8,7 @@
 // world, and that game keeps it until it is closed.
 #pragma once
 #include <atomic>
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <deque>
@@ -75,14 +76,18 @@ public:
     // last and lets it go: the game's first person blow of that direction (kOwnBlows), held at the top of its wind-up
     // until it goes; the right one holds the weapon up to block (the game's own block). The server decides what a
     // blow hits. Hurt: the character shows it was hit, the game's flinch or the blow on its weapon. Kept up by Tick.
-    void Arm(bool armed) {
+    // `ranged`: a bow, which is drawn (the same button) and has no block
+    void Arm(bool armed, bool ranged = false) {
         armed_ = armed;
+        ranged_ = armed && ranged;
         if (!armed) guardWanted_ = false;
     }
     void Attack(uint8_t phase, Blow blow) { attacks_.push_back({phase, blow}); }
     void Guard(bool on) { guardWanted_ = armed_ && on; }
     // The direction the mouse went last (the view's turn over the last moments): of the next blow or block.
     Blow AimedBlow() const { return aimed_; }
+    // where the view looks, tenths of a degree, up positive (what a bow is aimed by)
+    int16_t AimPitch() const { return static_cast<int16_t>(std::clamp(viewPitch_ * 10.0f, -900.0f, 900.0f)); }
     void Hurt(bool blocked, float amount) { hurts_.push_back({blocked, amount}); }
     // The server says the character died, or lives again. A dead one falls as the game's characters do after a hard
     // landing (its ragdoll), cannot move, and stays down until the server brings it back. Kept up by Tick.
@@ -120,6 +125,8 @@ private:
     };
     std::deque<ViewTurn> looks_;  // the view's turns of the last moments
     Blow aimed_ = Blow::Right;
+    float viewPitch_ = 0;  // degrees, up positive, of the control rotation as last read
+    bool ranged_ = false;
     bool guardWanted_ = false, guardShown_ = false;
     std::vector<std::pair<bool, float>> hurts_;  // hits to show: blocked, how much
     bool swing_ = false;

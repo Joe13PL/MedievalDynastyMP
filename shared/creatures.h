@@ -23,6 +23,13 @@ struct Creature {
     float walkSpeed, trotSpeed, runSpeed;
     float radius;  // cm: the body's reach from its middle, for blows
     float lying;   // cm: how far the middle of a body lying on its side is above its feet's place
+    // a rider's animations on it (packages of the character's skeleton): sitting still, at the walk, the trot and the run
+    // (nullptr: it cannot be ridden), and where the rider's body is from the animal's middle (cm, forward and up)
+    const char* riderIdle;
+    const char* riderWalk;
+    const char* riderTrot;
+    const char* riderRun;
+    float seatForward, seatUp;
 };
 
 inline constexpr Creature kCreatures[] = {
@@ -41,6 +48,13 @@ inline constexpr Creature kCreatures[] = {
     {"wolf", "/Game/GFX/Animals/Wolf/SM_Wolf", "/Game/GFX/Animals/Wolf/Animations/Wolf_IdleC",
      "/Game/GFX/Animals/Wolf/Animations/Wolf_Walk", nullptr, "/Game/GFX/Animals/Wolf/Animations/Wolf_Run", 130, 0, 550,
      55, 20},
+    {"horse", "/Game/GFX/Animals/Horse/SM_Horse", "/Game/GFX/Animals/Horse/Animations/Common/Horse_C_Idle_01",
+     "/Game/GFX/Animals/Horse/Animations/InPlace/Horse_IP_Walk", "/Game/GFX/Animals/Horse/Animations/InPlace/Horse_IP_Trot",
+     "/Game/GFX/Animals/Horse/Animations/InPlace/Horse_IP_Gallop", 131, 310, 722, 100, 60,
+     "/Game/GFX/Characters/Male/Mature/Animations/Rider/Common/Rider_Idle01",
+     "/Game/GFX/Characters/Male/Mature/Animations/Rider/InPlace/Rider_Walk",
+     "/Game/GFX/Characters/Male/Mature/Animations/Rider/InPlace/Rider_Trot",
+     "/Game/GFX/Characters/Male/Mature/Animations/Rider/InPlace/Rider_Gallop", 35, 65},
 };
 
 inline const Creature* FindCreature(std::string_view key) {

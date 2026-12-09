@@ -14,6 +14,7 @@ namespace {
 constexpr double kRemoteTimeoutMs = 3000;    // no news for this long: out of sight
 constexpr ULONGLONG kWorldSettleMs = 3000;  // a new world gets this long before we create anything in it
 constexpr ULONGLONG kSightEveryMs = 150;    // how often it is asked whether a name's place can be seen
+constexpr float kRiddenWithin = 30;         // a creature this close to the local player (sideways) is the one it rides
 constexpr float kTagAboveCentre = 100;      // units over the middle of the character: just over its head
 }  // namespace
 
@@ -71,7 +72,9 @@ void Adapter::TakeCommands() {
         case Command::Kind::Hand: control_.Hold(command.row); break;
         case Command::Kind::Carry: avatars_.CarryOwn(command.row, command.count); break;
         case Command::Kind::Wear: avatars_.WearOwn(command.worn, command.outfitted, command.outfit); break;
-        case Command::Kind::Armed: control_.Arm(command.alive); break;
+        case Command::Kind::Armed: control_.Arm(command.alive, command.ranged); break;
+        case Command::Kind::Arrow: avatars_.ArrowFlies(command.arrowId, command.player, command.arrow); break;
+        case Command::Kind::ArrowEnd: avatars_.ArrowEnded(command.arrowId, command.how, command.arrow); break;
         case Command::Kind::Attack: control_.Attack(command.phase, command.blow); break;
         case Command::Kind::Guard: control_.Guard(command.alive); break;
         case Command::Kind::Hurt: control_.Hurt(command.frozen, command.amount); break;
@@ -127,9 +130,15 @@ void Adapter::Tick() {
         for (auto& [id, track] : link_.remotes) {
             MoveState state;
             if (removing || frameTime - track.LastArrival() >= kRemoteTimeoutMs || !track.Sample(frameTime, &state)) continue;
+            // the animal under this very player (the server puts it exactly where its rider is) is not drawn for the rider:
+            // its own camera would sit inside the horse; the others see both
+            const auto look = link_.looks.find(id);
+            if (look != link_.looks.end() && !look->second.creature.empty() && std::fabs(state.x - player.x) < kRiddenWithin &&
+                std::fabs(state.y - player.y) < kRiddenWithin)
+                continue;
             Remote& remote = wanted[id];
             remote.state = state;
-            if (const auto look = link_.looks.find(id); look != link_.looks.end()) remote.look = look->second;
+            if (look != link_.looks.end()) remote.look = look->second;
         }
     }
     if (welcomed_ && player.inWorld) Latch("the player is in a world while this client is on a server");
@@ -164,6 +173,7 @@ void Adapter::Tick() {
     CheckProtection();
     ControlPlayer(player, objects);
     link_.blow = static_cast<uint8_t>(control_.AimedBlow());
+    link_.pitch = control_.AimPitch();
     Correct(player, objects);
     Travel(player, objects, now);
     if (canSpawn_ && player.inWorld && !entry_.Left() && !entry_.Switching()) avatars_.Update(unreal_, objects, wanted, log_);

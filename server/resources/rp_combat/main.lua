@@ -7,12 +7,17 @@
 -- A blow has a direction (right, left, overhead, thrust: where the mouse went while it was wound up); a block keeps off
 -- only a blow from the side it is held on (the server judges that: hit.blocked). An overhead blow and a thrust take a
 -- little more; a blow taken without a block breaks the wind-up or the blow of the one hit.
+-- A bow (a tool "bow") is drawn the same way and shoots an arrow of the quiver: the server flies the arrow and says what
+-- it hit (onPlayerSwing, ranged); how much it takes follows how far the bow was drawn and the arrow. A rider's blow takes
+-- more the faster the horse goes.
 
 -- how much of a blow each place of the body takes; a helmet and a hood cover the same head: the better one counts
 local COVER = { chest = 0.45, legs = 0.25, feet = 0.10, gloves = 0.05 }
 local HEAD = 0.15
 
 local items = {}   -- name -> what rp_inventory says of it
+local quiver = {}  -- player -> how many arrows it has, and of what kind first (rp_inventory tells)
+local ARROWS = { ironarrow = 1.4, bronzearrow = 1.25, copperarrow = 1.15 }   -- what an arrow takes more than a stone one
 
 local function number(name, default, low, high)
     local value = tonumber(get(name))
@@ -31,6 +36,11 @@ local function arm(player, item)
     local weapon = known and known.weapon
     if not weapon or not enabled() then
         setPlayerWeapon(player, false)
+        return
+    end
+    if known.tool == "bow" then
+        setPlayerWeapon(player, { ranged = number("arrowSpeed", 4500, 500, 12000), draw = math.floor(number("drawMs", 1200, 100, 10000)),
+            windup = math.floor(number("drawMinMs", 350, 0, 1000)), cooldown = math.floor(number("shotMs", 1200, 200, 10000)) })
         return
     end
     setPlayerWeapon(player, { reach = weapon.reach, angle = weapon.angle,
@@ -80,19 +90,50 @@ local function scaleOf(blow)
     return 1
 end
 
-addEventHandler("onPlayerSwing", function(hits, blow)
+-- an animal that is no hunted one but a horse (rp_riding), when that runs
+local function hitAnimal(attacker, victim, amount)
+    local ok, animal = pcall(function() return exports.rp_hunting:hit(attacker, victim, amount) end)
+    if ok and animal then return true end
+    ok, animal = pcall(function() return exports.rp_riding:hit(attacker, victim, amount) end)
+    return ok and animal and true or false
+end
+
+-- the speed of a horse's gallop, cm/s: what a rider's blow takes more at it is the setting rideBonus
+local GALLOP = 700
+
+addEventHandler("onPlayerSwing", function(hits, blow, heldMs, ranged, power, speed)
     local attacker = source
     local item = exports.rp_inventory:heldItem(attacker)
     local weapon = item and items[item] and items[item].weapon
     if not weapon or not enabled() or not exports.rp_characters:getCharacterId(attacker) then return end
+    if ranged then
+        -- an arrow: what the bow does, as far as it was drawn, as fast as it went, and what kind of arrow it was
+        local arrow = ARROWS[quiver[attacker] and quiver[attacker].shot or ""] or 1
+        local base = weapon.damage * number("arrowDamage", 150, 0, 1000) * (power or 1) * arrow
+        for _, hit in ipairs(hits) do
+            local victim = hit.player
+            if isElement(victim) and isNpc(victim) then
+                hitAnimal(attacker, victim, base)
+            elseif isElement(victim) and not isPlayerDead(victim) and exports.rp_characters:getCharacterId(victim) then
+                local amount = base * (1 - resistance(victim, "piercing"))
+                if hit.blocked then amount = amount * (1 - number("arrowBlock", 0.5, 0, 1)) end
+                hurt(attacker, victim, amount, hit.blocked)
+                if not hit.blocked and isElement(victim) then stopPlayerSwing(victim) end
+            end
+        end
+        return
+    end
     local share, struck = scaleOf(blow), false
+    if getPlayerMount(attacker) then   -- from the saddle: the faster the horse goes, the harder the blow
+        local vx, vy = getPlayerVelocity(attacker)
+        share = share * (1 + number("rideBonus", 0.5, 0, 10) * math.min(1.5, math.sqrt((vx or 0) ^ 2 + (vy or 0) ^ 2) / GALLOP))
+    end
     for _, hit in ipairs(hits) do
         local victim = hit.player
         if isElement(victim) and isNpc(victim) then
-            -- an animal of rp_hunting (when it runs): no armour, no block
+            -- an animal of rp_hunting (when it runs), or a horse: no armour, no block
             local amount = weapon.damage * number("damage", 40, 0, 1000) * share
-            local ok, animal = pcall(function() return exports.rp_hunting:hit(attacker, victim, amount) end)
-            if ok and animal then
+            if hitAnimal(attacker, victim, amount) then
                 share = share * weapon.next
                 struck = true
             end
@@ -110,6 +151,27 @@ addEventHandler("onPlayerSwing", function(hits, blow)
 end)
 
 addEventHandler("rp:hand", function(item) arm(source, item) end)
+
+-- the quiver: how many arrows, and of what kind the next one is
+addEventHandler("rp:arrows", function(count, kind)
+    quiver[source] = { count = count, kind = kind }
+end)
+
+-- a bow is let go: an arrow of the quiver goes with it, or nothing does
+addEventHandler("onPlayerShoot", function(power)
+    local bag = quiver[source]
+    if not bag or bag.count <= 0 then
+        cancelEvent()
+        exports.rp_chat:notice(source, "Nie masz strzał.")
+        return
+    end
+    bag.count = bag.count - 1
+    bag.shot = bag.kind
+    print(("%s shoots (draw %.2f), %d arrows left"):format(getPlayerName(source), power or 0, bag.count))
+    exports.rp_inventory:spendArrow(source)
+end)
+
+addEventHandler("onPlayerQuit", function() quiver[source] = nil end)
 
 addEventHandler("onResourceStart", function()
     items = exports.rp_inventory:describeItems()

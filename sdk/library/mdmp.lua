@@ -28,7 +28,8 @@ source = nil
 ---| "onPlayerUseField"         # (field, square) asks to work on a square (from 1) of this resource's field, near it
 ---| "onPlayerPlaceCancel"      # (row) gave that placing up
 ---| "onNpcArrive"              # () source: the figure (createNpc) that walked to the place it was sent to; only its resource hears
----| "onPlayerSwing"            # (hits, blow, heldMs) a blow of the weapon this resource gave it landed: { { player, distance, blocked }, ... }, nearest first; blow: mdmp.Blow; heldMs: how long it was wound up
+---| "onPlayerSwing"            # (hits, blow, heldMs, ranged, power, speed) a blow of the weapon this resource gave it landed, or its arrow hit: { { player, distance, blocked }, ... }, nearest first; blow: mdmp.Blow; heldMs: how long it was wound up; ranged: an arrow's hit (distance: how far it flew), power: how far the bow was drawn 0..1, speed: the arrow's cm/s
+---| "onPlayerShoot"            # (power) a bow of this resource's is let go: cancelEvent() = no arrow (the player has none)
 ---| "onPlayerAuthRequest"      # ("login"|"register", account) cancelEvent(why) refuses
 ---| "onPlayerRegister"         # (account)
 ---| "onPlayerLogin"            # (account)
@@ -126,7 +127,7 @@ function getServerMap() end
 
 ---@alias mdmp.Feature "hud"|"sprint"|"inventory"|"interaction"|"building"|"combat"|"pause"|"npcs"|"animals"|"uierrors"
 ---@alias mdmp.Activity "swing"|"craft"|"cook"|"campfire"|"stove"|"forge"|"anvil"|"tailor"|"loom"|"spin"|"thresh"|"quern"|"carpenter"|"wicker"|"pottery"|"brew"|"herbs"|"well"|"lumberjack"|"sit_ground"|"sit"|"sleep"|"hurt"|"emote_thanks"|"emote_goodjob"|"emote_bravo"|"emote_lovely"|"emote_love"|"emote_sorry"|"emote_hello"|"emote_goodbye"|"emote_help"|"emote_here"|"emote_follow"|"emote_protect"|"emote_stay"|"emote_aside"|"emote_attack"|"emote_fight"|"emote_yes"|"emote_no"|"emote_hurt"|"emote_hungry"|"emote_thirsty"|"emote_rock"|"emote_paper"|"emote_scissors"|"emote_damn"|"emote_party"|"emote_partyhard"|"emote_chicken"|"emote_peekaboo"
----@alias mdmp.Creature "doe"|"buck"|"boar"|"hare"|"wolf"
+---@alias mdmp.Creature "doe"|"buck"|"boar"|"hare"|"wolf"|"horse"
 
 ---Turns a feature of the game on for a player, or takes that back. All are off until turned on; a feature is on while
 ---any resource keeps it on. These happen in the player's game, so they do not stop a cheat.
@@ -163,6 +164,13 @@ function getPlayerID(player) end
 ---@return number y
 ---@return number z
 function getPlayerPosition(player) end
+
+---The velocity the server last accepted, cm/s.
+---@param player mdmp.Player
+---@return number|false vx
+---@return number vy
+---@return number vz
+function getPlayerVelocity(player) end
 
 ---@param player mdmp.Player
 ---@return number|false yaw in degrees, as spawnPlayer takes it
@@ -267,12 +275,14 @@ function isPlayerFrozen(player) end
 -- ---- fighting ----
 
 ---@class mdmp.Weapon
----@field reach number cm from the attacker's middle to the edge of the one hit, up to 500
----@field angle number the arc it sweeps in front, degrees 1 to 360
+---@field reach? number cm from the attacker's middle to the edge of the one hit, up to 500
+---@field angle? number the arc it sweeps in front, degrees 1 to 360
 ---@field cooldown number the least between two swings, ms 200 to 10000
 ---@field targets? integer the most one swing hits, the nearest first, 1 (default) to 8
 ---@field windup? number the least wind-up: a blow let go sooner goes when it is over, ms 0 (default) to 3000
 ---@field strike? number from the blow going until it lands (and what it reaches is judged), ms 0 (default) to 1000
+---@field ranged? number a bow: the speed of its arrow at a full draw, cm/s; then `draw` and `cooldown` are needed, `reach`, `angle` and `strike` mean nothing
+---@field draw? number a bow: the draw that is a full one, ms 100 to 10000 (`windup`: the least draw; a shot let go sooner is not loosed)
 
 ---@alias mdmp.Blow "right"|"left"|"overhead"|"thrust"
 
@@ -543,6 +553,28 @@ function setNpcCreature(npc, key, dead) end
 ---@return mdmp.Creature|false key
 ---@return boolean dead
 function getNpcCreature(npc) end
+
+---The player sits on that figure, an animal that can be ridden ("horse"), alive and with no rider, and everyone sees
+---it so. The animal goes where its rider goes, at the rider's pace; the rider moves as before (a gamemode that lets a
+---horse go faster than a man sets the movement limits). A rider is taken off by dismountPlayer, by death, by entering
+---the world again, by leaving, and when the animal goes. Only a picture: who may ride what is the script's.
+---@param player mdmp.Player
+---@param npc mdmp.Player
+---@return boolean
+---@return string? why
+function mountPlayer(player, npc) end
+
+---@param player mdmp.Player
+---@return boolean false when it sat on none
+function dismountPlayer(player) end
+
+---@param player mdmp.Player
+---@return mdmp.Player|false npc the figure it sits on
+function getPlayerMount(player) end
+
+---@param npc mdmp.Player
+---@return mdmp.Player|false player who sits on it
+function getNpcRider(npc) end
 
 -- ---- the world: places, zones, dimensions and time; what a resource put there goes with it ----
 

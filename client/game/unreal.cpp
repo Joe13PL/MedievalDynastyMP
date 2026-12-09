@@ -1,5 +1,6 @@
 #include "unreal.h"
 
+#include <cctype>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -300,6 +301,19 @@ std::vector<uintptr_t> Unreal::FindSubclassInstances(const std::string& parent) 
         if (known == classes.end()) known = classes.emplace(cls, IsInstanceOf(object, parent.c_str())).first;
         if (known->second && ObjectName(object).rfind("Default__", 0) != 0) found.push_back(object);
         return found.size() < 4096;
+    });
+    return found;
+}
+
+std::vector<uintptr_t> Unreal::FindByName(const std::string& text, size_t limit) {
+    std::string wanted = text;
+    for (char& c : wanted) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    std::vector<uintptr_t> found;
+    ForEachObject([&](uintptr_t object) {
+        std::string name = ObjectName(object);
+        for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (name.find(wanted) != std::string::npos) found.push_back(object);
+        return found.size() < limit;
     });
     return found;
 }

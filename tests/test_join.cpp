@@ -1095,6 +1095,177 @@ void TestBlows() {
     CHECK(w.lua->Errors() == 0);
 }
 
+// ---- a rider and a bow: the horse goes where its rider goes, the arrow is flown and judged by the server ----
+const char* const kRideScript = R"LUA(
+local PLACES = { Anna = { 0, 0, 0 }, Bartek = { 1000, 0, 180 } }
+local horse, noArrow = nil, false
+addEventHandler("onPlayerReady", function()
+    showUI(source, "ui/fight.rml", { modal = false })
+    setPlayerMovementLimits(source, { check = "off" })
+    local p = PLACES[getPlayerName(source)]
+    spawnPlayer(source, { x = p[1], y = p[2], z = 0, yaw = p[3] })
+end)
+addEventHandler("onPlayerShoot", function(power)
+    print(("shoot %s %.2f"):format(getPlayerName(source), power))
+    if noArrow then cancelEvent() end
+end)
+addEventHandler("onPlayerSwing", function(hits, blow, held, ranged, power, speed)
+    if not ranged then return end
+    local out = {}
+    for _, hit in ipairs(hits) do
+        out[#out + 1] = ("%s:%d:%s"):format(getPlayerName(hit.player), math.floor(hit.distance / 100 + 0.5), tostring(hit.blocked))
+    end
+    print(("arrow %s [%s] %s %.1f %d"):format(getPlayerName(source), table.concat(out, " "), blow, power, math.floor(speed / 100)))
+end)
+addEventHandler("onPlayerUIEvent", function(file, action, values)
+    if action == "bow" then
+        print("bow " .. tostring(setPlayerWeapon(source, { ranged = 4500, draw = 1000, windup = 300, cooldown = 500 })))
+        local w = getPlayerWeapon(source)
+        print("bow is " .. tostring(w and w.ranged) .. " " .. tostring(w and w.draw))
+    elseif action == "bowbad" then
+        local tries = { { ranged = 0, draw = 1000, cooldown = 500 }, { ranged = 20000, draw = 1000, cooldown = 500 },
+            { ranged = 4500, cooldown = 500 }, { ranged = 4500, draw = 50, cooldown = 500 },
+            { ranged = 4500, draw = 1000, cooldown = 500, windup = 2000 }, { ranged = 4500, draw = 1000 },
+            { ranged = 4500, draw = 1000, cooldown = 100 } }
+        local allowed = 0
+        for _, t in ipairs(tries) do
+            if pcall(setPlayerWeapon, source, t) then allowed = allowed + 1 end
+        end
+        print("bowbad " .. allowed)
+    elseif action == "noarrow" then
+        noArrow = true
+    elseif action == "arrow" then
+        noArrow = false
+    elseif action == "horse" then
+        horse = createNpc("Kon", 0, 0, 0, 0)
+        print("horse " .. tostring(horse and setNpcCreature(horse, "horse")))
+    elseif action == "stag" then
+        local stag = createNpc("Jelen", 5, 5, 0, 0)
+        setNpcCreature(stag, "buck")
+        local person = createNpc("Wies", 8, 8, 0, 0)
+        print("mount a buck " .. tostring((mountPlayer(source, stag))) .. " a villager " .. tostring((mountPlayer(source, person))))
+    elseif action == "mount" then
+        print("mount " .. tostring(mountPlayer(source, horse)) .. " " .. tostring(getPlayerMount(source) == horse) .. " " ..
+            tostring(getNpcRider(horse) == source))
+    elseif action == "mount2" then
+        print("mount taken " .. tostring((mountPlayer(source, horse))))
+    elseif action == "where" then
+        local x, y = getPlayerPosition(horse)
+        local vx = getPlayerVelocity(horse)
+        print(("horse at %d %d going %d"):format(math.floor(x), math.floor(y), math.floor(vx or -1)))
+    elseif action == "dismount" then
+        print("dismount " .. tostring(dismountPlayer(source)) .. " " .. tostring(getPlayerMount(source)))
+    elseif action == "die" then
+        killPlayer(source, "test")
+    elseif action == "unhorse" then
+        destroyNpc(horse)
+        horse = nil
+    end
+end)
+)LUA";
+
+void TestRide() {
+    const fs::path resources = g_root / "ride";
+    Make(resources, "fight", "type=\"gamemode\"", kRideScript, {"ui/fight.rml"});
+    World w(resources);
+    Player a("ride-a"), b("ride-b");
+    CHECK(w.Join(a, "Anna"));
+    CHECK(w.Join(b, "Bartek"));
+    CHECK(w.Until([&] { return Count("[spawn] ") >= 2 && a.Find(Type::UiShow, "fight:ui/fight.rml") &&
+                               b.Find(Type::UiShow, "fight:ui/fight.rml"); }));
+    auto send = [&](Player& p, const char* action) { p.client.UiEvent("fight:ui/fight.rml", action, {}); };
+    auto got = [&](const std::string& line) { return w.Until([&] { return Logged(line); }); };
+    const auto settle = [&] {
+        for (int i = 0; i < 5; i++) {
+            a.Stand(0, 0, 0);
+            b.Stand(1000, 0, 180);
+            w.For(30);
+        }
+    };
+    settle();
+    const uint16_t annaId = a.Find(Type::Welcome)->id;
+    const auto lookOf = [&](Player& p, uint16_t id) -> const mdmp::PlayerLook* {
+        for (size_t i = p.events.size(); i-- > 0;)
+            if (p.events[i].type == Type::Look && p.events[i].id == id) return &p.events[i].look;
+        return nullptr;
+    };
+
+    // a horse: only an animal that can be ridden, alive, with no rider
+    send(a, "horse");
+    CHECK(got("horse true"));
+    send(a, "stag");
+    CHECK(got("mount a buck false a villager false"));
+    send(a, "mount");
+    CHECK(got("mount true true true"));
+    CHECK(w.Until([&] { const auto* look = lookOf(b, annaId); return look && look->mount == "horse"; }));
+    send(b, "mount2");
+    CHECK(got("mount taken false"));
+    // the horse goes where its rider goes, with its speed
+    a.Stand(500, 40, 0);
+    w.For(150);
+    send(a, "where");
+    CHECK(got("horse at 500 40"));
+    send(a, "dismount");
+    CHECK(got("dismount true false"));
+    CHECK(w.Until([&] { const auto* look = lookOf(b, annaId); return look && look->mount.empty(); }));
+    send(a, "mount");
+    CHECK(w.Until([&] { return Count("mount true true true") == 2; }));
+    send(a, "unhorse");  // a horse that is gone puts its rider down
+    CHECK(w.Until([&] { const auto* look = lookOf(b, annaId); return look && look->mount.empty(); }));
+    w.For(100);
+
+    // a bow: let go, the arrow flies and the server says what it hit
+    send(a, "bowbad");
+    CHECK(got("bowbad 0"));
+    send(a, "bow");
+    CHECK(got("bow true"));
+    w.For(300);
+    CHECK(got("bow is 4500.0 1000"));
+    CHECK(w.Until([&] { return a.Last(Type::Armed) && a.Last(Type::Armed)->armed && a.Last(Type::Armed)->ranged; }));
+    settle();
+    a.client.Guard(true, mdmp::Blow::Left);  // a bow does not block
+    w.For(150);
+    CHECK(a.Last(Type::PlayerGuard) == nullptr);
+    a.client.Guard(false, mdmp::Blow::Left);
+    // let go too soon: no arrow
+    b.events.clear();
+    a.events.clear();
+    a.client.Swing(mdmp::kSwingReady, mdmp::Blow::Thrust, 0);
+    w.For(100);
+    a.client.Swing(mdmp::kSwingRelease, mdmp::Blow::Thrust, 0);
+    w.For(500);
+    CHECK(b.Find(Type::Arrow) == nullptr);
+    CHECK(!Logged("shoot Anna"));
+    // drawn: the arrow leaves, both see it, it hits Bartek, who is ten metres away
+    a.client.Swing(mdmp::kSwingReady, mdmp::Blow::Thrust, 0);
+    w.For(1100);
+    a.client.Swing(mdmp::kSwingRelease, mdmp::Blow::Thrust, 0);
+    CHECK(w.Until([&] { return b.Find(Type::Arrow) != nullptr && a.Find(Type::Arrow) != nullptr; }));
+    CHECK(w.Until([&] { return b.Find(Type::ArrowEnd) != nullptr; }));
+    const ClientEvent* arrow = b.Find(Type::Arrow);
+    CHECK(arrow && arrow->id == annaId && arrow->arrow[3] > 4000.0f && arrow->arrow[3] < 4600.0f);
+    CHECK(b.Find(Type::ArrowEnd)->arrowHow == mdmp::kArrowHit);
+    CHECK(b.Find(Type::ArrowEnd)->number == arrow->number);
+    CHECK(got("shoot Anna 1.00"));
+    CHECK(got("arrow Anna [Bartek:9:false] thrust 1.0 45"));
+    // a shorter draw is a weaker arrow; one the resource takes away (no arrows) does not fly
+    w.For(600);
+    a.client.Swing(mdmp::kSwingReady, mdmp::Blow::Thrust, 0);
+    w.For(500);
+    a.client.Swing(mdmp::kSwingRelease, mdmp::Blow::Thrust, 0);
+    CHECK(got("arrow Anna [Bartek:9:false] thrust 0.5 22"));
+    send(a, "noarrow");
+    w.For(100);
+    b.events.clear();
+    a.client.Swing(mdmp::kSwingReady, mdmp::Blow::Thrust, 0);
+    w.For(700);
+    a.client.Swing(mdmp::kSwingRelease, mdmp::Blow::Thrust, 0);
+    CHECK(w.Until([&] { return Count("shoot Anna") >= 3; }));
+    w.For(400);
+    CHECK(b.Find(Type::Arrow) == nullptr);
+    CHECK(w.lua->Errors() == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -1110,7 +1281,8 @@ int main() {
                                                         {"keys", TestKeys},
                                                         {"frozen", TestFrozen},
                                                         {"stats and death", TestLife},
-                                                        {"a fight", TestSwing}, {"blows", TestBlows}};
+                                                        {"a fight", TestSwing}, {"blows", TestBlows},
+                                                        {"riding and a bow", TestRide}};
     for (const auto& [name, test] : tests) {
         std::printf("== %s\n", name);
         const size_t from = g_log.size();

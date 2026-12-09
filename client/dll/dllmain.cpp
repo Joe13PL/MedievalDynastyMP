@@ -442,9 +442,11 @@ void Session() {
                                        std::to_string(e.number) + " ms at most, wound up " + std::to_string(e.windupMs) +
                                        " ms at least)"
                                  : "the server: the character does not fight");
-                bridge.SetArmed(e.armed, e.number, e.windupMs, [&tell](mdmp::game::Command command) { tell(std::move(command)); });
+                bridge.SetArmed(e.armed, e.number, e.windupMs, [&tell](mdmp::game::Command command) { tell(std::move(command)); },
+                                e.ranged);
                 mdmp::game::Command command{mdmp::game::Command::Kind::Armed};
                 command.alive = e.armed;
+                command.ranged = e.ranged;
                 command.windupMs = e.windupMs;
                 tell(std::move(command));
                 break;
@@ -457,6 +459,21 @@ void Session() {
                 command.phase = e.phase;
                 command.alive = e.alive;
                 command.blow = e.blow;
+                tell(std::move(command));
+                break;
+            }
+            case Type::Arrow:
+            case Type::ArrowEnd: {
+                log.Line((e.type == Type::Arrow ? "the server: arrow " + std::to_string(e.number) + " flies from "
+                                                : "the server: arrow " + std::to_string(e.number) + " ends (" + std::to_string(e.arrowHow) + ") at ") +
+                         std::to_string(static_cast<int>(e.arrow[0])) + " " + std::to_string(static_cast<int>(e.arrow[1])) + " " +
+                         std::to_string(static_cast<int>(e.arrow[2])));
+                mdmp::game::Command command{e.type == Type::Arrow ? mdmp::game::Command::Kind::Arrow
+                                                                  : mdmp::game::Command::Kind::ArrowEnd};
+                command.arrowId = e.number;
+                command.player = e.id;
+                command.how = e.arrowHow;
+                command.arrow = e.arrow;
                 tell(std::move(command));
                 break;
             }
@@ -616,6 +633,7 @@ void Session() {
             }
             bridge.UseTarget(link.useTarget, field, resource);
             bridge.SetBlow(static_cast<mdmp::Blow>(link.blow.load() % mdmp::kBlows));
+            bridge.SetPitch(link.pitch.load());
         }
         bridge.SetPlacing(link.placing, [&link](const std::string& key) {
             std::lock_guard<std::mutex> lock(link.mutex);

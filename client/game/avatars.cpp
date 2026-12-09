@@ -28,6 +28,7 @@ static_assert(sizeof(Transform) == 48);
 
 constexpr uint8_t kAlwaysSpawn = 1;   // ESpawnActorCollisionHandlingMethod::AlwaysSpawn
 constexpr uint8_t kSnapToTarget = 2;  // EAttachmentRule::SnapToTarget
+constexpr float kArrowMeshYaw = 0;    // degrees: how the arrow's mesh lies along its own axis (tuned in the game)
 constexpr uint8_t kMovable = 2;       // EComponentMobility::Movable
 // the unseen body beside an avatar (ECollisionChannel, ECollisionResponse, ECollisionEnabled)
 constexpr uint8_t kPawnChannel = 2, kPhysicsChannel = 5;  // a character is a pawn; doors and loose things are physics bodies
@@ -234,6 +235,28 @@ void Avatars::Animate(Unreal& unreal, Avatar& avatar, const MoveState& state, co
         set.Set("Rate", rate);
         unreal.Invoke(avatar.body.object, set);
     }
+}
+
+#ifdef MDMP_RESEARCH
+// research: where riders sit, instead of the creature's own seat (do carry.seat forward up, in cm)
+static bool gSeatTuned = false;
+static float gSeatForward = 0, gSeatUp = 0;
+#endif
+
+// Where a rider's body is: on its animal, a little forward of the animal's middle and up from it.
+static MoveState Seated(const MoveState& state, const std::string& mount) {
+    const Creature* horse = mount.empty() ? nullptr : FindCreature(mount);
+    if (!horse || !horse->riderIdle) return state;
+    MoveState seated = state;
+    const float yaw = state.yaw * 0.017453293f;
+    float forward = horse->seatForward, up = horse->seatUp;
+#ifdef MDMP_RESEARCH
+    if (gSeatTuned) forward = gSeatForward, up = gSeatUp;
+#endif
+    seated.x += std::cos(yaw) * forward;
+    seated.y += std::sin(yaw) * forward;
+    seated.z += up;
+    return seated;
 }
 
 uintptr_t Avatars::SpawnActor(Unreal& unreal, uintptr_t world, uintptr_t actorClass, const MoveState& state, const Log& log) {
@@ -1039,7 +1062,7 @@ void Avatars::Update(Unreal& unreal, const PlayerObjects& objects, const std::ma
                 failed_.insert(id);
                 if (unreal.CallsEnabled()) Destroy(unreal, avatar);
             }
-        } else if (!Move(unreal, found->second, remote.state)) {
+        } else if (!Move(unreal, found->second, Seated(remote.state, remote.look.mount))) {
             log("lost the avatar of player " + std::to_string(id));
             if (unreal.CallsEnabled()) Destroy(unreal, found->second);
             avatars_.erase(found);
@@ -1047,7 +1070,7 @@ void Avatars::Update(Unreal& unreal, const PlayerObjects& objects, const std::ma
         } else if (found->second.creature) {
             AnimateCreature(unreal, found->second, remote.state, remote.look.dead);
         } else {
-            Push(unreal, found->second, remote.state);
+            Push(unreal, found->second, Seated(remote.state, remote.look.mount));
             if (found->second.held != remote.look.held) {
                 Hold(unreal, objects, found->second, remote, log);
                 found->second.activity.clear();  // played again below: a swing is the held tool's
@@ -1075,10 +1098,23 @@ void Avatars::Update(Unreal& unreal, const PlayerObjects& objects, const std::ma
                 Dress(unreal, objects, shown.clothes, remote.look.worn, shown.body.object,
                       unreal.Alive(shown.poseable) ? shown.poseable.object : shown.body.object, log);
             KeepFight(unreal, shown);
-            Animate(unreal, found->second, remote.state, log);
+            const Creature* horse = remote.look.mount.empty() ? nullptr : FindCreature(remote.look.mount);
+            if (horse && horse->riderIdle && !shown.womanMoves) {
+                shown.mount = remote.look.mount;
+                AnimateRider(unreal, found->second, remote.state, *horse, log);
+            } else {
+                if (!shown.mount.empty()) {  // got off: its own walk and stand again
+                    shown.mount.clear();
+                    shown.riding = -1;
+                    shown.gait = Gait::Count;
+                    shown.actingUntil = 0;
+                }
+                Animate(unreal, found->second, remote.state, log);
+            }
             Pose(unreal, shown);
         }
     }
+    if (unreal.CallsEnabled() && !arrows_.empty()) KeepArrows(unreal, objects, log);
     if (unreal.CallsEnabled()) MakeHeads(unreal, objects, wanted, log);
     if (unreal.CallsEnabled() && !fights_.empty()) PlayFights(unreal, log);
     if (!unreal.CallsEnabled()) log("a game call raised an exception: no further calls into the game until restart");
@@ -1359,6 +1395,46 @@ void Avatars::AnimateCreature(Unreal& unreal, Avatar& avatar, const MoveState& s
     }
 }
 
+void Avatars::AnimateRider(Unreal& unreal, Avatar& avatar, const MoveState& state, const Creature& horse, const Log& log) {
+    if (!playAnimation_.object || !unreal.Alive(avatar.body) || GetTickCount64() < avatar.actingUntil) return;
+    auto& animations = riderAnimations_[horse.key];
+    const char* paths[4] = {horse.riderIdle, horse.riderWalk, horse.riderTrot, horse.riderRun};
+    const uintptr_t skeleton = unreal.Member(unreal.Member(avatar.body.object, "SkeletalMesh"), "Skeleton");
+    for (int i = 0; i < 4; i++) {
+        if (!paths[i] || unreal.Alive(animations[i])) continue;
+        const uintptr_t found = data_.Load(unreal, paths[i]);
+        if (found && skeleton && unreal.Member(found, "Skeleton") == skeleton) animations[i] = unreal.Reference(found);
+        else log(std::string("rider: the animation ") + paths[i] + " does not fit this body");
+    }
+    const float speed = std::hypot(state.vx, state.vy);
+    int gait = 0;
+    float natural = 0;
+    if (speed > 25) {
+        const float speeds[4] = {0, horse.walkSpeed, horse.trot ? horse.trotSpeed : 0, horse.runSpeed};
+        float nearest = 1e9f;
+        for (int i = 1; i < 4; i++) {
+            if (speeds[i] <= 0 || !unreal.Alive(animations[i])) continue;
+            const float off = std::fabs(std::log(speed / speeds[i]));
+            if (off < nearest) nearest = off, gait = i, natural = speeds[i];
+        }
+    }
+    const float rate = natural > 0 ? std::clamp(speed / natural, 0.6f, 1.8f) : 1.0f;
+    if (gait != avatar.riding) {
+        if (!unreal.Alive(animations[gait])) return;
+        Call play(playAnimation_);
+        play.Set("NewAnimToPlay", animations[gait].object).Set("bLooping", true);
+        if (!unreal.Invoke(avatar.body.object, play)) return;
+        avatar.riding = gait;
+        avatar.rate = -1;
+    }
+    if (setPlayRate_.object && std::fabs(rate - avatar.rate) > 0.08f) {
+        avatar.rate = rate;
+        Call set(setPlayRate_);
+        set.Set("Rate", rate);
+        unreal.Invoke(avatar.body.object, set);
+    }
+}
+
 void Avatars::RemoveAll(Unreal& unreal, const Log& log) {
     if (unreal.Alive(world_)) {
         for (ObjectRef& one : own_.logs) Remove(unreal, one);
@@ -1373,7 +1449,127 @@ void Avatars::RemoveAll(Unreal& unreal, const Log& log) {
     Forget();
 }
 
+void Avatars::ArrowFlies(uint32_t id, uint16_t, const std::array<float, 6>& where) {
+    if (arrows_.size() >= 64) return;
+    FlyingArrow arrow;
+    arrow.id = id;
+    arrow.from = where;
+    arrow.born = GetTickCount64();
+    arrows_.push_back(std::move(arrow));
+}
+
+void Avatars::ArrowEnded(uint32_t id, uint8_t how, const std::array<float, 6>& where) {
+    for (FlyingArrow& arrow : arrows_) {
+        if (arrow.id != id || arrow.how != 0xFF) continue;
+        arrow.how = how;
+        arrow.end = {where[0], where[1], where[2]};
+        const float t = static_cast<float>(GetTickCount64() - arrow.born) * 0.001f;
+        arrow.endPitch = std::atan2(arrow.from[5] - kArrowGravity * t, std::hypot(arrow.from[3], arrow.from[4])) * 57.29578f;
+        // one that stuck stays a while; any other goes at once
+        arrow.gone = GetTickCount64() + (how == kArrowStuck ? 10000 : 0);
+        return;
+    }
+}
+
+// The arrows: each is an actor of the game's static mesh of the stone arrow, put where its curve is every frame.
+void Avatars::KeepArrows(Unreal& unreal, const PlayerObjects& objects, const Log& log) {
+    const uint64_t now = GetTickCount64();
+    for (auto it = arrows_.begin(); it != arrows_.end();) {
+        FlyingArrow& arrow = *it;
+        const bool over = arrow.how != 0xFF && now >= arrow.gone;
+        const bool stale = arrow.how == 0xFF && now - arrow.born > 9000;  // the end was never told
+        if (over || stale || arrow.failed) {
+            Remove(unreal, arrow.actor);
+            it = arrows_.erase(it);
+            continue;
+        }
+        float x, y, z, pitch, yaw;
+        if (arrow.how == 0xFF) {
+            const float t = static_cast<float>(now - arrow.born) * 0.001f;
+            x = arrow.from[0] + arrow.from[3] * t;
+            y = arrow.from[1] + arrow.from[4] * t;
+            z = arrow.from[2] + arrow.from[5] * t - 0.5f * kArrowGravity * t * t;
+            const float vz = arrow.from[5] - kArrowGravity * t;
+            yaw = std::atan2(arrow.from[4], arrow.from[3]) * 57.29578f;
+            pitch = std::atan2(vz, std::hypot(arrow.from[3], arrow.from[4])) * 57.29578f;
+        } else {
+            x = arrow.end[0], y = arrow.end[1], z = arrow.end[2];
+            // it stands in what it hit, the way it was going
+            yaw = std::atan2(arrow.from[4], arrow.from[3]) * 57.29578f;
+            pitch = arrow.endPitch;
+        }
+        if (!arrow.actor.object) {
+            if (!staticActorClass_ || !setMobility_.object || !setStaticMesh_.object || !dressing_) {
+                arrow.failed = true;
+                ++it;
+                continue;
+            }
+            Grip grip;
+            if (!data_.Held(unreal, "StoneArrow", &grip, log) || !unreal.Alive(grip.mesh)) {
+                arrow.failed = true;
+                ++it;
+                continue;
+            }
+            MoveState at;
+            at.x = x, at.y = y, at.z = z - meshZ_;  // SpawnActor adds meshZ_
+            const uintptr_t actor = SpawnActor(unreal, objects.world, staticActorClass_, at, log);
+            if (!actor) {
+                arrow.failed = true;
+                ++it;
+                continue;
+            }
+            arrow.actor = unreal.Reference(actor);
+            log("arrow " + std::to_string(arrow.id) + ": shown at " + std::to_string(static_cast<int>(x)) + " " +
+                std::to_string(static_cast<int>(y)) + " " + std::to_string(static_cast<int>(z)));
+            Call mobility(setMobility_);
+            mobility.Set("InMobility", kMovable);
+            const uintptr_t component = unreal.Member(actor, "StaticMeshComponent");
+            Call mesh(setStaticMesh_);
+            mesh.Set("NewMesh", grip.mesh.object);
+            if (!unreal.Invoke(actor, mobility) || !component || !unreal.Invoke(component, mesh)) {
+                log("arrow: the game's stone arrow could not be shown");
+                arrow.failed = true;
+                ++it;
+                continue;
+            }
+        }
+        Call move(setLocation_);
+        move.Set("NewLocation", Vector{x, y, z}).Set("NewRotation", Rotator{pitch, yaw + kArrowMeshYaw, 0})
+            .Set("bSweep", false).Set("bTeleport", true);
+        if (!unreal.Invoke(arrow.actor.object, move)) {
+            log("arrow " + std::to_string(arrow.id) + ": could not be moved");
+            arrow.failed = true;
+        } else if (!arrow.checked) {
+            arrow.checked = true;
+            const Function where = unreal.Describe(unreal.FindFunction(arrow.actor.object, "K2_GetActorLocation"));
+            Call place(where);
+            const uintptr_t component = unreal.Member(arrow.actor.object, "StaticMeshComponent");
+            bool visible = false;
+            if (component) unreal.GetBool(component, "bVisible", &visible);
+            if (unreal.Invoke(arrow.actor.object, place)) {
+                const Vector at = place.Get<Vector>("ReturnValue");
+                log("arrow " + std::to_string(arrow.id) + ": " + unreal.ClassName(arrow.actor.object) + " at " +
+                    std::to_string(static_cast<int>(at.x)) + " " + std::to_string(static_cast<int>(at.y)) + " " +
+                    std::to_string(static_cast<int>(at.z)) + ", mesh " +
+                    (component ? unreal.ObjectName(unreal.Member(component, "StaticMesh")) : std::string("none")) +
+                    ", visible " + std::to_string(visible));
+            }
+            const Function bounds = unreal.Describe(unreal.FindFunction(arrow.actor.object, "GetActorBounds"));
+            Call box(bounds);
+            box.Set("bOnlyCollidingComponents", false);
+            if (unreal.Invoke(arrow.actor.object, box)) {
+                const Vector extent = box.Get<Vector>("BoxExtent");
+                log("arrow " + std::to_string(arrow.id) + ": half size, turned " + std::to_string(static_cast<int>(yaw)) + "/" +
+                    std::to_string(static_cast<int>(pitch)) + ": " + std::to_string(extent.x) + " " + std::to_string(extent.y) +
+                    " " + std::to_string(extent.z));
+            }
+        }
+        ++it;
+    }
+}
+
 void Avatars::Forget() {
+    arrows_.clear();
     own_.logs.clear();
     own_.pose = Avatar{};
     own_.third = true;
@@ -1397,5 +1593,13 @@ void Avatars::Forget() {
     animationsLoaded_[0] = animationsLoaded_[1] = false;
     data_.Forget();
 }
+
+#ifdef MDMP_RESEARCH
+void SetRiderSeat(float forward, float up) {
+    gSeatTuned = true;
+    gSeatForward = forward;
+    gSeatUp = up;
+}
+#endif
 
 }  // namespace mdmp::game

@@ -620,6 +620,31 @@ czy to błąd, czy ograniczenie widoku, bo zdalnie sterowana mysz obracała kame
 ekranie (go nie ma: kierunek widać dopiero po animacji), blok własnej postaci po stronie (gra ma jedną postawę bloku),
 przerwanie ciosu po trafieniu widziane przez innych.
 
+## Walka z konia i łuk (etap J)
+
+**Wbudowane (protokół 21):** `PlayerLook.mount` (klucz zwierzęcia, na którym gracz siedzi; inni widzą go w siodle
+i w animacjach jeźdźca z gry, tak szybkich jak koń, siedzenie `35` do przodu i `65` w górę od środka konia, dobrane
+w grze), `Armed` z rodzajem broni (`on = 2`: łuk), `Swing` z nachyleniem kamery (`i16`, dziesiąte części stopnia),
+wiadomości `Arrow` (id, strzelec, położenie i prędkość) i `ArrowEnd` (id, jak: zgubiona, wbita, trafienie, miejsce).
+Serwer: dosiadanie (`mountPlayer`/`dismountPlayer`; koń z NPC kopiuje stan jeźdźca), strzały liczone co tik
+(`kArrowGravity` 980, `kMaxArrowSpeed` 12000), trafienia tym samym wyborem celów co cios, `onPlayerShoot` (z
+`cancelEvent`) i `onPlayerSwing` ze strzałą. Gamemode: `rp_inventory` liczy strzały w ekwipunku (`rp:arrows`,
+`spendArrow`), `rp_combat` uzbraja w łuk i liczy obrażenia strzały, `rp_riding` to koń gracza (`/kon`, `/zsiadz`).
+Testy: `test_join` („riding and a bow”), `test_coverage`.
+
+**W grze (2026-12-10, serwer testowy, bot jeździec jako cel):** jeździec na koniu u innych (koń z gry, siedzący bot
+w chodzie konia, siedzenie dobrane rozkazem `carry.seat`); łuk w ręce (pierwsza osoba pokazuje łuk), strzały
+wypuszczane po naciągu 1,2 s dochodzą do serwera (`shoots (draw 1.00), N arrows left`), klient rysuje strzałę z gry
+(`S_Arrow_Stone`, 84 cm wzdłuż osi X, więc obrót zerowy to lot po osi; sprawdzone rozkazem `carry.arrow x y z yaw pitch`)
+i pokazuje ją aż do wbicia; strzał z konia wychodzi z wysokości siedzącego. Własny widok jeźdźca jest uproszczony:
+koń pod własną postacią nie jest rysowany (kamera byłaby w jego głowie), a kamera zostaje na wysokości stojącego.
+
+**Niesprawdzone / do zrobienia:** trafienie strzałą w bota i w konia w grze (serwer przechodzi to w testach), pozycja
+strzały w locie względem celownika, animacje łuku z gry (`AM_B_Shoot_TP`, `AM_Bow_Shoot_FP`, `B_AimPose`: dziś strzelec
+robi ruch pchnięcia), łuk w rękach strzelca w trzeciej osobie, własny widok jeźdźca z kamerą na wysokości siodła,
+prędkość gracza na koniu (jedzie tak szybko, jak biegnie), cios z konia widoczny jako cios jeźdźca (animacje ciosu
+to cała postać, więc siedzenie się gubi), strzały zatrute.
+
 ## Meble: gotowe (0.15.0)
 
 Meble działają jako część gamemode'u ([opis](gamemode.md#meble)): `rp_furniture`, katalog z gry

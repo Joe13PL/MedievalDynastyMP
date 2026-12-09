@@ -60,6 +60,8 @@ struct Link {
     std::atomic<uint32_t> useTarget{0};  // game -> network: the place the interaction key is about now; 0 = none
     // game -> network: the direction the mouse went last (Blow): of the next blow, or the side of the next block
     std::atomic<uint8_t> blow{static_cast<uint8_t>(Blow::Right)};
+    // game -> network: where the view looks up (positive) or down, tenths of a degree: where a bow is aimed
+    std::atomic<int16_t> pitch{0};
     // network -> game: the game's resources the player may use, and what is out of the world; the revision grows with
     // every change of `taken`
     std::vector<ResourceKind> resourceKinds;

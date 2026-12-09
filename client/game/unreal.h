@@ -124,6 +124,8 @@ public:
     // Every object whose class is this one or comes from it (no class default objects), at most 4096 of them; one pass
     // over all objects.
     std::vector<uintptr_t> FindSubclassInstances(const std::string& parent);
+    // Every object whose name contains the text (any case), the first `limit` of them: for research.
+    std::vector<uintptr_t> FindByName(const std::string& text, size_t limit);
     Function Describe(uintptr_t function);
     uintptr_t FindFunction(uintptr_t object, const std::string& name);  // in the object's class and its parents; 0 = none
     // Calls a function by name with numbers as its input parameters, in their order, each written as the parameter's own

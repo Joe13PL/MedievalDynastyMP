@@ -29,6 +29,7 @@
     <export function="heldItem" />
     <export function="wornItems" />
     <export function="wearHeld" />
+    <export function="spendArrow" />
     <export function="newPile" />
     <export function="pileDone" />
     <export function="ledgerStatement" />

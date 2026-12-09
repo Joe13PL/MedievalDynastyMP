@@ -67,6 +67,10 @@ public:
     void Guard(uint16_t id, bool on, Blow side) {
         if (fights_.size() < 64) fights_.push_back({id, true, static_cast<uint8_t>(on ? 1 : 0), side});
     }
+    // An arrow the server flew (shared/protocol.h, Arrow, ArrowEnd): the game's stone arrow, drawn on the same curve the
+    // server flies it on (a start, a velocity, gravity); on the end it is gone, or when it stuck it stays a while.
+    void ArrowFlies(uint32_t id, uint16_t shooter, const std::array<float, 6>& where);
+    void ArrowEnded(uint32_t id, uint8_t how, const std::array<float, 6>& where);
     // Where the server's models of clothes lie on this computer (asset path -> file in the cache), whenever that changes.
     void SetFiles(const std::map<std::string, std::filesystem::path>& files);
 #ifdef MDMP_RESEARCH
@@ -80,6 +84,7 @@ public:
     //     do carry.finger dx dy dz        where the fingers point, in hundredths: up the spine, forward, right (0 0 0: as the forearm)
     void Research(const std::string& name, const std::vector<int64_t>& arguments, const Log& log);
     void ResearchModel(const std::string& name, const std::vector<int64_t>& arguments);  // research_model.cpp
+    //     do carry.seat forward up        where riders sit on their animal (cm), instead of the animal's own seat
     //     do carry.probe 0                logs how the game keeps the local character's body parts (visible, the flags that hide
     //                                     them from the owner), to be compared between the two cameras
 #endif
@@ -127,6 +132,8 @@ private:
         Clothes clothes;                // the server's models over the body
         // an animal of the game's (shared/creatures.h) in place of a character: none of the above but the body
         const Creature* creature = nullptr;
+        std::string mount;              // the creature key it rides (PlayerLook.mount); empty: on foot
+        int riding = -1;                // what the rider plays: 0 sits, 1 walks, 2 trots, 3 gallops; -1 nothing yet
         int creatureGait = -1;          // what it plays: 0 stands, 1 walks, 2 trots, 3 runs, 4 lies dead; -1 nothing yet
         bool dead = false;              // as it is drawn: lying on its side
     };
@@ -163,6 +170,20 @@ private:
         Blow blow;
     };
     std::vector<Fight> fights_;
+    struct FlyingArrow {
+        uint32_t id = 0;
+        ObjectRef actor;
+        bool failed = false;           // no model or no actor: not drawn
+        bool checked = false;          // where it really is was logged once
+        std::array<float, 6> from{};   // where it left and how fast
+        uint64_t born = 0;             // ms
+        uint8_t how = 0xFF;            // how it ended (kArrowLost, ...); 0xFF: flying
+        std::array<float, 3> end{};    // where it ended
+        float endPitch = 0;            // the way it pointed then, degrees
+        uint64_t gone = 0;             // ms: when a stuck one is taken away
+    };
+    std::vector<FlyingArrow> arrows_;
+    void KeepArrows(Unreal& unreal, const PlayerObjects& objects, const Log& log);
     // the game's animations of fighting in the third person (kFightClips): each blow, then the two blocks
     Clip fightClips_[kBlows + 2]{};
     const Clip* FightClip(Unreal& unreal, int which, const Log& log);
@@ -283,6 +304,9 @@ private:
     bool SpawnCreature(Unreal& unreal, const PlayerObjects& objects, const Creature& creature, const Remote& remote,
                        Avatar* out, const Log& log);
     void AnimateCreature(Unreal& unreal, Avatar& avatar, const MoveState& state, bool dead);
+    // A rider (PlayerLook.mount): sits on the animal and plays the game's rider animations, as fast as the animal goes.
+    void AnimateRider(Unreal& unreal, Avatar& avatar, const MoveState& state, const Creature& horse, const Log& log);
+    std::map<std::string, std::array<ObjectRef, 4>> riderAnimations_;  // by creature key: sits, walks, trots, gallops
     std::map<std::string, std::array<ObjectRef, 4>> creatureAnimations_;  // by key: stands, walks, trots, runs
     bool SpawnCopy(Unreal& unreal, const PlayerObjects& objects, const MoveState& state, Avatar* out, const Log& log);
     // A new actor of the class at that place, without collision.
@@ -369,5 +393,9 @@ private:
         std::string outfitProblem;        // said once
     } own_;
 };
+
+#ifdef MDMP_RESEARCH
+void SetRiderSeat(float forward, float up);  // research: where riders sit (cm)
+#endif
 
 }  // namespace mdmp::game

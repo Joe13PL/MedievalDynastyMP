@@ -56,9 +56,11 @@ DAMAGE_KINDS = {"DamageTypeWeaponSlashing": "slashing", "DamageTypeWeaponPiercin
 def weapon_of(data, damage):
     """what a weapon of the game's hand does (DT_WeaponDamage, its row named as the item's): damage (the game's, 0..1),
     the arc in degrees, the reach in cm, the share the next one hit takes, the kind of blow, and what a block with it
-    takes off (0..1); None for what is no weapon held in the hand (bows shoot, a torch does no harm)"""
+    takes off (0..1); None for what is no weapon held in the hand (a torch does no harm; a bow's is its arrow's)"""
     holdable = (data.get("ToolSettings") or {}).get("HoldableClass") or ""
-    if not damage or "/Melee/" not in holdable:
+    # a bow shoots (rp_combat: its damage is an arrow's at a full draw); crossbows and the rest of the ranged are not
+    bow = "/Range/" in holdable and (data.get("ToolSettings") or {}).get("ToolType_Activity") == "NewEnumerator4"
+    if not damage or ("/Melee/" not in holdable and not bow):
         return None
     hurt = round(number(damage.get("Damage"), 10), 3)
     kind = DAMAGE_KINDS.get(damage.get("DamageTypeClass"))

@@ -1,6 +1,7 @@
 // What the network thread and the game thread tell each other: two queues, each of a bounded length. Commands are never
 // dropped or merged: when the game does not keep up, the queue is full and the client leaves the server.
 #pragma once
+#include <array>
 #include <cstdint>
 #include <deque>
 #include <mutex>
@@ -36,6 +37,8 @@ struct Command {  // network -> game
         Hurt,        // the character was hit: `frozen` = the blow was blocked, `amount` = how much
         PlayerSwing, // the player `player` (its wire id) winds up, swings or stops (`phase`, `blow`)
         PlayerGuard, // the player `player` holds its weapon up to block (`alive`) on the side `blow`, or lowers it
+        Arrow,       // an arrow leaves: `arrowId`, from `player` (its wire id), `arrow` = where (x y z) and how fast (vx vy vz)
+        ArrowEnd,    // that arrow is done: `how` (kArrowLost, kArrowStuck, kArrowHit) at the place `arrow` (x y z)
     };
     Kind kind;
     std::set<std::string> features{};
@@ -58,6 +61,10 @@ struct Command {  // network -> game
     uint8_t phase = 0;       // Attack, PlayerSwing
     Blow blow = Blow::Right; // Attack, Guard, PlayerSwing, PlayerGuard
     uint32_t windupMs = 0;   // Armed: the least wind-up
+    bool ranged = false;     // Armed: a bow (drawn, not swung; no block)
+    uint32_t arrowId = 0;    // Arrow, ArrowEnd
+    std::array<float, 6> arrow{};  // Arrow, ArrowEnd
+    uint8_t how = 0;         // ArrowEnd
 };
 
 struct Report {  // game -> network

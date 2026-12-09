@@ -1,0 +1,15 @@
+<!-- Roleplay: riding. A horse is a figure of the server (createNpc) that everyone sees as the game's horse
+     (setNpcCreature); /kon calls the character's horse and sits on it (mountPlayer), the same again gets off. The horse
+     goes where its rider goes; a blow or an arrow hurts it (rp_combat), and a dead one lies where it fell for a while.
+     Nothing is shipped from the game: the horse is the game's own, drawn by each player's copy. -->
+<meta autostart="false">
+    <include resource="rp_characters" />
+    <include resource="rp_chat" />
+    <setting name="enabled" value="true" />          <!-- false: no horses -->
+    <setting name="callRange" value="2500" />        <!-- from how far the horse is on the spot at the call, cm; further it is brought to the character's side -->
+    <setting name="healthScale" value="50" />        <!-- a horse's health: the game's (3) times this -->
+    <setting name="carcassMinutes" value="10" />     <!-- how long a dead horse lies -->
+    <export function="hit" />
+    <export function="horseOf" />
+    <script src="main.lua" />
+</meta>

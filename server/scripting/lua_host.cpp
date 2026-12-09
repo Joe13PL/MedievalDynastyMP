@@ -15,7 +15,7 @@ bool IsBuiltInEvent(const std::string& name) {
                                           "onPlayerAuthFailed",  "onPlayerLogout",   "onPlayerMoveViolation",
                                           "onPlayerWasted",      "onPlayerInteract", "onPlayerUseResource", "onPlayerEnterZone",
                                           "onPlayerLeaveZone",   "onPlayerPlace",    "onPlayerPlaceCancel",
-                                          "onPlayerUseField",    "onNpcArrive",      "onPlayerSwing"};
+                                          "onPlayerUseField",    "onNpcArrive",      "onPlayerSwing",      "onPlayerShoot"};
     return std::any_of(std::begin(kEvents), std::end(kEvents), [&](const char* e) { return name == e; });
 }
 
@@ -320,7 +320,8 @@ void LuaHost::Impl::InstallServerHooks() {
         Fire(main, "onPlayerUseField", id, 2, resource);
     };
     // the resource that armed the player hears of its blow when it lands: { { player = ..., distance = cm, blocked = bool },
-    // ... }, the blow's direction ("right", "left", "overhead", "thrust") and how long it was wound up (ms)
+    // ... }, the blow's direction ("right", "left", "overhead", "thrust") and how long it was wound up (ms); for an arrow's
+    // hit also true, how far the bow was drawn (0 to 1) and the arrow's speed (cm/s)
     server.hooks.swing = [this](PlayerId id, const std::vector<SwingHit>& hits, const SwingBlow& blow, const std::string& owner) {
         Resource* resource = Find(owner);
         if (!resource || !resource->running) return;
@@ -337,7 +338,18 @@ void LuaHost::Impl::InstallServerHooks() {
         }
         lua_pushstring(main, kBlowNames[static_cast<uint8_t>(blow.blow)]);
         lua_pushinteger(main, blow.heldMs);
-        Fire(main, "onPlayerSwing", id, 3, resource);
+        lua_pushboolean(main, blow.ranged);
+        lua_pushnumber(main, blow.power);
+        lua_pushnumber(main, blow.speed);
+        Fire(main, "onPlayerSwing", id, 6, resource);
+    };
+    // a bow is let go: the resource that armed the player may take the arrow away (cancelEvent), when there is none to shoot
+    server.hooks.shoot = [this](PlayerId id, float power, const std::string& owner) {
+        Resource* resource = Find(owner);
+        if (!resource || !resource->running) return true;
+        lua_pushnumber(main, power);
+        const EventState state = Fire(main, "onPlayerShoot", id, 1, resource, true);
+        return !state.cancelled;
     };
     server.hooks.zone = [owned](PlayerId id, uint32_t zone, const std::string& owner, bool entered) {
         owned(id, owner, zone, entered ? "onPlayerEnterZone" : "onPlayerLeaveZone");
