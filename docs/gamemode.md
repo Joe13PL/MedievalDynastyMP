@@ -71,16 +71,21 @@ itd.; 0 wyłącza.
 
 ## Walka
 
-Broń z gry w ręce (szybki slot albo „Weź do ręki” w ekwipunku) uzbraja postać (`rp_combat`): **lewy przycisk myszy**
-macha nią ciosem z gry, **prawy** podnosi ją do bloku. Kogo cios trafia, ustala serwer, tam gdzie atakujący widział
-innych ([walka w Lua](lua.md#walka)). Ile zabiera, liczy `rp_combat` liczbami z gry:
+Broń z gry w ręce (szybki slot albo „Weź do ręki” w ekwipunku) uzbraja postać (`rp_combat`). Walka idzie w **czterech
+kierunkach**: trzymany **lewy przycisk myszy** bierze zamach w stronę, w którą idzie mysz (w prawo: cios z prawej,
+w lewo: z lewej, w górę: z góry, w dół: pchnięcie), puszczony zadaje cios. **Prawy** podnosi broń do bloku po stronie,
+w którą poszła mysz: zamach przeciwnika widać, więc blok trzeba ustawić pod jego cios (na cios z jego prawej – blok po
+swojej lewej). Prawy przycisk w trakcie własnego zamachu to zwód. Kogo cios trafia, ustala serwer, tam gdzie atakujący
+widział innych ([walka w Lua](lua.md#walka)). Ile zabiera, liczy `rp_combat` liczbami z gry:
 
 - obrażenia broni (`DT_WeaponDamage`, od 0 do 1; żelazny miecz 0,8) × `damage` (40): miecz zabiera 32 zdrowia z 100;
 - kolejni trafieni jednym ciosem dostają część poprzedniego (`next` broni z gry, zwykle 0,5); najwyżej `targets` (3);
 - pancerz (`DT_Armors`) chroni przed rodzajem ciosu (sieczny, kłuty, obuchowy) tam, gdzie go nosi: głowa (lepszy
   z hełmu i kaptura) 15%, tułów 45%, nogi 25%, stopy 10%, dłonie 5%; kirys (0,6 przed siecznym) zabiera z ciosu
   miecza 27%;
-- blok, przodem do ciosu, zabiera tyle, ile mówi gra o broni trafionego (`BlockDamageReduction`, miecz 0,95);
+- cios z góry zabiera 1,2 raza więcej (`overhead`), pchnięcie 1,1 raza (`thrust`);
+- blok po właściwej stronie, przodem do ciosu, zabiera tyle, ile mówi gra o broni trafionego (`BlockDamageReduction`,
+  miecz 0,95); cios przyjęty bez bloku przerywa zamach i cios trafionego;
 - trafienie zużywa broń (`weaponWear`, 1); przy zdrowiu 0 postać umiera („zabity przez: …”).
 - tak samo trafia [zwierzęta](#zwierzyna-i-polowanie) (bez pancerza i bloku).
 
@@ -88,7 +93,8 @@ Bez [katalogu z gry](#wszystkie-przedmioty-z-gry) bronią są tylko siekiera i m
 kirys. Katalog zrobiony przed tą wersją nie ma broni ani pancerzy: zrób go od nowa (krok 4).
 
 **To reguła tego gamemode'u.** Liczby są z gry, ale jak singiel je sumuje, nie wiemy. `setting rp_combat.enabled false`
-wyłącza walkę, `swingMs` (900) to najkrótszy odstęp ciosów.
+wyłącza walkę, `swingMs` (900) to najkrótszy odstęp ciosów, `windupMs` (350) najkrótszy zamach, a `strikeMs` (250) czas
+od puszczenia przycisku do trafienia.
 
 **Czego jeszcze nie ma:** łuku i walki pięściami, postawy bloku i drgnięcia u innych (widać tylko cios), ciosu
 kobiecych postaci ze szkieletem mieszkanki, zużycia pancerza i combo z gry.
@@ -697,7 +703,7 @@ od `/`, do [`executeCommand`](lua.md#wejście-do-świata-i-zasady-klienta), wię
 | `rp_ui` | HUD i [pasek pracy](#praca) | `title` |
 | `rp_needs` | zdrowie, sytość, nawodnienie, [pogoda](#temperatura-i-ubrania), śmierć i odrodzenie | `hungerMinutes`, `thirstMinutes`, `starveMinutes`, `regenMinutes`, `respawnSeconds`, `saveSeconds`, `temperature`, `comfortLow`, `comfortHigh`, `coldPerProtection`, `heatPerProtection`, `severeDegrees`, `exposureMinutes` |
 | `rp_inventory` | ekwipunek: miejsca na ciele, szybkie sloty, jedzenie, picie, porcje, psucie się, narzędzia, przekazywanie, rzeczy na ziemi i w ręce; [katalog z gry](#wszystkie-przedmioty-z-gry) | `slots`, `capacity` (kg), `giveRange` (cm), `maxPiles`, `daysPerSeason`, `spoilSeconds`, `starterKit` (`przedmiot:ile ...`), `starterClothes` (`przedmiot ...`) |
-| `rp_combat` | [walka](#walka): broń w ręce, pancerz, blok, śmierć | `enabled`, `damage`, `swingMs`, `targets`, `weaponWear` |
+| `rp_combat` | [walka](#walka): cztery kierunki, broń w ręce, pancerz, blok, śmierć | `enabled`, `damage`, `swingMs`, `windupMs`, `strikeMs`, `overhead`, `thrust`, `targets`, `weaponWear` |
 | `rp_skills` | [umiejętności i technologie](#umiejętności-i-technologie), okno `K`, kupione schematy | `rate` |
 | `rp_crafting` | [rzemiosło](#rzemiosło): receptury z gry, pod ręką i w warsztatach | `workshopsValley` (`rodzaj x y z; ...`, tak samo dla `Oxbow`, `Backwood`), `workshopRange`, `handRange` (cm), `maxBatch`, `locks` |
 | `rp_gathering` | [zbieranie](#zbieranie) tego, co rośnie i leży w świecie gry | `season`, `pickSeconds`, `fellSeconds`, `mineSeconds`, `fellWear`, `mineWear`, `reach`, `moveAway` (cm) |

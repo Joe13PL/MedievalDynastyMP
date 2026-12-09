@@ -68,13 +68,21 @@ struct Weapon {
     float angle = 0;            // degrees: the arc it sweeps in front of the attacker, 1..360
     uint32_t cooldownMs = 0;    // the least between two swings
     uint8_t targets = 1;        // the most it hits in one swing, the nearest first
+    uint32_t windupMs = 0;      // the least wind-up: a blow let go sooner goes when it is over
+    uint32_t strikeMs = 0;      // from the blow going to its landing: who is reached and who blocks then counts
 };
 
 // Someone a swing hit (ServerHooks::swing), the nearest first.
 struct SwingHit {
     PlayerId victim = 0;
     float distance = 0;   // cm, at the moment the attacker saw
-    bool blocked = false; // the victim held its weapon up (Guard) facing the attacker
+    bool blocked = false; // the victim held its weapon up (Guard) facing the attacker, on the side the blow came at
+};
+
+// A swing that landed (ServerHooks::swing): its direction and how long it was wound up.
+struct SwingBlow {
+    Blow blow = Blow::Right;
+    uint32_t heldMs = 0;
 };
 
 using UiValues = std::vector<std::pair<std::string, std::string>>;
@@ -113,7 +121,10 @@ struct Player {
     // ---- fighting (SetWeapon) ----
     Weapon weapon;             // reach 0: the player's swings are not heard
     std::string weaponOwner;   // who armed it; the weapon goes with them (RemoveOwner)
-    bool guard = false;        // holds its weapon up to block (only while armed and alive)
+    bool guard = false;        // holds its weapon up to block (only while armed and alive) ...
+    Blow guardSide = Blow::Right;  // ... on this side, as it sees it
+    bool windup = false;       // winds a blow up (Swing's kSwingReady) ...
+    Blow windupBlow = Blow::Right;  // ... in this direction
 };
 
 // Somebody who wants in, before anything of them is kept.
@@ -164,7 +175,7 @@ struct ServerHooks {
     // The player swung its weapon, and may: alive, armed, not held, not oftener than the weapon allows. `hits`: whom it
     // reached where the attacker saw them (the server goes back in time by the attacker's delay), the nearest first; it
     // may be empty. `owner` armed the player: what the swing does is its to say.
-    std::function<void(PlayerId, const std::vector<SwingHit>& hits, const std::string& owner)> swing;
+    std::function<void(PlayerId, const std::vector<SwingHit>& hits, const SwingBlow& blow, const std::string& owner)> swing;
 };
 
 class Server {
@@ -243,6 +254,8 @@ public:
     bool SetWeapon(PlayerId id, const std::string& owner, const Weapon& weapon);
     // The player's own character shows it was hit (the game's flinch, or the blow taken on its weapon). Only a picture.
     bool ShowHurt(PlayerId id, bool blocked, float amount);
+    // The player's wind-up ends without a blow (broken by a hit, say): the others see it stop. False: none was wound up.
+    bool StopSwing(PlayerId id);
 
     // ---- how the others see a player ----
     // The player's appearance, name tag and what they hold, from now on. Others hear it while they see the player. False:
@@ -393,8 +406,11 @@ private:
     void FlushCarry(Session& s);  // tells the client what its character carries on its shoulder
     void FlushWear(Session& s);   // ... and what it wears over its body
     void FlushArmed(Session& s);  // ... and whether it fights
-    void Swing(Session& s, uint32_t now);  // the player swung its weapon: checks it and finds whom it hit
-    void Guard(Session& s, bool on, uint32_t now);
+    void Swing(Session& s, uint8_t phase, Blow blow, uint32_t now);  // a wind-up begins, or its blow goes
+    void Land(Session& s, uint32_t now);  // the blow lands: whom it hit
+    void EndFight(Session& s);            // no wind-up, blow or block any more (disarmed, dead): the others see it
+    void Guard(Session& s, bool on, Blow side, uint32_t now);
+    void SendNear(const Player& p, const std::vector<uint8_t>& data);  // to everyone else who can see the player
     // Reports a movement outside the limits (at most once a second a player). False: it is let stand.
     bool Violation(PlayerId id, const core::MoveViolation& violation, bool corrects, uint32_t now);
     void Reject(ENetPeer* peer, RejectReason reason, const std::string& text);

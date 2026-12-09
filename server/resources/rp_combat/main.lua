@@ -4,6 +4,9 @@
 -- share the next one hit takes, what each piece worn keeps off of that kind (DT_Armors), and the block of the weapon of
 -- the one hit when it holds it up facing the blow (BlockDamageReduction). How the game adds these up is not known: the
 -- scale, how much of the body each place covers and how fast a weapon swings are the gamemode's rules, with settings.
+-- A blow has a direction (right, left, overhead, thrust: where the mouse went while it was wound up); a block keeps off
+-- only a blow from the side it is held on (the server judges that: hit.blocked). An overhead blow and a thrust take a
+-- little more; a blow taken without a block breaks the wind-up or the blow of the one hit.
 
 -- how much of a blow each place of the body takes; a helmet and a hood cover the same head: the better one counts
 local COVER = { chest = 0.45, legs = 0.25, feet = 0.10, gloves = 0.05 }
@@ -31,7 +34,8 @@ local function arm(player, item)
         return
     end
     setPlayerWeapon(player, { reach = weapon.reach, angle = weapon.angle,
-        cooldown = math.floor(number("swingMs", 900, 200, 10000)), targets = math.floor(number("targets", 3, 1, 8)) })
+        cooldown = math.floor(number("swingMs", 900, 200, 10000)), targets = math.floor(number("targets", 3, 1, 8)),
+        windup = math.floor(number("windupMs", 350, 0, 3000)), strike = math.floor(number("strikeMs", 250, 0, 1000)) })
 end
 
 -- what the character's clothes and armour keep off a blow of this kind, 0..1
@@ -69,12 +73,19 @@ local function hurt(attacker, victim, amount, blocked)
     if left <= 0 then killPlayer(victim, "zabity przez: " .. nameOf(attacker)) end
 end
 
-addEventHandler("onPlayerSwing", function(hits)
+-- what a blow of this direction takes, times a side blow
+local function scaleOf(blow)
+    if blow == "overhead" then return number("overhead", 1.2, 0, 10) end
+    if blow == "thrust" then return number("thrust", 1.1, 0, 10) end
+    return 1
+end
+
+addEventHandler("onPlayerSwing", function(hits, blow)
     local attacker = source
     local item = exports.rp_inventory:heldItem(attacker)
     local weapon = item and items[item] and items[item].weapon
     if not weapon or not enabled() or not exports.rp_characters:getCharacterId(attacker) then return end
-    local share, struck = 1, false
+    local share, struck = scaleOf(blow), false
     for _, hit in ipairs(hits) do
         local victim = hit.player
         if isElement(victim) and isNpc(victim) then
@@ -89,6 +100,7 @@ addEventHandler("onPlayerSwing", function(hits)
             local amount = weapon.damage * number("damage", 40, 0, 1000) * share * (1 - resistance(victim, weapon.kind))
             if hit.blocked then amount = amount * (1 - block(victim)) end
             hurt(attacker, victim, amount, hit.blocked)
+            if not hit.blocked and isElement(victim) then stopPlayerSwing(victim) end
             share = share * weapon.next
             struck = true
         end

@@ -28,7 +28,7 @@ source = nil
 ---| "onPlayerUseField"         # (field, square) asks to work on a square (from 1) of this resource's field, near it
 ---| "onPlayerPlaceCancel"      # (row) gave that placing up
 ---| "onNpcArrive"              # () source: the figure (createNpc) that walked to the place it was sent to; only its resource hears
----| "onPlayerSwing"            # (hits) swung the weapon this resource gave it: { { player, distance, blocked }, ... }, nearest first
+---| "onPlayerSwing"            # (hits, blow, heldMs) a blow of the weapon this resource gave it landed: { { player, distance, blocked }, ... }, nearest first; blow: mdmp.Blow; heldMs: how long it was wound up
 ---| "onPlayerAuthRequest"      # ("login"|"register", account) cancelEvent(why) refuses
 ---| "onPlayerRegister"         # (account)
 ---| "onPlayerLogin"            # (account)
@@ -271,10 +271,17 @@ function isPlayerFrozen(player) end
 ---@field angle number the arc it sweeps in front, degrees 1 to 360
 ---@field cooldown number the least between two swings, ms 200 to 10000
 ---@field targets? integer the most one swing hits, the nearest first, 1 (default) to 8
+---@field windup? number the least wind-up: a blow let go sooner goes when it is over, ms 0 (default) to 3000
+---@field strike? number from the blow going until it lands (and what it reaches is judged), ms 0 (default) to 1000
 
----The player fights with what is in its hand: the left mouse button swings it, the right one holds it up to block. The
----server finds whom a swing reaches, where the attacker saw them, and this resource hears onPlayerSwing(hits). What a
----hit takes is the script's. It goes when this resource stops.
+---@alias mdmp.Blow "right"|"left"|"overhead"|"thrust"
+
+---The player fights with what is in its hand, in four directions: the left mouse button held winds a blow up in the
+---direction the mouse goes meanwhile (right, left, up: overhead, down: thrust), let go it swings; the right one holds
+---the weapon up to block on the side the mouse went (a block on the left keeps off a blow from the right, an overhead
+---block an overhead blow, a low one a thrust). The server finds whom a blow reaches, where the attacker saw them, and
+---this resource hears onPlayerSwing(hits, blow, heldMs). What a hit takes is the script's. It goes when this resource
+---stops.
 ---@param player mdmp.Player
 ---@param weapon mdmp.Weapon|false
 ---@return boolean
@@ -284,10 +291,17 @@ function setPlayerWeapon(player, weapon) end
 ---@return mdmp.Weapon|false
 function getPlayerWeapon(player) end
 
----Whether the player holds its weapon up to block now.
+---Whether the player holds its weapon up to block now, and on which side.
 ---@param player mdmp.Player
 ---@return boolean
+---@return mdmp.Blow? side
 function isPlayerGuarding(player) end
+
+---A wind-up, or a blow let go that has not landed yet, ends without a hit (a blow taken broke it, say); everyone near
+---sees it stop. false: the player was doing neither.
+---@param player mdmp.Player
+---@return boolean
+function stopPlayerSwing(player) end
 
 ---The player's own character shows it was hit: the game's flinch, or the blow taken on its weapon. Only a picture.
 ---@param player mdmp.Player

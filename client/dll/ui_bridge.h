@@ -71,19 +71,26 @@ public:
         Watch();
     }
 
-    // While the server arms the character (cooldownMs: the least between two swings), the left mouse button swings what
-    // is in its hand and the right one holds it up: `fight` hears it for the game (Attack, Guard; down or up) and the
-    // server is told (Swing, Guard). A swing sooner than the cooldown is not made at all.
-    void SetArmed(bool armed, uint32_t cooldownMs, std::function<void(game::Command::Kind, bool)> fight) {
+    // While the server arms the character (cooldownMs: the least between two swings, windupMs: the least wind-up), the
+    // left mouse button held winds a blow up in the direction the mouse went last, let go it swings, and the right one
+    // holds the weapon up on the side the mouse went: `fight` hears it for the game (Attack, Guard) and the server is
+    // told (Swing, Guard). A blow let go before the least wind-up goes when it is over; one sooner than the cooldown is
+    // not made at all; the right button during a wind-up gives it up for the block.
+    void SetArmed(bool armed, uint32_t cooldownMs, uint32_t windupMs, std::function<void(game::Command)> fight) {
         armed_ = armed;
         cooldownMs_ = cooldownMs;
+        windupMs_ = windupMs;
         fight_ = std::move(fight);
+        if (!armed) attacking_ = releasing_ = false;
         Watch();
     }
+    // the direction the mouse went last (game -> network): of the next blow or block
+    void SetBlow(Blow blow) { blowNow_ = blow; }
 
     // What was pressed and clicked since the last call. Neither the keys nor the values are logged: a window's values may
     // be a password.
     void Send(Client& client) {
+        if (attacking_ && releasing_ && GetTickCount64() - pressedAt_ >= windupMs_) Release(client);
         for (const auto& key : windows_.TakeKeys()) {
             if (client.Closed()) continue;
             if (placing_ && key.down && IsPlaceKey(key.key) && pressed_) pressed_(key.key);
@@ -113,7 +120,7 @@ public:
     // Without a server its windows mean nothing; `ownWindow`: say so over the whole screen.
     void ServerGone(bool ownWindow) {
         serverKeys_.clear();
-        armed_ = attacking_ = guarding_ = false;
+        armed_ = attacking_ = releasing_ = guarding_ = false;
         useTarget_ = 0;
         field_ = {};
         resource_ = {};
@@ -125,22 +132,43 @@ public:
 
 private:
     static bool IsPlaceKey(const std::string& key) { return key == "r" || key == "enter" || key == "backspace"; }
+    void Tell(game::Command::Kind kind, uint8_t phase, bool on, Blow blow) {
+        if (!fight_) return;
+        game::Command command{kind};
+        command.phase = phase;
+        command.alive = on;
+        command.blow = blow;
+        fight_(std::move(command));
+    }
+    void Release(Client& client) {
+        attacking_ = releasing_ = false;
+        swungAt_ = GetTickCount64();
+        client.Swing(kSwingRelease, attackBlow_);
+        Tell(game::Command::Kind::Attack, kSwingRelease, true, attackBlow_);
+    }
     void Fight(Client& client, const game::KeyEvent& key) {
         const uint64_t now = GetTickCount64();
         if (key.key == "mouse1") {
-            if (key.down && armed_ && !attacking_ && now - swungAt_ >= cooldownMs_) {
+            if (key.down && armed_ && !attacking_ && !guarding_ && now - swungAt_ >= cooldownMs_) {
                 attacking_ = true;
-                swungAt_ = now;
-                client.Swing();
-                if (fight_) fight_(game::Command::Kind::Attack, true);
+                releasing_ = false;
+                pressedAt_ = now;
+                attackBlow_ = blowNow_;
+                client.Swing(kSwingReady, attackBlow_);
+                Tell(game::Command::Kind::Attack, kSwingReady, true, attackBlow_);
             } else if (!key.down && attacking_) {
-                attacking_ = false;
-                if (fight_) fight_(game::Command::Kind::Attack, false);
+                if (now - pressedAt_ >= windupMs_) Release(client);
+                else releasing_ = true;  // the blow goes once the least wind-up is over (Send)
             }
         } else if (key.down != guarding_ && (armed_ || !key.down)) {
+            if (key.down && attacking_) {  // the wind-up is given up for the block (the server does the same)
+                attacking_ = releasing_ = false;
+                Tell(game::Command::Kind::Attack, kSwingStop, false, attackBlow_);
+            }
             guarding_ = key.down;
-            client.Guard(guarding_);
-            if (fight_) fight_(game::Command::Kind::Guard, guarding_);
+            guardSide_ = blowNow_;
+            client.Guard(guarding_, guardSide_);
+            Tell(game::Command::Kind::Guard, 0, guarding_, guardSide_);
         }
     }
     bool Targeting() const { return useTarget_ || field_.on || resource_.on; }
@@ -153,10 +181,11 @@ private:
     }
 
     std::set<std::string> serverKeys_;
-    bool armed_ = false, attacking_ = false, guarding_ = false;
-    uint32_t cooldownMs_ = 0;
-    uint64_t swungAt_ = 0;
-    std::function<void(game::Command::Kind, bool)> fight_;
+    bool armed_ = false, attacking_ = false, releasing_ = false, guarding_ = false;
+    uint32_t cooldownMs_ = 0, windupMs_ = 0;
+    uint64_t swungAt_ = 0, pressedAt_ = 0;
+    Blow blowNow_ = Blow::Right, attackBlow_ = Blow::Right, guardSide_ = Blow::Right;
+    std::function<void(game::Command)> fight_;
     bool placing_ = false;
     std::function<void(const std::string&)> pressed_;
     uint32_t useTarget_ = 0;

@@ -3693,19 +3693,34 @@ void TestCombat() {
     WithItem(w, bor, "hold", "Żelazny miecz");
     bor.client.UiEvent(kBag, "close");
     CHECK(w.Until([&] { return armed(bor) == 900; }));
-    bor.client.Guard(true);
+    bor.client.Guard(true, mdmp::Blow::Left);  // against her blow from the right
     const double before = 68 - 32 * 0.73;
     CHECK(swing(3));
     CHECK(w.Until([&] { return about(health(), before - 32 * 0.73 * 0.05); }));
     CHECK(w.Until([&] { return bor.Last(Type::Hurt) && bor.Last(Type::Hurt)->blocked; }));
     CHECK(0 < Count("(blocked)"));
-    // turned away, the block is nothing
+    // held on the other side, a blow from the right goes through
+    bor.client.Guard(true, mdmp::Blow::Right);
+    w.For(200);
+    const double wrong = health();
+    CHECK(swing(4));
+    CHECK(w.Until([&] { return about(health(), wrong - 32 * 0.73); }));
+    // held up over the head, an overhead blow is kept off
+    bor.client.Guard(true, mdmp::Blow::Overhead);
+    w.For(1000);
+    const double above = health();
+    ada.client.Swing(mdmp::Blow::Overhead);
+    CHECK(w.Until([&] { return Count("Ostoja Głodny hit Bojan Głodny") == 5; }, 3000));
+    CHECK(w.Until([&] { return about(health(), above - 32 * 1.2 * 0.73 * 0.05); }));  // overhead: 1.2 times
+    // turned away, the block is nothing (healed first: he has taken more than the rest of the fight wants)
+    CHECK(w.server.SetStat(w.Named("Bojan")->serial, "health", 44.6));
+    bor.client.Guard(true, mdmp::Blow::Left);
     bor.Move(1100, 0, 0, 0);
     w.For(200);
     const double turned = health();
-    CHECK(swing(4));
+    CHECK(swing(6));
     CHECK(w.Until([&] { return about(health(), turned - 32 * 0.73); }));
-    bor.client.Guard(false);
+    bor.client.Guard(false, mdmp::Blow::Left);
     bor.Move(1100, 0, 0, 180);
 
     // out of reach, nothing; the setting turns all of it off
@@ -3714,7 +3729,7 @@ void TestCombat() {
     const double away = health();
     ada.client.Swing();
     w.For(600);
-    CHECK(about(health(), away) && Count("Ostoja Głodny hit Bojan Głodny") == 4);
+    CHECK(about(health(), away) && Count("Ostoja Głodny hit Bojan Głodny") == 6);
     ada.Move(1000, 0, 0, 0);
     std::string why;
     CHECK(w.lua->SetSetting("rp_combat.enabled", "false", &why));
@@ -3723,7 +3738,7 @@ void TestCombat() {
     CHECK(w.Until([&] { return armed(ada) == 900 && armed(bor) == 900; }));
 
     // at no health he dies, by her hand
-    for (int i = 5; i < 12 && !bor.Open(kDeath); i++) CHECK(swing(i));
+    for (int i = 7; i < 14 && !bor.Open(kDeath); i++) CHECK(swing(i));
     CHECK(w.Until([&] { return bor.Open(kDeath); }));
     CHECK(Count("[death] Bojan (zabity przez: Ostoja Głodny)") == 1);
     const int hits = Count("Ostoja Głodny hit Bojan Głodny");
@@ -3768,6 +3783,8 @@ void TestHunting() {
         settings["rp_hunting.hares"] = "0";
         settings["rp_hunting.fear"] = "0";          // it does not run: it is easier to hit
         settings["rp_hunting.respawnMinutes"] = "0.05";
+        settings["rp_combat.windupMs"] = "0";      // a blow lands at once: the doe runs
+        settings["rp_combat.strikeMs"] = "0";
         World w("off", settings);
         // the animal of this kind the server has, alive or dead; 0 = none
         const auto animal = [&](const char* kind, bool dead) -> mdmp::PlayerId {

@@ -976,6 +976,7 @@ void Avatars::KeepOwnLogs(Unreal& unreal, const PlayerObjects& objects, const Lo
     const uintptr_t mesh = objects.pawn ? unreal.Member(objects.pawn, kParts[0]) : 0;
 #ifdef MDMP_RESEARCH
     RunModelOrders(unreal, objects, log);
+    ResearchCombatTick(unreal, log);
     if (probe_) {
         probe_ = false;
         ProbeOwn(unreal, objects, log);
@@ -1073,47 +1074,125 @@ void Avatars::Update(Unreal& unreal, const PlayerObjects& objects, const std::ma
             if (unreal.Alive(shown.body))
                 Dress(unreal, objects, shown.clothes, remote.look.worn, shown.body.object,
                       unreal.Alive(shown.poseable) ? shown.poseable.object : shown.body.object, log);
+            KeepFight(unreal, shown);
             Animate(unreal, found->second, remote.state, log);
             Pose(unreal, shown);
         }
     }
     if (unreal.CallsEnabled()) MakeHeads(unreal, objects, wanted, log);
-    if (unreal.CallsEnabled() && !swings_.empty()) PlaySwings(unreal, log);
+    if (unreal.CallsEnabled() && !fights_.empty()) PlayFights(unreal, log);
     if (!unreal.CallsEnabled()) log("a game call raised an exception: no further calls into the game until restart");
 }
 
-// The swing is the iron sword's of the third person: every one-handed weapon of the game has the same two, the man's
-// (the player's meshes have the man's skeleton, a woman's too). A body that moves as the villager women do has another
-// skeleton: it does not swing.
-void Avatars::PlaySwings(Unreal& unreal, const Log& log) {
-    std::vector<uint16_t> ids;
-    ids.swap(swings_);
-    if (!swingsLooked_) {
-        swingsLooked_ = true;
-        const uintptr_t sword = data_.LoadClass(unreal, "/Game/Blueprints/HoldableItems/Melee/BP_HoldableItem_IronSword");
-        const uintptr_t defaults = sword ? unreal.Pointer(sword + kClassDefaultObject) : 0;
-        for (int k = 0; k < 2; k++) {
-            const uintptr_t montage = SwingMontage(unreal, defaults, "InitialComboMontages_Male_TP", k, nullptr);
-            if (const uintptr_t sequence = SwingSequence(unreal, montage, &swingLength_[k]))
-                swingAnimations_[k] = unreal.Reference(sequence);
-        }
-        log(unreal.Alive(swingAnimations_[0]) ? "swings: the game's swing of the third person is there"
-                                              : "swings: the game's swing of the third person cannot be had: others' swings are not shown");
+namespace {
+// The game's blows of the third person, one for each direction (Blow), and its blocks. Which of the game's one-handed
+// swings goes which way was measured on a body (the right hand's path, docs/plan-v2.md, I): its first swing from the
+// right and from the left go across, its third from the right comes down from above, and the pike's attack is a
+// thrust. `top`: seconds in, where the wind-up is highest, held until the blow goes.
+struct FightClipPath {
+    const char* path;  // under /Game/GFX/Characters/Male/Mature/Animations/
+    float top;
+};
+constexpr FightClipPath kFightClips[kBlows + 2] = {
+    {"Combat/TP/AOH/AM_AOH_ComboFromRight_1_TP", 0.35f},
+    {"Combat/TP/AOH/AM_AOH_ComboFromLeft_1_TP", 0.35f},
+    {"Combat/TP/AOH/AM_AOH_ComboFromRight_3_TP", 0.38f},
+    {"Pike/TP/AM_Pike_Attack_TP", 0.22f},
+    {"Combat/TP/Block/AOH_Block_TP", 0},             // a block to the sides and below
+    {"Combat/TP/AOH/AOH_HoldUp_NonAdditive_TP", 0},  // ... and above: the weapon held high
+};
+constexpr int kBlockClip = kBlows, kBlockUpClip = kBlows + 1;
+}  // namespace
+
+// One that no avatar plays is let go by the game after a while (nothing of the game holds these): loaded again then.
+const Avatars::Clip* Avatars::FightClip(Unreal& unreal, int which, const Log& log) {
+    Clip& clip = fightClips_[which];
+    if (unreal.Alive(clip.main)) return &clip;
+    const uintptr_t asset = data_.Load(unreal, std::string("/Game/GFX/Characters/Male/Mature/Animations/") + kFightClips[which].path);
+    float length = 0;
+    const uintptr_t sequence = asset && unreal.ClassName(asset) == "AnimMontage" ? SwingSequence(unreal, asset, &length) : asset;
+    if (!sequence) {
+        if (!clip.length) log(std::string("fighting: the game's ") + kFightClips[which].path + " cannot be had: not shown");
+        clip.length = -1;
+        return nullptr;
     }
-    for (const uint16_t id : ids) {
-        const auto found = avatars_.find(id);
+    clip.main = unreal.Reference(sequence);
+    clip.length = length;
+    return &clip;
+}
+
+// Others' wind-ups, blows and blocks. A body that moves as the villager women do has another skeleton: it does not
+// fight (the player's meshes have the man's skeleton, a woman's too).
+void Avatars::PlayFights(Unreal& unreal, const Log& log) {
+    std::vector<Fight> fights;
+    fights.swap(fights_);
+    const uint64_t now = GetTickCount64();
+    for (const Fight& fight : fights) {
+        const auto found = avatars_.find(fight.id);
         if (found == avatars_.end() || !playAnimation_.object) continue;
         Avatar& avatar = found->second;
-        const int k = static_cast<int>(swingCount_++ % 2);
-        const int use = unreal.Alive(swingAnimations_[k]) ? k : 0;
-        if (avatar.womanMoves || !unreal.Alive(avatar.body) || !unreal.Alive(swingAnimations_[use])) continue;
+        if (avatar.womanMoves || !unreal.Alive(avatar.body)) continue;
+        const auto rate = [&](float value) {
+            if (!setPlayRate_.object) return;
+            Call set(setPlayRate_);
+            set.Set("Rate", value);
+            unreal.Invoke(avatar.body.object, set);
+            avatar.rate = value;
+        };
+        const auto done = [&] {  // its walk or stand again
+            avatar.pauseAt = 0;
+            avatar.actingUntil = 0;
+            avatar.gait = Gait::Count;
+        };
+        if (fight.guard) {
+            avatar.guarding = fight.phase != 0;
+            if (!avatar.guarding) {
+                done();
+                continue;
+            }
+            const Clip* clip = FightClip(unreal, fight.blow == Blow::Overhead ? kBlockUpClip : kBlockClip, log);
+            if (!clip) continue;
+            Call play(playAnimation_);
+            play.Set("NewAnimToPlay", clip->main.object).Set("bLooping", true);
+            if (!unreal.Invoke(avatar.body.object, play)) continue;
+            rate(1);
+            avatar.pauseAt = 0;
+            avatar.actingUntil = UINT64_MAX;
+            continue;
+        }
+        const int which = static_cast<int>(fight.blow) % kBlows;
+        if (fight.phase == kSwingStop) {
+            if (!avatar.guarding) done();
+            continue;
+        }
+        if (fight.phase == kSwingRelease && avatar.pauseAt) {  // held at the top of its wind-up: on with it
+            const Clip* clip = FightClip(unreal, which, log);
+            avatar.pauseAt = 0;
+            rate(1);
+            avatar.actingUntil = now + static_cast<uint64_t>(std::clamp((clip ? clip->length : 1) - kFightClips[which].top, 0.2f, 3.0f) * 1000);
+            continue;
+        }
+        const Clip* clip = FightClip(unreal, which, log);
+        if (!clip) continue;
         Call play(playAnimation_);
-        play.Set("NewAnimToPlay", swingAnimations_[use].object).Set("bLooping", false);
+        play.Set("NewAnimToPlay", clip->main.object).Set("bLooping", false);
         if (!play.Valid() || !unreal.Invoke(avatar.body.object, play)) continue;
-        const float seconds = std::clamp(swingLength_[use], 0.3f, 3.0f);
-        avatar.gait = Gait::Count;  // its walk or stand again once the swing is over
-        avatar.actingUntil = GetTickCount64() + static_cast<uint64_t>(seconds * 1000);
+        rate(1);
+        if (fight.phase == kSwingReady) {
+            avatar.pauseAt = now + static_cast<uint64_t>(kFightClips[which].top * 1000);
+            avatar.actingUntil = now + 20000;  // a wind-up held so long is given up by its player or the server
+        } else {  // a blow seen without its wind-up (it came into sight): whole
+            avatar.pauseAt = 0;
+            avatar.actingUntil = now + static_cast<uint64_t>(std::clamp(clip->length, 0.3f, 3.0f) * 1000);
+        }
     }
+}
+
+void Avatars::KeepFight(Unreal& unreal, Avatar& avatar) {
+    if (!avatar.pauseAt || GetTickCount64() < avatar.pauseAt || !setPlayRate_.object || avatar.rate == 0) return;
+    Call set(setPlayRate_);
+    set.Set("Rate", 0.0f);
+    if (unreal.Invoke(avatar.body.object, set)) avatar.rate = 0;
 }
 
 const Avatars::Clip* Avatars::ActivityAnimation(Unreal& unreal, const Avatar& avatar, const Activity& activity,

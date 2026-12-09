@@ -135,9 +135,14 @@ struct Server::Session {
     };
     std::deque<TrailPoint> trail;  // where the character was lately (kTrailMs): a swing is judged where its attacker saw it
     bool armedSent = false;
-    uint16_t cooldownSent = 0;
-    uint32_t swungAt = 0;
-    Bucket swings{5, 10};
+    uint16_t cooldownSent = 0, windupSent = 0;
+    uint32_t swungAt = 0;      // when its last blow went
+    uint32_t windupSince = 0;  // when the wind-up (Player::windup) began
+    bool striking = false;     // a blow goes and lands at strikeAt
+    uint32_t strikeAt = 0;
+    SwingBlow strike;
+    Weapon strikeWeapon;       // the weapon it went with
+    Bucket swings{10, 20};
     Bucket guards{10, 20};
     Bucket excess{20, 600};  // messages over the limit that are forgiven; a client that goes on is removed
     std::map<std::string, std::string> shown;  // document id -> asset path
@@ -465,7 +470,7 @@ bool Server::SetWeapon(PlayerId id, const std::string& owner, const Weapon& weap
     if (none) {
         p.weapon = {};
         p.weaponOwner.clear();
-        p.guard = false;
+        EndFight(*s);
     } else {
         p.weapon = weapon;
         p.weaponOwner = owner;
@@ -486,42 +491,131 @@ bool Server::ShowHurt(PlayerId id, bool blocked, float amount) {
 void Server::FlushArmed(Session& s) {
     const bool armed = s.player.weapon.reach > 0;
     const uint16_t cooldown = armed ? static_cast<uint16_t>(s.player.weapon.cooldownMs) : 0;
-    if (armed == s.armedSent && cooldown == s.cooldownSent) return;
+    const uint16_t windup = armed ? static_cast<uint16_t>(s.player.weapon.windupMs) : 0;
+    if (armed == s.armedSent && cooldown == s.cooldownSent && windup == s.windupSent) return;
     s.armedSent = armed;
     s.cooldownSent = cooldown;
+    s.windupSent = windup;
     Writer w(Msg::Armed);
     w.U8(armed ? 1 : 0);
     w.U16(cooldown);
+    w.U16(windup);
     net::Send(s.peer, net::kChanEvents, w.Data());
 }
 
-void Server::Guard(Session& s, bool on, uint32_t now) {
-    if (!s.guards.Take(now)) return;
-    Player& p = s.player;
-    p.guard = on && p.weapon.reach > 0 && !p.dead && p.spawned;
-}
-
-// Whom the swing reaches: everyone else in the world and the dimension, alive, wherever the attacker saw them - as far
-// back as the attacker's delay and the way the others are drawn behind, a little more than it takes a packet there and
-// back - in front of the attacker within the weapon's arc and reach. The attacker stands where the server last
-// accepted it, facing that way: nothing of the swing comes from the client but that it happened.
-void Server::Swing(Session& s, uint32_t now) {
-    Player& p = s.player;
-    if (!s.swings.Take(now)) return;
-    if (!p.spawned || p.dead || !p.hasPos || p.correcting || p.weapon.reach <= 0 || !s.freezers.empty()) return;
-    const Weapon weapon = p.weapon;
-    if (s.swungAt && now - s.swungAt < static_cast<uint32_t>(weapon.cooldownMs * kCooldownSlack)) return;
-    s.swungAt = now;
-    // the others see it swing
-    Writer seen(Msg::PlayerSwing);
-    seen.U16(p.wireId);
+void Server::SendNear(const Player& p, const std::vector<uint8_t>& data) {
     const float view = config_.viewDistance * config_.viewDistance;
     for (auto& kv : sessions_) {
         const Player& o = kv.second->player;
         if (o.serial == p.serial || !o.hasPos || o.dimension != p.dimension) continue;
         const float dx = o.state.x - p.state.x, dy = o.state.y - p.state.y, dz = o.state.z - p.state.z;
-        if (dx * dx + dy * dy + dz * dz <= view) net::Send(kv.second->peer, net::kChanEvents, seen.Data());
+        if (dx * dx + dy * dy + dz * dz <= view) net::Send(kv.second->peer, net::kChanEvents, data);
     }
+}
+
+namespace {
+std::vector<uint8_t> SwingSeen(uint16_t wireId, uint8_t phase, Blow blow) {
+    Writer w(Msg::PlayerSwing);
+    w.U16(wireId);
+    w.U8(phase);
+    w.U8(static_cast<uint8_t>(blow));
+    return w.Data();
+}
+}  // namespace
+
+void Server::Guard(Session& s, bool on, Blow side, uint32_t now) {
+    if (!s.guards.Take(now)) return;
+    Player& p = s.player;
+    const bool guard = on && p.weapon.reach > 0 && !p.dead && p.spawned;
+    if (guard && p.windup) {  // the wind-up is given up for the block
+        p.windup = false;
+        SendNear(p, SwingSeen(p.wireId, kSwingStop, p.windupBlow));
+    }
+    if (guard == p.guard && (!guard || side == p.guardSide)) return;
+    p.guard = guard;
+    p.guardSide = side;
+    Writer seen(Msg::PlayerGuard);
+    seen.U16(p.wireId);
+    seen.U8(guard ? 1 : 0);
+    seen.U8(static_cast<uint8_t>(side));
+    SendNear(p, seen.Data());
+}
+
+void Server::EndFight(Session& s) {
+    Player& p = s.player;
+    s.striking = false;
+    if (p.windup) {
+        p.windup = false;
+        if (p.hasPos) SendNear(p, SwingSeen(p.wireId, kSwingStop, p.windupBlow));
+    }
+    if (p.guard) {
+        p.guard = false;
+        Writer seen(Msg::PlayerGuard);
+        seen.U16(p.wireId);
+        seen.U8(0);
+        seen.U8(static_cast<uint8_t>(p.guardSide));
+        if (p.hasPos) SendNear(p, seen.Data());
+    }
+}
+
+// A wind-up, or a blow let go that has not landed yet, comes to nothing (a hit that stuns, say).
+bool Server::StopSwing(PlayerId id) {
+    Session* s = Find(id);
+    if (!s || !(s->player.windup || s->striking)) return false;
+    const Blow blow = s->player.windup ? s->player.windupBlow : s->strike.blow;
+    s->player.windup = false;
+    s->striking = false;
+    if (s->player.hasPos) SendNear(s->player, SwingSeen(s->player.wireId, kSwingStop, blow));
+    return true;
+}
+
+// A swing is a wind-up in a direction and then its blow (or a feint: the wind-up lowered): the others see both. The blow goes when the player lets go,
+// but not before the weapon's least wind-up is over, and lands strikeMs later (Land): what it reaches is judged then.
+void Server::Swing(Session& s, uint8_t phase, Blow blow, uint32_t now) {
+    Player& p = s.player;
+    if (!s.swings.Take(now)) return;
+    const bool able = p.spawned && !p.dead && p.hasPos && !p.correcting && p.weapon.reach > 0 && s.freezers.empty();
+    if (phase == kSwingReady) {
+        if (!able || p.guard || p.windup || s.striking) return;
+        if (s.swungAt && now - s.swungAt < static_cast<uint32_t>(p.weapon.cooldownMs * kCooldownSlack)) return;
+        p.windup = true;
+        p.windupBlow = blow;
+        s.windupSince = now;
+        SendNear(p, SwingSeen(p.wireId, kSwingReady, blow));
+        return;
+    }
+    if (phase == kSwingStop && p.windup) {  // a feint: the wind-up is lowered without a blow
+        p.windup = false;
+        SendNear(p, SwingSeen(p.wireId, kSwingStop, p.windupBlow));
+        return;
+    }
+    if (phase != kSwingRelease || !p.windup) return;
+    p.windup = false;
+    if (!able) {
+        SendNear(p, SwingSeen(p.wireId, kSwingStop, p.windupBlow));
+        return;
+    }
+    const uint32_t goes = std::max(now, s.windupSince + p.weapon.windupMs);
+    s.swungAt = goes;
+    s.striking = true;
+    s.strikeAt = goes + p.weapon.strikeMs;
+    s.strike = {p.windupBlow, goes - s.windupSince};
+    s.strikeWeapon = p.weapon;
+    SendNear(p, SwingSeen(p.wireId, kSwingRelease, p.windupBlow));
+    if (s.strikeAt <= now) Land(s, now);
+}
+
+// Whom the blow reaches: everyone else in the world and the dimension, alive, wherever the attacker saw them - as far
+// back as the attacker's delay and the way the others are drawn behind, a little more than it takes a packet there and
+// back - in front of the attacker within the weapon's arc and reach. The attacker stands where the server last
+// accepted it, facing that way: nothing of the swing comes from the client but its direction and when it went. A block
+// stops it when its holder faces the attacker and holds the side the blow comes at.
+void Server::Land(Session& s, uint32_t now) {
+    s.striking = false;
+    Player& p = s.player;
+    if (!p.spawned || p.dead || !p.hasPos || p.weapon.reach <= 0) return;  // died, or disarmed, while it went
+    const Weapon weapon = s.strikeWeapon;
+    const SwingBlow blow = s.strike;
     const uint32_t delay = s.peer ? s.peer->roundTripTime : 0;
     const uint32_t back = std::min(delay + kSeenLateMs, kMostRewindMs);
     const float reach = weapon.reach + kBodyRadius + kReachSlack;
@@ -549,7 +643,8 @@ void Server::Swing(Session& s, uint32_t now) {
             if (point.epoch == o.epoch && now - point.at <= back) consider(point.x, point.y, point.z);
         if (best < 0) continue;
         const float tx = p.state.x - o.state.x, ty = p.state.y - o.state.y;
-        const bool blocked = o.guard && AngleBetween(Heading(tx, ty), o.state.yaw) <= kFacingBlock;
+        const bool blocked = o.guard && o.guardSide == GuardAgainst(blow.blow) &&
+                             AngleBetween(Heading(tx, ty), o.state.yaw) <= kFacingBlock;
         hits.push_back({o.serial, best, blocked});
     }
     // the server's own animals (an animal's look), as big as they are; dead ones are not hit again, nor its people
@@ -568,7 +663,7 @@ void Server::Swing(Session& s, uint32_t now) {
     }
     std::sort(hits.begin(), hits.end(), [](const SwingHit& a, const SwingHit& b) { return a.distance < b.distance; });
     if (hits.size() > weapon.targets) hits.resize(weapon.targets);
-    if (hooks.swing) hooks.swing(p.serial, hits, p.weaponOwner);
+    if (hooks.swing) hooks.swing(p.serial, hits, blow, p.weaponOwner);
 }
 
 bool Server::Kill(PlayerId id, const std::string& reason) {
@@ -577,8 +672,8 @@ bool Server::Kill(PlayerId id, const std::string& reason) {
     EndPlacing(*s, true);  // the dead place nothing
     s = Find(id);
     if (!s || s->player.dead) return false;
+    EndFight(*s);  // before the death: the others see it lower its weapon while they still see it
     s->player.dead = true;
-    s->player.guard = false;
     s->player.hasPos = false;  // nobody sees it, and nothing it says about moving counts, until it is spawned again
     s->player.correcting = false;
     SendLife(*s);
@@ -819,12 +914,14 @@ void Server::HandleMessage(Session& s, Msg type, Reader& r) {
         if (r.Done()) UseField(s, field, square, now);
         break;
     }
-    case Msg::Swing:
-        if (r.Done()) Swing(s, now);
+    case Msg::Swing: {
+        const uint8_t phase = r.U8(), blow = r.U8();
+        if (r.Done() && phase <= kSwingStop && blow < kBlows) Swing(s, phase, static_cast<Blow>(blow), now);
         break;
+    }
     case Msg::Guard: {
-        const uint8_t on = r.U8();
-        if (r.Done() && on <= 1) Guard(s, on != 0, now);
+        const uint8_t on = r.U8(), side = r.U8();
+        if (r.Done() && on <= 1 && side < kBlows) Guard(s, on != 0, static_cast<Blow>(side), now);
         break;
     }
     case Msg::Spawned: {
@@ -993,6 +1090,11 @@ void Server::Poll(uint32_t timeoutMs) {
         if (s && s->player.epoch == epoch && s->player.correcting) Correct(*s, now);
     }
     ProcessKicks();
+    std::vector<PlayerId> landing;  // a blow's hook may make others go: by id
+    for (auto& kv : sessions_)
+        if (kv.second->striking && static_cast<int32_t>(now - kv.second->strikeAt) >= 0) landing.push_back(kv.first);
+    for (const PlayerId id : landing)
+        if (Session* s = Find(id); s && s->striking) Land(*s, now);
     for (auto& kv : sessions_) {
         FlushPolicy(*kv.second);
         FlushKeys(*kv.second);
@@ -2126,7 +2228,7 @@ void Server::RemoveOwner(const std::string& owner) {
         if (session.player.weaponOwner == owner) {
             session.player.weapon = {};
             session.player.weaponOwner.clear();
-            session.player.guard = false;
+            EndFight(session);
         }
         for (auto it = session.features.begin(); it != session.features.end();) {
             if (it->second.erase(owner) && it->second.empty()) {

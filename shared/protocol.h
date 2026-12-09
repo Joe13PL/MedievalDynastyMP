@@ -46,7 +46,10 @@ constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
 // 19: what a character is seen doing: one of the game's animations by a key of shared/activities.h (PlayerLook's
 //     activity); a figure of the server's seen as one of the game's animals, alive or dead (PlayerLook's creature and
 //     the flag 8, shared/creatures.h).
-constexpr uint16_t kProtocolVersion = 19;
+// 20: fighting in four directions: a swing is a wind-up in a direction and its release (Swing's phase and blow), the
+//     blow lands a moment later; a block holds one side (Guard's side). Others see the wind-up, the blow and the block
+//     (PlayerSwing's phase and blow, PlayerGuard); Armed tells the least wind-up.
+constexpr uint16_t kProtocolVersion = 20;
 constexpr const char* kClientVersion = "0.20.0-alpha";  // of this client (the DLL, the launcher and the bot)
 constexpr size_t kMaxVersion = 32;
 constexpr size_t kMaxMapName = 32;
@@ -243,8 +246,10 @@ enum class Msg : uint8_t {
                    // player wants the building to stand (the game's ghost allowed it there), or that they gave it up
                    // (zeros). A field: its least corner and its size in squares; for the rest the size is zero
     UseField,      // u32 field, u16 square: the player wants to work on that square of a field
-    Swing,         // (nothing): the player swung the weapon in its hand, the way its character faces now
-    Guard,         // u8 on: the player holds its weapon up to block, or lowers it
+    Swing,         // u8 phase (kSwingReady: the wind-up begins, kSwingRelease: the blow goes, kSwingStop: a feint, the
+                   // wind-up lowered), u8 blow (Blow): the player
+                   // swings the weapon in its hand, the way its character faces when the blow lands
+    Guard,         // u8 on, u8 side (Blow): the player holds its weapon up to block on that side, or lowers it
 
     // server -> client
     Welcome = 64,  // u16 id, u16 maxPlayers, str serverName
@@ -299,9 +304,12 @@ enum class Msg : uint8_t {
                     // to kMaxOutfit, count * str row): what the player's own character wears; the models over its body
                     // (none: nothing any more) and the game's clothes it is dressed in (not outfitted: as the game
                     // leaves it)
-    Armed,          // u8 on, u16 cooldownMs: the player's own character fights with what is in its hand: the left
-                    // button swings it (Swing, no oftener than that), the right one holds it up to block (Guard)
-    PlayerSwing,    // u16 id: that player swung the weapon in its hand
+    Armed,          // u8 on, u16 cooldownMs, u16 windupMs: the player's own character fights with what is in its hand:
+                    // the left button held winds a blow up, let go it swings (Swing, no oftener than cooldownMs; the
+                    // blow goes no sooner than windupMs after the wind-up began), the right one holds it up to block
+                    // (Guard); the way the mouse went last chooses the direction of either
+    PlayerSwing,    // u16 id, u8 phase (kSwingReady, kSwingRelease, kSwingStop: the wind-up was given up or broken),
+                    // u8 blow (Blow): that player winds up, swings or stops
     Hurt,           // u8 blocked, f32 amount: the player's own character was hit (blocked: on its weapon); only a
                     // picture: what it took is the server's
     // the public server list: a program of its own (mdmp_list, shared/server_list.h), not a game server
@@ -310,12 +318,26 @@ enum class Msg : uint8_t {
     Announced,      // u8 listed, str note: the list's answer, once it has asked the server itself
     ListQuery,      // u32 magic, u16 protocol: the servers, please (a launcher, to the list)
     ServerList,     // u16 count, count * (str host, u16 port, str name, u16 players, u16 maxPlayers, u16 protocol)
+    // a game server again (after the list's: their numbers stay)
+    PlayerGuard,    // u16 id, u8 on, u8 side (Blow): that player holds its weapon up to block on that side, or lowers it
 };
 
 // Fighting (Armed, Swing): a weapon's reach and the most it may be swung.
 constexpr float kMaxWeaponReach = 500;      // cm
 constexpr uint16_t kMinSwingMs = 200, kMaxSwingMs = 10000;
 constexpr uint8_t kMaxSwingTargets = 8;
+constexpr uint16_t kMaxWindupMs = 3000, kMaxStrikeMs = 1000;
+// The four directions of a blow, as Mount & Blade has them: from the attacker's right, from its left, from above and a
+// thrust. A block holds a side as its holder sees it: the same numbers, Right and Left as the blow comes at it (a blow
+// from the attacker's right comes at the one in front of it from that one's left), Overhead above, Thrust below.
+enum class Blow : uint8_t { Right = 0, Left, Overhead, Thrust };
+constexpr uint8_t kBlows = 4;
+constexpr const char* kBlowNames[kBlows] = {"right", "left", "overhead", "thrust"};
+// the side a block holds to stop this blow
+constexpr Blow GuardAgainst(Blow blow) {
+    return blow == Blow::Right ? Blow::Left : blow == Blow::Left ? Blow::Right : blow;
+}
+constexpr uint8_t kSwingReady = 0, kSwingRelease = 1, kSwingStop = 2;
 
 // The world's calendar, as the game counts it: seasons from spring, the weather of the day as one of the season's day
 // presets in the game, the day within the season and the year.

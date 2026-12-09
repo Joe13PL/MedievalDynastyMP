@@ -30,10 +30,12 @@ struct Command {  // network -> game
         Creator,     // the character creator's preview: on or off, with these choices
         Placing,     // place a building of the row `row` with the game's ghost; empty: no longer
         Armed,       // the character fights with what is in its hand (`alive`), or not any more
-        Attack,      // the player's left button went down (`alive`) or up while armed: the game's swing
-        Guard,       // the player's right button: the weapon held up to block (`alive`), or lowered
+        Attack,      // the own character winds a blow up (`phase` kSwingReady), lets it go (kSwingRelease) or gives it up
+                     // (kSwingStop), in the direction `blow`
+        Guard,       // the player's right button: the weapon held up to block (`alive`) on the side `blow`, or lowered
         Hurt,        // the character was hit: `frozen` = the blow was blocked, `amount` = how much
-        PlayerSwing, // the player `player` (its wire id) swung the weapon in its hand
+        PlayerSwing, // the player `player` (its wire id) winds up, swings or stops (`phase`, `blow`)
+        PlayerGuard, // the player `player` holds its weapon up to block (`alive`) on the side `blow`, or lowers it
     };
     Kind kind;
     std::set<std::string> features{};
@@ -52,7 +54,10 @@ struct Command {  // network -> game
     std::vector<std::string> outfit{};
     uint8_t placeFlags = 0;  // Placing: what is to be placed (PlaceFlag)
     float amount = 0;        // Hurt
-    uint16_t player = 0;     // PlayerSwing: whose (wire id)
+    uint16_t player = 0;     // PlayerSwing, PlayerGuard: whose (wire id)
+    uint8_t phase = 0;       // Attack, PlayerSwing
+    Blow blow = Blow::Right; // Attack, Guard, PlayerSwing, PlayerGuard
+    uint32_t windupMs = 0;   // Armed: the least wind-up
 };
 
 struct Report {  // game -> network

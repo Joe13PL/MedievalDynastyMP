@@ -588,6 +588,38 @@ Sprawdzone w grze 2026-12-10 (zasób `rp_hunting`, teren doliny z `data/terrain/
   z bliska, wilk.
 - **Ograniczenia:** brak animacji śmierci i ataku, zwierzęta nie omijają się nawzajem, nie ma stad za przewodnikiem.
 
+## Walka w czterech kierunkach (etap I)
+
+**Próba** (klient badawczy, rozkazy `model.combos`, `model.cload`, `model.aplay N id`): gra ma ciosy jednej broni
+w ręce w trzech kombinacjach z prawej i trzech z lewej (`/Game/GFX/Characters/Male/Mature/Animations/Combat/`: `TP/AOH`
+w trzeciej osobie, `FP/AttackOneHand` w pierwszej), blok (`TP/Block/AOH_Block_TP`, `AOH_HoldUp_NonAdditive_TP`,
+w pierwszej `AOH_Block_Up/Down/Center`), pchnięcie włócznią tylko w trzeciej osobie (`Pike/TP/AM_Pike_Attack_TP`)
+i łuk (`AM_B_Shoot_TP`, `AM_Bow_Shoot_FP`). Kierunek ciosu odczytany z toru prawej dłoni (`GetSocketTransform`
+`hand_r` co 50 ms): `ComboFromRight_1` to cios poziomy z prawej, `ComboFromLeft_1` z lewej, `ComboFromRight_3`
+z góry (dłoń z 158 do 69 cm), `ComboFromRight_2` zamach z lewej od dołu, `Pike_Attack` pchnięcie (dłoń 55 cm do przodu
+w 450 ms). Wybrane: prawo `Right_1`, lewo `Left_1`, góra `Right_3`, pchnięcie `Pike_Attack` (trzecia osoba)
+i `Right_2` (pierwsza osoba, bez pchnięcia w grze). Zamach to animacja ciosu zatrzymana w szczycie (prędkość 0),
+cios to jej dalszy ciąg.
+
+**Wbudowane (protokół 20):** kierunek z ruchu myszy (obrót kamery z ostatnich 250 ms, co najmniej 1,5°: w prawo, w lewo,
+w górę: z góry, w dół: pchnięcie). Trzymany lewy przycisk to zamach (`Swing` faza 0, inni widzą `PlayerSwing`),
+puszczony to cios (faza 1), który serwer puszcza nie wcześniej niż po `windup` i liczy trafienia `strike` ms później.
+Prawy przycisk to blok po stronie myszy (`Guard` ze stroną, `PlayerGuard`), w trakcie zamachu to zwód. Blok działa tylko
+po stronie ciosu (`GuardAgainst`) i przodem do atakującego. `stopPlayerSwing` przerywa zamach i lecący cios (w
+`rp_combat` każdy cios przyjęty bez bloku). Testy: `test_join` („blows”: kierunki, zamach, opóźnienie, strony bloku,
+zwód, przerwanie), `test_rp` (blok po złej stronie, z góry, mnożniki).
+
+**W grze (2026-12-10, serwer testowy, bot z mieczem jako przeciwnik):** u bota widać zamach z lewej zatrzymany
+w szczycie (dłoń z mieczem cofnięta na lewe biodro), zamach z góry (miecz uniesiony nad prawym barkiem) i jego cios
+po puszczeniu, a także postawę bloku (miecz poziomo przed ciałem). Serwer rozstrzygnął moje ciosy zgodnie z regułą:
+cios z prawej w blok bota po jego lewej był zablokowany, cios z lewej w ten sam blok przeszedł. Własny cios
+w pierwszej osobie gra się (`PlayAnimMontage` zwraca 2 s), ale na ekranie nie widać ani rąk, ani miecza. Nie wiadomo,
+czy to błąd, czy ograniczenie widoku, bo zdalnie sterowana mysz obracała kamerę skokami. Zapisy gry bez zmian.
+
+**Niesprawdzone:** własny widok ciosu i bloku w pierwszej osobie (do obejrzenia przez gracza), wskaźnik kierunku na
+ekranie (go nie ma: kierunek widać dopiero po animacji), blok własnej postaci po stronie (gra ma jedną postawę bloku),
+przerwanie ciosu po trafieniu widziane przez innych.
+
 ## Meble: gotowe (0.15.0)
 
 Meble działają jako część gamemode'u ([opis](gamemode.md#meble)): `rp_furniture`, katalog z gry

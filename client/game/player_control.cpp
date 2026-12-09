@@ -325,6 +325,7 @@ void PlayerControl::KeepHand(Unreal& unreal, uintptr_t pawn, const Log& log) {
         if (TakeOut(unreal, pawn, log)) {
             out_ = hand_;
             handState_ = Hand::Out;
+            log("player control: " + out_ + " is taken into the hand");
         } else {
             handFailures_++;
         }
@@ -365,6 +366,24 @@ void PlayerControl::KeepHand(Unreal& unreal, uintptr_t pawn, const Log& log) {
         return;
     }
 }
+
+namespace {
+// The game's blows of the first person, one for each direction (Blow): its one-handed swings that go that way in the
+// third person (client/game/avatars.cpp, kFightClips). It has no thrust of the first person with one hand: the quick
+// second swing from the right stands for it. `top`: seconds in, where the wind-up is highest.
+struct OwnBlowPath {
+    const char* path;  // under /Game/GFX/Characters/Male/Mature/Animations/
+    float top;
+};
+constexpr OwnBlowPath kOwnBlows[kBlows] = {
+    {"Combat/FP/AttackOneHand/AM_AOH_ComboFromRight_1", 0.35f},
+    {"Combat/FP/AttackOneHand/AM_AOH_ComboFromLeft_1", 0.35f},
+    {"Combat/FP/AttackOneHand/AM_AOH_ComboFromRight_3", 0.38f},
+    {"Combat/FP/AttackOneHand/AM_AOH_ComboFromRight_2", 0.06f},
+};
+constexpr uint64_t kAimWindowMs = 250;  // the mouse's way over this long ...
+constexpr float kAimLeastTurn = 1.5f;   // ... is a direction when the view turned this many degrees
+}  // namespace
 
 // A swing is one of the held tool's first combo swings, played as an animation. Its hit comes with it, as in the game,
 // with its sound; what it would do to the tree or rock is blocked (BP_MasterFoliage_C.ToolInteract).
@@ -422,9 +441,56 @@ void PlayerControl::KeepFighting(Unreal& unreal, uintptr_t pawn, const Log& log)
     hurts_.clear();
     const bool out = !dead_ && handState_ == Hand::Out && hand_ == out_ && !HeldClass(unreal, pawn).empty();
     const uintptr_t held = out ? unreal.Member(pawn, "HeldItem") : 0;
-    for (const bool down : attacks_)
-        if (held && armed_ && !frozen_) CallOn(unreal, held, "LeftMouseInput", [down](Call& c) { c.Set("KeyDown", down); }, log);
+    const uintptr_t mesh = unreal.Member(pawn, "Mesh");
+    const uintptr_t instance = mesh ? unreal.Member(mesh, "AnimScriptInstance") : 0;
+    const auto onMontage = [&](const char* function, const std::function<void(Call&)>& set) {
+        return instance && unreal.Alive(own_.montage) && CallOn(unreal, instance, function, set, log);
+    };
+    const uint64_t now = GetTickCount64();
+    for (const auto& [phase, blow] : attacks_) {
+        if (phase == kSwingReady) {
+            if (!held || !armed_ || frozen_) {
+                if (!blowsTold_) log(std::string("player control: no blow shown: ") + (!held ? "nothing in the hand" : !armed_ ? "unarmed" : "held still"));
+                blowsTold_ = true;
+                continue;
+            }
+            const int which = static_cast<int>(blow) % kBlows;
+            if (!unreal.Alive(ownBlows_[which])) {
+                std::string why;
+                if (!namesReady_) namesReady_ = names_.Prepare(unreal, &why);
+                const uintptr_t montage =
+                    namesReady_ ? names_.Load(unreal, std::string("/Game/GFX/Characters/Male/Mature/Animations/") + kOwnBlows[which].path) : 0;
+                if (!montage) {
+                    log(std::string("player control: the game's blow ") + kOwnBlows[which].path + " cannot be had");
+                    continue;
+                }
+                ownBlows_[which] = unreal.Reference(montage);
+            }
+            const uintptr_t montage = ownBlows_[which].object;
+            const Function play = unreal.Describe(unreal.FindFunction(pawn, "PlayAnimMontage"));
+            Call call(play);
+            call.Set("AnimMontage", montage).Set("InPlayRate", 1.0f).Set("StartSectionName", uint64_t{0});
+            const bool played = call.Valid() && unreal.Invoke(pawn, call) && call.Get<float>("ReturnValue") > 0;
+            if (!(blowsPlayed_ & (1u << which))) {
+                blowsPlayed_ |= 1u << which;
+                log(std::string("player control: the blow ") + kBlowNames[which] + (played ? " plays (" + std::to_string(call.Get<float>("ReturnValue")) + " s)" : std::string(" was refused")));
+            }
+            if (!played) continue;
+            own_ = {ownBlows_[which], blow, now + static_cast<uint64_t>(kOwnBlows[which].top * 1000), false};
+        } else if (phase == kSwingRelease) {
+            if (own_.paused) onMontage("Montage_Resume", [&](Call& c) { c.Set("Montage", own_.montage.object); });
+            own_.topAt = 0;
+            own_.paused = false;
+        } else {
+            onMontage("Montage_Stop", [&](Call& c) { c.Set("InBlendOutTime", 0.25f).Set("Montage", own_.montage.object); });
+            own_ = {};
+        }
+    }
     attacks_.clear();
+    if (own_.topAt && !own_.paused && now >= own_.topAt) {  // the top of the wind-up: held there until the blow goes
+        own_.paused = true;
+        onMontage("Montage_Pause", [&](Call& c) { c.Set("Montage", own_.montage.object); });
+    }
     const bool guard = guardWanted_ && armed_ && held && !frozen_;
     if (guard != guardShown_) {
         guardShown_ = guard;
@@ -550,11 +616,31 @@ bool PlayerControl::Look(Unreal& unreal, const PlayerObjects& objects, float pit
                   log);
 }
 
+// Which way the mouse went last, as Mount & Blade reads it: the view's turn over the last moments, the larger of across
+// and up or down; a turn too small to tell keeps what was chosen before. Right: a blow from the right (the mouse went
+// right), Overhead: up, Thrust: down. For a block the same: the side the mouse went to.
+void PlayerControl::KeepAim(Unreal& unreal, uintptr_t controller) {
+    struct Rotation {
+        float pitch, yaw, roll;
+    } view{};
+    const int32_t at = unreal.PropertyOffset(controller, "ControlRotation");
+    if (at < 0 || !unreal.Read(controller + at, &view, sizeof(view)) || !std::isfinite(view.pitch) || !std::isfinite(view.yaw)) return;
+    const uint64_t now = GetTickCount64();
+    looks_.push_back({now, view.pitch, view.yaw});
+    while (looks_.size() > 2 && now - looks_.front().at > kAimWindowMs) looks_.pop_front();
+    const auto turn = [](float to, float from) { return std::remainder(to - from, 360.0f); };
+    const float across = turn(view.yaw, looks_.front().yaw), up = turn(view.pitch, looks_.front().pitch);
+    if (std::max(std::fabs(across), std::fabs(up)) < kAimLeastTurn) return;
+    if (std::fabs(across) >= std::fabs(up)) aimed_ = across > 0 ? Blow::Right : Blow::Left;
+    else aimed_ = up > 0 ? Blow::Overhead : Blow::Thrust;
+}
+
 void PlayerControl::Tick(Unreal& unreal, const PlayerObjects& objects, const Log& log) {
     if (!objects.pawn || !unreal.CallsEnabled()) return;
     if (!features_.On("pause")) KeepRunning(unreal, objects.world, log);  // every frame: a pause stops all the others see
     const uintptr_t controller = unreal.Member(objects.pawn, "Controller");
     if (!controller) return;
+    if (armed_) KeepAim(unreal, controller);
     if (frozen_ || frozenPawn_.object) KeepFrozen(unreal, objects.pawn, controller, log);  // every frame while it matters
     if (!hand_.empty() || handState_ != Hand::Free) KeepHand(unreal, objects.pawn, log);
     if (swing_ || swings_ || swingsNone_) KeepSwinging(unreal, objects.pawn, log);

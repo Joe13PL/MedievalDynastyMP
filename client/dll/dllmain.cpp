@@ -439,21 +439,24 @@ void Session() {
             }
             case Type::Armed: {
                 log.Line(e.armed ? "the server: the character fights with what is in its hand (a swing every " +
-                                       std::to_string(e.number) + " ms at most)"
+                                       std::to_string(e.number) + " ms at most, wound up " + std::to_string(e.windupMs) +
+                                       " ms at least)"
                                  : "the server: the character does not fight");
-                bridge.SetArmed(e.armed, e.number, [&tell](mdmp::game::Command::Kind kind, bool down) {
-                    mdmp::game::Command command{kind};
-                    command.alive = down;
-                    tell(std::move(command));
-                });
+                bridge.SetArmed(e.armed, e.number, e.windupMs, [&tell](mdmp::game::Command command) { tell(std::move(command)); });
                 mdmp::game::Command command{mdmp::game::Command::Kind::Armed};
                 command.alive = e.armed;
+                command.windupMs = e.windupMs;
                 tell(std::move(command));
                 break;
             }
-            case Type::PlayerSwing: {
-                mdmp::game::Command command{mdmp::game::Command::Kind::PlayerSwing};
+            case Type::PlayerSwing:
+            case Type::PlayerGuard: {
+                mdmp::game::Command command{e.type == Type::PlayerSwing ? mdmp::game::Command::Kind::PlayerSwing
+                                                                        : mdmp::game::Command::Kind::PlayerGuard};
                 command.player = e.id;
+                command.phase = e.phase;
+                command.alive = e.alive;
+                command.blow = e.blow;
                 tell(std::move(command));
                 break;
             }
@@ -612,6 +615,7 @@ void Session() {
                 resource = link.resourceTarget;
             }
             bridge.UseTarget(link.useTarget, field, resource);
+            bridge.SetBlow(static_cast<mdmp::Blow>(link.blow.load() % mdmp::kBlows));
         }
         bridge.SetPlacing(link.placing, [&link](const std::string& key) {
             std::lock_guard<std::mutex> lock(link.mutex);

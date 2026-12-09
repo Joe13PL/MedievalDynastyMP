@@ -58,6 +58,8 @@ struct Link {
         Calendar date;                 // the season, weather, day and year; season kNoSeason: the game's own
     } time;                             // network -> game
     std::atomic<uint32_t> useTarget{0};  // game -> network: the place the interaction key is about now; 0 = none
+    // game -> network: the direction the mouse went last (Blow): of the next blow, or the side of the next block
+    std::atomic<uint8_t> blow{static_cast<uint8_t>(Blow::Right)};
     // network -> game: the game's resources the player may use, and what is out of the world; the revision grows with
     // every change of `taken`
     std::vector<ResourceKind> resourceKinds;

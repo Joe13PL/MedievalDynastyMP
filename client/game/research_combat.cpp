@@ -7,12 +7,22 @@
 //   do model.block <0|1>      the character's own block (SetBlocking_Event)
 //   do model.hurt <d> <b>     what the character shows when hit: OnHitNotBlocked (b = 0) or OnHitBlocked (b = 1), d in tenths
 //   do model.aswing <k>       every avatar plays the held weapon's swing k of the third person (its animation sequence)
+//   do model.combos           every animation each weapon class, the character and its animation blueprint name (fields,
+//                             arrays, structs and their arrays), then every loaded montage of fighting, numbered
+//   do model.cload            loads each path of %LOCALAPPDATA%\MDMP\candidates.txt (under .../Animations/), says which
+//                             exist and what they play, and adds the montages to the list
+//   do model.aplay <n> [id]   every avatar (or only player id's) plays montage n's first part (its animation sequence);
+//                             with an id the right hand's place in the body's own space is written every 50 ms
+//   do model.cplay <n>        the character plays montage n of that list (PlayAnimMontage), to see what it is
 #include "avatars.h"
 
 #ifdef MDMP_RESEARCH
 #include <windows.h>
 
+#include <array>
+#include <cstdio>
 #include <cstring>
+#include <set>
 #include <functional>
 
 #include "swing_anim.h"
@@ -31,6 +41,68 @@ struct WeaponDamage {  // FST_WeaponDamage (0x18)
     uintptr_t kind;
 };
 static_assert(sizeof(WeaponDamage) == 0x18);
+
+struct Array {
+    uintptr_t data;
+    int32_t num, max;
+};
+std::vector<ObjectRef> g_montages;  // model.combos's list, for model.cplay
+struct Track {
+    ObjectRef body;
+    uint64_t until = 0, next = 0, started = 0;
+} g_track;
+
+bool IsAnimation(const std::string& kind) {
+    return kind == "AnimMontage" || kind == "AnimSequence" || kind == "BlendSpace" || kind == "BlendSpace1D" ||
+           kind == "AimOffsetBlendSpace" || kind == "AimOffsetBlendSpace1D";
+}
+
+float Length(Unreal& unreal, uintptr_t animation) {
+    float length = 0;
+    unreal.GetFloat(animation, "SequenceLength", &length);
+    return length;
+}
+
+// Every animation the value at `base` of `structure` names: its object fields, its arrays of objects or structs, its
+// structs, down to `depth`. `path` is where it is ("Field[2].Montage").
+void Animations(Unreal& unreal, uintptr_t structure, uintptr_t base, const std::string& path, int depth,
+                const std::function<void(uintptr_t, const std::string&)>& found) {
+    if (!structure || !base || depth > 4) return;
+    unreal.ForEachField(structure, true, [&](uintptr_t field) {
+        const std::string type = unreal.FieldType(field);
+        const int32_t at = unreal.FieldOffset(field);
+        if (at < 0) return true;
+        const std::string here = path + (path.empty() ? "" : ".") + unreal.FieldName(field);
+        if (type == "ObjectProperty") {
+            const uintptr_t object = unreal.Pointer(base + at);
+            if (object && IsAnimation(unreal.ClassName(object))) found(object, here);
+        } else if (type == "SoftObjectProperty") {
+            const std::string name = unreal.NameAt(base + at + 0x10);
+            if (name.find("AM_") != std::string::npos || name.find("Anim") != std::string::npos ||
+                name.find("Combo") != std::string::npos)
+                found(0, here + " -> " + name);
+        } else if (type == "StructProperty") {
+            Animations(unreal, unreal.FieldStruct(field), base + at, here, depth + 1, found);
+        } else if (type == "ArrayProperty") {
+            const uintptr_t item = unreal.FieldItem(field);
+            const std::string itemType = item ? unreal.FieldType(item) : std::string();
+            Array array{};
+            if (!unreal.Read(base + at, &array, sizeof(array)) || !array.data || array.num <= 0 || array.num > 64) return true;
+            const int32_t size = unreal.FieldSize(item);
+            for (int32_t i = 0; i < array.num; i++) {
+                const uintptr_t element = array.data + static_cast<uintptr_t>(i) * (size > 0 ? size : 8);
+                const std::string one = here + "[" + std::to_string(i) + "]";
+                if (itemType == "ObjectProperty") {
+                    const uintptr_t object = unreal.Pointer(element);
+                    if (object && IsAnimation(unreal.ClassName(object))) found(object, one);
+                } else if (itemType == "StructProperty" && size > 0) {
+                    Animations(unreal, unreal.FieldStruct(item), element, one, depth + 1, found);
+                }
+            }
+        }
+        return true;
+    });
+}
 
 }  // namespace
 
@@ -86,6 +158,113 @@ void Avatars::ResearchCombat(Unreal& unreal, const PlayerObjects& objects, const
             }
             log(line);
         }
+    } else if (name == "combos") {
+        g_montages.clear();
+        std::set<uintptr_t> listed;
+        const auto report = [&](const std::string& owner) {
+            return [&, owner](uintptr_t animation, const std::string& where) {
+                if (!animation) return log("combat: " + owner + " " + where);
+                char length[32];
+                std::snprintf(length, sizeof(length), " %.2f s", Length(unreal, animation));
+                std::string number;
+                if (unreal.ClassName(animation) == "AnimMontage" && listed.insert(animation).second) {
+                    number = " #" + std::to_string(g_montages.size());
+                    g_montages.push_back(unreal.Reference(animation));
+                }
+                log("combat: " + owner + " " + where + " = " + unreal.ObjectName(animation) + " (" +
+                    unreal.ClassName(animation) + length + ")" + number + " in " + unreal.OuterName(animation));
+            };
+        };
+        for (const char* path : kWeapons) {
+            const std::string package = std::string("/Game/Blueprints/HoldableItems/") + path;
+            const uintptr_t holdable = data_.LoadClass(unreal, package);
+            const uintptr_t defaults = holdable ? unreal.Pointer(holdable + kClassDefaultObject) : 0;
+            if (!defaults) continue;
+            Animations(unreal, holdable, defaults, "", 0, report(path));
+        }
+        const uintptr_t pawnClass = unreal.Pointer(pawn + 0x10);  // UObject::ClassPrivate
+        Animations(unreal, pawnClass, pawn, "", 0, report("character"));
+        if (const uintptr_t held = unreal.Member(pawn, "HeldItem"))
+            Animations(unreal, unreal.Pointer(held + 0x10), held, "", 0, report("held " + unreal.ClassName(held)));
+        if (const uintptr_t mesh = unreal.Member(pawn, "Mesh"))
+            if (const uintptr_t instance = unreal.Member(mesh, "AnimScriptInstance"))
+                Animations(unreal, unreal.Pointer(instance + 0x10), instance, "", 0, report("anim " + unreal.ClassName(instance)));
+        int loaded = 0;
+        for (const uintptr_t montage : unreal.FindInstances("AnimMontage")) {
+            const std::string n = unreal.ObjectName(montage);
+            bool fight = false;
+            for (const char* word : {"Combo", "Attack", "Hold", "Block", "Stab", "Thrust", "Overhead", "Left", "Right", "Up",
+                                     "Down", "Swing", "Hit", "Parry", "Shoot", "Draw", "Aim", "Bow", "AOH", "SH_", "UC_",
+                                     "T_", "Spear", "Pike", "Horse", "Mount", "Riding"})
+                if (n.find(word) != std::string::npos) fight = true;
+            if (!fight || !listed.insert(montage).second || loaded++ > 400) continue;
+            char length[32];
+            std::snprintf(length, sizeof(length), " %.2f s", Length(unreal, montage));
+            log("combat: loaded " + n + length + " #" + std::to_string(g_montages.size()) + " in " + unreal.OuterName(montage));
+            g_montages.push_back(unreal.Reference(montage));
+        }
+        log("combat: " + std::to_string(g_montages.size()) + " montages listed");
+    } else if (name == "cload") {
+        char folder[MAX_PATH] = {};
+        GetEnvironmentVariableA("LOCALAPPDATA", folder, MAX_PATH);
+        FILE* file = std::fopen((std::string(folder) + "/MDMP/candidates.txt").c_str(), "r");
+        if (!file) return log("combat: no candidates.txt");
+        char line[512];
+        int tried = 0, found = 0;
+        while (std::fgets(line, sizeof(line), file)) {
+            std::string path(line);
+            while (!path.empty() && static_cast<unsigned char>(path.back()) <= ' ') path.pop_back();
+            if (path.empty()) continue;
+            tried++;
+            const std::string full = path[0] == '/' ? path : "/Game/GFX/Characters/Male/Mature/Animations/" + path;
+            const uintptr_t object = data_.Load(unreal, full);
+            if (!object) continue;
+            found++;
+            std::string what = unreal.ClassName(object);
+            char length[32];
+            std::snprintf(length, sizeof(length), " %.2f s", Length(unreal, object));
+            what += length;
+            if (what.rfind("AnimMontage", 0) == 0) {
+                for (const auto& [one, time] : MontageSegments(unreal, object)) {
+                    char took[24];
+                    std::snprintf(took, sizeof(took), " %.2f s", time);
+                    what += std::string(" | ") + (one ? unreal.ObjectName(one) : std::string("?")) + took;
+                }
+                what += " #" + std::to_string(g_montages.size());
+                g_montages.push_back(unreal.Reference(object));
+            }
+            log("combat: found " + full + " (" + what + ")");
+        }
+        std::fclose(file);
+        log("combat: " + std::to_string(found) + " of " + std::to_string(tried) + " candidates exist");
+    } else if (name == "aplay" && !a.empty()) {
+        if (a[0] < 0 || a[0] >= static_cast<int64_t>(g_montages.size()) || !unreal.Alive(g_montages[a[0]]))
+            return log("combat: no such montage (do model.combos first)");
+        float length = 0;
+        const uintptr_t sequence = SwingSequence(unreal, g_montages[a[0]].object, &length);
+        if (!sequence) return log("combat: the montage has no sequence");
+        for (auto& [id, avatar] : avatars_) {
+            if (!unreal.Alive(avatar.body) || (a.size() > 1 && id != a[1])) continue;
+            Call play(playAnimation_);
+            play.Set("NewAnimToPlay", sequence).Set("bLooping", false);
+            const bool ok = unreal.Invoke(avatar.body.object, play);
+            avatar.gait = Gait::Count;
+            avatar.actingUntil = GetTickCount64() + static_cast<uint64_t>(length * 1000) + 500;
+            if (a.size() > 1) {
+                g_track.body = avatar.body;
+                g_track.started = g_track.next = GetTickCount64();
+                g_track.until = g_track.started + static_cast<uint64_t>(length * 1000) + 100;
+            }
+            log("combat: avatar " + std::to_string(id) + " plays " + unreal.ObjectName(sequence) + ": " + (ok ? "yes" : "refused"));
+        }
+    } else if (name == "cplay" && !a.empty()) {
+        if (a[0] < 0 || a[0] >= static_cast<int64_t>(g_montages.size()) || !unreal.Alive(g_montages[a[0]]))
+            return log("combat: no such montage (do model.combos first)");
+        const uintptr_t montage = g_montages[a[0]].object;
+        Call c = call(pawn, "PlayAnimMontage", [&](Call& c) {
+            c.Set("AnimMontage", montage).Set("InPlayRate", 1.0f).Set("StartSectionName", uint64_t{0});
+        });
+        log("combat: plays " + unreal.ObjectName(montage) + " for " + std::to_string(c.Valid() ? c.Get<float>("ReturnValue") : -1.0f) + " s");
     } else if (name == "swing" && !a.empty()) {
         const uintptr_t held = unreal.Member(pawn, "HeldItem");
         int32_t count = 0;
@@ -127,6 +306,31 @@ void Avatars::ResearchCombat(Unreal& unreal, const PlayerObjects& objects, const
     } else {
         log("order model." + name + " is not known or lacks arguments");
     }
+}
+
+// model.aplay's tracking: where the right hand is (the body's own space: z up), every 50 ms while the swing plays
+void Avatars::ResearchCombatTick(Unreal& unreal, const Log& log) {
+    const uint64_t now = GetTickCount64();
+    if (!g_track.until || now < g_track.next) return;
+    if (now > g_track.until || !unreal.Alive(g_track.body)) {
+        g_track.until = 0;
+        return log("combat: track ends");
+    }
+    g_track.next = now + 50;
+    const uintptr_t body = g_track.body.object;
+    static Function get;
+    if (!get.object) get = unreal.Describe(unreal.FindFunction(body, "GetSocketTransform"));
+    static uint64_t hand = 0;
+    if (!hand) hand = data_.MakeName(unreal, "hand_r");
+    Call c(get);
+    c.Set("InSocketName", hand).Set("TransformSpace", uint8_t{2});  // RTS_Component
+    if (!c.Valid() || !unreal.Invoke(body, c)) return log("combat: track: GetSocketTransform refused");
+    float t[12] = {};
+    std::memcpy(t, c.Get<std::array<uint8_t, 48>>("ReturnValue").data(), sizeof(t));
+    char line[128];
+    std::snprintf(line, sizeof(line), "combat: track %4llu ms hand_r %6.1f %6.1f %6.1f", static_cast<unsigned long long>(now - g_track.started),
+                  t[4], t[5], t[6]);
+    log(line);
 }
 
 }  // namespace mdmp::game

@@ -328,7 +328,9 @@ void Client::Handle(const uint8_t* data, size_t size) {
         ClientEvent e{ClientEvent::Type::Armed};
         const uint8_t on = r.U8();
         e.number = r.U16();
-        if (r.Done() && on <= 1 && (on ? e.number >= kMinSwingMs && e.number <= kMaxSwingMs : e.number == 0)) {
+        e.windupMs = r.U16();
+        if (r.Done() && on <= 1 && e.windupMs <= kMaxWindupMs &&
+            (on ? e.number >= kMinSwingMs && e.number <= kMaxSwingMs : e.number == 0 && e.windupMs == 0)) {
             e.armed = on != 0;
             Push(std::move(e));
         }
@@ -337,7 +339,23 @@ void Client::Handle(const uint8_t* data, size_t size) {
     case Msg::PlayerSwing: {
         ClientEvent e{ClientEvent::Type::PlayerSwing};
         e.id = r.U16();
-        if (r.Done()) Push(std::move(e));
+        e.phase = r.U8();
+        const uint8_t blow = r.U8();
+        if (r.Done() && e.phase <= kSwingStop && blow < kBlows) {
+            e.blow = static_cast<Blow>(blow);
+            Push(std::move(e));
+        }
+        break;
+    }
+    case Msg::PlayerGuard: {
+        ClientEvent e{ClientEvent::Type::PlayerGuard};
+        e.id = r.U16();
+        const uint8_t on = r.U8(), side = r.U8();
+        if (r.Done() && on <= 1 && side < kBlows) {
+            e.alive = on != 0;
+            e.blow = static_cast<Blow>(side);
+            Push(std::move(e));
+        }
         break;
     }
     case Msg::Hurt: {
@@ -805,16 +823,19 @@ void Client::UseField(uint32_t field, int square) {
     net::Send(peer_, net::kChanEvents, w.Data());
 }
 
-void Client::Swing() {
-    if (!joined_) return;
+void Client::Swing(uint8_t phase, Blow blow) {
+    if (!joined_ || phase > kSwingStop) return;
     Writer w(Msg::Swing);
+    w.U8(phase);
+    w.U8(static_cast<uint8_t>(blow));
     net::Send(peer_, net::kChanEvents, w.Data());
 }
 
-void Client::Guard(bool on) {
+void Client::Guard(bool on, Blow side) {
     if (!joined_) return;
     Writer w(Msg::Guard);
     w.U8(on ? 1 : 0);
+    w.U8(static_cast<uint8_t>(side));
     net::Send(peer_, net::kChanEvents, w.Data());
 }
 

@@ -319,8 +319,9 @@ void LuaHost::Impl::InstallServerHooks() {
         lua_pushinteger(main, square + 1);
         Fire(main, "onPlayerUseField", id, 2, resource);
     };
-    // the resource that armed the player hears of its swing: { { player = ..., distance = cm, blocked = bool }, ... }
-    server.hooks.swing = [this](PlayerId id, const std::vector<SwingHit>& hits, const std::string& owner) {
+    // the resource that armed the player hears of its blow when it lands: { { player = ..., distance = cm, blocked = bool },
+    // ... }, the blow's direction ("right", "left", "overhead", "thrust") and how long it was wound up (ms)
+    server.hooks.swing = [this](PlayerId id, const std::vector<SwingHit>& hits, const SwingBlow& blow, const std::string& owner) {
         Resource* resource = Find(owner);
         if (!resource || !resource->running) return;
         lua_createtable(main, static_cast<int>(hits.size()), 0);
@@ -334,7 +335,9 @@ void LuaHost::Impl::InstallServerHooks() {
             lua_setfield(main, -2, "blocked");
             lua_rawseti(main, -2, static_cast<lua_Integer>(i + 1));
         }
-        Fire(main, "onPlayerSwing", id, 1, resource);
+        lua_pushstring(main, kBlowNames[static_cast<uint8_t>(blow.blow)]);
+        lua_pushinteger(main, blow.heldMs);
+        Fire(main, "onPlayerSwing", id, 3, resource);
     };
     server.hooks.zone = [owned](PlayerId id, uint32_t zone, const std::string& owner, bool entered) {
         owned(id, owner, zone, entered ? "onPlayerEnterZone" : "onPlayerLeaveZone");

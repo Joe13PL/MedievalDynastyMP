@@ -783,17 +783,24 @@ addEventHandler("onPlayerReady", function()
     local p = PLACES[getPlayerName(source)]
     spawnPlayer(source, { x = p[1], y = p[2], z = 0, yaw = p[3] })
 end)
-addEventHandler("onPlayerSwing", function(hits)
+addEventHandler("onPlayerSwing", function(hits, blow, held)
     local out = {}
     for _, hit in ipairs(hits) do
         out[#out + 1] = ("%s:%d:%s"):format(getPlayerName(hit.player), math.floor(hit.distance + 0.5), tostring(hit.blocked))
     end
-    print("swing " .. getPlayerName(source) .. " [" .. table.concat(out, " ") .. "]")
+    local weapon = getPlayerWeapon(source)
+    print("swing " .. getPlayerName(source) .. " [" .. table.concat(out, " ") .. "] " .. blow ..
+        (weapon and held >= weapon.windup and " held" or " short"))
 end)
 addEventHandler("onPlayerUIEvent", function(file, action, values)
     if action == "arm" then
         print("arm " .. tostring(setPlayerWeapon(source, { reach = 150, angle = 120, cooldown = 500,
             targets = tonumber(values.targets) or 3 })))
+    elseif action == "armslow" then
+        print("armslow " .. tostring(setPlayerWeapon(source, { reach = 150, angle = 120, cooldown = 500, windup = 300,
+            strike = 200 })))
+    elseif action == "stop" then
+        print("stop " .. tostring(stopPlayerSwing(source)))
     elseif action == "disarm" then
         print("disarm " .. tostring(setPlayerWeapon(source, false)))
     elseif action == "ask" then
@@ -892,7 +899,7 @@ void TestSwing() {
     // facing the attacker with the weapon up, it is a block; turned away, not
     send(b, "arm");
     CHECK(w.Until([&] { return armed(b) == 500; }));
-    b.client.Guard(true);
+    b.client.Guard(true, mdmp::Blow::Left);  // Anna's blow comes from her right: his left
     w.For(100);
     send(b, "ask");
     CHECK(got("weapon 150/120/500/3 guard true"));
@@ -905,7 +912,7 @@ void TestSwing() {
     w.For(400);
     a.client.Swing();
     CHECK(w.Until([&] { return Count("swing Anna [Bartek:100:false]") == 2; }));
-    b.client.Guard(false);
+    b.client.Guard(false, mdmp::Blow::Left);
     stand();
     w.For(400);
 
@@ -993,6 +1000,101 @@ void TestSwing() {
     CHECK(w.lua->Errors() == 0);
 }
 
+// Blows in four directions: a wind-up the others see, a blow that goes no sooner than the weapon's least wind-up and
+// lands later, a block that keeps off only a blow from its side, a feint, and a blow broken by the server.
+void TestBlows() {
+    const fs::path resources = g_root / "blows";
+    Make(resources, "fight", "type=\"gamemode\"", kFightScript, {"ui/fight.rml"});
+    World w(resources);
+    Player a("blows-a"), b("blows-b");
+    CHECK(w.Join(a, "Anna"));
+    CHECK(w.Join(b, "Bartek"));
+    CHECK(w.Until([&] { return Count("[spawn] ") >= 2 && a.Find(Type::UiShow, "fight:ui/fight.rml") &&
+                               b.Find(Type::UiShow, "fight:ui/fight.rml"); }));
+    auto send = [&](Player& p, const char* action) { p.client.UiEvent("fight:ui/fight.rml", action, {}); };
+    auto got = [&](const std::string& line) { return w.Until([&] { return Logged(line); }); };
+    for (int i = 0; i < 5; i++) {
+        a.Stand(0, 0, 0);
+        b.Stand(100, 0, 180);
+        w.For(30);
+    }
+    const auto seen = [](Player& p, uint8_t phase, mdmp::Blow blow) {
+        for (const ClientEvent& e : p.events)
+            if (e.type == Type::PlayerSwing && e.phase == phase && e.blow == blow) return true;
+        return false;
+    };
+    send(a, "armslow");
+    CHECK(w.Until([&] { return a.Last(Type::Armed) && a.Last(Type::Armed)->armed && a.Last(Type::Armed)->windupMs == 300; }));
+
+    // wound up from the left: Bartek sees it; let go at once, the blow goes when the wind-up is over and lands after it
+    b.events.clear();
+    a.client.Swing(mdmp::kSwingReady, mdmp::Blow::Left);
+    CHECK(w.Until([&] { return seen(b, mdmp::kSwingReady, mdmp::Blow::Left); }));
+    a.client.Swing(mdmp::kSwingRelease, mdmp::Blow::Left);
+    CHECK(w.Until([&] { return seen(b, mdmp::kSwingRelease, mdmp::Blow::Left); }));
+    w.For(150);
+    CHECK(!Logged("swing Anna"));
+    CHECK(got("swing Anna [Bartek:100:false] left held"));
+
+    // Bartek's block on his right keeps off a blow from her left; on his left it does not
+    send(b, "armslow");
+    CHECK(w.Until([&] { return b.Last(Type::Armed) && b.Last(Type::Armed)->armed; }));
+    a.events.clear();
+    b.client.Guard(true, mdmp::Blow::Right);
+    CHECK(w.Until([&] { const ClientEvent* e = a.Last(Type::PlayerGuard); return e && e->alive && e->blow == mdmp::Blow::Right; }));
+    w.For(300);
+    a.client.Swing(mdmp::Blow::Left);
+    CHECK(got("swing Anna [Bartek:100:true] left"));
+    b.client.Guard(true, mdmp::Blow::Left);
+    w.For(600);
+    a.client.Swing(mdmp::Blow::Left);
+    CHECK(w.Until([&] { return Count("swing Anna [Bartek:100:false] left held") == 2; }));
+    // an overhead blow by a block held up, a thrust by one held low
+    b.client.Guard(true, mdmp::Blow::Overhead);
+    w.For(600);
+    a.client.Swing(mdmp::Blow::Overhead);
+    CHECK(got("swing Anna [Bartek:100:true] overhead"));
+    w.For(600);
+    a.client.Swing(mdmp::Blow::Thrust);
+    CHECK(got("swing Anna [Bartek:100:false] thrust"));
+    b.client.Guard(false, mdmp::Blow::Overhead);
+    CHECK(w.Until([&] { const ClientEvent* e = a.Last(Type::PlayerGuard); return e && !e->alive; }));
+    w.For(600);
+
+    // a feint: wound up, lowered, no blow; one cannot wind up while holding a block (the block gives up the wind-up)
+    const int swings = Count("swing Anna");
+    b.events.clear();
+    a.client.Swing(mdmp::kSwingReady, mdmp::Blow::Right);
+    w.For(100);
+    a.client.Swing(mdmp::kSwingStop, mdmp::Blow::Right);
+    CHECK(w.Until([&] { return seen(b, mdmp::kSwingStop, mdmp::Blow::Right); }));
+    a.client.Swing(mdmp::kSwingRelease, mdmp::Blow::Right);
+    w.For(700);
+    CHECK(Count("swing Anna") == swings);
+    a.client.Swing(mdmp::kSwingReady, mdmp::Blow::Thrust);
+    w.For(100);
+    a.client.Guard(true, mdmp::Blow::Left);
+    CHECK(w.Until([&] { return seen(b, mdmp::kSwingStop, mdmp::Blow::Thrust); }));
+    a.client.Swing(mdmp::kSwingRelease, mdmp::Blow::Thrust);
+    w.For(700);
+    CHECK(Count("swing Anna") == swings);
+    a.client.Guard(false, mdmp::Blow::Left);
+    w.For(200);
+
+    // the server breaks a blow let go before it lands (a hit taken, say)
+    b.events.clear();
+    a.client.Swing(mdmp::Blow::Right);
+    CHECK(w.Until([&] { return seen(b, mdmp::kSwingRelease, mdmp::Blow::Right); }));
+    send(a, "stop");
+    CHECK(got("stop true"));
+    CHECK(w.Until([&] { return seen(b, mdmp::kSwingStop, mdmp::Blow::Right); }));
+    w.For(700);
+    CHECK(Count("swing Anna") == swings);
+    send(a, "stop");
+    CHECK(got("stop false"));
+    CHECK(w.lua->Errors() == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -1008,7 +1110,7 @@ int main() {
                                                         {"keys", TestKeys},
                                                         {"frozen", TestFrozen},
                                                         {"stats and death", TestLife},
-                                                        {"a fight", TestSwing}};
+                                                        {"a fight", TestSwing}, {"blows", TestBlows}};
     for (const auto& [name, test] : tests) {
         std::printf("== %s\n", name);
         const size_t from = g_log.size();

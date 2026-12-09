@@ -10,6 +10,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <deque>
 #include <string>
 #include <utility>
 #include <vector>
@@ -70,15 +71,18 @@ public:
 #ifdef MDMP_RESEARCH
     void KeepItems(bool keep) { keepItems_ = keep; }  // research_tools: what it put in stays
 #endif
-    // Fighting (shared/protocol.h, Armed). While armed, the left button swings what is in the hand as the game does
-    // (its own attack and combo: the held item's left button) and the right one holds it up to block; the server decides
-    // what a swing hits. Hurt: the character shows it was hit, the game's flinch or the blow on its weapon. Kept up by Tick.
+    // Fighting (shared/protocol.h, Armed). While armed, the left button winds a blow up in the direction the mouse went
+    // last and lets it go: the game's first person blow of that direction (kOwnBlows), held at the top of its wind-up
+    // until it goes; the right one holds the weapon up to block (the game's own block). The server decides what a
+    // blow hits. Hurt: the character shows it was hit, the game's flinch or the blow on its weapon. Kept up by Tick.
     void Arm(bool armed) {
         armed_ = armed;
         if (!armed) guardWanted_ = false;
     }
-    void Attack(bool down) { attacks_.push_back(down); }
+    void Attack(uint8_t phase, Blow blow) { attacks_.push_back({phase, blow}); }
     void Guard(bool on) { guardWanted_ = armed_ && on; }
+    // The direction the mouse went last (the view's turn over the last moments): of the next blow or block.
+    Blow AimedBlow() const { return aimed_; }
     void Hurt(bool blocked, float amount) { hurts_.push_back({blocked, amount}); }
     // The server says the character died, or lives again. A dead one falls as the game's characters do after a hard
     // landing (its ragdoll), cannot move, and stays down until the server brings it back. Kept up by Tick.
@@ -99,7 +103,23 @@ private:
     void KeepSwinging(Unreal& unreal, uintptr_t pawn, const Log& log);
     void KeepFighting(Unreal& unreal, uintptr_t pawn, const Log& log);
     bool armed_ = false;
-    std::vector<bool> attacks_;        // the left button down and up, not yet given to the game
+    std::vector<std::pair<uint8_t, Blow>> attacks_;  // wind-ups, blows and stops not yet given to the game
+    struct OwnBlow {
+        ObjectRef montage;  // playing; paused at its top until it goes
+        Blow blow = Blow::Right;
+        uint64_t topAt = 0;  // 0: not held there
+        bool paused = false;
+    } own_;
+    ObjectRef ownBlows_[kBlows];  // the game's first person blows, loaded when first wanted
+    bool blowsTold_ = false;      // a blow not shown was written down once
+    uint32_t blowsPlayed_ = 0;    // which blows were written down, played or refused
+    void KeepAim(Unreal& unreal, uintptr_t controller);
+    struct ViewTurn {
+        uint64_t at;
+        float pitch, yaw;
+    };
+    std::deque<ViewTurn> looks_;  // the view's turns of the last moments
+    Blow aimed_ = Blow::Right;
     bool guardWanted_ = false, guardShown_ = false;
     std::vector<std::pair<bool, float>> hurts_;  // hits to show: blocked, how much
     bool swing_ = false;

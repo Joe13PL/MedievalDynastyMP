@@ -38,10 +38,10 @@ struct ClientEvent {
     enum class Type {
         Welcome, Rejected, Disconnected, PlayerJoined, PlayerLeft, Snapshot, AssetsReady, UiShow, UiHide, UiData, Policy,
         EnterWorld, Keys, Correct, Life, ObjectAdd, ObjectRemove, Clock, Look, Creator, ResourceKinds, Resources, Buildings, Placing, Fields, FieldPrompts, Frozen, Hand, Carry, Wear, Armed,
-        PlayerSwing, Hurt, Error
+        PlayerSwing, Hurt, PlayerGuard, Error
     };
     Type type;
-    uint16_t id = 0;        // Welcome (own id), PlayerJoined / PlayerLeft, Look, PlayerSwing (whose)
+    uint16_t id = 0;        // Welcome (own id), PlayerJoined / PlayerLeft, Look, PlayerSwing, PlayerGuard (whose)
     std::string text;       // server name, reason, player name, error
     uint32_t number = 0;    // Policy: its revision; EnterWorld, Correct: its epoch
     std::vector<std::string> features;  // Policy: the features of the game that are on
@@ -55,6 +55,9 @@ struct ClientEvent {
     bool frozen = false;    // Frozen
     bool swing = false;     // ... and working with the tool in its hand
     bool armed = false;     // Armed: the character fights with what is in its hand (number: the least ms between swings)
+    uint32_t windupMs = 0;  // Armed: the least wind-up of a blow
+    uint8_t phase = 0;      // PlayerSwing: kSwingReady, kSwingRelease or kSwingStop
+    Blow blow = Blow::Right;  // PlayerSwing: the blow's direction; PlayerGuard: the side held (on: `alive`)
     bool blocked = false;   // Hurt: the blow was taken on its weapon (seconds: how much it took)
     WorldPlace object;      // ObjectAdd; ObjectRemove: only its id
     bool clockOn = false;   // Clock
@@ -128,10 +131,15 @@ public:
     void UiEvent(const std::string& doc, const std::string& action, const std::vector<std::pair<std::string, std::string>>& values = {});
     // A key of the latest Keys event went down or up. The server ignores a key it did not ask for.
     void Key(const std::string& name, bool down);
-    // While armed (an Armed event): the player swung the weapon in its hand, or holds it up to block (or not any more).
-    // The server decides whom it hit, and ignores swings that come too often.
-    void Swing();
-    void Guard(bool on);
+    // While armed (an Armed event): the player winds a blow up in a direction (kSwingReady) or lets it go
+    // (kSwingRelease), or holds the weapon up to block on a side (or not any more). The server decides whom it hit, and
+    // ignores swings that come too often. Swing(blow): both at once (the blow goes when the least wind-up is over).
+    void Swing(uint8_t phase, Blow blow);
+    void Swing(Blow blow = Blow::Right) {
+        Swing(kSwingReady, blow);
+        Swing(kSwingRelease, blow);
+    }
+    void Guard(bool on, Blow side);
     // the player wants to use a place of the world the server told of; the server decides
     void Interact(uint32_t object);
     // asks for a tree, plant or stone of the game's world (it must be of a layer the server named)

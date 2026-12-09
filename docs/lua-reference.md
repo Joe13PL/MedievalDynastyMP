@@ -5,7 +5,7 @@ Wszystko, co serwer MDMP daje skryptom. Plik tworzy `python tools/lua_reference.
 [sdk](../sdk/README.md)). Jak to działa i przykłady: [lua.md](lua.md); od czego zacząć:
 [creators.md](creators.md).
 
-135 funkcji i 25 zdarzeń. Skrypty działają **tylko na serwerze**; `[x]` to argument
+136 funkcji i 25 zdarzeń. Skrypty działają **tylko na serwerze**; `[x]` to argument
 opcjonalny, `g` / `player` to gracz.
 
 ## Spis
@@ -53,7 +53,7 @@ opcjonalny, `g` / `player` to gracz.
 | `onPlayerUseField` | pole, kwadrat | prosi o pracę na kwadracie (od 1) pola tego zasobu, blisko niego |
 | `onPlayerPlaceCancel` | nazwa | zrezygnował ze stawiania (także gdy zginął) |
 | `onNpcArrive` |  | `source`: postać serwera doszła do punktu, do którego ją posłano; słyszy tylko zasób, który ją zrobił |
-| `onPlayerSwing` | trafieni | machnął bronią, którą dał mu ten zasób; `{ { player, distance, blocked } }`, najbliżsi najpierw (pusta, gdy nikogo nie sięgnął) |
+| `onPlayerSwing` | trafieni, kierunek, zamachMs | cios bronią, którą dał mu ten zasób, doszedł; `{ { player, distance, blocked } }`, najbliżsi najpierw (pusta, gdy nikogo nie sięgnął); kierunek: `"right"`, `"left"`, `"overhead"` albo `"thrust"`; zamachMs: jak długo trwał zamach |
 | `onPlayerAuthRequest` | `login`/`register`, konto | próba logowania lub rejestracji; `cancelEvent(powód)` odmawia |
 | `onPlayerRegister` | konto | zarejestrował konto |
 | `onPlayerLogin` | konto | zalogował się |
@@ -151,9 +151,10 @@ Pola tabel:
 
 | Funkcja | Zwraca | Opis |
 |---|---|---|
-| `setPlayerWeapon(player, weapon)` | boolean | Uzbraja gracza (`false` rozbraja): lewy przycisk myszy macha bronią w ręce (nie częściej niż `cooldown`), prawy ją podnosi do bloku. Kogo cios sięga, ustala serwer: przed atakującym, w łuku `angle` i zasięgu `reach`, tam gdzie atakujący go widział; ten zasób dostaje `onPlayerSwing`. Ile cios zabiera, decyduje skrypt. Znika z zasobem. |
-| `getPlayerWeapon(player)` | mdmp.Weapon\|false | Broń gracza (`reach`, `angle`, `cooldown`, `targets`) albo `false`. |
-| `isPlayerGuarding(player)` | boolean | Czy gracz trzyma teraz broń podniesioną do bloku. |
+| `setPlayerWeapon(player, weapon)` | boolean | Uzbraja gracza (`false` rozbraja) do walki w czterech kierunkach: trzymany lewy przycisk myszy bierze zamach w stronę, w którą idzie mysz (prawo, lewo, góra: z góry, dół: pchnięcie), puszczony zadaje cios (nie wcześniej niż po `windup` ms zamachu i nie częściej niż `cooldown`; ląduje `strike` ms później); prawy podnosi broń do bloku po stronie, w którą poszła mysz. Kogo cios sięga, ustala serwer: przed atakującym, w łuku `angle` i zasięgu `reach`, tam gdzie atakujący go widział; ten zasób dostaje `onPlayerSwing`. Ile cios zabiera, decyduje skrypt. Znika z zasobem. |
+| `getPlayerWeapon(player)` | mdmp.Weapon\|false | Broń gracza (`reach`, `angle`, `cooldown`, `targets`, `windup`, `strike`) albo `false`. |
+| `isPlayerGuarding(player)` | boolean, mdmp.Blow? | Czy gracz trzyma teraz broń podniesioną do bloku, i po której stronie (`"right"`, `"left"`, `"overhead"`, `"thrust"`). |
+| `stopPlayerSwing(player)` | boolean | Zamach albo puszczony cios, który jeszcze nie doszedł, kończy się bez trafienia (np. przerwany przyjętym ciosem); wszyscy obok widzą, jak broń opada. `false`: gracz nie robił ani jednego, ani drugiego. |
 | `showPlayerHurt(player, [blocked], [amount])` | boolean | Postać gracza pokazuje trafienie: drgnięcie z gry albo (zablokowany) cios przyjęty na broń. Tylko obraz. |
 
 ## Wygląd, nick, przedmiot w ręce, kreator

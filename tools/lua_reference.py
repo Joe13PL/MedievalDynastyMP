@@ -79,12 +79,17 @@ FUNCTIONS = {
                        "Z `swing` macha przy tym narzędziem w ręce, jak w grze. "
                        "To zachowanie gry gracza: co zależy od stania w miejscu, skrypt sprawdza sam.",
     "isPlayerFrozen": "Czy któryś zasób trzyma postać w miejscu.",
-    "setPlayerWeapon": "Uzbraja gracza (`false` rozbraja): lewy przycisk myszy macha bronią w ręce (nie częściej niż `cooldown`), "
-                       "prawy ją podnosi do bloku. Kogo cios sięga, ustala serwer: przed atakującym, w łuku `angle` i zasięgu "
-                       "`reach`, tam gdzie atakujący go widział; ten zasób dostaje `onPlayerSwing`. Ile cios zabiera, decyduje "
-                       "skrypt. Znika z zasobem.",
-    "getPlayerWeapon": "Broń gracza (`reach`, `angle`, `cooldown`, `targets`) albo `false`.",
-    "isPlayerGuarding": "Czy gracz trzyma teraz broń podniesioną do bloku.",
+    "setPlayerWeapon": "Uzbraja gracza (`false` rozbraja) do walki w czterech kierunkach: trzymany lewy przycisk myszy "
+                       "bierze zamach w stronę, w którą idzie mysz (prawo, lewo, góra: z góry, dół: pchnięcie), puszczony "
+                       "zadaje cios (nie wcześniej niż po `windup` ms zamachu i nie częściej niż `cooldown`; ląduje `strike` ms "
+                       "później); prawy podnosi broń do bloku po stronie, w którą poszła mysz. Kogo cios sięga, ustala serwer: "
+                       "przed atakującym, w łuku `angle` i zasięgu `reach`, tam gdzie atakujący go widział; ten zasób dostaje "
+                       "`onPlayerSwing`. Ile cios zabiera, decyduje skrypt. Znika z zasobem.",
+    "getPlayerWeapon": "Broń gracza (`reach`, `angle`, `cooldown`, `targets`, `windup`, `strike`) albo `false`.",
+    "isPlayerGuarding": "Czy gracz trzyma teraz broń podniesioną do bloku, i po której stronie (`\"right\"`, `\"left\"`, "
+                        "`\"overhead\"`, `\"thrust\"`).",
+    "stopPlayerSwing": "Zamach albo puszczony cios, który jeszcze nie doszedł, kończy się bez trafienia (np. przerwany "
+                       "przyjętym ciosem); wszyscy obok widzą, jak broń opada. `false`: gracz nie robił ani jednego, ani drugiego.",
     "showPlayerHurt": "Postać gracza pokazuje trafienie: drgnięcie z gry albo (zablokowany) cios przyjęty na broń. Tylko obraz.",
     "setPlayerAppearance": "Jak inni widzą postać (części mieszkańców gry albo twarz z kreatora).",
     "setPlayerCreator": "Pokazuje graczowi podgląd kreatora postaci z gry za oknami serwera; `false` chowa.",
@@ -200,8 +205,9 @@ EVENTS = {
     "onPlayerEnterZone": ("strefa", "wszedł do strefy"),
     "onPlayerLeaveZone": ("strefa", "wyszedł ze strefy"),
     "onPlayerPlace": ("nazwa, x, y, z, obrót [, wszerz, wzdłuż]", "postawił duchem to, o co prosiłeś (pole: róg i rozmiar w kwadratach)"),
-    "onPlayerSwing": ("trafieni", "machnął bronią, którą dał mu ten zasób; `{ { player, distance, blocked } }`, "
-                      "najbliżsi najpierw (pusta, gdy nikogo nie sięgnął)"),
+    "onPlayerSwing": ("trafieni, kierunek, zamachMs", "cios bronią, którą dał mu ten zasób, doszedł; `{ { player, distance, "
+                      "blocked } }`, najbliżsi najpierw (pusta, gdy nikogo nie sięgnął); kierunek: `\"right\"`, `\"left\"`, "
+                      "`\"overhead\"` albo `\"thrust\"`; zamachMs: jak długo trwał zamach"),
     "onPlayerUseField": ("pole, kwadrat", "prosi o pracę na kwadracie (od 1) pola tego zasobu, blisko niego"),
     "onPlayerPlaceCancel": ("nazwa", "zrezygnował ze stawiania (także gdy zginął)"),
     "onNpcArrive": ("", "`source`: postać serwera doszła do punktu, do którego ją posłano; słyszy tylko zasób, który ją zrobił"),

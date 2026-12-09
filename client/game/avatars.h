@@ -58,10 +58,14 @@ public:
     // table of items) by the game's own equipment, as the game dresses it: what the server says is put on each place
     // of the body and what is not comes off (KeepOwnOutfit).
     void WearOwn(const std::vector<std::string>& worn, bool outfitted, const std::vector<std::string>& outfit);
-    // That player (wire id) swung the weapon in its hand: its body plays the game's swing of the third person once (the
-    // one every one-handed weapon of the game has), then walks or stands again.
-    void Swing(uint16_t id) {
-        if (swings_.size() < 64) swings_.push_back(id);
+    // That player (wire id) winds a blow up in a direction, lets it go or stops (shared/protocol.h, PlayerSwing): its
+    // body plays the game's blow of the third person for that direction, held at the top of its wind-up until it goes
+    // (kFightClips), then walks or stands again. Or it holds its weapon up to block on a side, or lowers it.
+    void Swing(uint16_t id, uint8_t phase, Blow blow) {
+        if (fights_.size() < 64) fights_.push_back({id, false, phase, blow});
+    }
+    void Guard(uint16_t id, bool on, Blow side) {
+        if (fights_.size() < 64) fights_.push_back({id, true, static_cast<uint8_t>(on ? 1 : 0), side});
     }
     // Where the server's models of clothes lie on this computer (asset path -> file in the cache), whenever that changes.
     void SetFiles(const std::map<std::string, std::filesystem::path>& files);
@@ -107,6 +111,8 @@ private:
         float pushed[3]{};             // where it was put last
         Gait gait = Gait::Count;       // Count = no animation set yet
         uint64_t actingUntil = 0;      // something else is played on the body until then (a swing): no walk or stand
+        uint64_t pauseAt = 0;          // a wind-up: its blow stops at its top then, until it goes
+        bool guarding = false;         // holds its weapon up to block
         std::string activity;          // what it is seen doing (shared/activities.h), as last played; empty = nothing
         bool activityLoops = false;    // ... and it goes on until the server says otherwise
         bool activityIntro = false;    // ... and its way in (lying down) plays now: then the rest, without the way in
@@ -134,7 +140,7 @@ private:
         ObjectRef source, mesh;  // the body mesh whose skeleton it was made on, and the mesh
     };
     // ---- swings (client/game/swing_anim.h) ----
-    void PlaySwings(Unreal& unreal, const Log& log);
+    void PlayFights(Unreal& unreal, const Log& log);
     // ---- what a character is seen doing (shared/activities.h) ----
     // Plays the game's animation of `key` on the body, over and over or once; empty: it walks or stands again.
     // skipIntro: the way in (lying down) was played already: straight to the rest
@@ -150,11 +156,17 @@ private:
     };
     const Clip* ActivityAnimation(Unreal& unreal, const Avatar& avatar, const Activity& activity, const Log& log);
     std::map<std::string, Clip> activityAnimations_;  // by path
-    std::vector<uint16_t> swings_;
-    ObjectRef swingAnimations_[2];  // the game's two swings of the third person
-    float swingLength_[2]{};
-    bool swingsLooked_ = false;
-    uint32_t swingCount_ = 0;       // which one is next
+    struct Fight {
+        uint16_t id;
+        bool guard;     // a block (phase: on) rather than a blow
+        uint8_t phase;
+        Blow blow;
+    };
+    std::vector<Fight> fights_;
+    // the game's animations of fighting in the third person (kFightClips): each blow, then the two blocks
+    Clip fightClips_[kBlows + 2]{};
+    const Clip* FightClip(Unreal& unreal, int which, const Log& log);
+    void KeepFight(Unreal& unreal, Avatar& avatar);  // a wind-up stops at its top
     void PrepareClothes(Unreal& unreal);
     // Makes `clothes` what `worn` says, hanging on `body` (a mesh component) and taking the pose of `leader` (the body, or
     // the poseable one drawn in its place). True when they were made anew.
@@ -237,6 +249,7 @@ private:
     void ResearchOutfit(Unreal& unreal, const PlayerObjects& objects, const std::string& name, const std::vector<int64_t>& a,
                         const Log& log);
     // fighting with the game's weapons (client/game/research_combat.cpp)
+    void ResearchCombatTick(Unreal& unreal, const Log& log);  // research_combat.cpp
     void ResearchCombat(Unreal& unreal, const PlayerObjects& objects, const std::string& name, const std::vector<int64_t>& a,
                         const Log& log);
     // the game's wild animals as figures of the server's (client/game/research_animal.cpp)

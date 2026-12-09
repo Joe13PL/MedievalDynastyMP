@@ -72,10 +72,11 @@ void Adapter::TakeCommands() {
         case Command::Kind::Carry: avatars_.CarryOwn(command.row, command.count); break;
         case Command::Kind::Wear: avatars_.WearOwn(command.worn, command.outfitted, command.outfit); break;
         case Command::Kind::Armed: control_.Arm(command.alive); break;
-        case Command::Kind::Attack: control_.Attack(command.alive); break;
+        case Command::Kind::Attack: control_.Attack(command.phase, command.blow); break;
         case Command::Kind::Guard: control_.Guard(command.alive); break;
         case Command::Kind::Hurt: control_.Hurt(command.frozen, command.amount); break;
-        case Command::Kind::PlayerSwing: avatars_.Swing(command.player); break;
+        case Command::Kind::PlayerSwing: avatars_.Swing(command.player, command.phase, command.blow); break;
+        case Command::Kind::PlayerGuard: avatars_.Guard(command.player, command.alive, command.blow); break;
         case Command::Kind::ServerGone:
             entry_.ServerGone();
             avatars_.CarryOwn({}, 0);
@@ -162,6 +163,7 @@ void Adapter::Tick() {
     rules_.Tick(unreal_, objects.world, log_);
     CheckProtection();
     ControlPlayer(player, objects);
+    link_.blow = static_cast<uint8_t>(control_.AimedBlow());
     Correct(player, objects);
     Travel(player, objects, now);
     if (canSpawn_ && player.inWorld && !entry_.Left() && !entry_.Switching()) avatars_.Update(unreal_, objects, wanted, log_);

@@ -227,28 +227,37 @@ Przykład: [`rp_ui`](gamemode.md) i jego pasek pracy.
 ## Walka
 
 ```lua
--- miecz w ręce: lewy przycisk myszy nim macha, prawy podnosi go do bloku
-setPlayerWeapon(gracz, { reach = 150, angle = 120, cooldown = 900, targets = 3 })
-addEventHandler("onPlayerSwing", function(trafieni)
+-- miecz w ręce: trzymany lewy przycisk myszy bierze zamach w stronę, w którą idzie mysz, puszczony zadaje cios;
+-- prawy podnosi miecz do bloku po stronie, w którą poszła mysz
+setPlayerWeapon(gracz, { reach = 150, angle = 120, cooldown = 900, targets = 3, windup = 350, strike = 250 })
+addEventHandler("onPlayerSwing", function(trafieni, kierunek, zamachMs)
     for _, t in ipairs(trafieni) do   -- najbliżsi najpierw
-        local ile = t.blocked and 2 or 30
+        local ile = t.blocked and 2 or (kierunek == "overhead" and 36 or 30)
         setPlayerStat(t.player, "health", getPlayerStat(t.player, "health") - ile)
         showPlayerHurt(t.player, t.blocked, ile)
+        if not t.blocked then stopPlayerSwing(t.player) end   -- trafiony traci swój zamach
     end
 end)
 ```
 
 | Funkcja | Wynik |
 |---|---|
-| `setPlayerWeapon(g, { reach, angle, cooldown [, targets] } \| false)` | `false`, gdy gracz wyszedł; zły argument to błąd. `reach` w cm (do 500), `angle` w stopniach (1–360), `cooldown` w ms (200–10 000), `targets` 1–8 (domyślnie 1) |
-| `getPlayerWeapon(g)` | `{ reach, angle, cooldown, targets }` albo `false` |
-| `isPlayerGuarding(g)` | czy trzyma broń podniesioną do bloku |
+| `setPlayerWeapon(g, { reach, angle, cooldown [, targets] [, windup] [, strike] } \| false)` | `false`, gdy gracz wyszedł; zły argument to błąd. `reach` w cm (do 500), `angle` w stopniach (1–360), `cooldown` w ms (200–10 000), `targets` 1–8 (domyślnie 1), `windup` – najkrótszy zamach w ms (0–3000, domyślnie 0), `strike` – od puszczenia do trafienia w ms (0–1000, domyślnie 0) |
+| `getPlayerWeapon(g)` | `{ reach, angle, cooldown, targets, windup, strike }` albo `false` |
+| `isPlayerGuarding(g)` | `true, strona` (`"right"`, `"left"`, `"overhead"`, `"thrust"`), gdy trzyma broń do bloku; inaczej `false` |
+| `stopPlayerSwing(g)` | przerywa zamach albo puszczony cios, który jeszcze nie doszedł; `false`, gdy nie było czego |
 | `showPlayerHurt(g [, zablokowany [, ile]])` | `false`, gdy gracz wyszedł; postać pokazuje trafienie (tylko obraz) |
 
-`onPlayerSwing(trafieni)`: `source` machnął bronią, którą dał mu **ten** zasób; `trafieni` to
-`{ { player =, distance = cm, blocked = true|false }, ... }`, najbliżsi najpierw (pusta tabela, gdy nikogo nie sięgnął).
-Kogo cios sięga, ustala serwer z położeń, które sam przyjął, także tam, gdzie atakujący widział innych chwilę wcześniej
-([protokół](protocol.md#walka)); od klienta przychodzi tylko to, że machnął. Ile cios zabiera, pancerz, blok, zużycie
+`onPlayerSwing(trafieni, kierunek, zamachMs)`: cios `source` bronią, którą dał mu **ten** zasób, właśnie doszedł;
+`trafieni` to `{ { player =, distance = cm, blocked = true|false }, ... }`, najbliżsi najpierw (pusta tabela, gdy nikogo
+nie sięgnął); `kierunek` to `"right"`, `"left"`, `"overhead"` albo `"thrust"`, a `zamachMs` – jak długo trwał zamach.
+
+Walka idzie w czterech kierunkach. Zamach widzą wszyscy obok, więc można się przygotować: blok trzymany **po lewej**
+(tak, jak widzi to broniący się) zatrzymuje cios **z prawej** atakującego, po prawej – cios z lewej, podniesiony nad
+głowę – cios z góry, opuszczony – pchnięcie. Blok po złej stronie albo plecami do atakującego nie liczy się
+(`blocked = false`). Podniesienie bloku w trakcie zamachu to zwód: zamach przepada bez ciosu. Kogo cios sięga, ustala
+serwer z położeń, które sam przyjął, także tam, gdzie atakujący widział innych chwilę wcześniej
+([protokół](protocol.md#walka)); od klienta przychodzi tylko kierunek i chwila, w której puścił przycisk. Ile cios zabiera, pancerz, blok, zużycie
 broni i śmierć to sprawa skryptu (np. [`rp_combat`](gamemode.md#walka)). Broń znika, gdy zasób się zatrzyma; martwy
 gracz nie macha i nie jest trafiany.
 

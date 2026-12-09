@@ -1,7 +1,9 @@
-<!-- Roleplay: fighting with what is in the hand. The left mouse button swings a weapon of the game (the game's own swing),
-     the right one holds it up to block. The server finds whom a swing reaches, where the attacker saw them; here is what
-     a hit takes: the game's numbers of the weapon and of the armour worn, and a block. Health is rp_needs': at none the
-     character dies. -->
+<!-- Roleplay: fighting with what is in the hand, in four directions. The left mouse button held winds a blow up - its
+     direction is where the mouse goes meanwhile: right, left, up (overhead) or down (thrust) - and let go swings it; the
+     right one holds the weapon up to block on the side the mouse went (a blow from the right is kept off by a block on
+     the left, the way the one hit sees it; an overhead blow by one held up, a thrust by one held low). The server finds
+     whom a blow reaches, where the attacker saw them; here is what a hit takes: the game's numbers of the weapon and of
+     the armour worn, the direction, and a block. Health is rp_needs': at none the character dies. -->
 <meta autostart="false">
     <include resource="rp_characters" />
     <include resource="rp_inventory" />
@@ -11,6 +13,10 @@
     <!-- what a blow of the game's damage 1 takes from full health (100), before armour: an iron sword (0.8) takes 32 -->
     <setting name="damage" value="40" />
     <setting name="swingMs" value="900" />      <!-- the least between two swings of one player -->
+    <setting name="windupMs" value="350" />     <!-- the least wind-up: a blow let go sooner goes when it is over -->
+    <setting name="strikeMs" value="250" />     <!-- from letting go until the blow lands (and can be blocked) -->
+    <setting name="overhead" value="1.2" />     <!-- what an overhead blow takes, times one from the side -->
+    <setting name="thrust" value="1.1" />       <!-- ... and a thrust -->
     <setting name="targets" value="3" />        <!-- the most one swing hits, the nearest first -->
     <setting name="weaponWear" value="1" />     <!-- what a swing that hits takes from the weapon's strength; 0 = none -->
     <script src="main.lua" />

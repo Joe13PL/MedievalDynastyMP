@@ -107,22 +107,26 @@ w ręce nie istnieje w żadnym pojemniku.
 
 | Wiadomość | Treść | Uwagi |
 |---|---|---|
-| serwer: `Armed` | uzbrojony (`u8`), najkrótszy odstęp między ciosami (`u16`, ms, 200–10 000; 0, gdy nie) | `setPlayerWeapon`: lewy przycisk myszy macha bronią z ręki, prawy podnosi ją do bloku; po każdej zmianie |
-| klient: `Swing` | nic | machnął; serwer nie bierze od klienta ani miejsca, ani kierunku, ani celu |
-| klient: `Guard` | podniesiona (`u8`, 0–1) | trzyma broń do bloku albo ją opuścił |
-| serwer: `PlayerSwing` | numer gracza (`u16`) | ten gracz machnął: jego postać gra cios z gry (trzecia osoba) |
+| serwer: `Armed` | uzbrojony (`u8`), najkrótszy odstęp między ciosami (`u16`, ms, 200–10 000; 0, gdy nie), najkrótszy zamach (`u16`, ms, 0–3000) | `setPlayerWeapon`: lewy przycisk myszy bierze zamach i zadaje cios, prawy podnosi broń do bloku; po każdej zmianie |
+| klient: `Swing` | faza (`u8`: 0 zamach, 1 cios, 2 zwód), kierunek (`u8`: 0 z prawej, 1 z lewej, 2 z góry, 3 pchnięcie) | serwer nie bierze od klienta ani miejsca, ani celu; cios idzie nie wcześniej niż po najkrótszym zamachu |
+| klient: `Guard` | podniesiona (`u8`, 0–1), strona (`u8`, jak kierunek, tak jak widzi to broniący się) | trzyma broń do bloku po tej stronie albo ją opuścił; blok w trakcie zamachu przerywa zamach |
+| serwer: `PlayerSwing` | numer gracza (`u16`), faza (`u8`: 0 zamach, 1 cios, 2 zamach przerwany), kierunek (`u8`) | jego postać gra zamach, cios albo opuszcza broń (trzecia osoba) |
+| serwer: `PlayerGuard` | numer gracza (`u16`), podniesiona (`u8`), strona (`u8`) | jego postać trzyma blok albo go opuszcza |
 | serwer: `Hurt` | zablokowany (`u8`), ile (`f32`, 0–1 000 000) | `showPlayerHurt`: własna postać pokazuje trafienie (drgnięcie z gry albo cios przyjęty na broń); tylko obraz |
 
-Kogo cios sięga, liczy **serwer**. `Swing` przyjmuje, gdy: postać jest w świecie i żyje, ma przyjęte położenie, jej ruch
-nie jest korygowany, ma broń, żaden zasób jej nie trzyma w miejscu, a od poprzedniego ciosu minęło co najmniej 85%
-odstępu broni (najwyżej 5 ciosów na sekundę w zapasie 10). Atakujący stoi tam, gdzie serwer go ostatnio przyjął,
+Kogo cios sięga, liczy **serwer**. Zamach (`Swing` w fazie 0) przyjmuje, gdy: postać jest w świecie i żyje, ma przyjęte
+położenie, jej ruch nie jest korygowany, ma broń, nie trzyma bloku, żaden zasób jej nie trzyma w miejscu, nie trwa inny
+zamach ani cios, a od poprzedniego ciosu minęło co najmniej 85% odstępu broni (najwyżej 10 wiadomości `Swing` na sekundę
+w zapasie 20). Cios (faza 1) idzie w chwili puszczenia przycisku, ale nie wcześniej niż po najkrótszym zamachu broni,
+i dochodzi `strike` ms później: dopiero wtedy serwer liczy, kogo sięga. Zwód (faza 2) albo blok przerywa zamach,
+a skrypt może przerwać zamach i lecący cios (`stopPlayerSwing`). Atakujący stoi tam, gdzie serwer go ostatnio przyjął,
 i patrzy w tamtą stronę. Trafiony jest każdy żywy gracz w świecie i tym samym wymiarze, którego środek był w zasięgu
 broni + 35 cm (pół ciała) + 15 cm zapasu, w łuku broni (poszerzonym o szerokość ciała i 10° z każdej strony) i najwyżej
 160 cm wyżej lub niżej, **tam, gdzie atakujący go widział**: serwer pamięta położenia z ostatniej sekundy i patrzy wstecz
 o opóźnienie atakującego + 300 ms (tyle klient rysuje innych z tyłu), najwyżej 600 ms. Kto teraz stoi dalej niż zasięg
-+ 3 m, nie jest trafiony nigdy. Blok liczy się, gdy trafiony trzyma broń podniesioną i stoi przodem do atakującego
-(do 70° w bok). Najbliżsi trafieni, tylu, ile pozwala broń, idą do zasobu, który dał broń (`onPlayerSwing`); co cios
-zabiera, decyduje skrypt. Inni gracze w zasięgu widoczności dostają `PlayerSwing`.
++ 3 m, nie jest trafiony nigdy. Blok liczy się, gdy trafiony trzyma broń podniesioną **po stronie ciosu** (blok po lewej na cios z prawej, po prawej
+na cios z lewej, w górze na cios z góry, w dole na pchnięcie) i stoi przodem do atakującego (do 70° w bok). Najbliżsi trafieni, tylu, ile pozwala broń, idą do zasobu, który dał broń (`onPlayerSwing`); co cios
+zabiera, decyduje skrypt. Inni gracze w zasięgu widoczności dostają `PlayerSwing` (zamach, cios, przerwanie) i `PlayerGuard`.
 
 ## Świat
 

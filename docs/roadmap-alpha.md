@@ -86,7 +86,7 @@ potem I (walka w czterech kierunkach) i J (walka i strzelanie z konia). B idzie 
 | **F. Pełniejsza rozgrywka** | kupcy, zadania, podatki, wieś i dynastia (Lua na danych gry); łuk i pięści; konie i wozy; drzewka umiejętności | C przy łuku i koniach | kupcy i zadania niskie, reszta wysokie |
 | **G. Mocniejsza kontrola ruchu** | przechodzenie przez ściany: najpierw budynki graczy, potem siatka terenu | D (siatki) | średnie |
 | **H. Zwierzęta i NPC** | sztuczna inteligencja NPC i zwierząt na serwerze (na siatce terenu), polowanie, łowienie; ~~zwierzyna (sarny, jelenie, dziki, zające: chodzenie, ucieczka, polowanie, mięso i skóry)~~ zrobione 2026-12-10; zostało: łosie, żubry, niedźwiedzie, stada, łowienie ryb, rozmowy z NPC | pierwszy krok NPC (jest) | **największe** |
-| **I. Walka w czterech kierunkach** | cios i blok z góry, z dołu, z lewej i z prawej (kierunek z ruchu myszy), blok tylko w tym samym kierunku, przełamanie, kontra; serwer rozstrzyga | C (animacje u innych) | wysokie: animacje gry mają mało kierunków, najpierw próba |
+| **I. Walka w czterech kierunkach** | ~~cios i blok z góry, z dołu, z lewej i z prawej (kierunek z ruchu myszy), blok tylko po stronie ciosu, zamach widoczny dla innych, zwód, przerwanie ciosu trafieniem; serwer rozstrzyga~~ zrobione 2026-12-10 (protokół 20, [plan-v2](plan-v2.md#walka-w-czterech-kierunkach-etap-i)); zostało: własny widok w pierwszej osobie do sprawdzenia, wskaźnik kierunku na ekranie, kontra | C (animacje u innych) | średnie: pierwsza osoba niesprawdzona |
 | **J. Walka z konia** | koń gracza (dosiadanie, ruch na serwerze), cios z konia z prędkością, łuk z konia i z ziemi (pociski na serwerze) | I, łuk z F | **bardzo wysokie**: koń i łuk z gry, najpierw próba |
 
 ### Szczegóły etapów

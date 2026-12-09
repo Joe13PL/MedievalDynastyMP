@@ -981,18 +981,22 @@ int isPlayerFrozen(lua_State* L) {
     return Bool(L, p && Self(L)->server.IsFrozen(p->serial));
 }
 
-// setPlayerWeapon(player, { reach = cm, angle = degrees, cooldown = ms [, targets = 1] } | false) -> true, or false
-// when the player left. The player fights with what is in its hand: the left button swings it (no oftener than
-// `cooldown`), the right one holds it up to block. The server finds whom a swing reaches - within `reach` (to the edge
-// of the one hit) in the arc `angle` in front, where the attacker saw them - and tells this resource (onPlayerSwing,
-// the nearest `targets`). What a hit takes is the script's. It goes when this resource stops.
+// setPlayerWeapon(player, { reach = cm, angle = degrees, cooldown = ms [, targets = 1] [, windup = 0] [, strike = 0] }
+// | false) -> true, or false when the player left. The player fights with what is in its hand, as in Mount & Blade: the
+// left button held winds a blow up in the direction the mouse went last (from the right, from the left, from above, a
+// thrust), let go it swings - no sooner than `windup` ms after the wind-up began, no oftener than `cooldown` - and the
+// blow lands `strike` ms later; the right button holds the weapon up to block on the side the mouse went. Everyone near
+// sees the wind-up, the blow and the block. When the blow lands the server finds whom it reaches - within `reach` (to
+// the edge of the one hit) in the arc `angle` in front, where the attacker saw them - and tells this resource
+// (onPlayerSwing, the nearest `targets`); a block holds when its holder faces the attacker on the side the blow comes
+// at. What a hit takes is the script's. It goes when this resource stops.
 int setPlayerWeapon(lua_State* L) {
     CheckPlayer(L, 1);
     Weapon weapon;
     if (!(lua_isboolean(L, 2) && !lua_toboolean(L, 2))) {
         luaL_checktype(L, 2, LUA_TTABLE);
-        OnlyNames(L, 2, {"reach", "angle", "cooldown", "targets"});
-        float cooldown = 0, targets = 1;
+        OnlyNames(L, 2, {"reach", "angle", "cooldown", "targets", "windup", "strike"});
+        float cooldown = 0, targets = 1, windup = 0, strike = 0;
         if (!OptionNumber(L, 2, "reach", &weapon.reach) || !(weapon.reach > 0 && weapon.reach <= kMaxWeaponReach))
             return luaL_error(L, "setPlayerWeapon: 'reach' is more than 0 and up to %d", static_cast<int>(kMaxWeaponReach));
         if (!OptionNumber(L, 2, "angle", &weapon.angle) || !(weapon.angle >= 1 && weapon.angle <= 360))
@@ -1002,8 +1006,16 @@ int setPlayerWeapon(lua_State* L) {
         OptionNumber(L, 2, "targets", &targets);
         if (!(targets >= 1 && targets <= kMaxSwingTargets))
             return luaL_error(L, "setPlayerWeapon: 'targets' is from 1 to %d", kMaxSwingTargets);
+        OptionNumber(L, 2, "windup", &windup);
+        if (!(windup >= 0 && windup <= kMaxWindupMs))
+            return luaL_error(L, "setPlayerWeapon: 'windup' is from 0 to %d", kMaxWindupMs);
+        OptionNumber(L, 2, "strike", &strike);
+        if (!(strike >= 0 && strike <= kMaxStrikeMs))
+            return luaL_error(L, "setPlayerWeapon: 'strike' is from 0 to %d", kMaxStrikeMs);
         weapon.cooldownMs = static_cast<uint32_t>(cooldown);
         weapon.targets = static_cast<uint8_t>(targets);
+        weapon.windupMs = static_cast<uint32_t>(windup);
+        weapon.strikeMs = static_cast<uint32_t>(strike);
     }
     const std::string owner = Current(L)->name;
     const Player* p = CheckPlayer(L, 1);
@@ -1011,11 +1023,15 @@ int setPlayerWeapon(lua_State* L) {
     return Bool(L, Self(L)->server.SetWeapon(p->serial, owner, weapon));
 }
 
-// getPlayerWeapon(player) -> { reach, angle, cooldown, targets }, or false: unarmed (or the player left)
+// getPlayerWeapon(player) -> { reach, angle, cooldown, targets, windup, strike }, or false: unarmed (or the player left)
 int getPlayerWeapon(lua_State* L) {
     const Player* p = CheckPlayer(L, 1);
     if (!p || p->weapon.reach <= 0) return Bool(L, false);
-    lua_createtable(L, 0, 4);
+    lua_createtable(L, 0, 6);
+    lua_pushinteger(L, p->weapon.windupMs);
+    lua_setfield(L, -2, "windup");
+    lua_pushinteger(L, p->weapon.strikeMs);
+    lua_setfield(L, -2, "strike");
     lua_pushnumber(L, p->weapon.reach);
     lua_setfield(L, -2, "reach");
     lua_pushnumber(L, p->weapon.angle);
@@ -1027,10 +1043,22 @@ int getPlayerWeapon(lua_State* L) {
     return 1;
 }
 
-// isPlayerGuarding(player) -> whether the player holds its weapon up to block now
+// isPlayerGuarding(player) -> whether the player holds its weapon up to block now, and the side it holds as it sees it:
+// "right", "left", "overhead" (above) or "thrust" (below)
 int isPlayerGuarding(lua_State* L) {
     const Player* p = CheckPlayer(L, 1);
-    return Bool(L, p && p->guard);
+    if (!p || !p->guard) return Bool(L, false);
+    lua_pushboolean(L, 1);
+    lua_pushstring(L, kBlowNames[static_cast<uint8_t>(p->guardSide)]);
+    return 2;
+}
+
+// stopPlayerSwing(player) -> true, or false when the player was not winding a blow up nor swinging one (or left). The
+// wind-up, or a blow let go that has not landed yet, ends without a hit - a blow taken broke it, say - and everyone near
+// sees it stop.
+int stopPlayerSwing(lua_State* L) {
+    const Player* p = CheckPlayer(L, 1);
+    return Bool(L, p && Self(L)->server.StopSwing(p->serial));
 }
 
 // showPlayerHurt(player [, blocked = false [, amount = 0]]) -> true, or false when the player left. The player's own
@@ -1731,7 +1759,7 @@ const luaL_Reg* LuaHost::Impl::Api() {
         MDMP_API(setUIData), MDMP_API(bindKey), MDMP_API(unbindKey), MDMP_API(setPlayerMovementLimits),
         MDMP_API(getPlayerMovementLimits), MDMP_API(setPlayerStat), MDMP_API(getPlayerStat), MDMP_API(killPlayer),
         MDMP_API(isPlayerDead), MDMP_API(setPlayerFrozen), MDMP_API(isPlayerFrozen),
-        MDMP_API(setPlayerWeapon), MDMP_API(getPlayerWeapon), MDMP_API(isPlayerGuarding), MDMP_API(showPlayerHurt),
+        MDMP_API(setPlayerWeapon), MDMP_API(getPlayerWeapon), MDMP_API(isPlayerGuarding), MDMP_API(stopPlayerSwing), MDMP_API(showPlayerHurt),
         // how the others see a player
         MDMP_API(setPlayerAppearance), MDMP_API(getPlayerAppearance), MDMP_API(setPlayerCreator),MDMP_API(setPlayerNametag),
         MDMP_API(getPlayerNametag), MDMP_API(setPlayerHeldItem), MDMP_API(getPlayerHeldItem),
