@@ -5,7 +5,7 @@ Wszystko, co serwer MDMP daje skryptom. Plik tworzy `python tools/lua_reference.
 [sdk](../sdk/README.md)). Jak to działa i przykłady: [lua.md](lua.md); od czego zacząć:
 [creators.md](creators.md).
 
-131 funkcji i 25 zdarzeń. Skrypty działają **tylko na serwerze**; `[x]` to argument
+133 funkcji i 25 zdarzeń. Skrypty działają **tylko na serwerze**; `[x]` to argument
 opcjonalny, `g` / `player` to gracz.
 
 ## Spis
@@ -169,6 +169,8 @@ Pola tabel:
 | `getPlayerHeldItem(player)` | string\|false | Przedmiot w ręce. |
 | `setPlayerCarry(player, gameItem, [count])` | boolean | Przedmiot z gry na barku postaci (jedna sztuka, np. kłoda): inni widzą model na ramieniu i pozę z ręką na ładunku (tylko obraz). |
 | `getPlayerCarry(player)` | string\|false, integer? | Przedmiot na barku i ile. |
+| `setPlayerActivity(player, key)` | boolean | Co postać robi na oczach innych: animacja z gry po kluczu z [listy czynności](gamemode.md#czynności-widziane-przez-innych) (`"craft"`, `"sit_ground"`, `"emote_hello"`, ...). Zapętlona trwa do zmiany albo `false`; jednorazowa gra raz przy ustawieniu (żeby powtórzyć, ustaw `false` i znowu klucz). Tylko obraz. |
+| `getPlayerActivity(player)` | mdmp.Activity\|false | Bieżąca czynność. |
 | `setPlayerClothing(player, files)` | boolean | Własne modele serwera na ciele postaci (ubrania, zbroje): do 4 plików `.glb` tego zasobu (`<file>`), zrobionych w Blenderze na szablonie szkieletu ([clothes.md](clothes.md)); widzi je gracz i wszyscy, którzy go widzą. `false` albo `{}`: nic. Schodzą, gdy zasób się zatrzyma (tylko obraz). |
 | `getPlayerClothing(player)` | string[]\|false | Pliki modeli na ciele postaci, jako ścieżki `zasób/plik`. |
 | `setPlayerOutfit(player, items)` | boolean | Ubranie z gry na postaci, tak jak gra ubiera swoją postać: do 6 nazw przedmiotów gry (`"Shirt_A"`), każdy na swoim miejscu ciała (stopy, nogi, tułów, dłonie, kaptur, głowa), gołe ciało tam, gdzie nic nie ma. Zastępuje ubranie z `setPlayerAppearance` (głowa zostaje). `{}`: nagie ciało, `false`: znów ubranie z wyglądu. Widzi to gracz i wszyscy, którzy go widzą (tylko obraz). |

@@ -86,8 +86,11 @@ Konto i postać zakładasz w oknach serwera. `/pomoc` w czacie pokazuje komendy.
   (**C**) albo kupisz worek u kupca, tam też są ziarno i nasiona.
 - **Walka:** weź broń do ręki (**I** albo szybki slot). Trafienie i obrażenia liczy serwer, liczbami z gry; pancerz
   chroni tam, gdzie go nosisz, a blok bronią zabiera większość ciosu. Przy zerze zdrowia postać umiera.
-- **Czego jeszcze nie ma:** łuku i walki pięściami, zwierząt i NPC, sadów, zadań, mebli wieszanych na ścianach; u innych graczy
-  widać tylko chodzenie i bieganie, bez animacji pracy.
+- **Siadanie i gesty:** `/siad` siada na ziemi (wstajesz Backspace albo znowu `/siad`). `/gest czesc` macha ręką;
+  samo `/gest` pokazuje wszystkie gesty (pa, dzieki, brawo, tak, nie, taniec i inne).
+- **Co widzą inni:** twoją pracę (rękami, narzędziem, przy kowadle, krośnie, piecu i innych warsztatach), siedzenie
+  i gesty, animacjami z gry. Sam tych animacji na swojej postaci nie widzisz.
+- **Czego jeszcze nie ma:** łuku i walki pięściami, zwierząt i NPC, sadów, zadań, mebli wieszanych na ścianach.
 
 ## Zgłaszanie błędów
 

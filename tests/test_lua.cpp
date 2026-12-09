@@ -728,6 +728,11 @@ local function dress(p)
     item, count = getPlayerCarry(p)
     assert(item == "log" and count == 1)
     assert(setPlayerCarry(p, false) and getPlayerCarry(p) == false)
+    refused("an activity of the platform's list", setPlayerActivity, p, "dance")
+    refused("an activity of the platform's list", setPlayerActivity, p, "Craft")
+    assert(getPlayerActivity(p) == false)
+    assert(setPlayerActivity(p, "craft") and getPlayerActivity(p) == "craft")
+    assert(setPlayerActivity(p, false) and getPlayerActivity(p) == false)
     refused("table expected", setPlayerClothing, p, "models/a.glb")
     refused("not a .glb <file>", setPlayerClothing, p, { "ui/say.rml" })
     refused("not a .glb <file>", setPlayerClothing, p, { "models/none.glb" })
@@ -956,6 +961,7 @@ local function make(p)
     assert(setPlayerAppearance(npc, { body = "male", torso = 2 }))
     assert(setPlayerNametag(npc, "Kowal Jan", { color = "#c9b27c", range = 900 }))
     assert(setPlayerCarry(npc, "log"))
+    assert(setPlayerActivity(npc, "craft"))
     refused("speed", walkNpc, npc, 1, 1, 1, 0)
     refused("speed", walkNpc, npc, 1, 1, 1, 1001)
     assert(walkNpc(npc, 100, 300, 0, 400))
@@ -1031,7 +1037,8 @@ end)
     CHECK(names[wire] == "Kowal");
     if (looks.count(wire)) {
         const mdmp::PlayerLook& look = looks[wire];
-        CHECK(look.dressed && look.parts[1] == 2 && look.tag == "Kowal Jan" && look.tagRange == 900 && look.carried == "log");
+        CHECK(look.dressed && look.parts[1] == 2 && look.tag == "Kowal Jan" && look.tagRange == 900 && look.carried == "log" &&
+              look.activity == "craft");
     }
     // it walks to the end of its way, and the resource that made it hears that
     CHECK(until([&] { return Logged("npc arrived 100 300"); }));

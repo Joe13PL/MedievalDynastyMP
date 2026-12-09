@@ -387,6 +387,7 @@ bool GameData::Held(Unreal& unreal, const std::string& item, Grip* out, const Lo
     grip.mesh = unreal.Reference(mesh);
     // tools say in which hand they are held and how; what does not, lies in the right one
     const uintptr_t holdable = LoadSoft(unreal, softAt("ToolSettings_", "HoldableClass_"), true);
+    if (holdable) grip.holdable = unreal.Reference(holdable);
     if (!holdable || !ReadGrip(unreal, holdable, &grip)) grip.socket = MakeName(unreal, "Socket_RightHand");
     if (!grip.socket) return false;
     slot = {true, grip};

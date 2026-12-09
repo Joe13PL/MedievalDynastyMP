@@ -260,6 +260,7 @@ local function stop(player, state, why)
     state.job = nil
     if job.timer then killTimer(job.timer) end
     if not isElement(player) then return end
+    if job.activity and getPlayerActivity(player) == job.activity then setPlayerActivity(player, false) end
     if why then
         say(player, state, why)
         if not state.open then exports.rp_chat:notice(player, why) end
@@ -291,7 +292,15 @@ local function things(player, state, job, then_)
     end)
 end
 
+-- what the others see a character at work doing (setPlayerActivity), by the kind of the workshop; else its hands work
+local ACTIVITIES = { anvil = "anvil", forge = "forge", campfire = "campfire", cauldron = "cook", stove = "stove",
+    quern = "quern", millstone = "quern", threshing = "thresh", spinning = "spin", loom = "loom", tailoring = "tailor",
+    carpenter = "carpenter", woodworking = "wicker", pottery = "pottery", herbalist = "herbs", brewing = "brew",
+    wine = "brew", juice = "brew", well = "well" }
+
 local function startPiece(player, state, job)
+    job.activity = state.place ~= HAND and state.place.activity or "craft"
+    if getPlayerActivity(player) ~= job.activity then setPlayerActivity(player, job.activity) end
     job.left = job.recipe.time
     job.timer = setTimer(function()
         job.timer = nil
@@ -439,7 +448,8 @@ function openAt(player, kind, x, y, z, range)
     local known = WORKSHOPS[kind]
     x, y, z, range = tonumber(x), tonumber(y), tonumber(z), tonumber(range)
     if not known or not x or not y or not z then return false end
-    open(player, { name = known.name, categories = known.categories, x = x, y = y, z = z, dimension = 0,
+    open(player, { name = known.name, categories = known.categories, activity = ACTIVITIES[kind], x = x, y = y, z = z,
+        dimension = 0,
         range = range and math.max(50, math.min(100000, math.floor(range))) or nil })
     return true
 end
@@ -592,6 +602,16 @@ addEventHandler("onPlayerQuit", function()
     crafting[source], bound[source] = nil, nil
 end)
 
+-- what the others saw the workers doing goes with this resource
+addEventHandler("onResourceStop", function()
+    for player, state in pairs(crafting) do
+        local job = state.job
+        if job and job.activity and isElement(player) and getPlayerActivity(player) == job.activity then
+            setPlayerActivity(player, false)
+        end
+    end
+end)
+
 addEventHandler("rp:help", function()
     exports.rp_chat:notice(source, "C — rzemiosło pod ręką; w warsztacie klawisz E.")
 end)
@@ -608,8 +628,8 @@ local function placeWorkshops()
             local object = createWorldObject(x, y, z,
                 { label = known.name, prompt = "Pracuj: " .. known.name, showRange = 3000 })
             if object then
-                workshops[object] = { name = known.name, categories = known.categories, x = x, y = y, z = z,
-                    dimension = 0 }
+                workshops[object] = { name = known.name, categories = known.categories, activity = ACTIVITIES[kind],
+                    x = x, y = y, z = z, dimension = 0 }
             end
         elseif part:match("%S") then
             print("a workshop that is not understood: '" .. part:match("^%s*(.-)%s*$") .. "'")

@@ -664,6 +664,32 @@ int getPlayerCarry(lua_State* L) {
     return 2;
 }
 
+// setPlayerActivity(player, key | false) -> true, or false when the player left. Everyone who sees the character sees it
+// doing that: one of the game's own animations, by a key of the platform's list (docs/lua-reference.md: "craft", "sit",
+// "emote_hello", ...). A looping one goes on until it is changed or taken away; one that plays once plays when it is set
+// (set it to false and back to play it again). It is only a picture: the character still stands where it is moved.
+int setPlayerActivity(lua_State* L) {
+    CheckPlayer(L, 1);
+    std::string key;
+    if (!(lua_isboolean(L, 2) && !lua_toboolean(L, 2))) {
+        key = Text(L, 2);
+        luaL_argcheck(L, FindActivity(key) != nullptr, 2, "an activity of the platform's list");
+    }
+    const Player* p = CheckPlayer(L, 1);
+    if (!p) return Bool(L, false);
+    PlayerLook look = p->look;
+    look.activity = key;
+    return Bool(L, Self(L)->server.SetLook(p->serial, look));
+}
+
+// getPlayerActivity(player) -> key; false when it does nothing (walks or stands)
+int getPlayerActivity(lua_State* L) {
+    const Player* p = CheckPlayer(L, 1);
+    if (!p || p->look.activity.empty()) return Bool(L, false);
+    lua_pushlstring(L, p->look.activity.data(), p->look.activity.size());
+    return 1;
+}
+
 // setPlayerClothing(player, { file, ... } | false) -> true, or false when the player left. The character wears these
 // models over its body, drawn in this order: .glb files among this resource's <file>s, made in Blender on the template
 // of the character's skeleton (tools/skeleton_template.py), up to 4. The player and everyone who sees them see it. It is
@@ -1669,7 +1695,8 @@ const luaL_Reg* LuaHost::Impl::Api() {
         // how the others see a player
         MDMP_API(setPlayerAppearance), MDMP_API(getPlayerAppearance), MDMP_API(setPlayerCreator),MDMP_API(setPlayerNametag),
         MDMP_API(getPlayerNametag), MDMP_API(setPlayerHeldItem), MDMP_API(getPlayerHeldItem),
-        MDMP_API(setPlayerCarry), MDMP_API(getPlayerCarry), MDMP_API(setPlayerClothing), MDMP_API(getPlayerClothing),
+        MDMP_API(setPlayerCarry), MDMP_API(getPlayerCarry), MDMP_API(setPlayerActivity), MDMP_API(getPlayerActivity),
+        MDMP_API(setPlayerClothing), MDMP_API(getPlayerClothing),
         MDMP_API(setPlayerOutfit), MDMP_API(getPlayerOutfit),
         // figures the server moves
         MDMP_API(createNpc), MDMP_API(destroyNpc), MDMP_API(isNpc), MDMP_API(getNpcs), MDMP_API(walkNpc), MDMP_API(walkNpcTo), MDMP_API(getGroundZ), MDMP_API(isWalkable), MDMP_API(findPath),

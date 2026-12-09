@@ -106,6 +106,9 @@ private:
         float pushed[3]{};             // where it was put last
         Gait gait = Gait::Count;       // Count = no animation set yet
         uint64_t actingUntil = 0;      // something else is played on the body until then (a swing): no walk or stand
+        std::string activity;          // what it is seen doing (shared/activities.h), as last played; empty = nothing
+        bool activityLoops = false;    // ... and it goes on until the server says otherwise
+        bool activityIntro = false;    // ... and its way in (lying down) plays now: then the rest, without the way in
         float rate = 1.0f;
         std::string carried;           // what was put on the shoulder (also when it could not be done) ...
         uint8_t carriedCount = 0;      // ... and how many
@@ -127,6 +130,21 @@ private:
     };
     // ---- swings (client/game/swing_anim.h) ----
     void PlaySwings(Unreal& unreal, const Log& log);
+    // ---- what a character is seen doing (shared/activities.h) ----
+    // Plays the game's animation of `key` on the body, over and over or once; empty: it walks or stands again.
+    // skipIntro: the way in (lying down) was played already: straight to the rest
+    void Act(Unreal& unreal, const PlayerObjects& objects, Avatar& avatar, const std::string& key, const Log& log,
+             bool skipIntro = false);
+    // the animation (a sequence) of an activity for that body, loaded once; 0 = none fits it
+    // what an activity plays: a montage of several parts (lying down, then lying) has its way in and the last part
+    struct Clip {
+        ObjectRef intro;          // none: one part only
+        float introLength = 0;
+        ObjectRef main;
+        float length = 0;
+    };
+    const Clip* ActivityAnimation(Unreal& unreal, const Avatar& avatar, const Activity& activity, const Log& log);
+    std::map<std::string, Clip> activityAnimations_;  // by path
     std::vector<uint16_t> swings_;
     ObjectRef swingAnimations_[2];  // the game's two swings of the third person
     float swingLength_[2]{};

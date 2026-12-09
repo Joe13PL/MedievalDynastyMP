@@ -921,8 +921,12 @@ local function startPart(player, state, index)
     end
     state.message, state.confirm = "", false
     local seconds = math.floor(number("partSeconds", 1, 600, 3))
-    -- a log on the shoulder is the wood among the character's things: building takes it, so it does not stop the work
-    if not exports.rp_ui:startWork(player, "building", cut("Budujesz: " .. part.name, 200), seconds, false, true) then
+    -- a log on the shoulder is the wood among the character's things: building takes it, so it does not stop the work.
+    -- The others see a hammer in the hand swung, or the hands at work
+    local held = exports.rp_inventory:heldItem(player)
+    local hammering = held and ITEMS[held] and ITEMS[held].tool == "hammer"
+    if not exports.rp_ui:startWork(player, "building", cut("Budujesz: " .. part.name, 200), seconds, false, true,
+        hammering and "swing" or "craft") then
         state.message = "Najpierw skończ to, co robisz."
         return refreshSite(player, state)
     end

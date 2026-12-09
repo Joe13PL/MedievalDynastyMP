@@ -290,9 +290,43 @@ na środku u dołu** z napisem, co postać robi, i ile jeszcze sekund. Na ten cz
 skacze, ale się rozgląda. **Backspace** przerywa. Przy ścinaniu, wydobywaniu i drewnie u drwala postać ma w ręce
 narzędzie i **macha nim jak w grze** (ten sam cios i dźwięk). Kto robi pracę, pilnuje po swojej stronie czasu i zasad
 (serwer); `rp_ui` daje tylko pasek i unieruchomienie: `exports.rp_ui:startWork(gracz, rodzaj, napis, sekundy [,
-macha [, z_ciężarem]])` (`false`, gdy trwa praca innego rodzaju albo postać ma coś na barku, a `z_ciężarem` nie jest
-`true`; budowanie podaje `true`), `endWork(gracz, rodzaj)`, a Backspace to zdarzenie
-`rp:workCancelled` (`source` gracz, argument rodzaj). Zatrzymanie `rp_ui` puszcza wszystkich.
+macha [, z_ciężarem [, czynność]]])` (`false`, gdy trwa praca innego rodzaju albo postać ma coś na barku, a `z_ciężarem`
+nie jest `true`; budowanie podaje `true`), `endWork(gracz, rodzaj)`, a Backspace to zdarzenie
+`rp:workCancelled` (`source` gracz, argument rodzaj). `czynność` to to, co [widzą inni](#czynności-widziane-przez-innych):
+bez niej zamach narzędziem przy `macha`, inaczej praca rękami; `false` nic. Zatrzymanie `rp_ui` puszcza wszystkich.
+
+## Czynności widziane przez innych
+
+Inni widzą, co postać robi, animacją z samej gry (trzecia osoba). Serwer wysyła tylko nazwę czynności
+([`setPlayerActivity`](lua-reference.md#wygląd-nick-przedmiot-w-ręce-kreator)); jakie to animacje, wie klient
+([`shared/activities.h`](../shared/activities.h)).
+
+- **Praca:** zbieranie rękami to praca rękami (`craft`), ścinanie i wydobywanie to zamach narzędziem z ręki (`swing`).
+  Przy budowaniu postać z młotkiem w ręce macha nim, bez niego pracuje rękami. W [rzemiośle](#rzemiosło) każdy warsztat
+  ma swoją animację: kowadło, palenisko z miechem, kocioł, ognisko, piec, krosno, kołowrotek, stół krawiecki, żarna,
+  młocka, stolarnia, wiklina, garncarstwo, zielarnia, warzelnia, studnia (reszta: praca rękami).
+- **`/siad`** sadza postać na ziemi; Backspace albo znowu `/siad` ją podnosi. Nie da się usiąść martwym, w trakcie pracy
+  ani z ciężarem na barku. Nowa praca sama podnosi siedzącą postać.
+- **`/gest słowo`** pokazuje gest z gry na 5 sekund (najwyżej jeden na sekundę): `czesc`, `pa`, `dzieki`, `brawo`,
+  `dobrze`, `tak`, `nie`, `przepraszam`, `pomocy`, `tutaj`, `zamna`, `chron`, `czekaj`, `zejdz`, `atak`, `walcz`, `ranny`,
+  `glodny`, `pic`, `ladnie`, `kocham`, `kamien`, `papier`, `nozyce`, `psiakrew`, `taniec`, `szal`, `kura`, `akuku`
+  (polskie litery i wielkość liter są bez znaczenia). Samo `/gest` podaje listę.
+- **`/czynnosc nazwa`** (uprawnienie `rp.activity`, ma je admin) pokazuje na własnej postaci dowolną czynność z listy,
+  żeby zobaczyć, jak wygląda u innych; samo `/czynnosc` ją zdejmuje.
+
+Czynność trwająca (praca, siedzenie, sen, taniec) gra w kółko, póki postać stoi. Kiedy postać idzie, widać chód, a po
+zatrzymaniu czynność wraca. Sen najpierw się kładzie, potem leży. Gest i trafienie (`hurt`) grają raz. Sprawdzone
+w grze na postaci bota: praca rękami, kowadło, sen, drwal, trafienie, taniec, siedzenie, machanie ręką i zamach
+siekierą. **Własnej postaci gracz tych animacji nie widzi** (ani z pierwszej, ani z trzeciej osoby): pokazują je tylko
+cudze postacie.
+
+Klucze: `swing` (narzędzie z ręki), `craft`, `cook`, `campfire`, `stove`, `forge`, `anvil`, `tailor`, `loom`, `spin`,
+`thresh`, `quern`, `carpenter`, `wicker`, `pottery`, `brew`, `herbs`, `well`, `lumberjack`, `sit_ground` (na ziemi), `sit`
+(na stołku), `sleep`, `hurt`, oraz gesty `emote_thanks`, `emote_goodjob`, `emote_bravo`, `emote_lovely`, `emote_love`,
+`emote_sorry`, `emote_hello`, `emote_goodbye`, `emote_help`, `emote_here`, `emote_follow`, `emote_protect`, `emote_stay`,
+`emote_aside`, `emote_attack`, `emote_fight`, `emote_yes`, `emote_no`, `emote_hurt`, `emote_hungry`, `emote_thirsty`,
+`emote_rock`, `emote_paper`, `emote_scissors`, `emote_damn`, `emote_party`, `emote_partyhard`, `emote_chicken`,
+`emote_peekaboo`. Nowe klucze wymagają nowego klienta (protokół 19).
 
 ## Zbieranie
 

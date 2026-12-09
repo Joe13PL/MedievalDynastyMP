@@ -125,6 +125,7 @@ function isPlayerSpawned(player) end
 function getServerMap() end
 
 ---@alias mdmp.Feature "hud"|"sprint"|"inventory"|"interaction"|"building"|"combat"|"pause"|"npcs"|"animals"|"uierrors"
+---@alias mdmp.Activity "swing"|"craft"|"cook"|"campfire"|"stove"|"forge"|"anvil"|"tailor"|"loom"|"spin"|"thresh"|"quern"|"carpenter"|"wicker"|"pottery"|"brew"|"herbs"|"well"|"lumberjack"|"sit_ground"|"sit"|"sleep"|"hurt"|"emote_thanks"|"emote_goodjob"|"emote_bravo"|"emote_lovely"|"emote_love"|"emote_sorry"|"emote_hello"|"emote_goodbye"|"emote_help"|"emote_here"|"emote_follow"|"emote_protect"|"emote_stay"|"emote_aside"|"emote_attack"|"emote_fight"|"emote_yes"|"emote_no"|"emote_hurt"|"emote_hungry"|"emote_thirsty"|"emote_rock"|"emote_paper"|"emote_scissors"|"emote_damn"|"emote_party"|"emote_partyhard"|"emote_chicken"|"emote_peekaboo"
 
 ---Turns a feature of the game on for a player, or takes that back. All are off until turned on; a feature is on while
 ---any resource keeps it on. These happen in the player's game, so they do not stop a cheat.
@@ -394,6 +395,18 @@ function setPlayerCarry(player, gameItem, count) end
 ---@return integer? count
 function getPlayerCarry(player) end
 
+---Only a picture: what the others see the character doing, one of the game's own animations by a key of the platform's
+---list (docs/gamemode.md, "Czynności widziane przez innych"). A looping one lasts until it is changed or false; one that
+---plays once plays when it is set.
+---@param player mdmp.Player
+---@param key mdmp.Activity|false
+---@return boolean
+function setPlayerActivity(player, key) end
+
+---@param player mdmp.Player
+---@return mdmp.Activity|false
+function getPlayerActivity(player) end
+
 ---Only a picture: models of the server's own worn over the body (clothes, armour), seen by the player and everyone who
 ---sees them, drawn in this order. Each is a .glb <file> of this resource made in Blender on the template of the
 ---character's skeleton (docs/clothes.md). They come off when this resource stops.
@@ -422,7 +435,8 @@ function getPlayerOutfit(player) end
 -- ---- figures the server moves (NPCs): seen as players, with no game behind them ----
 
 ---A figure that stands in the world: the players see it as a player with that name. Use it like a player in
----setPlayerAppearance, setPlayerNametag, setPlayerHeldItem, setPlayerCarry, setPlayerClothing, getPlayerPosition and
+---setPlayerAppearance, setPlayerNametag, setPlayerHeldItem, setPlayerCarry, setPlayerActivity, setPlayerClothing,
+---getPlayerPosition and
 ---getPlayerName; it is
 ---not in getPlayers() and hears nothing. It goes when this resource stops. At most 200.
 ---@param name string 1 to 24 characters; not the name of a player or another figure

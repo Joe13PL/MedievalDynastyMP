@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <iterator>
 
@@ -1020,6 +1021,7 @@ void Avatars::Update(Unreal& unreal, const PlayerObjects& objects, const std::ma
                 Animate(unreal, avatar, remote.state, log);
                 if (!remote.look.held.empty()) Hold(unreal, objects, avatar, remote, log);
                 if (remote.look.carriedCount) Carry(unreal, objects, avatar, remote, log);
+                if (!remote.look.activity.empty()) Act(unreal, objects, avatar, remote.look.activity, log);
                 Dress(unreal, objects, avatar.clothes, remote.look.worn, avatar.body.object,
                       unreal.Alive(avatar.poseable) ? avatar.poseable.object : avatar.body.object, log);
                 MakePusher(unreal, objects, avatar, remote.state, log);
@@ -1035,11 +1037,29 @@ void Avatars::Update(Unreal& unreal, const PlayerObjects& objects, const std::ma
             failed_.insert(id);
         } else {
             Push(unreal, found->second, remote.state);
-            if (found->second.held != remote.look.held) Hold(unreal, objects, found->second, remote, log);
+            if (found->second.held != remote.look.held) {
+                Hold(unreal, objects, found->second, remote, log);
+                found->second.activity.clear();  // played again below: a swing is the held tool's
+            }
             Avatar& shown = found->second;
             if (shown.carried != remote.look.carried || shown.carriedCount != remote.look.carriedCount ||
                 (shown.carriedCount && shown.tuned != tuningRevision_))
                 Carry(unreal, objects, shown, remote, log);
+            if (shown.activity != remote.look.activity) {
+                Act(unreal, objects, shown, remote.look.activity, log);
+            } else if (shown.activityLoops) {
+                // a looping one is done standing: while the character goes somewhere it walks, and the activity waits
+                // for it to stand again (as after something else, a swing, broke it off)
+                const bool moving = std::hypot(remote.state.vx, remote.state.vy) > 50;
+                if (moving && (shown.actingUntil == UINT64_MAX || shown.activityIntro)) {
+                    shown.actingUntil = 0;
+                    shown.activityIntro = false;
+                    shown.gait = Gait::Count;
+                } else if (!moving && GetTickCount64() >= shown.actingUntil) {
+                    // after the way in, the rest; after a walk, from the way in again
+                    Act(unreal, objects, shown, remote.look.activity, log, shown.activityIntro);
+                }
+            }
             if (unreal.Alive(shown.body))
                 Dress(unreal, objects, shown.clothes, remote.look.worn, shown.body.object,
                       unreal.Alive(shown.poseable) ? shown.poseable.object : shown.body.object, log);
@@ -1084,6 +1104,98 @@ void Avatars::PlaySwings(Unreal& unreal, const Log& log) {
         avatar.gait = Gait::Count;  // its walk or stand again once the swing is over
         avatar.actingUntil = GetTickCount64() + static_cast<uint64_t>(seconds * 1000);
     }
+}
+
+const Avatars::Clip* Avatars::ActivityAnimation(Unreal& unreal, const Avatar& avatar, const Activity& activity,
+                                                const Log& log) {
+    std::string path;
+    uintptr_t montage = 0;
+    if (!activity.man) {  // "swing": the held tool's own swing of the third person
+        Grip grip;
+        if (avatar.held.empty() || !data_.Held(unreal, avatar.held, &grip, log) || !unreal.Alive(grip.holdable)) return nullptr;
+        const uintptr_t defaults = unreal.Pointer(grip.holdable.object + kClassDefaultObject);
+        path = "swing:" + avatar.held;
+        const auto known = activityAnimations_.find(path);
+        if (known != activityAnimations_.end() && unreal.Alive(known->second.main)) return &known->second;
+        montage = SwingMontage(unreal, defaults, avatar.female ? "InitialComboMontages_Female_TP" : "InitialComboMontages_Male_TP", 0,
+                               nullptr);
+        if (!montage) montage = SwingMontage(unreal, defaults, "InitialComboMontages_Male_TP", 0, nullptr);
+    } else {
+        const char* which = avatar.female && activity.woman ? activity.woman : activity.man;
+        path = std::string("/Game/GFX/Characters/Male/Mature/Animations/") + which;
+        const auto known = activityAnimations_.find(path);
+        if (known != activityAnimations_.end() && unreal.Alive(known->second.main)) return &known->second;
+        montage = data_.Load(unreal, path);
+    }
+    Clip clip;
+    uintptr_t intro = 0, sequence = montage;
+    if (montage && unreal.ClassName(montage) == "AnimMontage") {
+        const auto segments = MontageSegments(unreal, montage);
+        std::string all;
+        for (const auto& [one, time] : segments) {
+            char took[24];
+            std::snprintf(took, sizeof(took), " %.2f s", time);
+            all += (all.empty() ? "" : ", ") + (one ? unreal.ObjectName(one) : std::string("?")) + took;
+        }
+        log("activity " + std::string(activity.key) + ": " + unreal.ObjectName(montage) + " plays " + all);
+        // one that goes on (lying) keeps its last part going, after the way in; a one-off plays its first part
+        if (segments.size() > 1 && activity.loop) {
+            intro = segments.front().first;
+            clip.introLength = segments.front().second;
+            sequence = segments.back().first;
+            clip.length = segments.back().second;
+        } else {
+            sequence = segments.empty() ? 0 : segments.front().first;
+            clip.length = segments.empty() ? 0 : segments.front().second;
+        }
+    } else if (montage) {
+        const int32_t at = unreal.PropertyOffset(montage, "SequenceLength");
+        if (at > 0) unreal.Read(montage + at, &clip.length, sizeof(clip.length));
+    }
+    if (!sequence) {
+        log("activity " + std::string(activity.key) + ": the game has no animation at " + path);
+        return nullptr;
+    }
+    // an animation only fits meshes of its own skeleton
+    const uintptr_t mesh = unreal.Member(avatar.body.object, "SkeletalMesh");
+    const uintptr_t skeleton = mesh ? unreal.Member(mesh, "Skeleton") : 0;
+    if (!skeleton || unreal.Member(sequence, "Skeleton") != skeleton) {
+        log("activity " + std::string(activity.key) + ": " + unreal.ObjectName(sequence) + " is of another skeleton");
+        return nullptr;
+    }
+    clip.main = unreal.Reference(sequence);
+    if (intro && unreal.Member(intro, "Skeleton") == skeleton) clip.intro = unreal.Reference(intro);
+    return &(activityAnimations_[path] = clip);
+}
+
+void Avatars::Act(Unreal& unreal, const PlayerObjects& objects, Avatar& avatar, const std::string& key, const Log& log,
+                  bool skipIntro) {
+    (void)objects;
+    avatar.activity = key;
+    avatar.activityLoops = false;
+    avatar.activityIntro = false;
+    avatar.actingUntil = 0;
+    avatar.gait = Gait::Count;  // its walk or stand again, unless something is played now
+    const Activity* activity = key.empty() ? nullptr : FindActivity(key);
+    if (!activity || !playAnimation_.object || !unreal.Alive(avatar.body)) return;
+    const Clip* clip = ActivityAnimation(unreal, avatar, *activity, log);
+    if (!clip) return;
+    const bool intro = !skipIntro && unreal.Alive(clip->intro);
+    Call play(playAnimation_);
+    play.Set("NewAnimToPlay", intro ? clip->intro.object : clip->main.object).Set("bLooping", activity->loop && !intro);
+    if (!play.Valid() || !unreal.Invoke(avatar.body.object, play)) return;
+    if (setPlayRate_.object) {
+        avatar.rate = 1.0f;
+        Call set(setPlayRate_);
+        set.Set("Rate", 1.0f);
+        unreal.Invoke(avatar.body.object, set);
+    }
+    avatar.activityLoops = activity->loop;
+    avatar.activityIntro = intro;
+    const float seconds = intro ? clip->introLength : clip->length;
+    avatar.actingUntil = activity->loop && !intro
+                             ? UINT64_MAX
+                             : GetTickCount64() + static_cast<uint64_t>(std::clamp(seconds, 0.3f, 20.0f) * 1000);
 }
 
 void Avatars::RemoveAll(Unreal& unreal, const Log& log) {

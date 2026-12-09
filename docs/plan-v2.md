@@ -551,6 +551,23 @@ krokiem. Gra nie ma animacji noszenia (tylko ręka z pochodnią lub bronią), a 
 - Narzędzie strojenia (tylko wersja badawcza): `client/game/research_carry.cpp`, rozkazy `carry.log`, `carry.upper`,
   `carry.fore` w `hooks.cfg`.
 
+## Czynności widziane przez innych (etap C)
+
+Sprawdzone w grze 2026-12-10 na postaci bota (`/czynnosc` od administratora, obserwacja z drugiej gry):
+
+- **Jak:** `PlayerLook.activity` (protokół 19) niesie klucz z [`shared/activities.h`](../shared/activities.h).
+  Klient ładuje montaż gry z `/Game/GFX/Characters/Male/Mature/Animations/` (tabele `DT_PlayerAnimMontages`,
+  siedzenia i `DT_Emotes`), bierze sekwencję z jego `SlotAnimTracks` i gra ją na ciele cudzej postaci
+  (`SkeletalMeshComponent.PlayAnimation`, jak zamach bronią). Montaż z kilku części (sen: kładzenie się 6 s, potem
+  leżenie 8,3 s) gra pierwszą część raz, a ostatnią w kółko. `swing` bierze pierwszy cios trzeciej osoby z klasy
+  narzędzia w ręce (`InitialComboMontages_*_TP`).
+- **Wynik:** praca rękami (`AM_Crafting_Loop_TP`), kowadło, siedzenie na ziemi (`AM_Sit_Idle_NPC`), sen, drwal
+  (`AM_Lumberjack1_NPC`, 25,8 s), trafienie, machanie ręką i taniec wyglądają dobrze. Zamach siekierą
+  (`AM_AOH_ComboFromRight_1_TP`) idzie z siekierą w ręce. Przy kowadle postać nie ma młotka w ręce (montaż gry go nie
+  daje, rekwizyt dokłada gra osobno).
+- **Ograniczenia:** własna postać nie pokazuje czynności. Animacje z gry mają szkielet mężczyzny, ciało kobiety też;
+  wersje `_Fem` są tam, gdzie gra je ma. Ciało poruszające się jak kobiety z wioski (inny szkielet) nie gra czynności.
+
 ## Meble: gotowe (0.15.0)
 
 Meble działają jako część gamemode'u ([opis](gamemode.md#meble)): `rp_furniture`, katalog z gry

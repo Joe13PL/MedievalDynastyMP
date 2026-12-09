@@ -20,6 +20,7 @@ namespace mdmp::game {
 struct Grip {
     ObjectRef mesh;                     // the item's model (a StaticMesh)
     std::string meshPath;               // to load it again when the game has let it go
+    ObjectRef holdable;                 // the class the game holds it with (its swings); none for what is not a tool
     uint64_t socket = 0;                // the FName of the hand's socket
     bool placed = false;                // `male` and `female` say where in the hand it sits
     std::array<float, 12> male{}, female{};  // FTransform: rotation (quaternion), translation, scale, 4 floats each

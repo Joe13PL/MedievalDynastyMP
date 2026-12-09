@@ -26,8 +26,12 @@ i tablica z `rp_mapa`, domownicy z drugą postacią (bot): zaproszenie, zamknię
 starszym numerem sam się zaktualizował i uruchomił ponownie. **Niesprawdzone:** dwie prawdziwe gry przez internet,
 model plecaka na plecach widziany z zewnątrz.
 
-**Nie ma:** łuku i walki pięściami, sadów, zwierząt, zadań, kupców z gry, mebli na ścianach, siadania i spania,
-animacji czynności u innych (inni gracze tylko chodzą i biegają), własnego terenu map w zwykłym kliencie.
+**Nie ma:** łuku i walki pięściami, sadów, zwierząt, zadań, kupców z gry, mebli na ścianach, spania w łóżku
+i siadania na meblach, własnego terenu map w zwykłym kliencie.
+
+**Po 0.20.0, jeszcze niewydane (protokół 19, wymaga nowego klienta):** czynności widziane przez innych (etap C):
+praca rękami, zamach narzędziem, animacje warsztatów, `/siad`, `/gest`, `/czynnosc` dla administracji
+([opis](gamemode.md#czynności-widziane-przez-innych)).
 
 ## Zrobione z poprzedniej wersji tej roadmapy
 
@@ -74,7 +78,7 @@ potem I (walka w czterech kierunkach) i J (walka i strzelanie z konia). B idzie 
 | Etap | Zakres | Zależy od | Ryzyko |
 |---|---|---|---|
 | **B. Stabilność z ludźmi** | dwie i więcej prawdziwych gier przez internet; kanał zgłoszeń; kopie bazy poza VPS; czysty komputer, SmartScreen, certyfikat podpisywania kodu | A, testerzy | wymaga ludzi i pieniędzy (certyfikat) |
-| **C. Świat żyje** | animacje czynności u innych (ścinanie, budowanie, praca); siadanie i spanie; meble na ścianach | próba w grze | **wysokie**: najpierw próba |
+| **C. Świat żyje** | ~~animacje czynności u innych (ścinanie, budowanie, praca); siadanie na ziemi; gesty~~ zrobione 2026-12-10; zostało: spanie w łóżku i siadanie na meblach (animacje `sleep` i `sit` już są), meble na ścianach | — | niskie dla łóżek, wysokie dla ścian |
 | **D. Mapy własne w grze** | klient map w zwykłej wersji: pobranie terenu z zasobu, ukrycie świata gry, usunięcie kolizji roślinności, własne modele `.glb` w świecie, siatka terenu z eksportu edytora; nowy protokół | próba z 2026-12-08 | średnie: obrazu jeszcze nie sprawdzono |
 | **E. Pozostałe mapy** | Oxbow: katalog zbierania, miejsca gamemode'u, chronione miejsca; Backwood, jeśli będzie DLC | — | niskie dla Oxbow |
 | **F. Pełniejsza rozgrywka** | kupcy, zadania, podatki, wieś i dynastia (Lua na danych gry); łuk i pięści; konie i wozy; drzewka umiejętności | C przy łuku i koniach | kupcy i zadania niskie, reszta wysokie |
@@ -92,10 +96,12 @@ potem I (walka w czterech kierunkach) i J (walka i strzelanie z konia). B idzie 
 - Kopie poza VPS: `mdmp-backup` kopiuje na inny serwer albo dysk (np. `rsync` po SSH); decyzja **W**, dokąd.
 - Antywirusy: czysty Windows, SmartScreen; certyfikat podpisywania kodu kosztuje, decyzja **W**.
 
-**C. Świat żyje** (próba techniczna jak przy drzwiach i kłodach)
-- Czy da się odtworzyć montaż animacji gry (uderzenie, praca młotkiem, siadanie) na postaci innego gracza; z czego
-  korzysta postać lokalna; czy wystarczy wiadomość „zaczął czynność X”.
-- Meble na ścianach: gra odrzuca je jako przeszkodę (opis w [plan-v2.md](plan-v2.md#meble-próba-techniczna)).
+**C. Świat żyje** (czynności zrobione 2026-12-10, wynik w [plan-v2.md](plan-v2.md#czynności-widziane-przez-innych-etap-c))
+- Zrobione: `PlayerLook.activity` (klucz z listy klienta), sekwencja z montażu gry grana na postaci innego gracza
+  (`PlayAnimation`), montaż z kilku części gra wejście, potem ostatnią część w kółko (sen). Własna postać tych animacji
+  nie pokazuje.
+- Zostało: łóżko (`sleep` przy łóżku, ewentualnie przeskok czasu), ławy i stołki (`sit`); meble na ścianach: gra
+  odrzuca je jako przeszkodę (opis w [plan-v2.md](plan-v2.md#meble-próba-techniczna)).
 
 **D. Mapy własne w grze** (plan w [plan-v2.md](plan-v2.md#własny-teren-mapy-zamiast-terenu-gry-próba-techniczna-2026-12-08))
 - Kolizję krajobrazu gry da się zdjąć tylko na całą sesję; trzeba chować budynki, rzeczy do podniesienia, miejsca

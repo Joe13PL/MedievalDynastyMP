@@ -36,6 +36,12 @@ bool At(const ClientEvent* entry, float x, float y, float z, float yaw) {
 }
 
 // ---- from nothing to the world, with a second player ----
+// what the others see the player of that name doing (its look's activity); "?" when there is no such player
+std::string Doing(World& w, const char* nick) {
+    const mdmp::Player* p = w.Named(nick);
+    return p ? p->look.activity : "?";
+}
+
 void TestTheWay() {
     World w;
     CHECK(w.lua->Gamemode() == "rp");
@@ -1792,6 +1798,7 @@ void TestGathering() {
         w.For(300);
         CHECK(!Carried(kZbych).count("stick"));  // the work takes its time
         CHECK(z.Frozen() && !z.Swinging() && z.Hand().empty());  // picking: it only stands
+        CHECK(Doing(w, "Zbych") == "craft");                       // ... and the others see its hands at work
         w.Advance(2500);
         CHECK(w.Until([&] { return Gone(z, "T_Stick_C", 1100, 0) && z.Heard("Zebrano: 1 × Patyk."); }));
         CHECK(Carried(kZbych)["stick"] == 1 && GatheredRows() == 1);
@@ -1925,9 +1932,10 @@ void TestGathering() {
         for (int turn = 1; turn <= 2; turn++) {
             z.client.UseResource("T_Stone_C", 1900, 0, -90);
             CHECK(w.Until([&] { return z.Shows(kWork, "Wydobywasz: Skała") && z.Swinging() && z.Hand() == "StonePickaxe"; }));
+            CHECK(Doing(w, "Zbych") == "swing");  // the others see the pickaxe swung
             w.Advance(3000);
             CHECK(w.Until([&] { return Carried(kZbych)["rock"] == 2 * turn; }));
-            CHECK(w.Until([&] { return !z.Frozen() && z.Hand().empty(); }));  // the pickaxe is put away with the work
+            CHECK(w.Until([&] { return !z.Frozen() && z.Hand().empty() && Doing(w, "Zbych").empty(); }));  // put away
             w.For(600);
         }
         CHECK(!Carried(kZbych).count("stonepickaxe") && Carried(kZbych)["stick"] == 7);  // broken: it left a stick
@@ -3606,6 +3614,34 @@ void TestBackpack() {
     CHECK(w.lua->Errors() == 0);
 }
 
+// ---- what the others see a character doing (rp_ui): sitting on the ground and gestures ----
+void TestActivities() {
+    World w("off", Still());
+    Player s("siedzacy");
+    s.Move(1000, 0, 0, 0);
+    CHECK(Enter(w, s, "Sylwek", "Siadek", "Sylwek"));
+    CHECK(Doing(w, "Sylwek").empty());
+    CHECK(Chat(w, s, "/siad"));
+    CHECK(w.Until([&] { return Doing(w, "Sylwek") == "sit_ground" && s.Frozen() && s.Heard("Siadasz na ziemi."); }));
+    CHECK(Chat(w, s, "/gest czesc"));  // not while sitting
+    CHECK(w.Until([&] { return s.Heard("Najpierw skończ to, co robisz."); }));
+    Press(s, "backspace");
+    CHECK(w.Until([&] { return Doing(w, "Sylwek").empty() && !s.Frozen() && s.Heard("Wstajesz."); }));
+    // a gesture plays for a while, then the character only stands
+    CHECK(Chat(w, s, "/gest Cześć"));
+    CHECK(w.Until([&] { return Doing(w, "Sylwek") == "emote_hello"; }));
+    CHECK(Chat(w, s, "/gest"));
+    CHECK(w.Until([&] { return s.Heard("Gesty: /gest czesc, pa,"); }));
+    w.Advance(5500);
+    CHECK(w.Until([&] { return Doing(w, "Sylwek").empty(); }));
+    // sitting is given up for a work, as it would be by standing up
+    CHECK(Chat(w, s, "/siad"));
+    CHECK(w.Until([&] { return Doing(w, "Sylwek") == "sit_ground"; }));
+    CHECK(Chat(w, s, "/siad"));
+    CHECK(w.Until([&] { return Doing(w, "Sylwek").empty() && !s.Frozen(); }));
+    CHECK(w.lua->Errors() == 0);
+}
+
 // ---- a fight (rp_combat): the server finds the one hit, the gamemode what it takes ----
 void TestCombat() {
     auto settings = Still();
@@ -3736,7 +3772,8 @@ int main(int argc, char** argv) {  // with a word: only the parts whose name has
                                                         {"skills", TestSkills},
                                                         {"the temperature", TestTemperature},
                                                         {"a fight", TestCombat},
-                                                        {"a backpack", TestBackpack}};
+                                                        {"a backpack", TestBackpack},
+                                                        {"what characters are seen doing", TestActivities}};
     for (const auto& [name, test] : tests) {
         if (argc > 1 && !std::strstr(name, argv[1])) continue;
         std::printf("== %s\n", name);
