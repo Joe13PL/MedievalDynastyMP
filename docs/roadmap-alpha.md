@@ -7,25 +7,23 @@ się okazać niemożliwe albo droższe, niż wyglądają. Stan na **2026-12-08**
 
 ## Stan teraz
 
-**Wydane: 0.19.0-alpha** (2026-12-07, protokół 18): serwer dedykowany bez gry (Windows i Linux), launcher
-z automatycznymi podpisanymi aktualizacjami, konta, postacie z kreatorem jak w singlu, HUD, potrzeby, temperatura
-i pory roku, ekwipunek ze slotami, rzemiosło, zbieranie i ścinanie, budowanie, meble (bez wieszanych na ścianach),
-rolnictwo, drzwi u wszystkich, kłody na barku, mieszkańcy prowadzeni przez serwer, walka bronią białą z pancerzami,
-ubrania gry i z Blendera na postaci, umiejętności, ekonomia, frakcje, prace, administracja, Lua i RmlUi dla twórców
+**Wydane: 0.20.0-alpha** (2026-12-09, protokół 18): serwer dedykowany bez gry (Windows i Linux), launcher
+z automatycznymi podpisanymi aktualizacjami (HTTPS, zapasowo HTTP), konta, postacie z kreatorem jak w singlu, HUD,
+potrzeby, temperatura i pory roku, ekwipunek ze slotami, plecak na plecach, rzemiosło, zbieranie i ścinanie,
+budowanie z domownikami i zamykaniem, meble (bez wieszanych na ścianach), rolnictwo, drzwi u wszystkich, kłody na
+barku, mieszkańcy prowadzeni przez serwer, walka bronią białą z pancerzami, ubrania gry i z Blendera na postaci,
+umiejętności, ekonomia, frakcje, prace, administracja, mapy z edytora (`rp_mapa`), publiczna lista serwerów (serwer
+jest na niej domyślnie), raporty awarii, MariaDB także na Linuksie, Lua i RmlUi dla twórców
 ([spis funkcji](lua-reference.md)).
 
-**Gotowe, ale jeszcze niewydane** (w `main`, czeka na 0.20.0):
+Na VPS (2026-12-09): serwer alpha 0.20.0 na UDP 7778, lista `mdmp-list` na UDP 7782 (serwer alpha na niej jest),
+kanał aktualizacji na `https://31.220.91.214/` i `http://31.220.91.214:7780/mdmp/` (wydanie 1796774170); poprzedni
+program w `/opt/mdmp-server.prev-0.19.0`, kopia baz przed wydaniem `mdmp-20261209-010738.tar.gz`.
 
-| Co | Opis |
-|---|---|
-| publiczna lista serwerów | `mdmp_list`, serwer z `public 1` zgłasza się sam ([opis](creators.md#1-uruchom-serwer), [VPS](releasing.md#lista-serwerów)) |
-| domownicy i zamykanie budynków | [opis](gamemode.md#budowanie) |
-| plecak na plecach | skórzany, z Blendera, +20 kg ([ubrania](clothes.md)) |
-| edytor map i `rp_mapa` | budynki, wycinki, starty, miejsca, zakazy budowy na mapie gry ([mapy.md](mapy.md)) |
-| raporty awarii serwera | `crashes/` obok baz ([opis](creators.md#gdy-coś-nie-działa)) |
-| MariaDB na Linuksie | systemowa `libmariadb.so.3` ([opis](database.md#budowanie)) |
-| kanał aktualizacji przez HTTPS | usługa `mdmp-feed` na VPS, launcher z zapasowym HTTP ([opis](releasing.md#kanał-przez-https)) |
-| `status` z częściami pętli | ile z najdłuższego przebiegu zajęły skrypty, ENet, świat, migawki i reszta ([pomiar](capacity.md#pomiar-na-vps-2026-12-08)) |
+**Sprawdzone przy wydaniu:** 23 testy; w grze z paczek jak nowy gracz: konto, postać, plecak (+20 kg), dom, miejsce
+i tablica z `rp_mapa`, domownicy z drugą postacią (bot): zaproszenie, zamknięcie, usunięcie; launcher 0.20.0 ze
+starszym numerem sam się zaktualizował i uruchomił ponownie. **Niesprawdzone:** dwie prawdziwe gry przez internet,
+model plecaka na plecach widziany z zewnątrz.
 
 **Nie ma:** łuku i walki pięściami, sadów, zwierząt, zadań, kupców z gry, mebli na ścianach, siadania i spania,
 animacji czynności u innych (inni gracze tylko chodzą i biegają), własnego terenu map w zwykłym kliencie.
@@ -52,17 +50,17 @@ animacji czynności u innych (inni gracze tylko chodzą i biegają), własnego t
 ([plan-v2.md](plan-v2.md#npc-prowadzone-przez-serwer-n12-pierwszy-krok)), siatki terenu Valley i Oxbow w paczkach
 serwera.
 
-## Etap A: wydanie 0.20.0
+## Etap A: wydanie 0.20.0 (zakończony 2026-12-09)
 
-Wszystko gotowe w kodzie; potrzebne decyzje i kroki właściciela projektu (oznaczone **W**).
+Wszystkie kroki zrobione; **W** to kroki właściciela projektu.
 
 | Krok | Co | Kto |
 |---|---|---|
 | 1 | ~~otworzyć w panelu dostawcy VPS: TCP 443, UDP 7782, UDP 7783~~ zrobione 2026-12-08, wszystkie trzy sprawdzone | **W** |
 | 2 | ~~zdecydować o domyślnym `public`~~ 2026-12-09: domyślnie `public 1`, serwer na 127.0.0.1 się nie zgłasza | **W** |
-| 3 | `tools\package.bat`, próba w grze: domownicy (dwie postacie), plecak, budynki z `rp_mapa` | ja |
-| 4 | zgoda na wydanie, potem serwer na VPS i usługa `mdmp-list` ([releasing.md](releasing.md#lista-serwerów)) | **W**, ja |
-| 5 | `update_url https://31.220.91.214/` jako pierwsza linia w `tools/release.local.cfg`, publikacja, `mdmp_update_tool check` | ja |
+| 3 | ~~paczka i próba w grze~~ zrobione 2026-12-09 (poprawione po drodze okno placu budowy) | ja |
+| 4 | ~~zgoda, serwer na VPS i usługa `mdmp-list`~~ zrobione 2026-12-09 | **W**, ja |
+| 5 | ~~kanał HTTPS jako pierwszy adres, publikacja, `check`~~ zrobione 2026-12-09, oba adresy podają wydanie | ja |
 | 6 | ~~próba botami przez internet, wyjaśnienie długich przebiegów (P0-5)~~ zrobione 2026-12-08: przestoje VPS | ja |
 
 ## Etapy dalej

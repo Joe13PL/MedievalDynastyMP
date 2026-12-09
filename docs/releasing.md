@@ -101,9 +101,9 @@ scp tools/feed/* g3mp:/tmp/mdmpfeed/
 ssh g3mp "sh /tmp/mdmpfeed/install.sh 31.220.91.214 /opt/g3mp-update"
 ```
 
-Stan na 2026-12-08: usługa działa na VPS, a certyfikat jest wydany (Windows mu ufa: Let's Encrypt YE1, ISRG Root
-X1/X2). **Port TCP 443 trzeba jeszcze otworzyć w panelu dostawcy**; do tego czasu `update_url https://...` w
-`release.local.cfg` tylko opóźniałby sprawdzanie aktualizacji (launcher czekałby na HTTPS ok. 9 s i wtedy brał HTTP).
+Stan na 2026-12-09: usługa działa na VPS, certyfikat jest wydany (Windows mu ufa: Let's Encrypt YE1, ISRG Root
+X1/X2), port TCP 443 jest otwarty, a `update_url https://31.220.91.214/` to pierwszy adres kanału od wydania 0.20.0.
+Gdy port 443 jest zamknięty, launcher czeka na HTTPS ok. 9 s i bierze HTTP.
 Odnowienie sprawdza `acme.sh --home /var/lib/mdmp-feed/acme --list`, a jego log `journalctl -u mdmp-feed-renew`.
 Gdyby certyfikat wygasł, launchery z drugą linią `http://...` dalej się aktualizują.
 
