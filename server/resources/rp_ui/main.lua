@@ -53,11 +53,12 @@ local function giveUp(player)
 end
 
 -- kind: who works ("gathering", ...): only it ends the work. A new one of the same kind takes the old one's place.
--- swing: the character swings the tool in its hand meanwhile, as in the game. false: another work is going on.
-function startWork(player, kind, label, seconds, swing)
+-- swing: the character swings the tool in its hand meanwhile, as in the game. loaded: the work may be done with a log on
+-- the shoulder (building: the log is the wood that goes into it). false: another work is going on, or a burden.
+function startWork(player, kind, label, seconds, swing, loaded)
     seconds = tonumber(seconds)
     if not isElement(player) or type(kind) ~= "string" or not seconds or seconds <= 0 then return false end
-    if burdened[player] then
+    if burdened[player] and loaded ~= true then
         pcall(function() exports.rp_chat:notice(player, "Z ciężarem na ramieniu nic nie zrobisz. Odłóż go (I).") end)
         return false
     end

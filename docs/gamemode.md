@@ -213,8 +213,9 @@ Z katalogiem każdy przedmiot ma wagę, nazwę, opis i cenę z gry, a do tego, j
 - **Noszenie na barku:** drewno (kłody) można wziąć na ramię, jedną (okno ekwipunku: „Weź na ramię”,
   „Odłóż z barku”), jak w The Forest. Inni widzą kłodę na ramieniu i postać przytrzymującą ją ręką, w trakcie marszu.
   Ładunek zostaje w ekwipunku (waży tyle samo), ale zajmuje ręce: nic nie można wziąć do ręki, nie da się pracować
-  (`rp_ui`: zbierać, budować, siać, rąbać) ani biegać (`rp_policy`). Zniknięcie drewna z ekwipunku (wyrzucenie,
-  oddanie, sprzedaż), śmierć i zatrzymanie zasobu zdejmują je z barku. Przedmiot ma to w katalogu jako `carry = true`.
+  (`rp_ui`: zbierać, siać, rąbać) ani biegać (`rp_policy`). **Budować można**: kłoda na barku to drewno z ekwipunku,
+  więc „Dołóż” i „Buduj” biorą je na plac. Zniknięcie drewna z ekwipunku (wyrzucenie, oddanie, sprzedaż, dołożenie
+  na plac budowy), śmierć i zatrzymanie zasobu zdejmują je z barku. Przedmiot ma to w katalogu jako `carry = true`.
 - Chleb, jabłko, drewno, pochodnia i siekiera gamemode'u zachowują swoje nazwy, a resztę biorą z gry. Okna pokazują
   stan, porcje i świeżość, a kupiec płaci za zużyte i nieświeże odpowiednio mniej.
 - Gdy gra ma przedmiot o nazwie zajętej przez gamemode (jej `torch` obok naszego `torch`, który jest jej prostą
@@ -289,7 +290,8 @@ na środku u dołu** z napisem, co postać robi, i ile jeszcze sekund. Na ten cz
 skacze, ale się rozgląda. **Backspace** przerywa. Przy ścinaniu, wydobywaniu i drewnie u drwala postać ma w ręce
 narzędzie i **macha nim jak w grze** (ten sam cios i dźwięk). Kto robi pracę, pilnuje po swojej stronie czasu i zasad
 (serwer); `rp_ui` daje tylko pasek i unieruchomienie: `exports.rp_ui:startWork(gracz, rodzaj, napis, sekundy [,
-macha])` (`false`, gdy trwa praca innego rodzaju), `endWork(gracz, rodzaj)`, a Backspace to zdarzenie
+macha [, z_ciężarem]])` (`false`, gdy trwa praca innego rodzaju albo postać ma coś na barku, a `z_ciężarem` nie jest
+`true`; budowanie podaje `true`), `endWork(gracz, rodzaj)`, a Backspace to zdarzenie
 `rp:workCancelled` (`source` gracz, argument rodzaj). Zatrzymanie `rp_ui` puszcza wszystkich.
 
 ## Zbieranie

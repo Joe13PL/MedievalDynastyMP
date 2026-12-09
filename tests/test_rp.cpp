@@ -2117,14 +2117,9 @@ void TestBuilding() {
         CHECK(Count("the game's buildings: 3 (1 cannot be used here)") == 1);
         CHECK(Enter(w, b, "Budek", "Budowlaniec", "Bogdan"));
         CHECK(w.Until([&] { return b.Wants("b") && Carried(kBogdan).count("wood") && Carried(kBogdan)["stick"] == 5; }));
-        // the log of the starter kit is on the shoulder from the start (as when entering with one): put it down for the work
+        // the log of the starter kit is on the shoulder from the start (as when entering with one); it stays there: the
+        // log is the wood among the things, and building takes it
         CHECK(w.Until([&] { return b.Carry() == "log"; }));
-        Press(b, "i");
-        CHECK(w.Until([&] { return b.Open(kBag); }));
-        Click(b, "uncarry");
-        CHECK(w.Until([&] { return b.Carry().empty(); }));
-        Press(b, "i");
-        CHECK(w.Until([&] { return !b.Open(kBag); }));
         CHECK(b.Heard("B otwiera budowanie."));
         w.server.ChangeGroup("Budowlaniec", "admin", true);  // /daj brings the logs it lacks
         w.For(600);
@@ -2233,13 +2228,16 @@ void TestBuilding() {
         b.client.UiEvent(kSite, "build_1");
         CHECK(w.Until([&] { return b.Shows(kWork, "Budujesz: Fundament i szkielet") && b.Frozen(); }));
         w.For(300);
-        CHECK(Carried(kBogdan)["wood"] == 1 && Brought() == 0);  // it takes its time
+        // it takes its time, and the log stays on the shoulder (the server's look: AskHouse cleared the client's events)
+        CHECK(Carried(kBogdan)["wood"] == 1 && Brought() == 0 && w.Named("Budek")->look.carried == "log");
         w.Advance(3000);
         CHECK(w.Until([&] {
             return SiteSays(b, "message") == "\"Dołożone: Drewno 1, Kamień 1. Brakuje jeszcze: Drewno 1.\"";
         }));
         // left on the site: taken from the character, nothing built, the hammer not worn, nothing learned
         CHECK(Brought() == 2 && !Carried(kBogdan).count("wood") && Carried(kBogdan)["rock"] == 2 && Built(b, 1300, 0));
+        // the log went into the site: nothing on the shoulder, for the others and for the character itself
+        CHECK(w.Until([&] { return w.Named("Budek")->look.carried.empty() && b.Carry().empty(); }));
         CHECK(StacksOf(kBogdan, "hammer") == "5x1 " && Progress(kBogdan, "technology", "building") <= 0);
         CHECK(w.Until([&] { return b.Shows(kSite, "Drewno 1/2 (masz 0)") && b.Shows(kSite, "Kamień 1/1"); }));
         w.For(600);

@@ -921,7 +921,8 @@ local function startPart(player, state, index)
     end
     state.message, state.confirm = "", false
     local seconds = math.floor(number("partSeconds", 1, 600, 3))
-    if not exports.rp_ui:startWork(player, "building", cut("Budujesz: " .. part.name, 200), seconds) then
+    -- a log on the shoulder is the wood among the character's things: building takes it, so it does not stop the work
+    if not exports.rp_ui:startWork(player, "building", cut("Budujesz: " .. part.name, 200), seconds, false, true) then
         state.message = "Najpierw skończ to, co robisz."
         return refreshSite(player, state)
     end
