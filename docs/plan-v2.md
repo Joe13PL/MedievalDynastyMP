@@ -818,3 +818,27 @@ To praca na **wiele sesji**. Terminu nie podaję. Zaczynam od N1, N2 i N3.
 
 Fonty (N2), ewentualne narzędzia do badania gry, kolejne zmiany ustawień gry. Instalacja Cheat Engine nadal wymaga
 osobnej zgody. Przed każdą próbą w grze kopia zapisów.
+
+## Jazda z gry (badania 2026-12-11)
+
+Cel: dosiadanie i jazda zrobione przez samą grę (wtyczka AdsMountingSystem), a na koniu nasza walka mieczem i łukiem.
+Stan: nic z tego nie trafiło do gry; zostały narzędzia badawcze (tylko wersja badawcza klienta) i te ustalenia.
+
+- **Dosiadanie działa na surowym koniu.** Koń z `SpawnActor` (`model.horse`), potem `StartPawnMounting(koń, 0, odpowiedź)` na
+  postaci: status 0, sukces 1, postać siedzi (`bIsMounted`, `bIsSeated`, `bIsDriver`), dołączona do konia. Po tym
+  **kontroler przejmuje konia** jako pionka (świat gry „PlayerController -> BP_Horse_Male_C"), więc klient musi uznawać konia
+  za postać w świecie (`ReadLocalPlayer`: `inWorld` także dla `BP_AnimalBase_C`; zrobione).
+- **Surowy koń jest nie dokończony.** Po dosiadnięciu spada przez teren (z 6900 do -50000 przy 4000 cm/s) albo odlatuje:
+  gra nie ustawiła mu kolizji i ruchu, bo robi to jej własna droga tworzenia zwierząt.
+- **Własna droga gry nie działa z naszego wywołania.** `BP_AnimalsManager_C.SpawnHusbandryAnimal` (Name, Ownership,
+  UseTransform/Home, SpawnTransform, Home, Save, ...) zwraca `Success = false` i zero aktora dla `Horse_Male`, `Horse_Female`,
+  `Donkey_Male`, `Cow`, `Sheep`, własności 0 do 10, `Save` 0 i 1, mimo że `AllowSpawnAnimals` jest prawdą, reguła `animals`
+  jest włączona na serwerze, a `GetAnimalDataByName` zwraca dane. Kod funkcji prawie nie odwołuje się do niczego poza
+  `TeleportToHome`: prawdopodobnie wymaga obiektu `Home` (budynku gospodarstwa) albo stanu, którego nie mamy.
+- **Kamera po dosiadnięciu:** celem widoku jest koń, a aktywną kamerą `BP_Horse_Male_C.NODE_AddCameraComponent-2` na
+  `MD_SpringArmComponent`; kamera postaci jest nieaktywna. Z własnym widokiem jeźdźca nie ma więc problemu poza dokończeniem konia.
+- **Niewiadome, następne kroki:** (1) znaleźć w grze budynek `Home` stajni i podać go do `SpawnHusbandryAnimal`, albo
+  kupić konia u handlarza/„rynku" grą (to jej własna droga, z zapisem w stanie zwierząt); (2) po udanym koniu sprawdzić kolizję,
+  ruch i wysyłanie pozycji konia na serwer (granice prędkości w `setPlayerMovementLimits`); (3) walka i łuk w siodle przez nasze
+  `Swing/Arm`; (4) naciąg łuku samymi rękami (animacje `AM_B_Shoot_TP`, `B_AimPose` z warstwą na rękach).
+

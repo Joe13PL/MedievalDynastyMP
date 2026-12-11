@@ -630,7 +630,8 @@ bool Unreal::ReadLocalPlayer(LocalPlayer* out, PlayerObjects* objects) {
     out->vz = v.z;
     out->yaw = r.y;  // FRotator: pitch, yaw, roll
     // only a real character counts: the start-up map and the menu have placeholder pawns (DefaultPawn, P_InitPawn_C)
-    out->inWorld = out->world != "Map_MainMenu" && IsInstanceOf(pawn, "BP_BaseCharacter_C");
+    // (riding with the game's own mechanism, the controller possesses the horse: the character is on it)
+    out->inWorld = out->world != "Map_MainMenu" && (IsInstanceOf(pawn, "BP_BaseCharacter_C") || IsInstanceOf(pawn, "BP_AnimalBase_C"));
     return true;
 }
 

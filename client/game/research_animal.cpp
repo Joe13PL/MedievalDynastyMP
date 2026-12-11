@@ -348,6 +348,295 @@ void Avatars::ResearchAnimal(Unreal& unreal, const PlayerObjects& objects, const
         play.Set("NewAnimToPlay", animation).Set("bLooping", a.size() > 1 && a[1] != 0);
         log(std::string("animal: ") + (animation && unreal.Invoke(animal_.body.object, play) ? "plays " : "cannot play ") +
             (animation ? unreal.ObjectName(animation) : std::string("-")));
+    } else if (name == "ride" || name == "unride" || name == "horse") {
+        // do model.horse: the game's own horse (BP_Horse_Male) 400 ahead of the character; do model.ride: the character mounts the
+        // last one spawned with the game's own function (StartPawnMounting); do model.unride: gets off (StartPawnDismounting)
+        if (name == "horse") {
+            const uintptr_t cls = find(a.empty() ? 11 : a[0]);
+            if (!cls) return;
+            const uintptr_t root = objects.pawn ? unreal.Member(objects.pawn, "RootComponent") : 0;
+            const int32_t atLocation = root ? unreal.PropertyOffset(root, "RelativeLocation") : -1;
+            const int32_t atRotation = root ? unreal.PropertyOffset(root, "RelativeRotation") : -1;
+            Vec where{};
+            Rot turn{};
+            if (atLocation < 0 || atRotation < 0 || !unreal.Read(root + atLocation, &where, sizeof(where)) ||
+                !unreal.Read(root + atRotation, &turn, sizeof(turn)))
+                return log("horse: where the character is cannot be read");
+            const float yaw = turn.yaw * 3.14159265f / 180.0f;
+            MoveState state{};
+            state.x = where.x + std::cos(yaw) * 300;
+            state.y = where.y + std::sin(yaw) * 300;
+            state.z = where.z - meshZ_;
+            state.yaw = turn.yaw - meshYaw_;
+            const uintptr_t actor = SpawnActor(unreal, objects.world, cls, state, log);
+            if (!actor) return log("horse: the game did not make it");
+            animal_.spawned.push_back(unreal.Reference(actor));
+            log("horse: " + unreal.ClassName(actor) + " made at " + std::to_string(static_cast<int>(state.x)) + " " +
+                std::to_string(static_cast<int>(state.y)) + " " + std::to_string(static_cast<int>(state.z)));
+            return;
+        }
+        if (animal_.spawned.empty() || !unreal.Alive(animal_.spawned.back())) return log("horse: none made (do model.horse)");
+        const uintptr_t horse = animal_.spawned.back().object;
+        struct Response {
+            uint8_t status, custom, success;
+        };
+        const char* function = name == "ride" ? "StartPawnMounting" : "StartPawnDismounting";
+        const Function description = unreal.Describe(unreal.FindFunction(objects.pawn, function));
+        if (!description.object) return log(std::string("horse: the character has no ") + function);
+        std::string params;
+        for (const auto& [n, p] : description.params)
+            params += " " + n + ":" + p.type + "@" + std::to_string(p.offset) + "+" + std::to_string(p.size);
+        log(std::string("horse: ") + function + " takes" + params);
+        Call call(description);
+        if (name == "ride") {
+            call.Set("newMountActor", horse).Set("linkedActor", uintptr_t{0});
+        } else {
+            call.Set("oldPawnMount", horse);
+        }
+        const bool done = unreal.Invoke(objects.pawn, call);
+        const Response response = call.Get<Response>("mountingResponse");
+        log(std::string("horse: ") + function + (done ? " ran" : " was refused") + ", status " + std::to_string(response.status) +
+            " custom " + std::to_string(response.custom) + " success " + std::to_string(response.success));
+    } else if (name == "hbuy") {
+        // do model.hbuy [OWNERSHIP]: the game's own way to make a horse (the animals manager's SpawnHusbandryAnimal, "Horse_Male")
+        const auto managers = unreal.FindSubclassInstances("BP_AnimalsManager_C");
+        if (managers.empty()) return log("hbuy: there is no animals manager in this world");
+        const uintptr_t manager = managers.front();
+        const Function description = unreal.Describe(unreal.FindFunction(manager, "SpawnHusbandryAnimal"));
+        if (!description.object) return log("hbuy: the manager has no SpawnHusbandryAnimal");
+        std::string params;
+        for (const auto& [n, p] : description.params) params += " " + n + ":" + p.type + "@" + std::to_string(p.offset) + "+" + std::to_string(p.size);
+        log("hbuy: SpawnHusbandryAnimal takes" + params);
+        const uintptr_t root = objects.pawn ? unreal.Member(objects.pawn, "RootComponent") : 0;
+        const int32_t atLocation = root ? unreal.PropertyOffset(root, "RelativeLocation") : -1;
+        const int32_t atRotation = root ? unreal.PropertyOffset(root, "RelativeRotation") : -1;
+        Vec where{};
+        Rot turn{};
+        if (atLocation < 0 || atRotation < 0 || !unreal.Read(root + atLocation, &where, sizeof(where)) ||
+            !unreal.Read(root + atRotation, &turn, sizeof(turn)))
+            return log("hbuy: where the character is cannot be read");
+        struct Place {
+            float rotation[4], translation[4], scale[4];
+        };
+        const float half = turn.yaw * 3.14159265f / 360.0f, yaw = turn.yaw * 3.14159265f / 180.0f;
+        const Place place{{0, 0, std::sin(half), std::cos(half)},
+                          {where.x + std::cos(yaw) * 300, where.y + std::sin(yaw) * 300, where.z, 0},
+                          {1, 1, 1, 0}};
+        bool allowed = false;
+        const bool known = unreal.GetBool(manager, "AllowSpawnAnimals", &allowed);
+        log(std::string("hbuy: AllowSpawnAnimals ") + (known ? (allowed ? "true" : "false") : "unknown"));
+        if (known && !allowed) log(std::string("hbuy: AllowSpawnAnimals set ") + (unreal.SetBool(manager, "AllowSpawnAnimals", true) ? "true" : "failed"));
+        for (const int64_t which : {11, 12}) find(which);  // the classes are in memory: a soft class pointer may only be resolved then
+        {
+            const Function lookup = unreal.Describe(unreal.FindFunction(manager, "GetAnimalDataByName"));
+            if (lookup.object) {
+                std::string text;
+                for (const auto& [n, p] : lookup.params) text += " " + n + ":" + p.type + "@" + std::to_string(p.offset) + "+" + std::to_string(p.size);
+                log("hbuy: GetAnimalDataByName takes" + text);
+                for (const char* row : {"Horse_Male", "Cow", "Rat"}) {
+                    Call call(lookup);
+                    call.Set("AnimalName", data_.MakeName(unreal, row));
+                    const bool ran = unreal.Invoke(manager, call);
+                    log(std::string("hbuy: GetAnimalDataByName ") + row + (ran ? " ran" : " refused") + ", success " +
+                        (call.Get<bool>("Success") ? "1" : "0"));
+                }
+            }
+        }
+        for (const char* row : {"Horse_Male", "Horse_Female", "Donkey_Male", "Cow", "Sheep"}) {
+            const uint64_t horseName = data_.MakeName(unreal, row);
+            for (const bool save : {false, true}) {
+                const int ownership = a.empty() ? 1 : static_cast<int>(a[0]);
+                Call call(description);
+                const auto set = [&](const char* prefix, const auto& value) {
+                    for (const auto& [n, p] : description.params)
+                        if (n.rfind(prefix, 0) == 0 && p.size == static_cast<int32_t>(sizeof(value))) {
+                            call.Set(n.c_str(), value);
+                            return;
+                        }
+                };
+                set("Name", horseName);
+                set("Ownership", static_cast<uint8_t>(ownership));
+                set("UseTransform", true);
+                set("SpawnTransform", place);
+                set("Save", save);
+                set("RandomVariation", true);
+                const bool ran = unreal.Invoke(manager, call);
+                uintptr_t actor = 0;
+                for (const auto& [n, p] : description.params)
+                    if (n.rfind("Actor", 0) == 0 && p.size == 8) actor = call.Get<uintptr_t>(n.c_str());
+                bool success = false;
+                for (const auto& [n, p] : description.params)
+                    if (n.rfind("Success", 0) == 0 && p.size == 1) success = call.Get<bool>(n.c_str());
+                log(std::string("hbuy: ") + row + " ownership " + std::to_string(ownership) + " save " + (save ? "1" : "0") +
+                    (ran ? " ran" : " was refused") + ", success " + (success ? "1" : "0") + ", actor " +
+                    (actor ? unreal.ClassName(actor) : std::string("-")));
+                if (actor) {
+                    animal_.spawned.push_back(unreal.Reference(actor));
+                    return;
+                }
+            }
+        }
+    } else if (name == "dis") {
+        // do model.dis N: what the bytecode of a game function refers to (functions, properties, classes), in order. N: 0 the
+        // animals manager's SpawnHusbandryAnimal, 1 its SpawnHusbandryAnimals, 2 the character's StartPawnMounting, 3 its PrepareToMount
+        const auto managers = unreal.FindSubclassInstances("BP_AnimalsManager_C");
+        const uintptr_t owner = a.empty() || a[0] < 2 ? (managers.empty() ? 0 : managers.front()) : objects.pawn;
+        static const char* kFunctions[] = {"SpawnHusbandryAnimal", "SpawnHusbandryAnimals", "StartPawnMounting", "PrepareToMount"};
+        const char* wanted = kFunctions[std::clamp<int64_t>(a.empty() ? 0 : a[0], 0, 3)];
+        const uintptr_t function = owner ? unreal.FindFunction(owner, wanted) : 0;
+        if (!function) return log(std::string("dis: no ") + wanted);
+        struct ScriptArray {
+            uintptr_t data;
+            int32_t num, max;
+        } script{};
+        if (!unreal.Read(function + 0x50, &script, sizeof(script)) || !script.data || script.num <= 0 || script.num > 200000)
+            return log("dis: no bytecode at 0x50");
+        std::vector<uint8_t> code(static_cast<size_t>(script.num));
+        if (!unreal.Read(script.data, code.data(), code.size())) return log("dis: the bytecode cannot be read");
+        log(std::string("dis: ") + wanted + " has " + std::to_string(script.num) + " byte(s) of bytecode");
+        std::string last;
+        for (size_t i = 0; i + 8 <= code.size(); i++) {
+            uintptr_t value = 0;
+            std::memcpy(&value, code.data() + i, 8);
+            if (value < 0x10000 || value > 0x7FFFFFFFFFFFull || (value & 7)) continue;
+            const std::string cls = unreal.ClassName(value);
+            if (cls.empty() || cls.size() > 60) continue;
+            const std::string text = cls + " " + unreal.OuterName(value) + "." + unreal.ObjectName(value);
+            if (text == last) continue;
+            last = text;
+            log("dis: +" + std::to_string(i) + " " + text);
+        }
+    } else if (name == "hmove") {
+        // do model.hmove: the movement state of the horse that was spawned last (or of the possessed pawn)
+        uintptr_t horse = objects.pawn;
+        if (!animal_.spawned.empty() && unreal.Alive(animal_.spawned.back())) horse = animal_.spawned.back().object;
+        const uintptr_t movement = unreal.Member(horse, "CharacterMovement");
+        log("hmove: " + unreal.ClassName(horse) + " movement " + (movement ? unreal.ClassName(movement) : std::string("-")));
+        if (movement) {
+            uint8_t mode = 0, custom = 0;
+            if (const int32_t o = unreal.PropertyOffset(movement, "MovementMode"); o > 0 && unreal.Read(movement + o, &mode, 1))
+                log("hmove: MovementMode " + std::to_string(mode));
+            if (const int32_t o = unreal.PropertyOffset(movement, "CustomMovementMode"); o > 0 && unreal.Read(movement + o, &custom, 1))
+                log("hmove: CustomMovementMode " + std::to_string(custom));
+            Vec velocity{};
+            if (const int32_t o = unreal.PropertyOffset(movement, "Velocity"); o > 0 && unreal.Read(movement + o, &velocity, sizeof(velocity)))
+                log("hmove: Velocity " + std::to_string(static_cast<int>(velocity.x)) + " " + std::to_string(static_cast<int>(velocity.y)) + " " +
+                    std::to_string(static_cast<int>(velocity.z)));
+            for (const char* variable : {"MaxWalkSpeed", "MaxFlySpeed", "MaxAcceleration", "GravityScale", "JumpZVelocity"}) {
+                float value = 0;
+                if (unreal.GetFloat(movement, variable, &value)) log(std::string("hmove: ") + variable + " " + std::to_string(value));
+            }
+            bool active = false;
+            if (unreal.GetBool(movement, "bConstrainToPlane", &active)) log(std::string("hmove: bConstrainToPlane ") + (active ? "1" : "0"));
+        }
+        for (const char* variable : {"MountedWalkSpeed", "MountedRunningSpeed", "MountedSprintingSpeed"}) {
+            float value = 0;
+            if (unreal.GetFloat(horse, variable, &value)) log(std::string("hmove: ") + variable + " " + std::to_string(value));
+        }
+        for (const char* variable : {"MountMovementType", "MountTurnDirection"}) {
+            float value = 0;
+            if (unreal.GetFloat(horse, variable, &value)) log(std::string("hmove: ") + variable + " " + std::to_string(value));
+        }
+    } else if (name == "hcams") {
+        // do model.hcams: the view target of the camera manager, and every camera component with its owner and place
+        const uintptr_t controller = unreal.Member(objects.pawn, "Controller");
+        const uintptr_t manager = controller ? unreal.Member(controller, "PlayerCameraManager") : 0;
+        if (manager) {
+            if (const int32_t o = unreal.PropertyOffset(manager, "ViewTarget"); o > 0) {
+                const uintptr_t target = unreal.Pointer(manager + o);
+                log("hcams: view target " + (target ? unreal.ClassName(target) + " " + unreal.ObjectName(target) : std::string("-")));
+            }
+        }
+        for (const uintptr_t camera : unreal.FindSubclassInstances("CameraComponent")) {
+            Vec at{};
+            if (const int32_t o = unreal.PropertyOffset(camera, "RelativeLocation"); o > 0) unreal.Read(camera + o, &at, sizeof(at));
+            bool active = false;
+            unreal.GetBool(camera, "bIsActive", &active);
+            const uintptr_t parent = unreal.Member(camera, "AttachParent");
+            log("hcams: " + unreal.ClassName(camera) + " " + unreal.OuterName(camera) + "." + unreal.ObjectName(camera) + " relative " +
+                std::to_string(static_cast<int>(at.x)) + " " + std::to_string(static_cast<int>(at.y)) + " " + std::to_string(static_cast<int>(at.z)) +
+                (active ? " active" : " inactive") + " parent " + (parent ? unreal.ClassName(parent) + "." + unreal.ObjectName(parent) : std::string("-")));
+        }
+    } else if (name == "hcam") {
+        // do model.hcam: where the camera is and what it looks through, now that the character rides
+        const auto where = [&](uintptr_t actor, const char* what) {
+            const Function f = unreal.Describe(unreal.FindFunction(actor, "K2_GetActorLocation"));
+            Call c(f);
+            if (f.object && unreal.Invoke(actor, c)) {
+                const Vec at = c.Get<Vec>("ReturnValue");
+                log(std::string("hcam: ") + what + " " + unreal.ClassName(actor) + " at " + std::to_string(static_cast<int>(at.x)) + " " +
+                    std::to_string(static_cast<int>(at.y)) + " " + std::to_string(static_cast<int>(at.z)));
+            }
+        };
+        where(objects.pawn, "pawn");
+        const uintptr_t controller = unreal.Member(objects.pawn, "Controller");
+        const uintptr_t manager = controller ? unreal.Member(controller, "PlayerCameraManager") : 0;
+        if (manager) {
+            const Function f = unreal.Describe(unreal.FindFunction(manager, "GetCameraLocation"));
+            Call c(f);
+            if (f.object && unreal.Invoke(manager, c)) {
+                const Vec at = c.Get<Vec>("ReturnValue");
+                log("hcam: camera at " + std::to_string(static_cast<int>(at.x)) + " " + std::to_string(static_cast<int>(at.y)) + " " +
+                    std::to_string(static_cast<int>(at.z)));
+            }
+            const Function target = unreal.Describe(unreal.FindFunction(manager, "GetViewTarget"));
+            Call t(target);
+            if (target.object && unreal.Invoke(manager, t)) {
+                const uintptr_t view = t.Get<uintptr_t>("ReturnValue");
+                log("hcam: view target " + (view ? unreal.ClassName(view) : std::string("-")));
+            }
+        }
+        for (const ObjectRef& one : animal_.spawned)
+            if (unreal.Alive(one)) where(one.object, "spawned");
+        for (const uintptr_t rider : unreal.FindSubclassInstances("BP_PlayerCharacter_C")) {
+            where(rider, "character");
+            bool flag = false;
+            std::string line = "hcam: character";
+            for (const char* variable : {"IsMounting", "IsDismounting", "IgnoreMountingAnimation"})
+                if (unreal.GetBool(rider, variable, &flag)) line += std::string(" ") + variable + "=" + (flag ? "1" : "0");
+            if (const uintptr_t component = unreal.Member(rider, "MountRider")) {
+                for (const char* variable : {"bIsMounted", "bIsSeated", "bIsDriver"})
+                    if (unreal.GetBool(component, variable, &flag)) line += std::string(" ") + variable + "=" + (flag ? "1" : "0");
+                const uintptr_t mount = unreal.Member(component, "currentMount");
+                line += " currentMount=" + (mount ? unreal.ClassName(mount) : std::string("-"));
+            }
+            const uintptr_t root = unreal.Member(rider, "RootComponent");
+            const uintptr_t parent = root ? unreal.Member(root, "AttachParent") : 0;
+            line += " attachedTo=" + (parent ? unreal.ClassName(parent) + "/" + unreal.OuterName(parent) : std::string("-"));
+            if (const uintptr_t mesh = unreal.Member(rider, "Mesh")) {
+                const uintptr_t instance = unreal.Member(mesh, "AnimScriptInstance");
+                line += " anim=" + (instance ? unreal.ClassName(instance) : std::string("-"));
+            }
+            log(line);
+        }
+        const Function arm = unreal.Describe(unreal.FindFunction(objects.pawn, "GetMountCameraAndArm"));
+        if (arm.object) {
+            std::string params;
+            for (const auto& [n, p] : arm.params) params += " " + n + ":" + p.type + "@" + std::to_string(p.offset);
+            Call c(arm);
+            const bool ran = unreal.Invoke(objects.pawn, c);
+            log("hcam: GetMountCameraAndArm" + params + (ran ? " ran" : " failed"));
+            if (ran) {
+                const uintptr_t camera = c.Get<uintptr_t>("Canera"), spring = c.Get<uintptr_t>("SpringArm");
+                log("hcam: camera " + (camera ? unreal.ClassName(camera) : std::string("-")) + ", arm " +
+                    (spring ? unreal.ClassName(spring) : std::string("-")));
+                float length = 0;
+                if (spring && a.size() >= 2) {  // do model.hcam LENGTH UP [SIDE]: the arm's length and the camera's height over its end
+                    unreal.SetFloat(spring, "TargetArmLength", static_cast<float>(a[0]));
+                    const Vec offset{a.size() > 2 ? static_cast<float>(a[2]) : 0.0f, 0.0f, static_cast<float>(a[1])};
+                    if (const int32_t o = unreal.PropertyOffset(spring, "SocketOffset"); o > 0) unreal.Write(spring + o, &offset, sizeof(offset));
+                    log("hcam: arm set");
+                }
+                if (spring && unreal.GetFloat(spring, "TargetArmLength", &length)) log("hcam: arm length " + std::to_string(length));
+                for (const uintptr_t component : {camera, spring}) {
+                    if (!component) continue;
+                    Vec at{};
+                    if (const int32_t o = unreal.PropertyOffset(component, "RelativeLocation"); o > 0 && unreal.Read(component + o, &at, sizeof(at)))
+                        log("hcam: " + unreal.ClassName(component) + " relative " + std::to_string(static_cast<int>(at.x)) + " " +
+                            std::to_string(static_cast<int>(at.y)) + " " + std::to_string(static_cast<int>(at.z)));
+                }
+            }
+        }
     } else if (name == "aremove") {
         for (ObjectRef& one : animal_.spawned) Remove(unreal, one);
         animal_.spawned.clear();
