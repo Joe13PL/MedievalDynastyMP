@@ -842,6 +842,18 @@ badawcze (tylko wersja badawcza klienta: `model.hbuy/ride/unride/prep/hint/hsumm
   wywołanie osi nic nie rusza, a ruch postaci i konia bez kontrolera nie jest liczony (`bRunPhysicsWithNoController` = 0).
   Po `UnPossess` kontrolera AI koń z jeźdźcem został wyrzucony z miejsca (pozycja skoczyła o 100000 cm w kilka sekund):
   fizyka konia z jeźdźcem jest niestabilna.
+- **Tor dosiadania w kodzie gry (ustalony z grafu wywołań, 2026-12-12):** koń `Interact`/`Interact_Client` -> postać
+  `PrepareToMount` (-> `PrepareToMount_Client`, `ResetHoldable`, `Set ALS_Gait`) -> `MoveToMountingLocation` -> `PrepareForMounting` ->
+  wtyczka `MountPawn` (`StartPawnMounting`) -> `MoveToMountingLocationComplete` -> `PlayMountingAnimation` ->
+  `CheckIfFinishedMounting` -> `OnMountingPawnFinished` (`Change Camera`, `ReleasePlayerInputs`, `BindMountStatsHUD`, statystyki
+  konia). Moje wywołanie `StartPawnMounting` omija środek; wołanie `OnMountingPawnFinished` po nim (`model.fin`) kończy się
+  tym, że koń z jeźdźcem odlatuje (kilkanaście tysięcy cm w kilka sekund).
+- **Zdarzenia konia nic nie dają z mojego wywołania:** `Interact` (też z `Timer`), `InteractStart`, `InteractInput` na koniu
+  oraz `PressedInput_InteractAction` na postaci (klawisz E gry) nie zaczynają dosiadania; `IsInteractable` jest prawdą dla
+  wszystkich własności, tylko własność 0 ma `ShowTimerUI` (przytrzymanie). Klawisz E naszej gry (RP) przechwytuje
+  najbliższy obiekt (ognisko). Niesprawdzone: E z celownikiem dokładnie na koniu.
+- **Najbliższy budynek** jako `Home` trzeba brać po odległości: kolejność budynków w świecie nie jest taka sama przy każdym
+  uruchomieniu, a w okolicy startu nie ma żadnego bliżej niż 230 m (`hbuy` stawia konia obok postaci przez `K2_SetActorLocation`).
 - **Następne kroki:** (1) odtworzyć prawdziwy tor dosiadania gry: zdarzenie postaci wołane przy E na koniu
   (`BP_Horse_Male_C.ExecuteUbergraph` woła `PrepareToMount` postaci, a `MoveToMountingLocation` woła `PrepareForMounting`);
   bytecode zdarzeń `Interact_Client`/`InteractInput` konia; (2) sprawdzić, jaki ownership i jaki `PlayerID`
