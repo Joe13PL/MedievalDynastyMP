@@ -52,6 +52,10 @@ std::string Asset(Unreal& unreal, uintptr_t object) {
 
 }  // namespace
 
+namespace {
+ObjectRef riderOnFoot;  // the character that mounted last (research)
+}
+
 void Avatars::ResearchAnimal(Unreal& unreal, const PlayerObjects& objects, const std::string& name, const std::vector<int64_t>& a,
                              const Log& log) {
     const auto find = [&](int64_t n) -> uintptr_t {
@@ -348,7 +352,7 @@ void Avatars::ResearchAnimal(Unreal& unreal, const PlayerObjects& objects, const
         play.Set("NewAnimToPlay", animation).Set("bLooping", a.size() > 1 && a[1] != 0);
         log(std::string("animal: ") + (animation && unreal.Invoke(animal_.body.object, play) ? "plays " : "cannot play ") +
             (animation ? unreal.ObjectName(animation) : std::string("-")));
-    } else if (name == "ride" || name == "unride" || name == "horse") {
+    } else if (name == "ride" || name == "unride" || name == "horse" || name == "prep") {
         // do model.horse: the game's own horse (BP_Horse_Male) 400 ahead of the character; do model.ride: the character mounts the
         // last one spawned with the game's own function (StartPawnMounting); do model.unride: gets off (StartPawnDismounting)
         if (name == "horse") {
@@ -376,11 +380,12 @@ void Avatars::ResearchAnimal(Unreal& unreal, const PlayerObjects& objects, const
             return;
         }
         if (animal_.spawned.empty() || !unreal.Alive(animal_.spawned.back())) return log("horse: none made (do model.horse)");
-        const uintptr_t horse = animal_.spawned.back().object;
+        const size_t pick = (name == "prep" || name == "ride") && !a.empty() && static_cast<size_t>(a[0]) < animal_.spawned.size() ? static_cast<size_t>(a[0]) : animal_.spawned.size() - 1;
+        const uintptr_t horse = animal_.spawned[pick].object;
         struct Response {
             uint8_t status, custom, success;
         };
-        const char* function = name == "ride" ? "StartPawnMounting" : "StartPawnDismounting";
+        const char* function = name == "ride" ? "StartPawnMounting" : name == "prep" ? "PrepareToMount" : "StartPawnDismounting";
         const Function description = unreal.Describe(unreal.FindFunction(objects.pawn, function));
         if (!description.object) return log(std::string("horse: the character has no ") + function);
         std::string params;
@@ -390,11 +395,14 @@ void Avatars::ResearchAnimal(Unreal& unreal, const PlayerObjects& objects, const
         Call call(description);
         if (name == "ride") {
             call.Set("newMountActor", horse).Set("linkedActor", uintptr_t{0});
+        } else if (name == "prep") {
+            call.Set("mountOrRider", horse).Set("linkedActor", uintptr_t{0});
         } else {
             call.Set("oldPawnMount", horse);
         }
+        if (name == "ride") riderOnFoot = unreal.Reference(objects.pawn);
         const bool done = unreal.Invoke(objects.pawn, call);
-        const Response response = call.Get<Response>("mountingResponse");
+        const Response response = call.Get<Response>(name == "prep" ? "Response" : "mountingResponse");
         log(std::string("horse: ") + function + (done ? " ran" : " was refused") + ", status " + std::to_string(response.status) +
             " custom " + std::to_string(response.custom) + " success " + std::to_string(response.success));
     } else if (name == "hbuy") {
@@ -442,10 +450,20 @@ void Avatars::ResearchAnimal(Unreal& unreal, const PlayerObjects& objects, const
                 }
             }
         }
-        for (const char* row : {"Horse_Male", "Horse_Female", "Donkey_Male", "Cow", "Sheep"}) {
+        const auto buildings = unreal.FindSubclassInstances("BP_MasterBuilding_C");
+        log("hbuy: " + std::to_string(buildings.size()) + " building(s) in the world");
+        for (size_t i = 0; i < buildings.size() && i < 12; i++)
+            log("hbuy: building " + std::to_string(i) + " " + unreal.ClassName(buildings[i]) + " " + unreal.ObjectName(buildings[i]));
+        for (const char* row : {"Horse_Male"}) {
             const uint64_t horseName = data_.MakeName(unreal, row);
-            for (const bool save : {false, true}) {
-                const int ownership = a.empty() ? 1 : static_cast<int>(a[0]);
+            const bool everyOwnership = !a.empty() && a[0] == 99;
+            for (const int variant : {2, 3}) {
+              for (int owner = everyOwnership ? 0 : (a.empty() ? 1 : static_cast<int>(a[0])); owner <= (everyOwnership ? 13 : (a.empty() ? 1 : static_cast<int>(a[0]))); owner++) {
+                if (variant == 3 && everyOwnership) break;
+                const bool save = variant & 1;
+                const bool useTransform = variant < 2;
+                const uintptr_t home = buildings.empty() ? 0 : buildings.front();
+                const int ownership = owner;
                 Call call(description);
                 const auto set = [&](const char* prefix, const auto& value) {
                     for (const auto& [n, p] : description.params)
@@ -456,7 +474,9 @@ void Avatars::ResearchAnimal(Unreal& unreal, const PlayerObjects& objects, const
                 };
                 set("Name", horseName);
                 set("Ownership", static_cast<uint8_t>(ownership));
-                set("UseTransform", true);
+                set("UseTransform", useTransform);
+                for (const auto& [n, p] : description.params)
+                    if (n.rfind("Home", 0) == 0 && p.size == 8) call.Set(n.c_str(), static_cast<uintptr_t>(home));
                 set("SpawnTransform", place);
                 set("Save", save);
                 set("RandomVariation", true);
@@ -467,22 +487,26 @@ void Avatars::ResearchAnimal(Unreal& unreal, const PlayerObjects& objects, const
                 bool success = false;
                 for (const auto& [n, p] : description.params)
                     if (n.rfind("Success", 0) == 0 && p.size == 1) success = call.Get<bool>(n.c_str());
-                log(std::string("hbuy: ") + row + " ownership " + std::to_string(ownership) + " save " + (save ? "1" : "0") +
+                log(std::string("hbuy: ") + row + " ownership " + std::to_string(ownership) + " save " + (save ? "1" : "0") + " transform " + (useTransform ? "1" : "0") + " home " + (home ? "set" : "none") +
                     (ran ? " ran" : " was refused") + ", success " + (success ? "1" : "0") + ", actor " +
                     (actor ? unreal.ClassName(actor) : std::string("-")));
                 if (actor) {
                     animal_.spawned.push_back(unreal.Reference(actor));
-                    return;
+                    if (!everyOwnership) return;
                 }
+              }
             }
         }
     } else if (name == "dis") {
         // do model.dis N: what the bytecode of a game function refers to (functions, properties, classes), in order. N: 0 the
         // animals manager's SpawnHusbandryAnimal, 1 its SpawnHusbandryAnimals, 2 the character's StartPawnMounting, 3 its PrepareToMount
         const auto managers = unreal.FindSubclassInstances("BP_AnimalsManager_C");
-        const uintptr_t owner = a.empty() || a[0] < 2 ? (managers.empty() ? 0 : managers.front()) : objects.pawn;
-        static const char* kFunctions[] = {"SpawnHusbandryAnimal", "SpawnHusbandryAnimals", "StartPawnMounting", "PrepareToMount"};
-        const char* wanted = kFunctions[std::clamp<int64_t>(a.empty() ? 0 : a[0], 0, 3)];
+        const int64_t which = a.empty() ? 0 : a[0];
+        const uintptr_t controller = unreal.Member(objects.pawn, "Controller");
+        const uintptr_t owner = which < 2 ? (managers.empty() ? 0 : managers.front()) : which >= 4 ? controller : objects.pawn;
+        static const char* kFunctions[] = {"SpawnHusbandryAnimal", "SpawnHusbandryAnimals", "StartPawnMounting", "PrepareToMount",
+                                           "MoveForwardBackwards", "Autorun", "SummonMount_Pressed"};
+        const char* wanted = kFunctions[std::clamp<int64_t>(which, 0, 6)];
         const uintptr_t function = owner ? unreal.FindFunction(owner, wanted) : 0;
         if (!function) return log(std::string("dis: no ") + wanted);
         struct ScriptArray {
@@ -556,6 +580,138 @@ void Avatars::ResearchAnimal(Unreal& unreal, const PlayerObjects& objects, const
             log("hcams: " + unreal.ClassName(camera) + " " + unreal.OuterName(camera) + "." + unreal.ObjectName(camera) + " relative " +
                 std::to_string(static_cast<int>(at.x)) + " " + std::to_string(static_cast<int>(at.y)) + " " + std::to_string(static_cast<int>(at.z)) +
                 (active ? " active" : " inactive") + " parent " + (parent ? unreal.ClassName(parent) + "." + unreal.ObjectName(parent) : std::string("-")));
+        }
+    } else if (name == "hdrive") {
+        // do model.hdrive [AXIS=1] [FUNCTION]: calls the possessed horse's input function with the axis value, ten times
+        const std::string function = "MoveForward/Backwards_Axis";
+        uintptr_t driven = objects.pawn;
+        if (a.size() > 1 && a[1] == 1 && !animal_.spawned.empty() && unreal.Alive(animal_.spawned.back())) driven = animal_.spawned.back().object;
+        {
+            const uintptr_t fn2 = unreal.FindFunction(objects.pawn, "GetCharacterMount");
+            if (fn2) {
+                const Function d2 = unreal.Describe(fn2);
+                Call c2(d2);
+                if (unreal.Invoke(objects.pawn, c2)) {
+                    std::string text;
+                    for (const auto& [n, p] : d2.params)
+                        if (p.size == 8) text += " " + n + "=" + unreal.ClassName(c2.Get<uintptr_t>(n.c_str()));
+                    log("hdrive: GetCharacterMount gives" + text);
+                }
+            }
+        }
+        const uintptr_t fn = unreal.FindFunction(driven, function);
+        if (!fn) return log("hdrive: the pawn has no " + function);
+        const Function description = unreal.Describe(fn);
+        std::string text;
+        for (const auto& [n, p] : description.params) text += " " + n + ":" + p.type + "@" + std::to_string(p.offset) + "+" + std::to_string(p.size);
+        log("hdrive: " + function + " takes" + text);
+        const float axis = a.empty() ? 1.0f : static_cast<float>(a[0]);
+        for (int i = 0; i < 10; i++) {
+            Call call(description);
+            for (const auto& [n, p] : description.params)
+                if (p.size == 4) call.Set(n.c_str(), axis);
+            unreal.Invoke(driven, call);
+        }
+        log("hdrive: sent axis " + std::to_string(axis));
+    } else if (name == "hint") {
+        // do model.hint [FUNCTION: 0 Interact, 1 InteractStart, 2 InteractInput(true)]: the horse is interacted with as the player's E does
+        const size_t index = a.size() > 1 ? static_cast<size_t>(a[1]) : animal_.spawned.size() - 1;
+        if (animal_.spawned.empty() || index >= animal_.spawned.size() || !unreal.Alive(animal_.spawned[index])) return log("hint: no horse");
+        const uintptr_t horse = animal_.spawned[index].object;
+        static const char* kNames[] = {"Interact", "InteractStart", "InteractInput"};
+        const char* wanted = kNames[std::clamp<int64_t>(a.empty() ? 0 : a[0], 0, 2)];
+        const uintptr_t fn = unreal.FindFunction(horse, wanted);
+        if (!fn) return log(std::string("hint: no ") + wanted);
+        const Function description = unreal.Describe(fn);
+        Call call(description);
+        for (const auto& [n, p] : description.params) {
+            if (n.rfind("BaseCharacter", 0) == 0 && p.size == 8) call.Set(n.c_str(), static_cast<uintptr_t>(objects.pawn));
+            if (n.rfind("KeyDown", 0) == 0 && p.size == 1) call.Set(n.c_str(), true);
+        }
+        const bool ran = unreal.Invoke(horse, call);
+        log(std::string("hint: ") + wanted + (ran ? " ran" : " was refused") + " on horse " + std::to_string(index));
+        const uintptr_t rider = unreal.Member(objects.pawn, "MountRider");
+        bool mounted = false, seated = false, mounting = false;
+        if (rider) {
+            unreal.GetBool(rider, "bIsMounted", &mounted);
+            unreal.GetBool(rider, "bIsSeated", &seated);
+        }
+        unreal.GetBool(objects.pawn, "IsMounting", &mounting);
+        log(std::string("hint: pawn ") + unreal.ClassName(objects.pawn) + " mounted " + (mounted ? "1" : "0") + " seated " + (seated ? "1" : "0") +
+            " mounting " + (mounting ? "1" : "0"));
+    } else if (name == "hsummon") {
+        // do model.hsummon [0 SummonMount, 1 Server_SummonMount]: the game's own call of the player's horse (its key)
+        static const char* kNames[] = {"SummonMount", "Server_SummonMount"};
+        const char* wanted = kNames[std::clamp<int64_t>(a.empty() ? 0 : a[0], 0, 1)];
+        const uintptr_t fn = unreal.FindFunction(objects.pawn, wanted);
+        if (!fn) return log(std::string("hsummon: no ") + wanted);
+        const Function description = unreal.Describe(fn);
+        Call call(description);
+        const bool ran = unreal.Invoke(objects.pawn, call);
+        log(std::string("hsummon: ") + wanted + (ran ? " ran" : " was refused"));
+        for (const uintptr_t horse : unreal.FindSubclassInstances("BP_AnimalBase_C")) {
+            if (unreal.ClassName(horse).find("Horse") == std::string::npos) continue;
+            uint8_t ownership = 0;
+            if (const int32_t o = unreal.PropertyOffset(horse, "Ownership"); o > 0) unreal.Read(horse + o, &ownership, 1);
+            Vec at{};
+            const Function f = unreal.Describe(unreal.FindFunction(horse, "K2_GetActorLocation"));
+            Call c(f);
+            if (f.object && unreal.Invoke(horse, c)) at = c.Get<Vec>("ReturnValue");
+            log("hsummon: horse " + unreal.ObjectName(horse) + " ownership " + std::to_string(ownership) + " at " +
+                std::to_string(static_cast<int>(at.x)) + " " + std::to_string(static_cast<int>(at.y)) + " " + std::to_string(static_cast<int>(at.z)));
+        }
+    } else if (name == "hcan") {
+        // do model.hcan: for each spawned horse what the game says of mounting it (IsMountableByPawn, CanMountActor, IsMountableActor)
+        for (size_t i = 0; i < animal_.spawned.size(); i++) {
+            if (!unreal.Alive(animal_.spawned[i])) continue;
+            const uintptr_t horse = animal_.spawned[i].object;
+            std::string text;
+            for (const char* name2 : {"IsMountableByPawn", "CanMountActor", "IsMountableActor", "IsSomeonesMount_BPI"}) {
+                const uintptr_t fn = unreal.FindFunction(horse, name2);
+                if (!fn) continue;
+                const Function d = unreal.Describe(fn);
+                Call call(d);
+                for (const auto& [n, p] : d.params)
+                    if ((n.rfind("newRider", 0) == 0 || n.rfind("rider", 0) == 0) && p.size == 8) call.Set(n.c_str(), static_cast<uintptr_t>(objects.pawn));
+                const bool ran = unreal.Invoke(horse, call);
+                text += std::string(" ") + name2 + "=";
+                if (!ran) { text += "refused"; continue; }
+                for (const auto& [n, p] : d.params)
+                    if (p.size == 1 && (n == "ReturnValue" || n.rfind("Return", 0) == 0 || n.rfind("Can", 0) == 0 || n.rfind("Is", 0) == 0))
+                        text += n + ":" + (call.Get<bool>(n.c_str()) ? "1" : "0") + ",";
+            }
+            uint8_t ownership = 0;
+            if (const int32_t o = unreal.PropertyOffset(horse, "Ownership"); o > 0) unreal.Read(horse + o, &ownership, 1);
+            log("hcan: horse " + std::to_string(i) + " ownership " + std::to_string(ownership) + text);
+        }
+    } else if (name == "hposs") {
+        // do model.hposs [0 character takes the controller back, 1 the horse again]: who the controller possesses while the character rides
+        if (!unreal.Alive(riderOnFoot)) return log("hposs: no rider was remembered (do model.ride first)");
+        const uintptr_t controller = unreal.Member(objects.pawn, "Controller");
+        if (!controller) return log("hposs: the pawn has no controller");
+        const uintptr_t target = !a.empty() && a[0] == 1 && !animal_.spawned.empty() ? animal_.spawned.back().object : riderOnFoot.object;
+        const Function description = unreal.Describe(unreal.FindFunction(controller, "Possess"));
+        if (!description.object) return log("hposs: no Possess");
+        Call call(description);
+        call.Set("InPawn", target);
+        const bool ran = unreal.Invoke(controller, call);
+        log(std::string("hposs: Possess ") + unreal.ClassName(target) + (ran ? " ran" : " was refused"));
+    } else if (name == "hctl") {
+        // do model.hctl [1 = stop the horse's AI controller: UnPossess]: who controls the horse that was spawned last
+        if (animal_.spawned.empty() || !unreal.Alive(animal_.spawned.back())) return log("hctl: no horse");
+        const uintptr_t horse = animal_.spawned.back().object;
+        const uintptr_t controller = unreal.Member(horse, "Controller");
+        log("hctl: horse controller " + (controller ? unreal.ClassName(controller) : std::string("-")) + ", rider's controller " +
+            [&] { const uintptr_t c = unreal.Member(objects.pawn, "Controller"); return c ? unreal.ClassName(c) : std::string("-"); }());
+        for (const char* variable : {"bRunPhysicsWithNoController"}) {
+            const uintptr_t movement = unreal.Member(horse, "CharacterMovement");
+            bool value = false;
+            if (movement && unreal.GetBool(movement, variable, &value)) log(std::string("hctl: ") + variable + " " + (value ? "1" : "0"));
+        }
+        if (!a.empty() && a[0] == 1 && controller) {
+            const Function d = unreal.Describe(unreal.FindFunction(controller, "UnPossess"));
+            Call c(d);
+            log(std::string("hctl: UnPossess ") + (d.object && unreal.Invoke(controller, c) ? "ran" : "refused"));
         }
     } else if (name == "hcam") {
         // do model.hcam: where the camera is and what it looks through, now that the character rides

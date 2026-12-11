@@ -819,26 +819,32 @@ To praca na **wiele sesji**. Terminu nie podaję. Zaczynam od N1, N2 i N3.
 Fonty (N2), ewentualne narzędzia do badania gry, kolejne zmiany ustawień gry. Instalacja Cheat Engine nadal wymaga
 osobnej zgody. Przed każdą próbą w grze kopia zapisów.
 
-## Jazda z gry (badania 2026-12-11)
+## Jazda z gry (badania 2026-12-11 i 12)
 
 Cel: dosiadanie i jazda zrobione przez samą grę (wtyczka AdsMountingSystem), a na koniu nasza walka mieczem i łukiem.
-Stan: nic z tego nie trafiło do gry; zostały narzędzia badawcze (tylko wersja badawcza klienta) i te ustalenia.
+Stan: koń z gry da się utworzyć i dosiąść; nie umiem go jeszcze prowadzić. Nic z tego nie trafiło do gry; zostały narzędzia
+badawcze (tylko wersja badawcza klienta: `model.hbuy/ride/unride/prep/hint/hsummon/hcan/hposs/hctl/hdrive/hmove/hcam/hcams/dis`).
 
-- **Dosiadanie działa na surowym koniu.** Koń z `SpawnActor` (`model.horse`), potem `StartPawnMounting(koń, 0, odpowiedź)` na
-  postaci: status 0, sukces 1, postać siedzi (`bIsMounted`, `bIsSeated`, `bIsDriver`), dołączona do konia. Po tym
-  **kontroler przejmuje konia** jako pionka (świat gry „PlayerController -> BP_Horse_Male_C"), więc klient musi uznawać konia
-  za postać w świecie (`ReadLocalPlayer`: `inWorld` także dla `BP_AnimalBase_C`; zrobione).
-- **Surowy koń jest nie dokończony.** Po dosiadnięciu spada przez teren (z 6900 do -50000 przy 4000 cm/s) albo odlatuje:
-  gra nie ustawiła mu kolizji i ruchu, bo robi to jej własna droga tworzenia zwierząt.
-- **Własna droga gry nie działa z naszego wywołania.** `BP_AnimalsManager_C.SpawnHusbandryAnimal` (Name, Ownership,
-  UseTransform/Home, SpawnTransform, Home, Save, ...) zwraca `Success = false` i zero aktora dla `Horse_Male`, `Horse_Female`,
-  `Donkey_Male`, `Cow`, `Sheep`, własności 0 do 10, `Save` 0 i 1, mimo że `AllowSpawnAnimals` jest prawdą, reguła `animals`
-  jest włączona na serwerze, a `GetAnimalDataByName` zwraca dane. Kod funkcji prawie nie odwołuje się do niczego poza
-  `TeleportToHome`: prawdopodobnie wymaga obiektu `Home` (budynku gospodarstwa) albo stanu, którego nie mamy.
-- **Kamera po dosiadnięciu:** celem widoku jest koń, a aktywną kamerą `BP_Horse_Male_C.NODE_AddCameraComponent-2` na
-  `MD_SpringArmComponent`; kamera postaci jest nieaktywna. Z własnym widokiem jeźdźca nie ma więc problemu poza dokończeniem konia.
-- **Niewiadome, następne kroki:** (1) znaleźć w grze budynek `Home` stajni i podać go do `SpawnHusbandryAnimal`, albo
-  kupić konia u handlarza/„rynku" grą (to jej własna droga, z zapisem w stanie zwierząt); (2) po udanym koniu sprawdzić kolizję,
-  ruch i wysyłanie pozycji konia na serwer (granice prędkości w `setPlayerMovementLimits`); (3) walka i łuk w siodle przez nasze
-  `Swing/Arm`; (4) naciąg łuku samymi rękami (animacje `AM_B_Shoot_TP`, `B_AimPose` z warstwą na rękach).
-
+- **Koń z gry powstaje.** `BP_AnimalsManager_C.SpawnHusbandryAnimal` zwraca konia, gdy `Home` jest budynkiem z świata
+  (`BP_MasterBuilding_C`, w dolinie jest ich 118; pierwszy z listy wystarczył) **i `UseTransform/Home` = false** (koń staje
+  przy budynku, nie w naszym miejscu). Z `UseTransform` = true i z `Home` pustym nie zwraca nic. Ownership 0 do 13 wszystkie
+  działają, `Save` 0; jaka wartość oznacza „konia gracza", nie wiem (wartość 1 mają dzikie zwierzęta, 3 osły, 6 kury).
+  Wymagana jest też reguła `animals` (`rp_policy.features`) i klasy konia w pamięci. Koń z managera ma kolizję i stoi na
+  ziemi; surowy koń z `SpawnActor` spada przez teren.
+- **Dosiadanie:** `StartPawnMounting(koń, 0, odpowiedź)` na postaci: status 0, sukces 1. Postać siedzi i jest przypięta do
+  konia; kontroler przejmuje wtedy konia jako pionka (klient musi uznawać konia za postać: `ReadLocalPlayer`, zrobione).
+  `PrepareToMount` ma sukces, ale nic nie zaczyna; `Interact` na koniu, `SummonMount` i `Interact` nie dosiadają.
+  Wszystkie konie są `IsMountableByPawn`, `CanMountActor` i `IsMountableActor` = prawda.
+- **Widok:** z koniem jako pionkiem kamera jest wewnątrz konia (ramię 0). Gdy kontroler oddać postaci jeźdźca
+  (`Possess(postać)`), kamera jest dobra: pierwsza osoba z siodła, a `GetCharacterMount` zwraca konia.
+- **Sterowanie nie działa.** Z koniem jako pionkiem klawisz W nie rusza (kontroler woła `MoveForward/Backwards_Axis` konia przez
+  `GetCharacterMount` postaci, a jej już nie ma). Z postacią jako pionkiem koń ma nadal `AIC_Husbandry_C` (kontroler AI), nasze
+  wywołanie osi nic nie rusza, a ruch postaci i konia bez kontrolera nie jest liczony (`bRunPhysicsWithNoController` = 0).
+  Po `UnPossess` kontrolera AI koń z jeźdźcem został wyrzucony z miejsca (pozycja skoczyła o 100000 cm w kilka sekund):
+  fizyka konia z jeźdźcem jest niestabilna.
+- **Następne kroki:** (1) odtworzyć prawdziwy tor dosiadania gry: zdarzenie postaci wołane przy E na koniu
+  (`BP_Horse_Male_C.ExecuteUbergraph` woła `PrepareToMount` postaci, a `MoveToMountingLocation` woła `PrepareForMounting`);
+  bytecode zdarzeń `Interact_Client`/`InteractInput` konia; (2) sprawdzić, jaki ownership i jaki `PlayerID`
+  (`SetPlayerID_BPI`) daje „konia gracza", który `SummonMount` przywołuje; (3) znaleźć, kto przy prawdziwej jeździe przejmuje
+  konia (AI wyłączone, kontroler gracza) i kamerę; (4) dopiero potem walka i łuk w siodle (nasze `Swing/Arm`) i naciąg
+  łuku samymi rękami (`AM_B_Shoot_TP`, `B_AimPose`).
