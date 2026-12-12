@@ -14,6 +14,7 @@ namespace {
 constexpr double kRemoteTimeoutMs = 3000;    // no news for this long: out of sight
 constexpr ULONGLONG kWorldSettleMs = 3000;  // a new world gets this long before we create anything in it
 constexpr ULONGLONG kSightEveryMs = 150;    // how often it is asked whether a name's place can be seen
+constexpr float kRiddenNear = 800;          // while riding the game's horse: the nearest creature within this is the server's horse under it
 constexpr float kRiddenWithin = 30;         // a creature this close to the local player (sideways) is the one it rides
 constexpr float kTagAboveCentre = 100;      // units over the middle of the character: just over its head
 }  // namespace
@@ -129,6 +130,8 @@ void Adapter::Tick() {
             link_.hooksChanged = false;
             rules_.SetExtraRules(link_.hooks);
         }
+        float nearestAway = 1e30f;
+        uint16_t nearestCreature = 0;
         for (auto& [id, track] : link_.remotes) {
             MoveState state;
             if (removing || frameTime - track.LastArrival() >= kRemoteTimeoutMs || !track.Sample(frameTime, &state)) continue;
@@ -141,7 +144,16 @@ void Adapter::Tick() {
             Remote& remote = wanted[id];
             remote.state = state;
             if (look != link_.looks.end()) remote.look = look->second;
+            if (look != link_.looks.end() && !look->second.creature.empty()) {
+                const float away = std::hypot(state.x - player.x, state.y - player.y);
+                if (away < nearestAway) nearestAway = away, nearestCreature = id;
+            }
         }
+        // While the character rides the game's own horse, the animal of the server under it is not drawn either, however
+        // far behind its rider the smoothed track of it lags (a gallop: a metre or more): two horses in one otherwise.
+        if (!riding_.Active() && !riding_.Wanted()) ownHorse_ = 0;
+        else if (!ownHorse_ || !wanted.count(ownHorse_)) ownHorse_ = nearestAway < kRiddenNear ? nearestCreature : 0;
+        if (ownHorse_) wanted.erase(ownHorse_);
     }
     if (welcomed_ && player.inWorld) Latch("the player is in a world while this client is on a server");
     if (removing) {

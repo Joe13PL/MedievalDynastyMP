@@ -1074,8 +1074,11 @@ void Avatars::SetOwnView(Unreal& unreal, Avatar& pose, int view) {
 void Avatars::KeepOwnPose(Unreal& unreal, const PlayerObjects& objects, const Log& log) {
     Avatar& pose = own_.pose;
     const uintptr_t mesh = objects.pawn ? unreal.Member(objects.pawn, kParts[0]) : 0;
-    const bool bow = own_.bowDraw >= 0;
-    const bool fence = !bow && own_.fenceDir >= 0;
+    // The drawn arms of the bow and the sword are the arms of the first person view. In the third person the game's own
+    // body is seen, and a poseable copy of it under the rider showed as a T-pose and a head apart from its body.
+    const bool thirdNow = objects.pawn && isVisible_.object && OwnBodyShown(unreal, objects.pawn);
+    const bool bow = own_.bowDraw >= 0 && !thirdNow;
+    const bool fence = !bow && own_.fenceDir >= 0 && !thirdNow;
     const bool carrying = own_.count && !own_.logs.empty() && unreal.Alive(own_.mesh) && own_.mesh.object == mesh;
     const bool want = mesh && poseableClass_ && isVisible_.object && (carrying || bow || fence);
     const bool have = pose.poseActor.object && unreal.Alive(pose.poseActor) && unreal.Alive(pose.poseable) && pose.body.object == mesh;

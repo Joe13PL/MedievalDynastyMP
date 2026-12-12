@@ -138,6 +138,7 @@ private:
     WorldResources resources_;
     WorldResources::Target resourceTarget_;
     void Resources(const PlayerObjects& objects);
+    uint16_t ownHorse_ = 0;  // the server's horse under the rider of the game's horse (not drawn to him)
     Riding riding_;  // the game's own horse the server says the character rides
     bool alive_ = true;
     bool marksShown_ = false;
