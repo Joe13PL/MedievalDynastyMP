@@ -940,6 +940,35 @@ void Avatars::ResearchAnimal(Unreal& unreal, const PlayerObjects& objects, const
             }
             log("hstate: " + unreal.ClassName(who) + text);
         }
+    } else if (name == "ranim") {
+        // do model.ranim: what the rider's animation blueprint and the pawn say about the mount (the rider's pose on a horse)
+        const uintptr_t pawn = objects.pawn;
+        const uintptr_t mesh = pawn ? unreal.Member(pawn, "Mesh") : 0;
+        const uintptr_t instance = mesh ? unreal.Member(mesh, "AnimScriptInstance") : 0;
+        std::string text = "ranim: instance " + (instance ? unreal.ClassName(instance) : std::string("none"));
+        const auto bytes = [&](uintptr_t on, const char* who, std::initializer_list<const char*> names) {
+            for (const char* one : names) {
+                const int32_t at = on ? unreal.PropertyOffset(on, one) : -1;
+                uint8_t v = 255;
+                if (at > 0 && unreal.Read(on + static_cast<uintptr_t>(at), &v, 1)) text += std::string(" ") + who + "." + one + "=" + std::to_string(v);
+            }
+        };
+        const auto floats = [&](uintptr_t on, const char* who, std::initializer_list<const char*> names) {
+            for (const char* one : names) {
+                float v = -1;
+                if (on && unreal.GetFloat(on, one, &v)) text += std::string(" ") + who + "." + one + "=" + std::to_string(v);
+            }
+        };
+        bytes(instance, "anim", {"IsMounted", "IsMountUsingSpecialAnim", "UseMountSpecial", "MountAnimalType", "MountMovementMode"});
+        floats(instance, "anim", {"MountMovementType", "MountTurnDirection", "OnMountSpineRotationX"});
+        bytes(pawn, "pawn", {"MountAnimalType"});
+        floats(pawn, "pawn", {"MountMovementType", "MountTurnDirection"});
+        if (mesh) {
+            uint8_t mode = 255;
+            if (const int32_t o = unreal.PropertyOffset(mesh, "AnimationMode"); o > 0) unreal.Read(mesh + o, &mode, 1);
+            text += " AnimationMode=" + std::to_string(mode);
+        }
+        log(text);
     } else if (name == "pstate") {
         // do model.pstate: why the character on foot does not move (flags of the pawn, its movement, the controller)
         const uintptr_t pawn = objects.pawn;

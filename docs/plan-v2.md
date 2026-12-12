@@ -895,6 +895,13 @@ P przełącza widok. Narzędzia badawcze do tego: `model.pstate` (flagi pionka, 
 `movement`, `capsule`, `mesh`, `anim`, `tpcam`, `fpcam`, `tparm`, `fparm`. Pułapka testowa: `/kon` mówi „Koń jest za daleko", gdy
 koń serwera został dalej niż `callRange` (400 cm) od postaci; klawisz 2 chowa miecz, gdy jest już w ręce.
 
+**Dwa konie w jednym i T-pose w trzeciej osobie (2026-12-12).** Klient chował konia serwera pod jeźdźcem tylko w promieniu 30 cm,
+a jego wygładzony tor spóźnia się w galopie o metr i więcej, więc obok konia z gry pojawiał się drugi. Teraz, gdy jazda z gry
+trwa, najbliższy koń serwera w promieniu 8 m (`kRiddenNear`) nie jest rysowany jeźdźcowi (`Adapter::ownHorse_`). T-pose i głowa
+osobno od korpusu w trzeciej osobie brały się z poseable kopii ciała pod jeźdźcem przy łuku i mieczu (ciało gry pokazuje się
+tam samo): własne ręce łuku i miecza są więc tylko w pierwszej osobie. Animacja jeźdźca z gry w trzeciej osobie działa sama
+(`model.ranim`: `IsMounted` = 1, `MountAnimalType` = 15, `MountMovementMode` = 1 w AnimBP i na pionku).
+
 **Miecz z konia i kierunki (2026-12-12).** Wskaźnik kierunku (`mdmp:blows`, `ShowBlows`): cztery pola („z góry", „z lewej",
 „z prawej", „pchnięcie") i napis BLOK; podświetla kierunek wybrany ruchem myszy (log klienta: „the mouse chose the direction").
 Na koniu animacja jeźdźca nie ma ciosów gry, więc własne ręce rysuje klient (`Avatars::OwnFence`, `PoseFence`, poseable kopia ciała
