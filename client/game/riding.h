@@ -40,6 +40,9 @@ private:
     void Seat(Unreal& unreal, uintptr_t rider, const Log& log);
     void GetOff(Unreal& unreal, const PlayerObjects& objects, const Log& log);
     void Remove(Unreal& unreal, const Log& log);
+    void KeepView(Unreal& unreal, uintptr_t controller, uintptr_t pawn, uint64_t now, const Log& log);
+    uint64_t viewCheck_ = 0;
+    bool viewTold_ = false;
     void Fail(Unreal& unreal, const char* why, const Log& log);
 
     GameData data_;

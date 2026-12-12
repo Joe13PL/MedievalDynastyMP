@@ -940,6 +940,65 @@ void Avatars::ResearchAnimal(Unreal& unreal, const PlayerObjects& objects, const
             }
             log("hstate: " + unreal.ClassName(who) + text);
         }
+    } else if (name == "pcam") {
+        // do model.pcam: the game's camera settings of the pawn and the spring arms (the third person on a horse, with a sword)
+        const uintptr_t pawn = objects.pawn;
+        if (!pawn) return log("pcam: no pawn");
+        std::string text = "pcam:";
+        const auto floats = [&](const char* name, int count) {
+            const int32_t at = unreal.PropertyOffset(pawn, name);
+            float v[64] = {};
+            text += std::string(" ") + name + "=";
+            if (at <= 0 || count > 64 || !unreal.Read(pawn + static_cast<uintptr_t>(at), v, count * sizeof(float))) { text += "?"; return; }
+            for (int i = 0; i < count; i++) text += (i ? "," : "") + std::to_string(v[i]).substr(0, 8);
+        };
+        floats("CurrentCameraSettings", 5);
+        floats("TP_CameraDistance_Temp", 1);
+        floats("MountCameraRotation", 3);
+        for (const char* arm : {"TP_SpringArm", "FP_SpringArm"}) {
+            const uintptr_t on = unreal.Member(pawn, arm);
+            float length = -1, lag = -1;
+            if (on) unreal.GetFloat(on, "TargetArmLength", &length), unreal.GetFloat(on, "CameraLagSpeed", &lag);
+            text += std::string(" ") + arm + ".len=" + std::to_string(length).substr(0, 8);
+            for (const char* key : {"SocketOffset", "TargetOffset"}) {
+                const int32_t at = on ? unreal.PropertyOffset(on, key) : -1;
+                double v[3] = {};
+                if (at > 0 && unreal.Read(on + static_cast<uintptr_t>(at), v, sizeof(v))) text += std::string(" ") + key + "=" + std::to_string(static_cast<int>(v[0])) + "," + std::to_string(static_cast<int>(v[1])) + "," + std::to_string(static_cast<int>(v[2]));
+            }
+        }
+        if (const uintptr_t controller = unreal.Member(pawn, "Controller")) {
+            if (const uintptr_t manager = unreal.Member(controller, "PlayerCameraManager")) {
+                const int32_t at = unreal.PropertyOffset(manager, "ViewTarget");
+                uint64_t target = 0;
+                if (at > 0 && unreal.Read(manager + static_cast<uintptr_t>(at), &target, sizeof(target)))
+                    text += " viewTarget=" + (target ? unreal.ClassName(static_cast<uintptr_t>(target)) : std::string("none")) + (target == pawn ? "(pawn)" : "");
+                const Function where = unreal.Describe(unreal.FindFunction(manager, "GetCameraLocation"));
+                if (where.object) {
+                    Call c(where);
+                    if (unreal.Invoke(manager, c)) {
+                        struct Vec3 { float x, y, z; };
+                        const Vec3 v = c.Get<Vec3>("ReturnValue");
+                        text += " camera=" + std::to_string(static_cast<int>(v.x)) + "," + std::to_string(static_cast<int>(v.y)) + "," + std::to_string(static_cast<int>(v.z));
+                    }
+                }
+            }
+        }
+        {
+            const Function where = unreal.Describe(unreal.FindFunction(pawn, "K2_GetActorLocation"));
+            if (where.object) {
+                Call c(where);
+                if (unreal.Invoke(pawn, c)) {
+                    struct Vec3 { float x, y, z; };
+                        const Vec3 v = c.Get<Vec3>("ReturnValue");
+                    text += " pawn=" + std::to_string(static_cast<int>(v.x)) + "," + std::to_string(static_cast<int>(v.y)) + "," + std::to_string(static_cast<int>(v.z));
+                }
+            }
+        }
+        for (const char* flag : {"PlayerCamera", "LimitPlayerCamera"}) {
+            bool value = false;
+            if (unreal.GetBool(pawn, flag, &value)) text += std::string(" ") + flag + "=" + (value ? "1" : "0");
+        }
+        log(text);
     } else if (name == "ranim") {
         // do model.ranim: what the rider's animation blueprint and the pawn say about the mount (the rider's pose on a horse)
         const uintptr_t pawn = objects.pawn;

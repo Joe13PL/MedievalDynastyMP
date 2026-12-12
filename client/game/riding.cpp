@@ -74,6 +74,7 @@ void Riding::Fail(Unreal& unreal, const char* why, const Log& log) {
 }
 
 void Riding::Remove(Unreal& unreal, const Log& log) {
+    viewTold_ = false;
     // the mounting switches the rider's movement off (the game's own end of the dismounting switches it on again, and it does
     // not run here): without this the character stands, looks around and does not walk
     if (rider_.object && unreal.Alive(rider_)) {
@@ -254,6 +255,24 @@ void Riding::GetOff(Unreal& unreal, const PlayerObjects& objects, const Log& log
     since_ = Now();
 }
 
+// The mounting leaves the horse as the view of the controller (its camera, 300 cm behind the rider when the P key asks for
+// the third person and not back for the first person: the rider's own cameras are not the ones seen). The view goes back to the
+// rider, whose own first and third person (the P key) are then the game's own, as on foot.
+void Riding::KeepView(Unreal& unreal, uintptr_t controller, uintptr_t pawn, uint64_t now, const Log& log) {
+    if (now < viewCheck_) return;
+    viewCheck_ = now + 200;
+    const uintptr_t manager = unreal.Member(controller, "PlayerCameraManager");
+    const int32_t at = manager ? unreal.PropertyOffset(manager, "ViewTarget") : -1;
+    uint64_t target = 0;
+    if (at <= 0 || !unreal.Read(manager + static_cast<uintptr_t>(at), &target, sizeof(target)) || target == pawn) return;
+    const Function view = unreal.Describe(unreal.FindFunction(controller, "SetViewTargetWithBlend"));
+    if (!view.object) return;
+    Call call(view);
+    call.Set("NewViewTarget", static_cast<uintptr_t>(pawn)).Set("BlendTime", 0.0f);
+    if (unreal.Invoke(controller, call) && !viewTold_) log("riding: the view is the rider's own again");
+    viewTold_ = true;
+}
+
 void Riding::Tick(Unreal& unreal, FeatureSwitches& features, const LocalPlayer& player, const PlayerObjects& objects, bool quiet,
                   const Log& log) {
     const uint64_t now = Now();
@@ -329,6 +348,7 @@ void Riding::Tick(Unreal& unreal, FeatureSwitches& features, const LocalPlayer& 
                     unreal.Write(controller + static_cast<uintptr_t>(at), &kRidingInputMode, 1);
             }
         }
+        KeepView(unreal, controller, rider_.object, now, log);
         // ... and the horse keeps its rider
         if (const int32_t at = unreal.PropertyOffset(horse_.object, "PlayerReference"); at > 0 && !unreal.Member(horse_.object, "PlayerReference")) {
             const uint64_t value = rider_.object;

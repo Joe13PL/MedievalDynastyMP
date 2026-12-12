@@ -902,6 +902,14 @@ osobno od korpusu w trzeciej osobie brały się z poseable kopii ciała pod jeź
 tam samo): własne ręce łuku i miecza są więc tylko w pierwszej osobie. Animacja jeźdźca z gry w trzeciej osobie działa sama
 (`model.ranim`: `IsMounted` = 1, `MountAnimalType` = 15, `MountMovementMode` = 1 w AnimBP i na pionku).
 
+**Kamera na koniu (2026-12-12, sprawdzone w grze).** Po dosiadzie widokiem kontrolera zostawał koń (`PlayerCameraManager.ViewTarget` =
+`BP_Horse_Male_C`, odczyt `model.pcam`), więc własne kamery jeźdźca (P, przejście pierwsza/trzecia osoba, ramię sprężynowe) nie
+były widoczne: P do trzeciej osoby działało przez kamerę konia, z powrotem już nie (kamera zostawała 300 cm za jeźdźcem, a głowa
+znikała jak w pierwszej osobie), a mysz nie zmieniała perspektywy. `Riding::KeepView` oddaje widok jeźdźcowi
+(`SetViewTargetWithBlend`, co 200 ms, gdy `ViewTarget` to nie on). Po tym P przełącza widoki normalnie, także z mieczem w ręku.
+Konia obracają A i D, mysz rozgląda się (koń nie podąża za kamerą). Na koniu nie ma ciosu z góry: mysz w górę wybiera pchnięcie, a
+kompas nie pokazuje pola „z góry".
+
 **Miecz z konia i kierunki (2026-12-12).** Wskaźnik kierunku (`mdmp:blows`, `ShowBlows`): cztery pola („z góry", „z lewej",
 „z prawej", „pchnięcie") i napis BLOK; podświetla kierunek wybrany ruchem myszy (log klienta: „the mouse chose the direction").
 Na koniu animacja jeźdźca nie ma ciosów gry, więc własne ręce rysuje klient (`Avatars::OwnFence`, `PoseFence`, poseable kopia ciała
