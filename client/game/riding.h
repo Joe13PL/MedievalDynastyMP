@@ -46,6 +46,7 @@ private:
     State state_ = State::Off;
     bool want_ = false;
     bool gotOff_ = false;
+    bool keyDown_ = false;  // the game's dismount key (X) was down last tick
     ObjectRef horse_, rider_;
     uint64_t since_ = 0;       // when the state began (ms)
     uint64_t retryAfter_ = 0;  // a horse that could not be made is not tried again at once

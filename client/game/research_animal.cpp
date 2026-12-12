@@ -9,6 +9,7 @@
 //                            back to the blueprint
 //     do model.aremove 0     the spawned animals go
 #include "avatars.h"
+#include "game_data.h"
 
 #ifdef MDMP_RESEARCH
 #include <algorithm>
@@ -962,6 +963,22 @@ void Avatars::ResearchAnimal(Unreal& unreal, const PlayerObjects& objects, const
         else if (what == 4) call(held, "PlayReloadMontage", nullptr);
         else if (what >= 8 && what <= 11)
             call(held, what < 10 ? "LeftMouseInput" : "RightMouseInput", [&](Call& c) { c.Set("KeyDown", what == 8 || what == 10); });
+        else if (what == 18) {
+            // the game's own inventory gets arrows (a1 x100 = count, default 10): the bow draws only with one to nock
+            GameData names;
+            std::string why;
+            if (!names.Prepare(unreal, &why)) return log("aim: " + why);
+            const uintptr_t inventory = unreal.Member(pawn, "InventoryComponent");
+            const uint64_t row = names.MakeName(unreal, "StoneArrow");
+            const Function f = unreal.Describe(unreal.FindFunction(inventory, "AddItemToInventory_BPI"));
+            if (!inventory || !row || !f.object) return log("aim: no inventory, name or function");
+            Call c(f);
+            c.Set("Server", true).Set("ItemId", row).Set("Count", static_cast<int32_t>(a.size() > 1 ? a[1] : 10)).Set("PassCondition", false)
+                .Set("CurrentHP", 0.0f).Set("MaxHP", 0.0f).Set("Capacity", int32_t{0}).Set("Freshness", 1.0f)
+                .Set("Ownership", uint8_t{0}).Set("DisplayNotification", false).Set("UpdateInventory", true)
+                .Set("CountAsPickUp", false).Set("NotificationDelay", 0.0f);
+            log(std::string("aim: arrows added to the game's inventory: ") + (unreal.Invoke(inventory, c) ? "ran" : "refused"));
+        }
         else if (what == 16 || what == 17) {
             // the rider's animation blueprint says IsMounted: written false, the aiming pose may show on a horse
             const uintptr_t mesh = unreal.Member(pawn, "Mesh");

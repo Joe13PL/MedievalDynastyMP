@@ -859,6 +859,12 @@ samo; pozę naciągu daje **`StartAiming` / `StopAiming`** (na trzymanym `BP_Hol
 i strzały w jej ekwipunku, który mamy pusty), a `RightMouseInput`/`LeftMouseInput` nie ustawiają `Aiming`. Na koniu
 animacja jeźdźca (`Player_AnimBP`, `IsMounted`) zabiera ręce do uzdy i nie ma póz broni: tam naciąg to pchnięcie
 pierwszej osoby wstrzymane w połowie (`kBowDrawnAt`), a puszczenie je dokańcza. Narzędzie badawcze: `model.aim`.
+Sprawdzone dalej (2026-12-12): strzała w ekwipunku gry (`aim 18`) nie zmienia pozy: naciągu cięciwy nie da się wywołać
+`LeftMouseInput`/`SetAnimBowStretch`, bo prawdziwy naciąg idzie z wejścia myszy samej gry (nasz klient ją omija); strażnik
+pustego ekwipunku wyrzuca też dodane strzały. Z konia: miecz trafia bota (17,6 z pchnięcia), strzała trafia bota (30,0),
+koń serwera stoi dokładnie pod jeźdźcem dla innych (ta sama pozycja). Klawisz zsiadania gry to X (`DismountAction`); jego
+wejście nie dociera do jeźdźca jako pionka, więc klient czyta X sam (`GetAsyncKeyState`, tylko gdy okno gry jest na
+wierzchu i nic nie bierze wejścia), mówi serwerowi `Ride` 0 i zsiada.
 
 Co jeszcze **nie** było sprawdzone w chwili badań (część dalej niżej): `InputMode` kontrolera po dosiadaniu to 2 (tryb jazdy; w nim kontroler woła oś konia przez
 `GetCharacterMount`); przy 0 kontroler woła oś postaci. A/D i mysz na koniu, zsiadanie w ruchu, zatrzymanie, zachowanie

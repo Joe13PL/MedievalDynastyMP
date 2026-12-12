@@ -258,6 +258,17 @@ void Riding::Tick(Unreal& unreal, FeatureSwitches& features, const LocalPlayer& 
     }
     case State::Riding: {
         if (!want_) return GetOff(unreal, objects, log);
+        // the game's own key to get off (X, its DismountAction): its input does not reach the rider (the controller drives the
+        // horse from the rider), so the key is read here and the server is asked, which answers with the getting off
+        const bool pressed = quiet && (GetAsyncKeyState('X') & 0x8000) != 0 && GetForegroundWindow() != nullptr;
+        DWORD process = 0;
+        if (pressed) GetWindowThreadProcessId(GetForegroundWindow(), &process);
+        const bool down = pressed && process == GetCurrentProcessId();
+        if (down && !keyDown_ && now - since_ > 1000) {
+            log("riding: the dismount key was pressed");
+            gotOff_ = true;
+        }
+        keyDown_ = down;
         const bool here = unreal.Alive(horse_) && unreal.Alive(rider_);
         const uintptr_t controller = here ? ControllerOf(unreal, objects.pawn) : 0;
         const uintptr_t component = controller ? unreal.Member(controller, "riderController") : 0;

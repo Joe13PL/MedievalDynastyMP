@@ -124,7 +124,7 @@ gdzie jeździec (`mountPlayer`, `getPlayerMount`, [Lua](lua.md#konie-i-strzały)
   budynku świata), dosiada go natywnym torem wtyczki jazdy (`BeginMountingActor` kontrolera) i jedzie nim z klawiatury
   (W, A, S, D, mysz, galop z gry): kamera i ręce zostają jeźdźca, a pozycja wysyłana serwerowi jest pozycją konia.
   Koń serwera (widziany przez innych) idzie tam, gdzie jeździec; dla samego jeźdźca nie jest rysowany. Zsiadanie
-  (`/kon`, `/zsiadz` albo klawisz zsiadania z gry) zabiera konia z gry. Rozpisane w [plan-v2](plan-v2.md#jazda-z-gry-badania-2026-12-11-i-12).
+  (`/kon`, `/zsiadz` albo klawisz zsiadania z gry, X) zabiera konia z gry. Rozpisane w [plan-v2](plan-v2.md#jazda-z-gry-badania-2026-12-11-i-12).
   Jeździec jest sprawdzany serwerem z limitem `ridingSpeed` (domyślnie 1300 cm/s; koń z gry galopuje 1076), po zsiadzie
   wracają zwykłe limity.
 - **Cios z konia:** zamach i cios działają jak na piechotę, a cios z galopu (`GALLOP` 700 cm/s) bije do `rideBonus`
