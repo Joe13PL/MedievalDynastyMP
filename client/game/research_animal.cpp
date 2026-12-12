@@ -59,6 +59,14 @@ namespace {
 ObjectRef riderOnFoot;  // the character that mounted last (research)
 }
 
+namespace {
+uint64_t names_slot_(Unreal& unreal, const char* text) {
+    GameData names;
+    std::string why;
+    return names.Prepare(unreal, &why) ? names.MakeName(unreal, text) : 0;
+}
+}  // namespace
+
 void Avatars::ResearchAnimal(Unreal& unreal, const PlayerObjects& objects, const std::string& name, const std::vector<int64_t>& a,
                              const Log& log) {
     const auto find = [&](int64_t n) -> uintptr_t {
@@ -978,6 +986,104 @@ void Avatars::ResearchAnimal(Unreal& unreal, const PlayerObjects& objects, const
                 .Set("Ownership", uint8_t{0}).Set("DisplayNotification", false).Set("UpdateInventory", true)
                 .Set("CountAsPickUp", false).Set("NotificationDelay", 0.0f);
             log(std::string("aim: arrows added to the game's inventory: ") + (unreal.Invoke(inventory, c) ? "ran" : "refused"));
+        }
+        else if (what == 24) {
+            // plays one of the bow's own montages through the pawn, as the sword's blow is played
+            static const char* const kMontages[] = {"AM_Bow_Reload_From_Hold_FP", "AM_Bow_Shoot_FP", "AM_BowNew_Reload_FP",
+                                                    "AM_BowNew_Shoot_FP", "AM_BowNew_Reload", "AM_BowNew_Shoot", "AM_TakeOut_Bow_FP"};
+            const char* const wanted = kMontages[std::clamp<int64_t>(a.size() > 1 ? a[1] : 0, 0, 6)];
+            uintptr_t montage = 0;
+            for (const uintptr_t one : unreal.FindSubclassInstances("AnimMontage"))
+                if (unreal.ObjectName(one) == wanted) montage = one;
+            if (!montage) return log(std::string("aim: no montage ") + wanted);
+            const Function play = unreal.Describe(unreal.FindFunction(pawn, "PlayAnimMontage"));
+            Call call(play);
+            call.Set("AnimMontage", montage).Set("InPlayRate", (a.size() > 2 ? static_cast<float>(a[2]) : 100.0f) / 100.0f).Set("StartSectionName", uint64_t{0});
+            const bool ran = call.Valid() && unreal.Invoke(pawn, call);
+            log(std::string("aim: montage ") + wanted + (ran ? " plays for " + std::to_string(call.Get<float>("ReturnValue")) + " s" : " was refused"));
+        }
+        else if (what == 23) {
+            // the slot nodes of the character's animation blueprint and their names
+            static const uintptr_t kSlots[] = {0x15548, 0x15700, 0x19EC0, 0x1AF98, 0x1C628, 0x1C9E8, 0x1D640, 0x1D688,
+                                               0x1D938, 0x1DA58, 0x1DAA0, 0x1F078, 0x1F3C8, 0x27320, 0x27D58, 0x28100};
+            const uintptr_t mesh = unreal.Member(pawn, "Mesh");
+            const uintptr_t instance = mesh ? unreal.Member(mesh, "AnimScriptInstance") : 0;
+            if (!instance) return log("aim: no animation instance");
+            for (const uintptr_t node : kSlots) {
+                std::string names;
+                for (uintptr_t k = 0; k < 0x48; k += 8) {
+                    const std::string n = unreal.NameAt(instance + node + k);
+                    if (!n.empty() && n != "None") names += " +" + std::to_string(k) + ":" + n;
+                }
+                char text[300];
+                std::snprintf(text, sizeof(text), "aim: slot node 0x%zX:%s", static_cast<size_t>(node), names.c_str());
+                log(text);
+            }
+        }
+        else if (what == 22) {
+            // the slots the game's own montages play in
+            int shown = 0;
+            for (const uintptr_t montage : unreal.FindSubclassInstances("AnimMontage")) {
+                const std::string n = unreal.ObjectName(montage);
+                if (n.find("Bow") == std::string::npos && n.find("Combo") == std::string::npos && n.find("Rider") == std::string::npos) continue;
+                const int32_t at = unreal.PropertyOffset(montage, "SlotAnimTracks");
+                uintptr_t data = 0;
+                int32_t count = 0;
+                if (at <= 0 || !unreal.Read(montage + at, &data, 8) || !unreal.Read(montage + at + 8, &count, 4)) continue;
+                std::string slots;
+                for (int32_t i = 0; i < count && i < 8; i++) slots += " " + unreal.NameAt(data + static_cast<uintptr_t>(i) * 0x18);
+                log("aim: montage " + n + " plays in slot(s)" + slots);
+                if (++shown >= 40) break;
+            }
+        }
+        else if (what == 20 || what == 21) {
+            // 20 K: plays one of the bow's first person poses on the character's mesh as a looped slot animation
+            // (K: 0 Bow_Ready_Center_NonAdditive, 1 Bow_Hold_Center_NonAdditive, 2 Bow_Mid_Stretch_NonAdditive); 21: stops it
+            static const char* const kPoses[] = {"Bow_Ready_Center_NonAdditive", "Bow_Hold_Center_NonAdditive", "Bow_Mid_Stretch_NonAdditive", "B_HoldPose_TP", "B_MiddlePose_TP_NonAdditive"};
+            static const char* const kSlots[] = {"DefaultSlot", "FullBody", "AlwaysFullBody", "LeftHand", "RightHand", "Emote", "FireWeapon", "TakeOutLH"};
+            const uintptr_t mesh = unreal.Member(pawn, "Mesh");
+            const uintptr_t instance = mesh ? unreal.Member(mesh, "AnimScriptInstance") : 0;
+            if (!instance) return log("aim: no animation instance");
+            if (what == 21) {
+                call(instance, "StopSlotAnimation", [&](Call& c) { c.Set("InBlendOutTime", 0.2f); });
+                return;
+            }
+            const char* const wanted = kPoses[std::clamp<int64_t>(a.size() > 1 ? a[1] : 0, 0, 4)];
+            const char* const slot = kSlots[std::clamp<int64_t>(a.size() > 2 ? a[2] : 0, 0, 7)];
+            uintptr_t sequence = 0;
+            for (const uintptr_t one : unreal.FindSubclassInstances("AnimSequence"))
+                if (unreal.ObjectName(one) == wanted) sequence = one;
+            if (!sequence) return log(std::string("aim: no sequence ") + wanted);
+            const Function f = unreal.Describe(unreal.FindFunction(instance, "PlaySlotAnimationAsDynamicMontage"));
+            if (!f.object) return log("aim: no PlaySlotAnimationAsDynamicMontage");
+            std::string text;
+            for (const auto& [n, p] : f.params) text += " " + n + ":" + p.type + "@" + std::to_string(p.offset) + "+" + std::to_string(p.size);
+            Call c(f);
+            c.Set("Asset", sequence).Set("SlotNodeName", names_slot_(unreal, slot)).Set("BlendInTime", 0.2f).Set("BlendOutTime", 0.2f)
+                .Set("InPlayRate", 1.0f).Set("LoopCount", int32_t{200}).Set("BlendOutTriggerTime", -1.0f).Set("InTimeToStartMontageAt", 0.0f);
+            const bool ran = c.Valid() && unreal.Invoke(instance, c);
+            log(std::string("aim: ") + wanted + " in slot " + slot + (ran ? " ran" : " was refused") + ":" + text + ", montage " + std::to_string(c.Valid() ? c.Get<uintptr_t>("ReturnValue") : 0));
+        }
+        else if (what == 19) {
+            // the animation assets the bow's animation blueprint plays: its sequence players, blend spaces and montages
+            for (const char* klass : {"Player_Bow_AnimBP_C", "Player_Rider_AnimBP_C"}) {
+                for (const uintptr_t instance : unreal.FindSubclassInstances(klass)) {
+                    int found = 0;
+                    for (uintptr_t at = 0x2C0; at < 0x5300; at += 8) {
+                        uintptr_t word = 0;
+                        if (!unreal.Read(instance + at, &word, sizeof(word)) || !word || (word & 7)) continue;
+                        const std::string type = unreal.ClassName(word);
+                        if (type == "AnimSequence" || type == "BlendSpace" || type == "BlendSpace1D" || type == "AimOffsetBlendSpace" ||
+                            type == "AnimMontage" || type == "AimOffsetBlendSpace1D") {
+                            char text[200];
+                            std::snprintf(text, sizeof(text), "aim: %s +0x%zX %s %s", klass, static_cast<size_t>(at), type.c_str(), unreal.ObjectName(word).c_str());
+                            log(text);
+                            found++;
+                        }
+                    }
+                    log(std::string("aim: ") + klass + " instance: " + std::to_string(found) + " assets");
+                }
+            }
         }
         else if (what == 16 || what == 17) {
             // the rider's animation blueprint says IsMounted: written false, the aiming pose may show on a horse

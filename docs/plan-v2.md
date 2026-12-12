@@ -865,6 +865,16 @@ pustego ekwipunku wyrzuca też dodane strzały. Z konia: miecz trafia bota (17,6
 koń serwera stoi dokładnie pod jeźdźcem dla innych (ta sama pozycja). Klawisz zsiadania gry to X (`DismountAction`); jego
 wejście nie dociera do jeźdźca jako pionka, więc klient czyta X sam (`GetAsyncKeyState`, tylko gdy okno gry jest na
 wierzchu i nic nie bierze wejścia), mówi serwerowi `Ride` 0 i zsiada.
+Naciąg łuku z konia, dalsze badania (2026-12-12, narzędzie `model.aim 19–24`): animacje łuku gry to sekwencje
+`Bow_Ready_Center_NonAdditive`, `Bow_Hold_Center_NonAdditive`, `Bow_Mid_Stretch_NonAdditive` (ręce pierwszej osoby),
+`B_HoldPose_TP`, `B_MiddlePose_TP_NonAdditive` i przestrzeń `AO_Bow_Stretching(_TP)` (sam naciąg), grane przez
+`Player_Bow_AnimBP`, którego jeździec nie używa (ma `Player_Rider_AnimBP` bez póz łuku). Montaże łuku (`AM_Bow_Shoot_FP`,
+`AM_Bow_Reload_From_Hold_FP`, `AM_BowNew_*_FP`) grają w slocie `FireWeapon`, zdjęcie łuku (`AM_TakeOut_Bow_FP`) w `TakeOutLH`;
+sloty postaci to `FullBody`, `AlwaysFullBody`, `LeftHand`, `RightHand`, `Emote`. Sekwencja łuku zagrana jako slot
+(`PlaySlotAnimationAsDynamicMontage`) w `FullBody` pokazuje na koniu sam łuk przed jeźdźcem (bez rąk), w `FireWeapon`
+nic; montaż `AM_BowNew_Reload_FP` unosi łuk z dołu. Żadna z nich nie pokazuje ani rąk, ani naciągniętej cięciwy, więc
+produkcyjnie zostaje wstrzymane pchnięcie. Pieszy ma natywny naciąg gry (poza celowania). Pozostaje: własne ułożenie rąk
+(jak kłoda na barku, ale dla pierwszej osoby, której ciało gra ukrywa) albo dostać się do animacji rąk pierwszej osoby.
 
 Co jeszcze **nie** było sprawdzone w chwili badań (część dalej niżej): `InputMode` kontrolera po dosiadaniu to 2 (tryb jazdy; w nim kontroler woła oś konia przez
 `GetCharacterMount`); przy 0 kontroler woła oś postaci. A/D i mysz na koniu, zsiadanie w ruchu, zatrzymanie, zachowanie
