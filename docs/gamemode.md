@@ -127,25 +127,24 @@ gdzie jeździec (`mountPlayer`, `getPlayerMount`, [Lua](lua.md#konie-i-strzały)
   (`/kon`, `/zsiadz` albo klawisz zsiadania z gry, X) zabiera konia z gry. Rozpisane w [plan-v2](plan-v2.md#jazda-z-gry-badania-2026-12-11-i-12).
   Jeździec jest sprawdzany serwerem z limitem `ridingSpeed` (domyślnie 1300 cm/s; koń z gry galopuje 1076), po zsiadzie
   wracają zwykłe limity.
+- **Kamera na koniu:** jak na piechotę: mysz rozgląda się, **P** przełącza pierwszą i trzecią osobę. Konia obraca się A i D, a W
+  prowadzi go prosto, niezależnie od tego, gdzie patrzy jeździec.
 - **Miecz z konia w pierwszej osobie:** rysują go własne ręce jeźdźca (zamach po wciśnięciu, cios przy puszczeniu, blok pod
-  prawym przyciskiem; kierunek z ruchu myszy), a wskaźnik kierunku na ekranie podświetla wybrany. Własne ciosy i strzały
-  jeźdźca omijają jego konia. Po zsiadzie klient włącza z powrotem ruch i kamerę postaci (inaczej postać stoi, a P nie
-  przechodzi do trzeciej osoby).
+  prawym przyciskiem; kierunek z ruchu myszy: z lewej, z prawej albo pchnięcie, bez ciosu z góry), a wskaźnik kierunku na
+  ekranie podświetla wybrany. Własne ciosy i strzały jeźdźca omijają jego konia. Po zsiadzie klient włącza z powrotem ruch i
+  kamerę postaci (inaczej postać stoi, a P nie przechodzi do trzeciej osoby).
 - **Cios z konia:** zamach i cios działają jak na piechotę, a cios z galopu (`GALLOP` 700 cm/s) bije do `rideBonus`
   (0,5) mocniej, w zależności od prędkości jeźdźca (`getPlayerVelocity`).
 - **Strzał z konia:** tak samo jak z ziemi, strzała wychodzi z wysokości siedzącego. Naciąg widać samymi rękami: z ziemi
-  łuk unosi poza celowania z gry (`StartAiming`), z konia (gdzie animacja jeźdźca nie ma póz broni) pchnięcie pierwszej
-  osoby wstrzymane w połowie, aż do puszczenia.
+  łuk unosi poza celowania z gry (`StartAiming`), z konia (gdzie animacja jeźdźca nie ma póz broni) w pierwszej osobie
+  rysują go własne ręce jeźdźca.
 - Koń ma zdrowie (3 × `healthScale`), da się go zabić ciosem i strzałą; zabity zrzuca jeźdźca, leży `carcassMinutes`
   i znika. Koń znika, gdy właściciel wychodzi z gry.
 
-**Własny widok jeźdźca jest uproszczony:** gracz nie siedzi we własnym widoku (kamera zostaje na wysokości stojącej
-postaci, a koń pod nim nie jest rysowany, żeby kamera nie była w jego głowie); widzą go tak, jak trzeba, inni.
-
 **Czego jeszcze nie ma:** walki pięściami, postawy bloku i drgnięcia u innych (widać tylko cios), ciosu kobiecych
-postaci ze szkieletem mieszkanki, zużycia pancerza i combo z gry; animacji napinania łuku z gry (strzelec robi ruch
-pchnięcia), własnego łuku w rękach w trzeciej osobie, kamery jeźdźca na wysokości siodła, zmiany prędkości gracza na
-koniu (jedzie tak szybko, jak biegnie) i ciosu z konia widocznego jako cios jeźdźca (inni widzą go bez siedzenia).
+postaci ze szkieletem mieszkanki, zużycia pancerza i combo z gry; animacji napinania łuku z gry u innych graczy (strzelec
+robi ruch pchnięcia) i własnych rąk z bronią w trzeciej osobie na koniu. Wyglądu ciosu i naciągu z siodła u innego gracza
+nie sprawdzono w grze.
 
 ## Temperatura i ubrania
 

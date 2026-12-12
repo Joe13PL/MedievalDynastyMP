@@ -259,6 +259,27 @@ void Riding::GetOff(Unreal& unreal, const PlayerObjects& objects, const Log& log
 // the third person and not back for the first person: the rider's own cameras are not the ones seen). The view goes back to the
 // rider, whose own first and third person (the P key) are then the game's own, as on foot.
 void Riding::KeepView(Unreal& unreal, uintptr_t controller, uintptr_t pawn, uint64_t now, const Log& log) {
+    // On a horse the game does not turn the controller with the mouse: the mouse turns the horse's own camera (GetMountCameraRotation),
+    // a world rotation that starts at the horse's heading. The rider's cameras and the blow direction follow the controller, so the
+    // controller is made to look the same way (the horse itself is steered by A and D).
+    struct Rotation {
+        float pitch, yaw, roll;
+    };
+    if (unreal.Alive(horse_)) {
+        const Function ask = unreal.Describe(unreal.FindFunction(horse_.object, "GetMountCameraRotation"));
+        const Function set = unreal.Describe(unreal.FindFunction(controller, "SetControlRotation"));
+        if (ask.object && set.object) {
+            Call get(ask);
+            if (unreal.Invoke(horse_.object, get)) {
+                const Rotation look = get.Get<Rotation>("Rotation");
+                if (std::isfinite(look.pitch) && std::isfinite(look.yaw)) {
+                    Call turn(set);
+                    turn.Set("NewRotation", look);
+                    unreal.Invoke(controller, turn);
+                }
+            }
+        }
+    }
     if (now < viewCheck_) return;
     viewCheck_ = now + 200;
     const uintptr_t manager = unreal.Member(controller, "PlayerCameraManager");

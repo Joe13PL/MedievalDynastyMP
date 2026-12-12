@@ -724,6 +724,19 @@ void PlayerControl::KeepAim(Unreal& unreal, uintptr_t controller, const Log& log
     } view{};
     const int32_t at = unreal.PropertyOffset(controller, "ControlRotation");
     if (at < 0 || !unreal.Read(controller + at, &view, sizeof(view)) || !std::isfinite(view.pitch) || !std::isfinite(view.yaw)) return;
+    if (mounted_) {
+        // on a horse the mouse may turn the camera without the controller's rotation (the rider's input goes to the mount):
+        // what the camera does is then the view the mouse chose the direction by
+        const uintptr_t manager = unreal.Member(controller, "PlayerCameraManager");
+        const Function ask = unreal.Describe(manager ? unreal.FindFunction(manager, "GetCameraRotation") : 0);
+        if (ask.object) {
+            Call call(ask);
+            if (unreal.Invoke(manager, call)) {
+                const Rotator camera = call.Get<Rotator>("ReturnValue");
+                if (std::isfinite(camera.pitch) && std::isfinite(camera.yaw)) view.pitch = camera.pitch, view.yaw = camera.yaw;
+            }
+        }
+    }
     const uint64_t now = GetTickCount64();
     viewPitch_ = std::remainder(view.pitch, 360.0f);
     looks_.push_back({now, view.pitch, view.yaw});

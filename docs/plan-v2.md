@@ -907,7 +907,10 @@ tam samo): własne ręce łuku i miecza są więc tylko w pierwszej osobie. Anim
 były widoczne: P do trzeciej osoby działało przez kamerę konia, z powrotem już nie (kamera zostawała 300 cm za jeźdźcem, a głowa
 znikała jak w pierwszej osobie), a mysz nie zmieniała perspektywy. `Riding::KeepView` oddaje widok jeźdźcowi
 (`SetViewTargetWithBlend`, co 200 ms, gdy `ViewTarget` to nie on). Po tym P przełącza widoki normalnie, także z mieczem w ręku.
-Konia obracają A i D, mysz rozgląda się (koń nie podąża za kamerą). Na koniu nie ma ciosu z góry: mysz w górę wybiera pchnięcie, a
+Mysz na koniu nie ruszała widokiem w pierwszej osobie: gra obraca nią tylko kamerę konia (`GetMountCameraRotation`, obrót w
+świecie, startuje od kierunku konia), nie kontroler. `KeepView` co klatkę ustawia kontrolerowi ten obrót (`SetControlRotation`), więc
+pierwsza osoba, trzecia i wybór kierunku ciosu idą za myszą (sprawdzone: w bok, w górę, w dół). Konia obracają A i D; W jedzie
+wzdłuż konia, nie tam, gdzie patrzy jeździec (sprawdzone). Na koniu nie ma ciosu z góry: mysz w górę wybiera pchnięcie, a
 kompas nie pokazuje pola „z góry".
 
 **Miecz z konia i kierunki (2026-12-12).** Wskaźnik kierunku (`mdmp:blows`, `ShowBlows`): cztery pola („z góry", „z lewej",

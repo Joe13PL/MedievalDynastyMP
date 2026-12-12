@@ -972,6 +972,19 @@ void Avatars::ResearchAnimal(Unreal& unreal, const PlayerObjects& objects, const
                 uint64_t target = 0;
                 if (at > 0 && unreal.Read(manager + static_cast<uintptr_t>(at), &target, sizeof(target)))
                     text += " viewTarget=" + (target ? unreal.ClassName(static_cast<uintptr_t>(target)) : std::string("none")) + (target == pawn ? "(pawn)" : "");
+                if (const int32_t o = unreal.PropertyOffset(controller, "ControlRotation"); o > 0) {
+                    float r[3] = {};
+                    if (unreal.Read(controller + static_cast<uintptr_t>(o), r, sizeof(r)))
+                        text += " control=" + std::to_string(static_cast<int>(r[0])) + "," + std::to_string(static_cast<int>(r[1]));
+                }
+                if (const Function rot = unreal.Describe(unreal.FindFunction(manager, "GetCameraRotation")); rot.object) {
+                    Call c(rot);
+                    if (unreal.Invoke(manager, c)) {
+                        struct Rot3 { float pitch, yaw, roll; };
+                        const Rot3 r = c.Get<Rot3>("ReturnValue");
+                        text += " cameraRot=" + std::to_string(static_cast<int>(r.pitch)) + "," + std::to_string(static_cast<int>(r.yaw));
+                    }
+                }
                 const Function where = unreal.Describe(unreal.FindFunction(manager, "GetCameraLocation"));
                 if (where.object) {
                     Call c(where);
@@ -991,6 +1004,36 @@ void Avatars::ResearchAnimal(Unreal& unreal, const PlayerObjects& objects, const
                     struct Vec3 { float x, y, z; };
                         const Vec3 v = c.Get<Vec3>("ReturnValue");
                     text += " pawn=" + std::to_string(static_cast<int>(v.x)) + "," + std::to_string(static_cast<int>(v.y)) + "," + std::to_string(static_cast<int>(v.z));
+                }
+            }
+        }
+        if (const uintptr_t controller = unreal.Member(pawn, "Controller")) {
+            const uintptr_t component = unreal.Member(controller, "riderController");
+            const uintptr_t horse = component ? unreal.Member(component, "mountActor") : 0;
+            text += " mount=" + (horse ? unreal.ClassName(horse) : std::string("none"));
+            if (const Function rot = unreal.Describe(horse ? unreal.FindFunction(horse, "GetMountCameraRotation") : 0); rot.object) {
+                Call c(rot);
+                if (unreal.Invoke(horse, c)) {
+                    struct Rot3 { float pitch, yaw, roll; };
+                    const Rot3 r = c.Get<Rot3>("Rotation");
+                    text += " mountCam=" + std::to_string(static_cast<int>(r.pitch)) + "," + std::to_string(static_cast<int>(r.yaw));
+                }
+            }
+            if (horse) {
+                if (const uintptr_t hc = unreal.Member(horse, "Controller")) {
+                    if (const int32_t o = unreal.PropertyOffset(hc, "ControlRotation"); o > 0) {
+                        float r[3] = {};
+                        if (unreal.Read(hc + static_cast<uintptr_t>(o), r, sizeof(r)))
+                            text += " horseControl=" + std::to_string(static_cast<int>(r[0])) + "," + std::to_string(static_cast<int>(r[1]));
+                    }
+                }
+                for (const char* name : {"SpringArm", "MountSpringArm", "CameraArm", "Camera"}) {
+                    if (const uintptr_t arm = unreal.Member(horse, name)) {
+                        const int32_t o = unreal.PropertyOffset(arm, "RelativeRotation");
+                        float r[3] = {};
+                        if (o > 0 && unreal.Read(arm + static_cast<uintptr_t>(o), r, sizeof(r)))
+                            text += std::string(" ") + name + "Rel=" + std::to_string(static_cast<int>(r[0])) + "," + std::to_string(static_cast<int>(r[1]));
+                    }
                 }
             }
         }
