@@ -1198,6 +1198,9 @@ void TestRide() {
     send(a, "mount");
     CHECK(got("mount true true true"));
     CHECK(w.Until([&] { const auto* look = lookOf(b, annaId); return look && look->mount == "horse"; }));
+    // the rider is told (the client makes the game's horse); the other is not
+    CHECK(w.Until([&] { return a.Last(Type::Ride) && a.Last(Type::Ride)->mounted; }));
+    CHECK(b.Last(Type::Ride) == nullptr);
     send(b, "mount2");
     CHECK(got("mount taken false"));
     // the horse goes where its rider goes, with its speed
@@ -1208,8 +1211,14 @@ void TestRide() {
     send(a, "dismount");
     CHECK(got("dismount true false"));
     CHECK(w.Until([&] { const auto* look = lookOf(b, annaId); return look && look->mount.empty(); }));
+    CHECK(w.Until([&] { return a.Last(Type::Ride) && !a.Last(Type::Ride)->mounted; }));
     send(a, "mount");
     CHECK(w.Until([&] { return Count("mount true true true") == 2; }));
+    // the client says it got off (the game's own key): the server takes the rider down, and says so
+    a.client.GotOff();
+    CHECK(w.Until([&] { const auto* look = lookOf(b, annaId); return look && look->mount.empty(); }));
+    send(a, "mount");
+    CHECK(w.Until([&] { return Count("mount true true true") == 3; }));
     send(a, "unhorse");  // a horse that is gone puts its rider down
     CHECK(w.Until([&] { const auto* look = lookOf(b, annaId); return look && look->mount.empty(); }));
     w.For(100);

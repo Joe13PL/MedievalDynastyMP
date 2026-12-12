@@ -420,6 +420,7 @@ private:
     void Move(Session& s, uint32_t sentAt, MoveState state, uint32_t now);
     void Correct(Session& s, uint32_t now);  // puts the character back where it was last accepted
     void SendLife(Session& s);
+    void SendRide(Session& s, bool on);  // the player's own horse of the game: mount it (on) or get off
     void FlushFrozen(Session& s);
     void FlushHand(Session& s);  // tells the client when it is to be held, or free again
     void FlushCarry(Session& s);  // tells the client what its character carries on its shoulder

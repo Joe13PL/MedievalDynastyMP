@@ -72,12 +72,21 @@ public:
     // the book is closed by the same function that opens it, so it is blocked only once no screen is open.
     void Settle(bool screenOpen) {
         for (size_t i = 0; i < kCount; i++) {
-            const bool block = !on_.count(kSwitchable[i]);
+            const bool block = !on_.count(kSwitchable[i]) && !lent_[i];
             if (block && !blocked_[i] && screenOpen && std::string_view(kSwitchable[i]) == "inventory") continue;
             blocked_[i] = block;
         }
     }
     bool On(std::string_view feature) const { return on_.count(std::string(feature)) != 0; }
+    // Lifts the block of a feature for one call of the client's own (the game's horse the rider's mounting makes is
+    // the animals' SpawnHusbandryAnimal): lend it, make the call, take it back. Game thread, at once.
+    void Lend(std::string_view feature, bool lent) {
+        for (size_t i = 0; i < kCount; i++) {
+            if (feature != kSwitchable[i]) continue;
+            lent_[i] = lent;
+            blocked_[i] = !on_.count(kSwitchable[i]) && !lent;
+        }
+    }
     // What a switched block reads (true = the game's function does not run). Null for a feature not in the catalogue.
     const std::atomic<bool>* Blocked(std::string_view feature) const {
         for (size_t i = 0; i < kCount; i++)
@@ -98,6 +107,7 @@ public:
 private:
     static constexpr size_t kCount = std::size(kSwitchable);
     std::set<std::string> on_;
+    std::array<bool, kCount> lent_{};
     std::array<std::atomic<bool>, kCount> blocked_{};
 };
 

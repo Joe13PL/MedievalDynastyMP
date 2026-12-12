@@ -50,7 +50,6 @@ const std::map<std::string, std::string> kNotByRp = {
     {"getPlayerWeapon", "rp_combat arms players itself, from what rp_inventory says is in the hand"},
     {"isPlayerGuarding", "rp_combat hears whether a hit was blocked with the hit (onPlayerSwing)"},
     {"getPlayerFeatures", "rp_policy knows what it turned on"},
-    {"getPlayerMovementLimits", "rp_policy sets the limits, and nothing asks for them"},
     {"getResourceName", "each resource of rp knows its own name"},
     {"logoutPlayer", "in rp leaving the account means leaving the server (rp_characters)"},
     {"removeCommandHandler", "rp's commands live as long as their resource"},

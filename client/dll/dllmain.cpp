@@ -404,6 +404,13 @@ void Session() {
                 tell(std::move(command));
                 break;
             }
+            case Type::Ride: {
+                log.Line(e.mounted ? "the server: the character rides" : "the server: the character gets off its horse");
+                mdmp::game::Command command{mdmp::game::Command::Kind::Ride};
+                command.alive = e.mounted;
+                tell(std::move(command));
+                break;
+            }
             case Type::Life: {
                 log.Line(e.alive ? "the server: the character lives again" : "the server: the character died");
                 mdmp::game::Command command{mdmp::game::Command::Kind::Life};
@@ -651,6 +658,8 @@ void Session() {
                               report.place.yaw, report.across, report.along);
             } else if (report.kind == mdmp::game::Report::Kind::Corrected) {
                 client.Corrected(report.epoch);
+            } else if (report.kind == mdmp::game::Report::Kind::GotOff) {
+                client.GotOff();
             } else {
                 log.Line("the player left the multiplayer world: leaving the server");
                 client.Disconnect();

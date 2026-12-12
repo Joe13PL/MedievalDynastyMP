@@ -940,6 +940,59 @@ void Avatars::ResearchAnimal(Unreal& unreal, const PlayerObjects& objects, const
         if (o <= 0 || !rider) return log("hplayer: no property or no rider");
         const uint64_t value = rider;
         log(std::string("hplayer: PlayerReference := ") + unreal.ClassName(rider) + (unreal.Write(horse + o, &value, 8) ? " done" : " failed"));
+    } else if (name == "aim") {
+        // do model.aim [WHAT] [STRETCH x100]: the game's own bow drawing on what the character holds (BPI_RangeHoldable of the
+        // held item, and the character's own StartAiming/StopAiming): 0 StartAiming, 1 StopAiming, 2 SetAnimBowStretch,
+        // 3 PlayShootMontage, 4 PlayReloadMontage, 5 pawn Aiming := true, 6 Aiming := false, 7 state
+        const int64_t what = a.empty() ? 7 : a[0];
+        const uintptr_t pawn = objects.pawn;
+        const uintptr_t held = pawn ? unreal.Member(pawn, "HeldItem") : 0;
+        if (!pawn || !held) return log("aim: nothing is held");
+        const auto call = [&](uintptr_t target, const char* function, const std::function<void(Call&)>& set) {
+            const Function f = unreal.Describe(unreal.FindFunction(target, function));
+            if (!f.object) return log(std::string("aim: ") + unreal.ClassName(target) + " has no " + function);
+            Call c(f);
+            if (set) set(c);
+            log(std::string("aim: ") + unreal.ClassName(target) + "." + function + (unreal.Invoke(target, c) ? " ran" : " was refused"));
+        };
+        if (what == 0) { call(held, "StartAiming", nullptr); call(pawn, "StartAiming", nullptr); }
+        else if (what == 1) { call(held, "StopAiming", nullptr); call(pawn, "StopAiming", nullptr); }
+        else if (what == 2) call(held, "SetAnimBowStretch", [&](Call& c) { c.Set("Stretch", (a.size() > 1 ? a[1] : 100) / 100.0f); });
+        else if (what == 3) call(held, "PlayShootMontage", nullptr);
+        else if (what == 4) call(held, "PlayReloadMontage", nullptr);
+        else if (what >= 8 && what <= 11)
+            call(held, what < 10 ? "LeftMouseInput" : "RightMouseInput", [&](Call& c) { c.Set("KeyDown", what == 8 || what == 10); });
+        else if (what == 16 || what == 17) {
+            // the rider's animation blueprint says IsMounted: written false, the aiming pose may show on a horse
+            const uintptr_t mesh = unreal.Member(pawn, "Mesh");
+            const uintptr_t instance = mesh ? unreal.Member(mesh, "AnimScriptInstance") : 0;
+            if (!instance) return log("aim: the character's mesh has no animation instance");
+            const int32_t at = unreal.PropertyOffset(instance, "IsMounted");
+            uint8_t before = 9;
+            if (at > 0) unreal.Read(instance + at, &before, 1);
+            const uint8_t now = what == 17;
+            log("aim: " + unreal.ClassName(instance) + " IsMounted was " + std::to_string(before) + (at > 0 && unreal.Write(instance + at, &now, 1) ? ", written " : ", not written ") + std::to_string(now));
+        }
+        else if (what >= 12 && what <= 15) {
+            static const char* const kStrength[] = {"Set Range Strength", "SetStrengthAlpha", "UpdateStrengthAlpha", "Update Range Strength"};
+            const char* const function = kStrength[what - 12];
+            const Function f = unreal.Describe(unreal.FindFunction(pawn, function));
+            if (!f.object) return log(std::string("aim: the character has no ") + function);
+            Call c(f);
+            for (const auto& [n, p] : f.params)
+                if (p.size == 4) c.Set(n.c_str(), (a.size() > 1 ? a[1] : 100) / 100.0f);
+            log(std::string("aim: pawn.") + function + (unreal.Invoke(pawn, c) ? " ran" : " was refused"));
+        }
+        else if (what == 5 || what == 6) {
+            if (const int32_t o = unreal.PropertyOffset(pawn, "Aiming"); o > 0) {
+                const uint8_t v = what == 5;
+                log(std::string("aim: Aiming := ") + std::to_string(v) + (unreal.Write(pawn + o, &v, 1) ? " done" : " failed"));
+            }
+            call(pawn, "Set ALS_Aiming BPI", [&](Call& c) { c.Set("Aiming", what == 5); });
+        }
+        uint8_t aiming = 0;
+        if (const int32_t o = unreal.PropertyOffset(pawn, "Aiming"); o > 0) unreal.Read(pawn + o, &aiming, 1);
+        log(std::string("aim: held ") + unreal.ClassName(held) + ", pawn Aiming " + std::to_string(aiming));
     } else if (name == "hview") {
         // do model.hview [MODE=1]: horse.UpdateMountCamera(ViewMode, Force=true) (the mount camera by the game's view mode)
         if (animal_.spawned.empty() || !unreal.Alive(animal_.spawned.back())) return log("hview: no horse");

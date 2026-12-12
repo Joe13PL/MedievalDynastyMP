@@ -427,6 +427,12 @@ void Server::FlushWear(Session& s) {
     net::Send(s.peer, net::kChanEvents, w.Data());
 }
 
+void Server::SendRide(Session& s, bool on) {
+    Writer w(Msg::Ride);
+    w.U8(on ? 1 : 0);
+    net::Send(s.peer, net::kChanEvents, w.Data());
+}
+
 void Server::SendLife(Session& s) {
     Writer w(Msg::Life);
     w.U8(s.player.dead ? 0 : 1);
@@ -950,6 +956,12 @@ void Server::HandleMessage(Session& s, Msg type, Reader& r) {
         if (r.Done() && on <= 1 && side < kBlows) Guard(s, on != 0, static_cast<Blow>(side), now);
         break;
     }
+    case Msg::Ride: {
+        // only "I got off": the game's own key, or the game's horse could not be made; getting on is the server's word
+        const uint8_t on = r.U8();
+        if (r.Done() && on == 0) DismountPlayer(id);
+        break;
+    }
     case Msg::Spawned: {
         const uint32_t epoch = r.U32();
         if (!r.Done() || !s.player.spawning || epoch != s.player.epoch) return;
@@ -1400,6 +1412,7 @@ bool Server::MountPlayer(PlayerId player, PlayerId animal) {
     look.mount = creature->key;
     if (!SetLook(player, look)) return false;
     mounts_[player] = animal;
+    SendRide(*s, true);
     npc->second.walking = false;
     npc->second.rest.clear();
     return true;
@@ -1414,10 +1427,13 @@ bool Server::DismountPlayer(PlayerId player) {
         MoveState& m = npc->second.player.state;  // it stands where it was ridden to
         m.vx = m.vy = m.vz = 0;
     }
-    if (const Session* s = Find(player); s && !s->player.look.mount.empty()) {
-        PlayerLook look = s->player.look;
-        look.mount.clear();
-        SetLook(player, look);
+    if (Session* s = Find(player)) {
+        if (!s->player.look.mount.empty()) {
+            PlayerLook look = s->player.look;
+            look.mount.clear();
+            SetLook(player, look);
+        }
+        SendRide(*s, false);
     }
     return true;
 }

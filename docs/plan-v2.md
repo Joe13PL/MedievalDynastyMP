@@ -839,9 +839,28 @@ narzędzia badawcze (tylko wersja badawcza klienta:
    Tego pola nie ustawia ani `BeginMountingActor`, ani `StartPawnMounting` (ustawia je prawdziwy tor z `Interact`).
 4. Kamera: `UpdateMountCamera(ViewMode, Force = true)` na koniu (bez tego ramię ma długość 0 i kamera jest we wnętrzu konia).
    Tryb 0 i 1 dały podobny widok z poziomu jeźdźca; trzecia osoba zza konia jeszcze nie sprawdzona.
-5. Zsiadanie: `BeginDismountingActor(Response)` na kontrolerze (postać wraca jako pionek).
+5. **Jeździec jako pionek (wybrane rozwiązanie produkcyjne):** po `BeginMountingActor` i kamerze oddać kontroler postaci
+   (`Possess(jeździec)`): kamera i ręce pierwszej osoby zostają jeźdźca (widać uszy konia z siodła, miecz i łuk w rękach), a
+   kontroler dalej steruje koniem, jeśli `InputMode` kontrolera jest 2 (`Possess` zeruje go: zapisywać 2 co klatkę, gdy nie
+   ma okna). Z koniem jako pionkiem też jeździ, ale ręce i kamera postaci przepadają. Oś konia wołana jest przez
+   `BP_HusbandryAI_C` (nie `BP_AnimalBase_C`), co klatkę, także z zerem. Sprawdzone: W (do 540 cm/s i więcej), mysz kieruje
+   (koń wjechał w drzewo), `BeginDismountingActor` stawia jeźdźca obok i wraca widok pieszy.
+6. Zsiadanie: `BeginDismountingActor(Response)` na kontrolerze (postać wraca jako pionek).
 
-Co jeszcze **nie** jest sprawdzone: `InputMode` kontrolera po dosiadaniu to 2 (tryb jazdy; w nim kontroler woła oś konia przez
+**W kliencie produkcyjnym (protokół 22, `client/game/riding.cpp`):** serwer mówi `Ride` (`/kon`), klient robi konia, dosiada go
+tym przepisem i trzyma stan (`InputMode` 2, `PlayerReference`), a gdy postać zsiadła z konia kluczem gry albo koń zginął,
+wysyła `Ride` 0, na co serwer zdejmuje jeźdźca. Blokada zwierząt (`animals`) jest zdejmowana tylko na jedno wywołanie
+(`FeatureSwitches::Lend`). Serwer podnosi limit prędkości jeźdźca (`ridingSpeed`) i przywraca go po zsiadzie.
+
+**Łuk i miecz w siodle (2026-12-12):** miecz z konia działa tak jak z ziemi (zamach z gry widać z siodła). Łuk: zamach tak
+samo; pozę naciągu daje **`StartAiming` / `StopAiming`** (na trzymanym `BP_HoldableItem_Bow_C` i na postaci; interfejs
+`BPI_RangeHoldable`): same ręce unoszą łuk. Nie działają i nie dają widocznej zmiany: `SetAnimBowStretch`,
+`Set Range Strength`, `SetStrengthAlpha`, `PlayShootMontage`, `PlayReloadMontage` (naciąg potrzebuje prawdziwego wejścia gry
+i strzały w jej ekwipunku, który mamy pusty), a `RightMouseInput`/`LeftMouseInput` nie ustawiają `Aiming`. Na koniu
+animacja jeźdźca (`Player_AnimBP`, `IsMounted`) zabiera ręce do uzdy i nie ma póz broni: tam naciąg to pchnięcie
+pierwszej osoby wstrzymane w połowie (`kBowDrawnAt`), a puszczenie je dokańcza. Narzędzie badawcze: `model.aim`.
+
+Co jeszcze **nie** było sprawdzone w chwili badań (część dalej niżej): `InputMode` kontrolera po dosiadaniu to 2 (tryb jazdy; w nim kontroler woła oś konia przez
 `GetCharacterMount`); przy 0 kontroler woła oś postaci. A/D i mysz na koniu, zsiadanie w ruchu, zatrzymanie, zachowanie
 konia po zsiadzie (zostaje pod AI hodowlanym), obrażenia konia, miecz i łuk w siodle. Tor `fin` (`OnMountingPawnFinished`)
 nie jest do jazdy potrzebny.

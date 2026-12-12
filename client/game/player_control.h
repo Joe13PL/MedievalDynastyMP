@@ -127,6 +127,8 @@ private:
     Blow aimed_ = Blow::Right;
     float viewPitch_ = 0;  // degrees, up positive, of the control rotation as last read
     bool ranged_ = false;
+    bool bowUp_ = false;       // the game's bow is held up (its aiming pose: the arms only), for the draw
+    uint64_t bowDownAt_ = 0;   // when it is let down after the arrow has gone
     bool guardWanted_ = false, guardShown_ = false;
     std::vector<std::pair<bool, float>> hurts_;  // hits to show: blocked, how much
     bool swing_ = false;

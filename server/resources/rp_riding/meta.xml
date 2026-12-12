@@ -9,6 +9,7 @@
     <setting name="callRange" value="2500" />        <!-- from how far the horse is on the spot at the call, cm; further it is brought to the character's side -->
     <setting name="healthScale" value="50" />        <!-- a horse's health: the game's (3) times this -->
     <setting name="carcassMinutes" value="10" />     <!-- how long a dead horse lies -->
+    <setting name="ridingSpeed" value="1300" />      <!-- the fastest a rider is allowed to go (the game's horse gallops at 1076), cm/s -->
     <export function="hit" />
     <export function="horseOf" />
     <script src="main.lua" />

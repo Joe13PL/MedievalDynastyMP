@@ -120,9 +120,18 @@ zjawia się obok) i **wsiada** na niego, gdy stoi w zasięgu 4 m; `/kon` albo `/
 koniu w grze innych graczy** (animacje jeźdźca z gry, tak szybkie jak koń: stoi, stęp, kłus, galop), a koń idzie tam,
 gdzie jeździec (`mountPlayer`, `getPlayerMount`, [Lua](lua.md#konie-i-strzały)).
 
+- **Koń z gry pod własnym jeźdźcem:** klient jeźdźca robi konia z gry (`SpawnHusbandryAnimal` przy najbliższym
+  budynku świata), dosiada go natywnym torem wtyczki jazdy (`BeginMountingActor` kontrolera) i jedzie nim z klawiatury
+  (W, A, S, D, mysz, galop z gry): kamera i ręce zostają jeźdźca, a pozycja wysyłana serwerowi jest pozycją konia.
+  Koń serwera (widziany przez innych) idzie tam, gdzie jeździec; dla samego jeźdźca nie jest rysowany. Zsiadanie
+  (`/kon`, `/zsiadz` albo klawisz zsiadania z gry) zabiera konia z gry. Rozpisane w [plan-v2](plan-v2.md#jazda-z-gry-badania-2026-12-11-i-12).
+  Jeździec jest sprawdzany serwerem z limitem `ridingSpeed` (domyślnie 1300 cm/s; koń z gry galopuje 1076), po zsiadzie
+  wracają zwykłe limity.
 - **Cios z konia:** zamach i cios działają jak na piechotę, a cios z galopu (`GALLOP` 700 cm/s) bije do `rideBonus`
   (0,5) mocniej, w zależności od prędkości jeźdźca (`getPlayerVelocity`).
-- **Strzał z konia:** tak samo jak z ziemi, strzała wychodzi z wysokości siedzącego.
+- **Strzał z konia:** tak samo jak z ziemi, strzała wychodzi z wysokości siedzącego. Naciąg widać samymi rękami: z ziemi
+  łuk unosi poza celowania z gry (`StartAiming`), z konia (gdzie animacja jeźdźca nie ma póz broni) pchnięcie pierwszej
+  osoby wstrzymane w połowie, aż do puszczenia.
 - Koń ma zdrowie (3 × `healthScale`), da się go zabić ciosem i strzałą; zabity zrzuca jeźdźca, leży `carcassMinutes`
   i znika. Koń znika, gdy właściciel wychodzi z gry.
 
@@ -743,7 +752,7 @@ od `/`, do [`executeCommand`](lua.md#wejście-do-świata-i-zasady-klienta), wię
 | `rp_crafting` | [rzemiosło](#rzemiosło): receptury z gry, pod ręką i w warsztatach | `workshopsValley` (`rodzaj x y z; ...`, tak samo dla `Oxbow`, `Backwood`), `workshopRange`, `handRange` (cm), `maxBatch`, `locks` |
 | `rp_gathering` | [zbieranie](#zbieranie) tego, co rośnie i leży w świecie gry | `season`, `pickSeconds`, `fellSeconds`, `mineSeconds`, `fellWear`, `mineWear`, `reach`, `moveAway` (cm) |
 | `rp_hunting` | [zwierzyna i polowanie](#zwierzyna-i-polowanie): sarny, jelenie, dziki, zające, oprawianie nożem | `enabled`, `centre` (`x y`), `near`, `far` (cm), `does`, `bucks`, `boars`, `hares`, `wolves`, `healthScale`, `bite`, `biteMs`, `fear` (%), `respawnMinutes`, `carcassMinutes`, `skinSeconds`, `skinWear`, `reach`, `moveAway` (cm) |
-| `rp_riding` | [koń](#koń): `/kon`, `/zsiadz`, jeździec na koniu, koń ginie od ciosu i strzały | `enabled`, `callRange` (cm), `healthScale`, `carcassMinutes` |
+| `rp_riding` | [koń](#koń): `/kon`, `/zsiadz`, jeździec na koniu, koń ginie od ciosu i strzały | `enabled`, `callRange` (cm), `healthScale`, `carcassMinutes`, `ridingSpeed` (cm/s) |
 | `rp_building` | [budowanie](#budowanie): budynki gry, okno `B`, place budowy; nazwy i grupy w `names.lua` | `technology`, `farmingTechnology`, `maxPerPlayer`, `maxPerServer`, `partSeconds`, `hammerWear`, `techPerPart`, `spacing` (cm), `buildReach` (cm, 500), `inviteReach` (cm, 1000), `maxMembers` (8), `protectValley` (`x y promień; ...`, tak samo dla `Oxbow`, `Backwood`) |
 | `rp_furniture` | [meble](#meble) gry: stawianie, skrzynie, łóżka, warsztaty; koszty w `costs.lua` | `technology`, `farmingTechnology`, `maxPerPlayer`, `maxPerServer`, `reach`, `spacing` (cm), `refund`, `chestCapacity` (kg) |
 | `rp_farming` | [rolnictwo](#rolnictwo): pola gry, orka, siew, wzrost, zbiór | `maxSide`, `maxSquares`, `maxPerPlayer`, `maxPerServer`, `anyoneWorks`, `ploughSeconds`, `fertilizeSeconds`, `sowSeconds`, `harvestSeconds`, `workWear`, `seedsPerSquare`, `fertilizerPerSquare`, `fertilizerBonus`, `skillPerWork`, `techPerWork`, `workReach` (cm) |

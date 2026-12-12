@@ -38,6 +38,7 @@ struct Command {  // network -> game
         PlayerSwing, // the player `player` (its wire id) winds up, swings or stops (`phase`, `blow`)
         PlayerGuard, // the player `player` holds its weapon up to block (`alive`) on the side `blow`, or lowers it
         Arrow,       // an arrow leaves: `arrowId`, from `player` (its wire id), `arrow` = where (x y z) and how fast (vx vy vz)
+        Ride,        // the character sits on its horse of the game (`alive`), or does not any more
         ArrowEnd,    // that arrow is done: `how` (kArrowLost, kArrowStuck, kArrowHit) at the place `arrow` (x y z)
     };
     Kind kind;
@@ -73,6 +74,7 @@ struct Report {  // game -> network
         LeftWorld,  // the player took the game back to the main menu
         Corrected,  // the character was put back, as the correction with this number asked
         Placed,     // the end of a placing: `row`, and where it is to stand (`confirmed`), or given up
+        GotOff,     // the character is not on its horse any more (the game's own key, or the horse could not be made)
     };
     Kind kind;
     uint32_t epoch = 0;

@@ -357,6 +357,15 @@ void Client::Handle(const uint8_t* data, size_t size) {
             Push(std::move(e));
         break;
     }
+    case Msg::Ride: {
+        ClientEvent e{ClientEvent::Type::Ride};
+        const uint8_t on = r.U8();
+        if (r.Done() && on <= 1) {
+            e.mounted = on != 0;
+            Push(std::move(e));
+        }
+        break;
+    }
     case Msg::PlayerSwing: {
         ClientEvent e{ClientEvent::Type::PlayerSwing};
         e.id = r.U16();
@@ -858,6 +867,13 @@ void Client::Guard(bool on, Blow side) {
     Writer w(Msg::Guard);
     w.U8(on ? 1 : 0);
     w.U8(static_cast<uint8_t>(side));
+    net::Send(peer_, net::kChanEvents, w.Data());
+}
+
+void Client::GotOff() {
+    if (!joined_) return;
+    Writer w(Msg::Ride);
+    w.U8(0);
     net::Send(peer_, net::kChanEvents, w.Data());
 }
 

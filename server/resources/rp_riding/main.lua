@@ -7,6 +7,7 @@
 local MOUNTED_HEALTH = 3.0   -- the game's: DT_ListOfAnimals' Horse_Male health
 
 local horses = {}    -- player -> { npc, owner, health, dead, till }
+local saved = {}     -- player -> the movement limits it had before it rode
 local byNpc = {}     -- npc -> the same
 local serial = 0
 
@@ -29,6 +30,29 @@ local function able(player)
     return isElement(player) and isPlayerSpawned(player) and not isPlayerDead(player) and
         exports.rp_characters:getCharacterId(player) ~= nil
 end
+
+-- the game's horse gallops faster than a man sprints: a rider is checked by the horse's pace until it is off again
+local function speedUp(player)
+    local now = getPlayerMovementLimits(player)
+    if not now then return end
+    saved[player] = saved[player] or now
+    pcall(setPlayerMovementLimits, player, { speed = math.max(now.speed, number("ridingSpeed", 100, 100000, 1300)) })
+end
+
+local function speedBack(player)
+    local old = saved[player]
+    saved[player] = nil
+    if old and isElement(player) then
+        pcall(setPlayerMovementLimits, player, { speed = old.speed, rise = old.rise, fall = old.fall, check = old.check })
+    end
+end
+
+-- whoever is off its horse (the game's own key, death, a new entry ...) is checked as before
+setTimer(function()
+    for player in pairs(saved) do
+        if not isElement(player) or not getPlayerMount(player) then speedBack(player) end
+    end
+end, 1000, 0)
 
 local function forget(horse)
     if byNpc[horse.npc] == horse then byNpc[horse.npc] = nil end
@@ -80,6 +104,7 @@ addCommandHandler("kon", function(player)
     if (hx - x) ^ 2 + (hy - y) ^ 2 > 400 ^ 2 then return tell(player, "Koń jest za daleko.") end
     local ok, why = mountPlayer(player, horse.npc)
     if not ok then return tell(player, "Nie możesz wsiąść: " .. tostring(why)) end
+    speedUp(player)
     tell(player, "Wsiadasz na konia. /kon: zsiadasz.")
 end)
 

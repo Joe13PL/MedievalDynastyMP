@@ -52,7 +52,9 @@ constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
 // 21: a rider and a bow: a player seen on a horse (PlayerLook's mount, the animal under it is a figure of the server's
 //     that goes where the rider goes); a ranged weapon (Armed's ranged flag: drawn and let go with Swing, which carries
 //     the pitch of the aim) whose arrows the server flies and judges (Arrow, ArrowEnd).
-constexpr uint16_t kProtocolVersion = 21;
+// 22: riding with the game's own horse: the server tells a rider it sits on a horse (Ride), and the client, which makes the
+//     game's horse and mounts it with the game's own way, says when it got off (Ride).
+constexpr uint16_t kProtocolVersion = 22;
 constexpr const char* kClientVersion = "0.20.0-alpha";  // of this client (the DLL, the launcher and the bot)
 constexpr size_t kMaxVersion = 32;
 constexpr size_t kMaxMapName = 32;
@@ -331,6 +333,9 @@ enum class Msg : uint8_t {
     Arrow,          // u32 id, u16 shooter (wire id), f32 x, y, z, f32 vx, vy, vz: an arrow flew from there with that
                     // velocity (cm and cm/s); it falls as kArrowGravity pulls it, until ArrowEnd
     ArrowEnd,       // u32 id, u8 how (ArrowEnd: 0 lost, 1 stuck in the ground, 2 hit someone), f32 x, y, z: the arrow's end
+    Ride,           // u8 on. Server -> client: the character sits on a horse (1) or does not any more (0): the client makes the
+                    // game's horse and mounts it, or gets off and takes it away. Client -> server: only 0, the character got off
+                    // (the game's own key, or the horse could not be made)
 };
 
 // Arrows (Arrow, ArrowEnd): the server flies them and the clients draw the same flight from the start and the velocity.

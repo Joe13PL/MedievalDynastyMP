@@ -1,4 +1,4 @@
-# Protokół (wersja 19)
+# Protokół (wersja 22)
 
 Jedna paczka ENet = jedna wiadomość: `u8` typ i treść, little-endian. Definicje: [`shared/protocol.h`](../shared/protocol.h).
 Pod ENet wszystko idzie w DTLS 1.2 ([bezpieczeństwo](security.md)); największy datagram ENet ma 1200 bajtów.
@@ -114,6 +114,8 @@ w ręce nie istnieje w żadnym pojemniku.
 | serwer: `PlayerGuard` | numer gracza (`u16`), podniesiona (`u8`), strona (`u8`) | jego postać trzyma blok albo go opuszcza |
 | serwer: `Arrow` | numer strzały (`u32`), strzelec (`u16`, numer gracza), początek (3 × `f32`), prędkość (3 × `f32`, cm/s) | strzała wyleciała; klient rysuje ją na krzywej serwera (prędkość, grawitacja `kArrowGravity` = 980 cm/s²) |
 | serwer: `ArrowEnd` | numer strzały (`u32`), jak (`u8`: 0 zgubiona, 1 wbita, 2 trafiła), miejsce (3 × `f32`) | koniec lotu; wbita zostaje 10 s |
+| serwer: `Ride` | siedzi (`u8`, 0–1) | `mountPlayer` / `dismountPlayer`: postać siedzi na koniu (1) albo już nie (0); klient robi wtedy konia z gry i dosiada go jego własnym torem, albo zsiada i konia zabiera |
+| klient: `Ride` | tylko 0 (`u8`) | postać zsiadła (klawisz zsiadania z gry albo konia nie udało się zrobić); serwer zdejmuje jeźdźca (`dismountPlayer`) i odpowiada `Ride` 0 |
 | serwer: `Hurt` | zablokowany (`u8`), ile (`f32`, 0–1 000 000) | `showPlayerHurt`: własna postać pokazuje trafienie (drgnięcie z gry albo cios przyjęty na broń); tylko obraz |
 
 Łuk (`setPlayerWeapon { ranged, draw }`): zamach napina łuk, puszczenie wypuszcza strzałę, jeśli napięcie trwało
@@ -122,7 +124,8 @@ strzał (`onPlayerShoot`, np. brak strzał w kołczanie). Strzałę lecącą po 
 strzelca, w kierunku jego spojrzenia i wysokości celowania z `Swing`) liczy serwer co krok, aż trafi gracza, zwierzę,
 teren albo przeleci 7 s / 120 m; trafienie idzie do `onPlayerSwing` (`ranged`, `power`, `speed`). Blok po stronie
 strzału wstrzymuje strzałę. Jeździec: `look.mount` (`PlayerLook`, klucz zwierzęcia) mówi, że gracz siedzi na figurze
-serwera (`mountPlayer`), która kopiuje jego ruch.
+serwera (`mountPlayer`), która kopiuje jego ruch. Sam jeździec dostaje `Ride`: jego klient jedzie koniem z gry
+(przypięty do niego, więc pozycja, którą wysyła, jest pozycją konia), a figura serwera dla niego nie jest rysowana.
 
 Kogo cios sięga, liczy **serwer**. Zamach (`Swing` w fazie 0) przyjmuje, gdy: postać jest w świecie i żyje, ma przyjęte
 położenie, jej ruch nie jest korygowany, ma broń, nie trzyma bloku, żaden zasób jej nie trzyma w miejscu, nie trwa inny

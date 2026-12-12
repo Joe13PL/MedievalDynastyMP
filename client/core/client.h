@@ -38,7 +38,7 @@ struct ClientEvent {
     enum class Type {
         Welcome, Rejected, Disconnected, PlayerJoined, PlayerLeft, Snapshot, AssetsReady, UiShow, UiHide, UiData, Policy,
         EnterWorld, Keys, Correct, Life, ObjectAdd, ObjectRemove, Clock, Look, Creator, ResourceKinds, Resources, Buildings, Placing, Fields, FieldPrompts, Frozen, Hand, Carry, Wear, Armed,
-        PlayerSwing, Hurt, PlayerGuard, Arrow, ArrowEnd, Error
+        PlayerSwing, Hurt, PlayerGuard, Arrow, ArrowEnd, Ride, Error
     };
     Type type;
     uint16_t id = 0;        // Welcome (own id), PlayerJoined / PlayerLeft, Look, PlayerSwing, PlayerGuard (whose)
@@ -52,6 +52,7 @@ struct ClientEvent {
     std::string data;       // UiShow / UiData: JSON from the server
     bool modal = false;     // UiShow
     bool alive = true;      // Life
+    bool mounted = false;   // Ride: the character sits on a horse (the game's own), or not any more
     bool frozen = false;    // Frozen
     bool swing = false;     // ... and working with the tool in its hand
     bool armed = false;     // Armed: the character fights with what is in its hand (number: the least ms between swings)
@@ -144,6 +145,7 @@ public:
         Swing(kSwingRelease, blow);
     }
     void Guard(bool on, Blow side);
+    void GotOff();  // the character is not on its horse (any more): the game's own key, or the horse could not be made
     // the player wants to use a place of the world the server told of; the server decides
     void Interact(uint32_t object);
     // asks for a tree, plant or stone of the game's world (it must be of a layer the server named)

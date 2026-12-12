@@ -68,6 +68,7 @@ void Adapter::TakeCommands() {
             if (!command.alive) correction_.reset();  // a dead character is not moved about
             control_.SetDead(!command.alive);
             break;
+        case Command::Kind::Ride: riding_.Want(command.alive); break;
         case Command::Kind::Frozen: control_.Freeze(command.frozen, command.swing); break;
         case Command::Kind::Hand: control_.Hold(command.row); break;
         case Command::Kind::Carry: avatars_.CarryOwn(command.row, command.count); break;
@@ -82,6 +83,7 @@ void Adapter::TakeCommands() {
         case Command::Kind::PlayerGuard: avatars_.Guard(command.player, command.alive, command.blow); break;
         case Command::Kind::ServerGone:
             entry_.ServerGone();
+            riding_.Forget();
             avatars_.CarryOwn({}, 0);
             avatars_.WearOwn({}, false, {});
             control_.Freeze(false);  // nobody is there to let it go
@@ -168,7 +170,8 @@ void Adapter::Tick() {
     }
     if (now - worldSince_ < kWorldSettleMs) return;
     // the switched blocks follow the server's rules (the book is blocked only while no screen of the game is open)
-    features_.Settle(player.inWorld && PlayerControl::ScreenOpen(unreal_, objects));
+    const bool screenOpen = player.inWorld && PlayerControl::ScreenOpen(unreal_, objects);
+    features_.Settle(screenOpen);
     rules_.Tick(unreal_, objects.world, log_);
     CheckProtection();
     ControlPlayer(player, objects);
@@ -176,7 +179,13 @@ void Adapter::Tick() {
     link_.pitch = control_.AimPitch();
     Correct(player, objects);
     Travel(player, objects, now);
-    if (canSpawn_ && player.inWorld && !entry_.Left() && !entry_.Switching()) avatars_.Update(unreal_, objects, wanted, log_);
+    if (canSpawn_ && player.inWorld && !entry_.Left() && !entry_.Switching()) {
+        avatars_.Update(unreal_, objects, wanted, log_);
+        riding_.Tick(unreal_, features_, player, objects, !screenOpen && !windows_.InputTaken(), log_);
+        if (riding_.TakeGotOff()) link_.reports.Push(Report{Report::Kind::GotOff});
+    } else if (!player.inWorld) {
+        riding_.Forget();  // a world was left: the horse went with it
+    }
     if (latched && player.inWorld && !entry_.Left() && !entry_.Switching()) {
         Resources(objects);
         Buildings(player, objects);

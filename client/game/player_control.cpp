@@ -381,6 +381,7 @@ constexpr OwnBlowPath kOwnBlows[kBlows] = {
     {"Combat/FP/AttackOneHand/AM_AOH_ComboFromRight_3", 0.38f},
     {"Combat/FP/AttackOneHand/AM_AOH_ComboFromRight_2", 0.06f},
 };
+constexpr float kBowDrawnAt = 0.5f;  // seconds into the thrust where the arm holds the bow out, for a draw on a horse
 constexpr uint64_t kAimWindowMs = 250;  // the mouse's way over this long ...
 constexpr float kAimLeastTurn = 1.5f;   // ... is a direction when the view turned this many degrees
 }  // namespace
@@ -447,7 +448,31 @@ void PlayerControl::KeepFighting(Unreal& unreal, uintptr_t pawn, const Log& log)
         return instance && unreal.Alive(own_.montage) && CallOn(unreal, instance, function, set, log);
     };
     const uint64_t now = GetTickCount64();
+    bool mounted = false;
+    if (instance) {
+        const int32_t at = unreal.PropertyOffset(instance, "IsMounted");
+        uint8_t flag = 0;
+        mounted = at > 0 && unreal.Read(instance + static_cast<uintptr_t>(at), &flag, 1) && flag;
+    }
     for (const auto& [phase, blow] : attacks_) {
+        if (ranged_ && held && !frozen_ && !mounted && phase == kSwingReady) {
+            // a bow is not swung: the game's own aiming pose lifts it, with the arms only. On a horse the rider's animation
+            // blueprint takes the arms to the reins and leaves out the weapon's poses (seen in the game): there the
+            // drawn bow is the thrust of the first person held at its far end, below
+            for (const uintptr_t target : {held, pawn}) CallOn(unreal, target, "StartAiming", {}, log);
+            if (!bowUp_) log("player control: the bow is held up for the draw");
+            bowUp_ = true;
+            bowDownAt_ = 0;
+            continue;
+        }
+        if (bowUp_ && phase == kSwingRelease) {
+            bowDownAt_ = now + 350;  // the arrow goes with the release; the bow stays up a moment
+            continue;
+        }
+        if (bowUp_ && phase != kSwingReady) {  // a draw that was let down without the shot
+            bowDownAt_ = now;
+            continue;
+        }
         if (phase == kSwingReady) {
             if (!held || !armed_ || frozen_) {
                 if (!blowsTold_) log(std::string("player control: no blow shown: ") + (!held ? "nothing in the hand" : !armed_ ? "unarmed" : "held still"));
@@ -476,7 +501,8 @@ void PlayerControl::KeepFighting(Unreal& unreal, uintptr_t pawn, const Log& log)
                 log(std::string("player control: the blow ") + kBlowNames[which] + (played ? " plays (" + std::to_string(call.Get<float>("ReturnValue")) + " s)" : std::string(" was refused")));
             }
             if (!played) continue;
-            own_ = {ownBlows_[which], blow, now + static_cast<uint64_t>(kOwnBlows[which].top * 1000), false};
+            const float top = ranged_ ? kBowDrawnAt : kOwnBlows[which].top;
+            own_ = {ownBlows_[which], blow, now + static_cast<uint64_t>(top * 1000), false};
         } else if (phase == kSwingRelease) {
             if (own_.paused) onMontage("Montage_Resume", [&](Call& c) { c.Set("Montage", own_.montage.object); });
             own_.topAt = 0;
@@ -487,6 +513,12 @@ void PlayerControl::KeepFighting(Unreal& unreal, uintptr_t pawn, const Log& log)
         }
     }
     attacks_.clear();
+    if (bowUp_ && (!held || !ranged_ || (bowDownAt_ && now >= bowDownAt_))) {
+        if (const uintptr_t bow = held ? held : unreal.Member(pawn, "HeldItem")) CallOn(unreal, bow, "StopAiming", {}, log);
+        CallOn(unreal, pawn, "StopAiming", {}, log);
+        bowUp_ = false;
+        bowDownAt_ = 0;
+    }
     if (own_.topAt && !own_.paused && now >= own_.topAt) {  // the top of the wind-up: held there until the blow goes
         own_.paused = true;
         onMontage("Montage_Pause", [&](Call& c) { c.Set("Montage", own_.montage.object); });

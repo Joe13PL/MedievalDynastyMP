@@ -31,6 +31,7 @@
 #include "research_furniture.h"
 #include "research_season.h"
 #include "research_tools.h"
+#include "riding.h"
 #include "resources.h"
 #include "unreal.h"
 
@@ -136,6 +137,7 @@ private:
     WorldResources resources_;
     WorldResources::Target resourceTarget_;
     void Resources(const PlayerObjects& objects);
+    Riding riding_;  // the game's own horse the server says the character rides
     bool alive_ = true;
     bool marksShown_ = false;
     std::string marksData_;
