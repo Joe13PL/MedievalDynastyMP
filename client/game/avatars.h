@@ -263,7 +263,7 @@ private:
         // where its elbow points; the string's hand goes from `from` to `right` as the bow is drawn
         // tuned on the screen in first person on a horse (carry.bow*): the bow upright in the left hand, the right one at the
         // bottom of the view where the string is drawn to
-        float left[3] = {-14, 42, 38}, leftPole[3] = {0.5f, 0, -1}, leftRoll = 90;
+        float left[3] = {-4, 54, 22}, leftPole[3] = {0.5f, 0, -1}, leftRoll = 90;
         float from[3] = {22, 40, 0}, right[3] = {6, 24, 44}, rightPole[3] = {-0.91f, -0.18f, 0.27f}, rightRoll = 0;
     };
     // where the sword's hand goes (from its shoulder, the body's mesh space as for the bow), for each blow: the top of the
@@ -281,6 +281,7 @@ private:
         float leftRoll = 0;
     };
     void PoseBow(Unreal& unreal, Avatar& avatar, float draw);
+    void TurnToView(Unreal& unreal, uintptr_t pawn, uintptr_t poseable);  // the own drawn arms follow the view
     void PoseFence(Unreal& unreal, Avatar& avatar, int dir, float phase, bool block);
     void ReachArm(Unreal& unreal, uintptr_t poseable, uint64_t upper, uint64_t fore, uint64_t hand, const float* target,
                   const float* pole, float roll, bool relativeToShoulder);
@@ -419,6 +420,7 @@ private:
     uint64_t gripSocket_ = 0;   // the socket the game holds a weapon by
     bool forcedBow_ = false;  // research: the draw is set by hand (carry.bow)
     uint64_t boneUpperL_ = 0, boneForeL_ = 0, boneHandL_ = 0, socketLeft_ = 0;  // FNames of upperarm_l, lowerarm_l1, hand_l, Socket_LeftHand
+    uint64_t bonePelvis_ = 0, boneEyes_ = 0;  // FNames of pelvis, head
     uint32_t tuningRevision_ = 1;
     struct OwnCarry {
         std::string item;

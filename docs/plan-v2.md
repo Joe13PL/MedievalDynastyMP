@@ -913,6 +913,11 @@ pierwsza osoba, trzecia i wybór kierunku ciosu idą za myszą (sprawdzone: w bo
 wzdłuż konia, nie tam, gdzie patrzy jeździec (sprawdzone). Na koniu nie ma ciosu z góry: mysz w górę wybiera pchnięcie, a
 kompas nie pokazuje pola „z góry".
 
+**Ręce z bronią idą za widokiem (2026-12-12).** Rysowane ręce (łuk, miecz) siedzą na kopii ciała zwróconej w stronę konia,
+więc po obróceniu widoku zostawały z boku i zasłaniały ekran. `Avatars::TurnToView` obraca wszystko nad miednicą wokół głowy o
+odchylenie widoku od ciała i o jego pochylenie. Ręka z łukiem stoi dalej od oczu (`bow_.left` = -4, 54, 22; poprzednio łuk
+wypełniał ekran).
+
 **Miecz z konia i kierunki (2026-12-12).** Wskaźnik kierunku (`mdmp:blows`, `ShowBlows`): cztery pola („z góry", „z lewej",
 „z prawej", „pchnięcie") i napis BLOK; podświetla kierunek wybrany ruchem myszy (log klienta: „the mouse chose the direction").
 Na koniu animacja jeźdźca nie ma ciosów gry, więc własne ręce rysuje klient (`Avatars::OwnFence`, `PoseFence`, poseable kopia ciała

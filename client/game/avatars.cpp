@@ -1115,14 +1115,51 @@ void Avatars::KeepOwnPose(Unreal& unreal, const PlayerObjects& objects, const Lo
     }
     if (bow && view) {
         PoseBow(unreal, pose, own_.bowDraw);
+        TurnToView(unreal, objects.pawn, pose.poseable.object);
         BowToHand(unreal, objects.pawn, pose.poseable.object);
     } else if (fence && view) {
         PoseFence(unreal, pose, own_.fenceDir, own_.fencePhase, own_.fenceBlock);
+        TurnToView(unreal, objects.pawn, pose.poseable.object);
         BowToHand(unreal, objects.pawn, pose.poseable.object, true);
     } else {
         if (view == 1 || (view && carrying)) Pose(unreal, pose);
         BowToHand(unreal, objects.pawn, 0);
     }
+}
+
+// The arms of the first person view follow the view. The body they are posed on sits on the horse and faces the way the horse
+// does, so without this the arms stayed there when the rider looked aside, and filled the view. Everything above the pelvis is
+// turned about the head (where the eyes are) by the view's yaw from the body and by its pitch.
+void Avatars::TurnToView(Unreal& unreal, uintptr_t pawn, uintptr_t poseable) {
+    const uintptr_t controller = unreal.Member(pawn, "Controller");
+    const int32_t at = controller ? unreal.PropertyOffset(controller, "ControlRotation") : -1;
+    Rotator view{}, body{};
+    if (at <= 0 || !unreal.Read(controller + static_cast<uintptr_t>(at), &view, sizeof(view))) return;
+    const Function ask = unreal.Describe(unreal.FindFunction(pawn, "K2_GetActorRotation"));
+    if (!ask.object) return;
+    Call get(ask);
+    if (!unreal.Invoke(pawn, get)) return;
+    body = get.Get<Rotator>("ReturnValue");
+    const float yaw = std::remainder(view.yaw - body.yaw, 360.0f), pitch = std::remainder(view.pitch, 360.0f);
+    if (!std::isfinite(yaw) || !std::isfinite(pitch)) return;
+    const auto boneAt = [&](uint64_t bone, Transform* out) {
+        Call one(getBone_);
+        one.Set("BoneName", bone).Set("BoneSpace", uint8_t{1});
+        if (!unreal.Invoke(poseable, one)) return false;
+        *out = one.Get<Transform>("ReturnValue");
+        return true;
+    };
+    Transform eyes, pelvis;
+    if (!boneAt(boneEyes_, &eyes) || !boneAt(bonePelvis_, &pelvis)) return;
+    float turn[4], from[3] = {pelvis.tx - eyes.tx, pelvis.ty - eyes.ty, pelvis.tz - eyes.tz}, to[3], rotation[4];
+    QuaternionOf(0, yaw, -pitch, turn);  // the mesh looks along its +y: there a pitch of the view is a roll
+    Rotate(turn, from, to);
+    Multiply(turn, &pelvis.qx, rotation);
+    pelvis.tx = eyes.tx + to[0], pelvis.ty = eyes.ty + to[1], pelvis.tz = eyes.tz + to[2];
+    pelvis.qx = rotation[0], pelvis.qy = rotation[1], pelvis.qz = rotation[2], pelvis.qw = rotation[3];
+    Call set(setBone_);
+    set.Set("BoneName", bonePelvis_).Set("InTransform", pelvis).Set("BoneSpace", uint8_t{1});
+    unreal.Invoke(poseable, set);
 }
 
 bool Avatars::EnsureBones(Unreal& unreal) {
@@ -1133,6 +1170,8 @@ bool Avatars::EnsureBones(Unreal& unreal) {
     boneForeL_ = data_.MakeName(unreal, "lowerarm_l1");
     boneHandL_ = data_.MakeName(unreal, "hand_l");
     socketLeft_ = data_.MakeName(unreal, "Socket_LeftHand");
+    bonePelvis_ = data_.MakeName(unreal, "pelvis");
+    boneEyes_ = data_.MakeName(unreal, "head");
     if (!boneSpine_) {
         boneSpine_ = data_.MakeName(unreal, "spine_03");
         boneUpper_ = data_.MakeName(unreal, "upperarm_r");
