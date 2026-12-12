@@ -330,10 +330,11 @@ void Client::Handle(const uint8_t* data, size_t size) {
         const uint8_t on = r.U8();
         e.number = r.U16();
         e.windupMs = r.U16();
-        if (r.Done() && on <= 2 && e.windupMs <= kMaxWindupMs &&
+        if (r.Done() && on <= 3 && e.windupMs <= kMaxWindupMs &&
             (on ? e.number >= kMinSwingMs && e.number <= kMaxSwingMs : e.number == 0 && e.windupMs == 0)) {
             e.armed = on != 0;
-            e.ranged = on == 2;
+            e.ranged = on >= 2;
+            e.empty = on == 3;
             Push(std::move(e));
         }
         break;
@@ -853,12 +854,14 @@ void Client::UseField(uint32_t field, int square) {
     net::Send(peer_, net::kChanEvents, w.Data());
 }
 
-void Client::Swing(uint8_t phase, Blow blow, int16_t pitch) {
+void Client::Swing(uint8_t phase, Blow blow, int16_t pitch, int16_t yaw, const ArrowFrom& from) {
     if (!joined_ || phase > kSwingStop) return;
     Writer w(Msg::Swing);
     w.U8(phase);
     w.U8(static_cast<uint8_t>(blow));
     w.U16(static_cast<uint16_t>(std::clamp<int16_t>(pitch, -kMaxAimPitch, kMaxAimPitch)));
+    w.U16(static_cast<uint16_t>(yaw));
+    for (const int16_t v : from) w.U16(static_cast<uint16_t>(v));
     net::Send(peer_, net::kChanEvents, w.Data());
 }
 

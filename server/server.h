@@ -74,6 +74,7 @@ struct Weapon {
     // is not loosed), `drawMs` the draw that is a full one, and reach, angle and strike mean nothing
     float arrowSpeed = 0;
     uint32_t drawMs = 0;
+    bool empty = false;  // a bow with no arrow for it: it is not drawn
     bool Ranged() const { return arrowSpeed > 0; }
 };
 
@@ -426,7 +427,7 @@ private:
     void FlushCarry(Session& s);  // tells the client what its character carries on its shoulder
     void FlushWear(Session& s);   // ... and what it wears over its body
     void FlushArmed(Session& s);  // ... and whether it fights
-    void Swing(Session& s, uint8_t phase, Blow blow, int16_t pitch, uint32_t now);  // a wind-up begins, or its blow goes
+    void Swing(Session& s, uint8_t phase, Blow blow, int16_t pitch, int16_t yaw, const ArrowFrom& from, uint32_t now);  // a wind-up begins, or its blow goes
     void Land(Session& s, uint32_t now);  // the blow lands: whom it hit
     void EndFight(Session& s);            // no wind-up, blow or block any more (disarmed, dead): the others see it
     void Guard(Session& s, bool on, Blow side, uint32_t now);
@@ -476,7 +477,7 @@ private:
     std::vector<FlyingArrow> arrows_;
     uint32_t nextArrow_ = 1, lastArrowStep_ = 0;
     void StepArrows(uint32_t now);
-    void ShootArrow(Session& s, uint32_t heldMs, float power, int16_t pitchTenths, uint32_t now);
+    void ShootArrow(Session& s, uint32_t heldMs, float power, int16_t pitchTenths, int16_t yawTenths, const ArrowFrom& from, uint32_t now);
     void SendNearPoint(float x, float y, float z, uint16_t dimension, PlayerId also, const std::vector<uint8_t>& data);
     uint16_t FreeWireId() const;
     bool NameTaken(const std::string& name) const;  // by a player or a figure, not counting case

@@ -39,7 +39,8 @@ local function arm(player, item)
         return
     end
     if known.tool == "bow" then
-        setPlayerWeapon(player, { ranged = number("arrowSpeed", 4500, 500, 12000), draw = math.floor(number("drawMs", 1200, 100, 10000)),
+        -- with an empty quiver the bow is not drawn (nil, not counted yet: it is, and onPlayerShoot looks again)
+        setPlayerWeapon(player, { arrows = quiver[player] and quiver[player].count, ranged = number("arrowSpeed", 4500, 500, 12000), draw = math.floor(number("drawMs", 1200, 100, 10000)),
             windup = math.floor(number("drawMinMs", 350, 0, 1000)), cooldown = math.floor(number("shotMs", 1200, 200, 10000)) })
         return
     end
@@ -155,6 +156,7 @@ addEventHandler("rp:hand", function(item) arm(source, item) end)
 -- the quiver: how many arrows, and of what kind the next one is
 addEventHandler("rp:arrows", function(count, kind)
     quiver[source] = { count = count, kind = kind }
+    arm(source, exports.rp_inventory:heldItem(source))
 end)
 
 -- a bow is let go: an arrow of the quiver goes with it, or nothing does
@@ -165,10 +167,12 @@ addEventHandler("onPlayerShoot", function(power)
         exports.rp_chat:notice(source, "Nie masz strzał.")
         return
     end
+    if (power or 0) <= 0 then return cancelEvent() end   -- only asked why nothing is drawn
     bag.count = bag.count - 1
     bag.shot = bag.kind
     print(("%s shoots (draw %.2f), %d arrows left"):format(getPlayerName(source), power or 0, bag.count))
     exports.rp_inventory:spendArrow(source)
+    if bag.count <= 0 then arm(source, exports.rp_inventory:heldItem(source)) end
 end)
 
 addEventHandler("onPlayerQuit", function() quiver[source] = nil end)

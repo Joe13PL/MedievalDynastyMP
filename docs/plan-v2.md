@@ -847,7 +847,7 @@ narzędzia badawcze (tylko wersja badawcza klienta:
    (koń wjechał w drzewo), `BeginDismountingActor` stawia jeźdźca obok i wraca widok pieszy.
 6. Zsiadanie: `BeginDismountingActor(Response)` na kontrolerze (postać wraca jako pionek).
 
-**W kliencie produkcyjnym (protokół 22, `client/game/riding.cpp`):** serwer mówi `Ride` (`/kon`), klient robi konia, dosiada go
+**W kliencie produkcyjnym (od protokołu 22, `client/game/riding.cpp`):** serwer mówi `Ride` (`/kon`), klient robi konia, dosiada go
 tym przepisem i trzyma stan (`InputMode` 2, `PlayerReference`), a gdy postać zsiadła z konia kluczem gry albo koń zginął,
 wysyła `Ride` 0, na co serwer zdejmuje jeźdźca. Blokada zwierząt (`animals`) jest zdejmowana tylko na jedno wywołanie
 (`FeatureSwitches::Lend`). Serwer podnosi limit prędkości jeźdźca (`ridingSpeed`) i przywraca go po zsiadzie.
@@ -865,6 +865,17 @@ pustego ekwipunku wyrzuca też dodane strzały. Z konia: miecz trafia bota (17,6
 koń serwera stoi dokładnie pod jeźdźcem dla innych (ta sama pozycja). Klawisz zsiadania gry to X (`DismountAction`); jego
 wejście nie dociera do jeźdźca jako pionka, więc klient czyta X sam (`GetAsyncKeyState`, tylko gdy okno gry jest na
 wierzchu i nic nie bierze wejścia), mówi serwerowi `Ride` 0 i zsiada.
+**Naciąg z konia 1:1 jak pieszo (2026-12-12, protokół 23, sprawdzone w grze na jednym komputerze):** zastąpił pchnięcie
+i ręczne IK opisane niżej. Klient trzyma ukryte „ciało dawcy” (komponent z `Player_AnimBP` postaci i dopiętymi
+warstwami łuku), któremu wpisuje to, co ma postać pieszo w pierwszej osobie (`ALS_ViewMode`, `ToolType`,
+`IsHoldingBow`, `FullBodyAimOffset`…), i przenosi z niego tułów na poseable jeźdźca. Model jeźdźca na koniu jest
+przechylony, więc tułów ustawia się **w świecie** (pionowo, obrót za kamerą), a w pierwszej osobie pochyla razem z
+kamerą wokół oczu (1 cm w prawo, 10 do przodu, 5 w górę od kości głowy). Zmierzone w układzie kamery: głowa, ramiona,
+dłonie, łuk i strzała zgadzają się z pieszym co do 1 cm przy każdym kącie. Na łuku widać strzałę z gry (własny
+komponent `Arrow` łuku), bez strzał łuku nie da się naciągnąć (`Armed` 3), a serwer wypuszcza strzałę z miejsca
+cięciwy. Nie sprawdzone: co widzą inni gracze (strzała na ich cięciwie nie jest rysowana), miecz w siodle po przechyle
+modelu.
+
 Naciąg łuku z konia, dalsze badania (2026-12-12, narzędzie `model.aim 19–24`): animacje łuku gry to sekwencje
 `Bow_Ready_Center_NonAdditive`, `Bow_Hold_Center_NonAdditive`, `Bow_Mid_Stretch_NonAdditive` (ręce pierwszej osoby),
 `B_HoldPose_TP`, `B_MiddlePose_TP_NonAdditive` i przestrzeń `AO_Bow_Stretching(_TP)` (sam naciąg), grane przez

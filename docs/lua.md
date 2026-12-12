@@ -282,7 +282,7 @@ dismountPlayer(gracz)
 
 | Funkcja | Wynik |
 |---|---|
-| `setPlayerWeapon(g, { ranged = cm/s, draw = ms, windup = ms, cooldown = ms, ... })` | uzbraja do łuku: `ranged` to prędkość strzały przy pełnym naciągu (500–12000), `draw` – po ilu ms naciąg jest pełny, `windup` – najkrótszy naciąg, który wypuszcza strzałę. Zasięg i kąt (`reach`, `angle`) służą do trafienia strzałą we wroga; strzała opada (980 cm/s²) i ginie po wbiciu się w teren lub trafieniu |
+| `setPlayerWeapon(g, { ranged = cm/s, draw = ms, windup = ms, cooldown = ms, ... })` | uzbraja do łuku: `ranged` to prędkość strzały przy pełnym naciągu (500–12000), `draw` – po ilu ms naciąg jest pełny, `windup` – najkrótszy naciąg, który wypuszcza strzałę. Zasięg i kąt (`reach`, `angle`) służą do trafienia strzałą we wroga; strzała opada (980 cm/s²) i ginie po wbiciu się w teren lub trafieniu. `arrows` – ile strzał ma gracz: przy 0 łuku nie da się naciągnąć (bez tego pola: bez ograniczeń po stronie klienta) |
 | `mountPlayer(g, npc)` | `true` albo `false, powód`: gracz siada na żywym zwierzęciu do jazdy (`"horse"`) bez jeźdźca; wszyscy widzą go w siodle z animacjami jeźdźca z gry |
 | `dismountPlayer(g)` | `false`, gdy nie siedział na niczym |
 | `getPlayerMount(g)` | postać (NPC), na której siedzi, albo `false` |

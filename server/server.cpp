@@ -134,7 +134,7 @@ struct Server::Session {
         float x, y, z;
     };
     std::deque<TrailPoint> trail;  // where the character was lately (kTrailMs): a swing is judged where its attacker saw it
-    bool armedSent = false, rangedSent = false;
+    bool armedSent = false, rangedSent = false, emptySent = false;
     uint16_t cooldownSent = 0, windupSent = 0;
     uint32_t swungAt = 0;      // when its last blow went
     uint32_t windupSince = 0;  // when the wind-up (Player::windup) began
@@ -503,13 +503,15 @@ void Server::FlushArmed(Session& s) {
     const uint16_t cooldown = armed ? static_cast<uint16_t>(s.player.weapon.cooldownMs) : 0;
     const uint16_t windup = armed ? static_cast<uint16_t>(s.player.weapon.windupMs) : 0;
     const bool ranged = armed && s.player.weapon.Ranged();
-    if (armed == s.armedSent && ranged == s.rangedSent && cooldown == s.cooldownSent && windup == s.windupSent) return;
+    const bool empty = ranged && s.player.weapon.empty;
+    if (armed == s.armedSent && ranged == s.rangedSent && empty == s.emptySent && cooldown == s.cooldownSent && windup == s.windupSent) return;
+    s.emptySent = empty;
     s.armedSent = armed;
     s.rangedSent = ranged;
     s.cooldownSent = cooldown;
     s.windupSent = windup;
     Writer w(Msg::Armed);
-    w.U8(armed ? (ranged ? 2 : 1) : 0);
+    w.U8(armed ? (ranged ? (empty ? 3 : 2) : 1) : 0);
     w.U16(cooldown);
     w.U16(windup);
     net::Send(s.peer, net::kChanEvents, w.Data());
@@ -583,13 +585,17 @@ bool Server::StopSwing(PlayerId id) {
 
 // A swing is a wind-up in a direction and then its blow (or a feint: the wind-up lowered): the others see both. The blow goes when the player lets go,
 // but not before the weapon's least wind-up is over, and lands strikeMs later (Land): what it reaches is judged then.
-void Server::Swing(Session& s, uint8_t phase, Blow blow, int16_t pitch, uint32_t now) {
+void Server::Swing(Session& s, uint8_t phase, Blow blow, int16_t pitch, int16_t yaw, const ArrowFrom& from, uint32_t now) {
     Player& p = s.player;
     if (!s.swings.Take(now)) return;
     const bool able = p.spawned && !p.dead && p.hasPos && !p.correcting && p.weapon.reach > 0 && s.freezers.empty();
     if (phase == kSwingReady) {
         if (!able || p.guard || p.windup || s.striking) return;
         if (s.swungAt && now - s.swungAt < static_cast<uint32_t>(p.weapon.cooldownMs * kCooldownSlack)) return;
+        if (p.weapon.Ranged() && p.weapon.empty) {  // nothing to shoot: no draw; the gamemode says why
+            if (hooks.shoot) hooks.shoot(p.serial, 0, p.weaponOwner);
+            return;
+        }
         p.windup = true;
         p.windupBlow = blow;
         s.windupSince = now;
@@ -616,7 +622,7 @@ void Server::Swing(Session& s, uint8_t phase, Blow blow, int16_t pitch, uint32_t
         s.swungAt = now;
         SendNear(p, SwingSeen(p.wireId, kSwingRelease, p.windupBlow));
         const float power = std::clamp(static_cast<float>(held) / static_cast<float>(p.weapon.drawMs), 0.15f, 1.0f);
-        ShootArrow(s, held, power, pitch, now);
+        ShootArrow(s, held, power, pitch, yaw, from, now);
         return;
     }
     const uint32_t goes = std::max(now, s.windupSince + p.weapon.windupMs);
@@ -946,9 +952,11 @@ void Server::HandleMessage(Session& s, Msg type, Reader& r) {
     }
     case Msg::Swing: {
         const uint8_t phase = r.U8(), blow = r.U8();
-        const int16_t pitch = static_cast<int16_t>(r.U16());
-        if (r.Done() && phase <= kSwingStop && blow < kBlows)
-            Swing(s, phase, static_cast<Blow>(blow), std::clamp<int16_t>(pitch, -kMaxAimPitch, kMaxAimPitch), now);
+        const int16_t pitch = static_cast<int16_t>(r.U16()), yaw = static_cast<int16_t>(r.U16());
+        ArrowFrom from;
+        for (int16_t& v : from) v = static_cast<int16_t>(r.U16());
+        if (r.Done() && phase <= kSwingStop && blow < kBlows && (yaw == kAimAhead || (yaw >= -1800 && yaw <= 1800)))
+            Swing(s, phase, static_cast<Blow>(blow), std::clamp<int16_t>(pitch, -kMaxAimPitch, kMaxAimPitch), yaw, from, now);
         break;
     }
     case Msg::Guard: {
@@ -1467,22 +1475,34 @@ constexpr float kArrowAhead = 60;       // cm: ... and in front of it
 constexpr float kArrowMaxMs = 7000;     // an arrow that has flown this long is lost
 constexpr float kArrowMaxRange = 12000; // cm from where it left
 constexpr float kRiderLift = 70;        // cm: a rider's body is this much above its character's middle
+constexpr int kArrowFromAside = 200;    // cm: how far from the character's middle a client may put its arrow's start
+constexpr int kArrowFromBelow = 100, kArrowFromAbove = 250;
 }  // namespace
 
-void Server::ShootArrow(Session& s, uint32_t heldMs, float power, int16_t pitchTenths, uint32_t now) {
+void Server::ShootArrow(Session& s, uint32_t heldMs, float power, int16_t pitchTenths, int16_t yawTenths, const ArrowFrom& from,
+                        uint32_t now) {
     const Player& p = s.player;
     if (arrows_.size() >= 256) return;
     if (hooks.shoot && !hooks.shoot(p.serial, power, p.weaponOwner)) return;
     if (!Find(p.serial)) return;
-    const float yaw = p.state.yaw * 0.017453293f, pitch = static_cast<float>(pitchTenths) * 0.1f * 0.017453293f;
+    const float yaw = (yawTenths == kAimAhead ? p.state.yaw : static_cast<float>(yawTenths) * 0.1f) * 0.017453293f,
+                pitch = static_cast<float>(pitchTenths) * 0.1f * 0.017453293f;
     const float cp = std::cos(pitch), dx = cp * std::cos(yaw), dy = cp * std::sin(yaw), dz = std::sin(pitch);
     FlyingArrow a;
     a.id = nextArrow_++;
     a.shooter = p.serial;
     a.owner = p.weaponOwner;
-    a.x = p.state.x + dx * kArrowAhead;
-    a.y = p.state.y + dy * kArrowAhead;
-    a.z = p.state.z + kArrowEyeUp + dz * kArrowAhead;
+    // where the client's bow holds the arrow, when it is where a bow of this character can be; else in front of it
+    if (from[0] != kNoArrowFrom && std::abs(from[0]) <= kArrowFromAside && std::abs(from[1]) <= kArrowFromAside &&
+        from[2] >= -kArrowFromBelow && from[2] <= kArrowFromAbove) {
+        a.x = p.state.x + from[0];
+        a.y = p.state.y + from[1];
+        a.z = p.state.z + from[2];
+    } else {
+        a.x = p.state.x + dx * kArrowAhead;
+        a.y = p.state.y + dy * kArrowAhead;
+        a.z = p.state.z + (p.look.mount.empty() ? 0.0f : kRiderLift) + kArrowEyeUp + dz * kArrowAhead;
+    }
     a.startX = a.x, a.startY = a.y;
     const float speed = p.weapon.arrowSpeed * power;
     // a rider's arrow keeps the horse's way: what is shot from a gallop goes faster along it

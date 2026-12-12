@@ -1032,12 +1032,12 @@ int isPlayerFrozen(lua_State* L) {
 }
 
 // setPlayerWeapon(player, { reach = cm, angle = degrees, cooldown = ms [, targets = 1] [, windup = 0] [, strike = 0] }
-// | { ranged = cm/s, draw = ms, cooldown = ms [, windup = 0] } | false) -> true, or false when the player left. A bow
+// | { ranged = cm/s, draw = ms, cooldown = ms [, windup = 0] [, arrows = 1] } | false) -> true, or false when the player left. A bow
 // (`ranged`: the speed of its arrow at a full draw): the left button held draws it, let go the arrow flies - a draw
 // shorter than `windup` ms is not loosed, one of `draw` ms or more is a full one, the arrow is as fast as it is drawn -
 // the server flies it (falling as arrows fall, along a rider's way too) and judges what it hits: the resource hears
 // onPlayerSwing with the fourth argument true, the draw as `power` (0 to 1) and the arrow's speed; a hit's `distance` is
-// how far it flew. A bow does not block.
+// how far it flew. A bow does not block. With `arrows` 0 it is not drawn: an attempt asks onPlayerShoot with power 0.
 // The player fights as follows, for a weapon of the hand: The player fights with what is in its hand, as in Mount & Blade: the
 // left button held winds a blow up in the direction the mouse went last (from the right, from the left, from above, a
 // thrust), let go it swings - no sooner than `windup` ms after the wind-up began, no oftener than `cooldown` - and the
@@ -1051,7 +1051,7 @@ int setPlayerWeapon(lua_State* L) {
     Weapon weapon;
     if (!(lua_isboolean(L, 2) && !lua_toboolean(L, 2))) {
         luaL_checktype(L, 2, LUA_TTABLE);
-        OnlyNames(L, 2, {"reach", "angle", "cooldown", "targets", "windup", "strike", "ranged", "draw"});
+        OnlyNames(L, 2, {"reach", "angle", "cooldown", "targets", "windup", "strike", "ranged", "draw", "arrows"});
         float cooldown = 0, targets = 1, windup = 0, strike = 0, draw = 0;
         if (OptionNumber(L, 2, "ranged", &weapon.arrowSpeed)) {
             if (!(weapon.arrowSpeed > 0 && weapon.arrowSpeed <= kMaxArrowSpeed))
@@ -1066,6 +1066,9 @@ int setPlayerWeapon(lua_State* L) {
             weapon.cooldownMs = static_cast<uint32_t>(cooldown);
             weapon.windupMs = static_cast<uint32_t>(windup);
             weapon.drawMs = static_cast<uint32_t>(draw);
+            float arrows = 1;
+            OptionNumber(L, 2, "arrows", &arrows);
+            weapon.empty = !(arrows >= 1);
         } else {
         if (!OptionNumber(L, 2, "reach", &weapon.reach) || !(weapon.reach > 0 && weapon.reach <= kMaxWeaponReach))
             return luaL_error(L, "setPlayerWeapon: 'reach' is more than 0 and up to %d", static_cast<int>(kMaxWeaponReach));

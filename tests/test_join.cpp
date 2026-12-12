@@ -1132,6 +1132,8 @@ addEventHandler("onPlayerUIEvent", function(file, action, values)
             if pcall(setPlayerWeapon, source, t) then allowed = allowed + 1 end
         end
         print("bowbad " .. allowed)
+    elseif action == "bowempty" then
+        setPlayerWeapon(source, { ranged = 4500, draw = 1000, windup = 300, cooldown = 500, arrows = 0 })
     elseif action == "noarrow" then
         noArrow = true
     elseif action == "arrow" then
@@ -1272,6 +1274,32 @@ void TestRide() {
     CHECK(w.Until([&] { return Count("shoot Anna") >= 3; }));
     w.For(400);
     CHECK(b.Find(Type::Arrow) == nullptr);
+    // the arrow leaves where the client's bow holds it, when a bow can be there; else in front of the character
+    send(a, "arrow");
+    const auto shootFrom = [&](const mdmp::ArrowFrom& from) {
+        w.For(600);
+        b.events.clear();
+        a.client.Swing(mdmp::kSwingReady, mdmp::Blow::Thrust, 0);
+        w.For(700);
+        a.client.Swing(mdmp::kSwingRelease, mdmp::Blow::Thrust, 0, mdmp::kAimAhead, from);
+        CHECK(w.Until([&] { return b.Find(Type::Arrow) != nullptr; }));
+    };
+    shootFrom({40, 20, 90});
+    const ClientEvent* close_ = b.Find(Type::Arrow);
+    CHECK(close_ && close_->arrow[0] == 40.0f && close_->arrow[1] == 20.0f && close_->arrow[2] == 90.0f);
+    shootFrom({5000, 0, 90});
+    const ClientEvent* away = b.Find(Type::Arrow);
+    CHECK(away && away->arrow[0] == 60.0f && away->arrow[2] == 60.0f);
+    // an empty quiver: the player is told, nothing is drawn or shot, the gamemode is asked why with no power
+    send(a, "bowempty");
+    CHECK(w.Until([&] { return a.Last(Type::Armed) && a.Last(Type::Armed)->empty; }));
+    w.For(600);
+    b.events.clear();
+    a.client.Swing(mdmp::kSwingReady, mdmp::Blow::Thrust, 0);
+    CHECK(got("shoot Anna 0.00"));
+    a.client.Swing(mdmp::kSwingRelease, mdmp::Blow::Thrust, 0);
+    w.For(300);
+    CHECK(b.Find(Type::Arrow) == nullptr && b.Find(Type::PlayerSwing) == nullptr);
     CHECK(w.lua->Errors() == 0);
 }
 

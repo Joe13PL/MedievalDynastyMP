@@ -124,7 +124,7 @@ void Avatars::RunModelOrders(Unreal& unreal, const PlayerObjects& objects, const
         } else if (name == "outfit" || name == "unwear" || name == "remove" || name == "wear" || name == "meshes") {
             ResearchOutfit(unreal, objects, name, a, log);
         } else if (name == "weapons" || name == "swing" || name == "block" || name == "hurt" || name == "aswing" || name == "lmb" || name == "fn" ||
-                   name == "combos" || name == "cplay" || name == "cload" || name == "aplay" || name == "find") {
+                   name == "combos" || name == "cplay" || name == "cload" || name == "aplay" || name == "find" || name == "bowdraw") {
             ResearchCombat(unreal, objects, name, a, log);
         } else if (name == "animal" || name == "aim" || name == "horse" || name == "hview" || name == "hplayer" || name == "hstate" || name == "pstate" || name == "ranim" || name == "pcam" || name == "pdetach" || name == "pmount" || name == "pquery" || name == "hbpi" || name == "hmode" || name == "hrc" || name == "cride" || name == "cdis" || name == "hkey" || name == "fin" || name == "ccam" || name == "rel" || name == "hctl" || name == "hposs" || name == "prep" || name == "hcan" || name == "hsummon" || name == "hint" || name == "hdrive" || name == "hcams" || name == "hmove" || name == "dis" || name == "hbuy" || name == "hcam" || name == "ride" || name == "unride" || name == "abp" || name == "aspawn" || name == "avar" || name == "aplay" || name == "aremove") {
             ResearchAnimal(unreal, objects, name, a, log);

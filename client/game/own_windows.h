@@ -144,4 +144,26 @@ body { width: 100%; height: 100%; font-size: 14dp; color: #d8cdb0; font-effect: 
 </rml>
 )RML";
 
+// The sight of a bow, shown while it is drawn: a V with its point in the middle of the view, under every other window.
+// It takes no input.
+inline constexpr const char* kSightDoc = "mdmp:sight";
+inline constexpr const char* kSightPath = "mdmp/sight.rml";
+inline constexpr const char* kSightRml = R"RML(<rml>
+<head>
+<title>Sight</title>
+<style>
+body { width: 100%; height: 100%; }
+.arm { position: absolute; top: 50%; width: 3dp; height: 16dp; margin-top: -1dp; background-color: #f4e2c2e0;
+       border: 1dp #000000a0; transform-origin: 50% 0%; }
+.a { left: 50%; margin-left: -2dp; transform: rotate(145deg); }
+.b { left: 50%; margin-left: -2dp; transform: rotate(-145deg); }
+</style>
+</head>
+<body data-model="server">
+<div class="arm a"></div>
+<div class="arm b"></div>
+</body>
+</rml>
+)RML";
+
 }  // namespace mdmp::game

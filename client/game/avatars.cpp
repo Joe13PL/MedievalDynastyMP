@@ -183,6 +183,14 @@ bool Avatars::Prepare(Unreal& unreal, std::string* why) {
     setBone_ = unreal.Describe(pose[4]);
     setVisible_ = unreal.Describe(pose[5]);
     isVisible_ = unreal.Describe(pose[6]);
+    const auto donor = unreal.FindObjects({{"SetAnimClass", "SkeletalMeshComponent"},
+                                           {"LinkAnimClassLayers", "SkeletalMeshComponent"},
+                                           {"GetSocketTransform", "SceneComponent"},
+                                           {"SetCollisionEnabled", "PrimitiveComponent"}});
+    setAnimClass_ = unreal.Describe(donor[0]);
+    linkLayers_ = unreal.Describe(donor[1]);
+    socketAt_ = unreal.Describe(donor[2]);
+    noCollision_ = unreal.Describe(donor[3]);
     poseableClass_ = addComponent_.object && copyPose_.object && getBone_.object && setBone_.object && setVisible_.object ? pose[0] : 0;
     PrepareClothes(unreal);
     return true;
@@ -794,6 +802,14 @@ void Avatars::DropPose(Unreal& unreal, Avatar& avatar) {
         Call pose(setMasterPose_);
         pose.Set("NewMasterBoneComponent", avatar.body.object).Set("bForceUpdate", true);
         unreal.Invoke(part, pose);
+        if (avatar.own) {  // back from the first person view's widened bounds (SetOwnView)
+            const Function wider = unreal.Describe(unreal.FindFunction(part, "SetBoundsScale"));
+            if (wider.object) {
+                Call one(wider);
+                one.Set("NewBoundsScale", 1.0f);
+                unreal.Invoke(part, one);
+            }
+        }
     }
     Call show(setVisible_);
     show.Set("bNewVisibility", true).Set("bPropagateToChildren", false);
@@ -1045,6 +1061,7 @@ std::vector<uintptr_t> Avatars::Followers(Unreal& unreal, const Avatar& avatar) 
 void Avatars::KeepOwnCarry(Unreal& unreal, const PlayerObjects& objects, const Log& log) {
     KeepOwnLogs(unreal, objects, log);
     KeepOwnPose(unreal, objects, log);
+    KeepNock(unreal, objects, log);
 }
 
 // Whether the game draws the local character's body for its owner now (third person): it hides the body's mesh, hair, hat
@@ -1065,6 +1082,16 @@ void Avatars::SetOwnView(Unreal& unreal, Avatar& pose, int view) {
         Call set(setMasterPose_);
         set.Set("NewMasterBoneComponent", leader).Set("bForceUpdate", true);
         unreal.Invoke(part, set);
+        // A part takes its bounds from what it follows, here the posed copy of the head's mesh: a box round the head, which
+        // in the first person view is behind the camera, so the arms were not drawn. Widened, they are.
+        if (pose.own) {
+            const Function wider = unreal.Describe(unreal.FindFunction(part, "SetBoundsScale"));
+            if (wider.object) {
+                Call one(wider);
+                one.Set("NewBoundsScale", view == 2 ? 12.0f : 1.0f);
+                unreal.Invoke(part, one);
+            }
+        }
     }
     Call show(setVisible_);
     show.Set("bNewVisibility", view == 1).Set("bPropagateToChildren", false);
@@ -1074,10 +1101,9 @@ void Avatars::SetOwnView(Unreal& unreal, Avatar& pose, int view) {
 void Avatars::KeepOwnPose(Unreal& unreal, const PlayerObjects& objects, const Log& log) {
     Avatar& pose = own_.pose;
     const uintptr_t mesh = objects.pawn ? unreal.Member(objects.pawn, kParts[0]) : 0;
-    // The drawn arms of the bow and the sword are the arms of the first person view. In the third person the game's own
-    // body is seen, and a poseable copy of it under the rider showed as a T-pose and a head apart from its body.
+    // The drawn bow is seen in both views. The sword's drawn arms are those of the first person view only.
     const bool thirdNow = objects.pawn && isVisible_.object && OwnBodyShown(unreal, objects.pawn);
-    const bool bow = own_.bowDraw >= 0 && !thirdNow;
+    const bool bow = own_.bowDraw >= 0;
     const bool fence = !bow && own_.fenceDir >= 0 && !thirdNow;
     const bool carrying = own_.count && !own_.logs.empty() && unreal.Alive(own_.mesh) && own_.mesh.object == mesh;
     const bool want = mesh && poseableClass_ && isVisible_.object && (carrying || bow || fence);
@@ -1088,6 +1114,8 @@ void Avatars::KeepOwnPose(Unreal& unreal, const PlayerObjects& objects, const Lo
         pose = Avatar{};
         own_.view = 1;
     }
+    if (!bow) DropDonor(unreal);
+    if (mesh && !pose.poseActor.object) KeepLed(unreal, objects, mesh, log);
     if (bow && !want) log("own arms: no bow arms: " + std::string(!mesh ? "no mesh" : !poseableClass_ ? "no poseable class" : "no visibility call"));
     if (!want) return;
     if (!pose.poseActor.object) {
@@ -1114,8 +1142,10 @@ void Avatars::KeepOwnPose(Unreal& unreal, const PlayerObjects& objects, const Lo
         log("own arms: view " + std::to_string(view) + (bow ? " (bow)" : fence ? " (sword)" : ""));
     }
     if (bow && view) {
-        PoseBow(unreal, pose, own_.bowDraw);
-        TurnToView(unreal, objects.pawn, pose.poseable.object);
+        if (!PoseFromDonor(unreal, objects, pose, own_.bowDraw, view == 2, log)) {  // the arms bent to the bow by hand
+            PoseBow(unreal, pose, own_.bowDraw);
+            TurnToView(unreal, objects.pawn, pose.poseable.object);
+        }
         BowToHand(unreal, objects.pawn, pose.poseable.object);
     } else if (fence && view) {
         PoseFence(unreal, pose, own_.fenceDir, own_.fencePhase, own_.fenceBlock);
@@ -1125,6 +1155,239 @@ void Avatars::KeepOwnPose(Unreal& unreal, const PlayerObjects& objects, const Lo
         if (view == 1 || (view && carrying)) Pose(unreal, pose);
         BowToHand(unreal, objects.pawn, 0);
     }
+}
+
+// The own character's parts follow its body's animation. Seen in the game: after getting off a horse with the bow's pose
+// on, they were left following nothing, and stood with their arms out (not seen in the first person, where the arms were
+// simply gone). Looked at twice a second while nothing of ours poses them.
+void Avatars::KeepLed(Unreal& unreal, const PlayerObjects& objects, uintptr_t mesh, const Log& log) {
+    const uint64_t now = GetTickCount64();
+    if (now < ledNext_ || !setMasterPose_.object) return;
+    ledNext_ = now + 500;
+    for (size_t i = 1; i < std::size(kParts); i++) {
+        const uintptr_t part = unreal.Member(objects.pawn, kParts[i]);
+        if (!part) continue;
+        const int32_t at = unreal.PropertyOffset(part, "MasterPoseComponent");
+        int32_t leader[2]{};  // a weak pointer: the object's index and its serial number
+        if (at <= 0 || !unreal.Read(part + static_cast<uintptr_t>(at), leader, sizeof(leader)) || leader[1] != 0) continue;
+        Call set(setMasterPose_);
+        set.Set("NewMasterBoneComponent", mesh).Set("bForceUpdate", true);
+        unreal.Invoke(part, set);
+        if (!ledSaid_) log(std::string("own arms: the part ") + kParts[i] + " followed nothing: it follows the body again");
+        ledSaid_ = true;
+    }
+}
+
+// The donor has no character behind it, so its animation blueprint and the layers know nothing of one: left so, it plays
+// the third person draw. It is told what the blueprint of a character on foot with a drawn bow has in the first person
+// (read in the running game: the view mode, the bow in the hand, the aim offset).
+void Avatars::TellFirstPerson(Unreal& unreal, uintptr_t pawn, uintptr_t donor, uintptr_t anim) {
+    const uintptr_t mesh = unreal.Member(pawn, kParts[0]);
+    const uintptr_t own = mesh ? unreal.Member(mesh, "AnimScriptInstance") : 0;
+    const uintptr_t offset = own ? unreal.Member(own, "FullBodyAimOffset") : 0;
+    const auto write = [&](uintptr_t instance, const char* name, const void* value, size_t size) {
+        const int32_t at = unreal.PropertyOffset(instance, name);
+        if (at > 0) unreal.Write(instance + static_cast<uintptr_t>(at), value, size);
+    };
+    const auto tell = [&](uintptr_t instance) {
+        const uint8_t first = 1, bowTool = 4, leftHand = 1;  // ALS_ViewMode, the game's tool type of a bow, the hand
+        const float clavicle = -11.35f;
+        write(instance, "ALS_ViewMode", &first, 1);
+        write(instance, "ViewMode", &first, 1);
+        write(instance, "ToolType", &bowTool, 1);
+        write(instance, "HolsterHand", &leftHand, 1);
+        write(instance, "ClavicleRotationMultiplier", &clavicle, sizeof(clavicle));
+        const float none = 0, whole = 1;  // no additive layer over the pose (it leans the trunk back), the torch's blend full
+        write(instance, "AdditiveBlend", &none, sizeof(none));
+        write(instance, "TorchBlendWeight", &whole, sizeof(whole));
+        if (offset) write(instance, "FullBodyAimOffset", &offset, sizeof(offset)), write(instance, "MontageAimOffset", &offset, sizeof(offset));
+        unreal.SetBool(instance, "IsHoldingBow", true);
+        unreal.SetBool(instance, "HeldItem", true);
+    };
+    tell(anim);
+    const int32_t at = unreal.PropertyOffset(donor, "LinkedInstances");
+    uintptr_t data = 0;
+    int32_t count = 0;
+    if (at <= 0 || !unreal.Read(donor + at, &data, sizeof(data)) || !unreal.Read(donor + at + sizeof(data), &count, sizeof(count))) return;
+    for (int32_t i = 0; i < std::clamp(count, 0, 64); i++)
+        if (const uintptr_t instance = unreal.Pointer(data + i * sizeof(uintptr_t))) {
+            const std::string layer = unreal.ClassName(instance);  // those of a torch and of picking things up stay as they are
+            if (layer != "Player_HoldingTorch_AnimBP_C" && layer != "Player_Picking_AnimBP_C") tell(instance);
+        }
+}
+
+void Avatars::DropDonor(Unreal& unreal) {
+    if (own_.donorActor.object) Remove(unreal, own_.donorActor);
+    own_.donor = own_.donorActor = ObjectRef{};
+}
+
+bool Avatars::PoseFromDonor(Unreal& unreal, const PlayerObjects& objects, Avatar& pose, float draw, bool eyes, const Log& log) {
+    constexpr uint8_t kComponentSpace = 1, kSocketComponentSpace = 2;  // EBoneSpaces, ERelativeTransformSpace
+    constexpr float kFullDraw = 5000;  // the draw's strength at its full, as the game's animation blueprints count it
+    const uintptr_t pawn = objects.pawn, body = pose.body.object;
+    const uintptr_t held = unreal.Member(pawn, "HeldItem");
+    if (!held || !setAnimClass_.object || !linkLayers_.object || !socketAt_.object || !EnsureBones(unreal)) return false;
+    if (own_.donor.object && !unreal.Alive(own_.donor)) own_.donor = ObjectRef{};
+    const auto call = [&](uintptr_t object, const char* name, const std::function<void(Call&)>& set) {
+        const Function function = unreal.Describe(unreal.FindFunction(object, name));
+        if (!function.object) return false;
+        Call one(function);
+        if (set) set(one);
+        return unreal.Invoke(object, one);
+    };
+    // the class of the layer of this name as the game has linked it to the component
+    const auto linked = [&](uintptr_t component, const char* name) -> uintptr_t {
+        const int32_t at = unreal.PropertyOffset(component, "LinkedInstances");
+        uintptr_t data = 0;
+        int32_t count = 0;
+        if (at <= 0 || !unreal.Read(component + at, &data, sizeof(data)) || !unreal.Read(component + at + sizeof(data), &count, sizeof(count)))
+            return 0;
+        for (int32_t i = 0; i < std::clamp(count, 0, 64); i++) {
+            const uintptr_t instance = unreal.Pointer(data + i * sizeof(uintptr_t));
+            if (instance && unreal.ClassName(instance) == name) return unreal.Pointer(instance + 0x10);  // its class
+        }
+        return 0;
+    };
+    if (!own_.donor.object) {
+        const uintptr_t layer = linked(body, "Player_Bow_AnimBP_C");
+        const uintptr_t mesh = unreal.Member(body, "SkeletalMesh"), animation = unreal.Member(body, "AnimClass");
+        if (!layer || !mesh || !animation) return false;
+        const Transform identity{0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 1, 0};
+        DropDonor(unreal);
+        const uintptr_t actor = SpawnActor(unreal, objects.world, actorClass_, MoveState{}, log);
+        if (!actor) return false;
+        own_.donorActor = unreal.Reference(actor);
+        Call add(addComponent_);
+        add.Set("Class", unreal.Pointer(body + 0x10)).Set("bManualAttachment", false).Set("RelativeTransform", identity)
+            .Set("bDeferredFinish", false);
+        const uintptr_t donor = unreal.Invoke(actor, add) ? add.Get<uintptr_t>("ReturnValue") : 0;
+        if (!donor) {
+            DropDonor(unreal);
+            return false;
+        }
+        own_.donor = unreal.Reference(donor);
+        Call hide(setVisible_);
+        hide.Set("bNewVisibility", false).Set("bPropagateToChildren", false);
+        unreal.Invoke(donor, hide);
+        if (noCollision_.object) {
+            Call none(noCollision_);
+            none.Set("NewType", uint8_t{0});
+            unreal.Invoke(donor, none);
+        }
+        if (const int32_t tick = unreal.PropertyOffset(donor, "VisibilityBasedAnimTickOption"); tick >= 0) {
+            const uint8_t always = 0;
+            unreal.Write(donor + tick, &always, 1);
+        }
+        Call set(setMesh_);
+        set.Set("NewMesh", mesh).Set("bReinitPose", true);
+        unreal.Invoke(donor, set);
+        Call animate(setAnimClass_);
+        animate.Set("NewClass", animation);
+        unreal.Invoke(donor, animate);
+        Call link(linkLayers_);
+        link.Set("InClass", layer);
+        unreal.Invoke(donor, link);
+        Attach(unreal, actor, body, 0);
+        log("own arms: the donor body of the bow is made");
+    }
+    const uintptr_t donor = own_.donor.object, poseable = pose.poseable.object;
+    const uintptr_t anim = unreal.Member(donor, "AnimScriptInstance");
+    if (!anim) return false;
+    // drawn: the game's aiming pose; only in the hand: the one it walks with
+    call(anim, own_.bowAiming ? "StartAiming" : "StopAiming", {});
+    unreal.SetBool(anim, "isAiming", own_.bowAiming);
+    const float strength = kFullDraw * std::clamp(draw, 0.0f, 1.0f);
+    call(anim, "Set Range Strength", [&](Call& c) { c.Set("Strength", strength); });
+    if (eyes) TellFirstPerson(unreal, pawn, donor, anim);
+    if (const uintptr_t bowMesh = unreal.Member(held, "SkeletalMesh"))
+        if (const uintptr_t bowAnim = unreal.Member(bowMesh, "AnimScriptInstance"))
+            call(bowAnim, "SetAnimBowStretch", [&](Call& c) { c.Set("Stretch", strength); });
+
+    Call copy(copyPose_);
+    copy.Set("InComponentToCopy", donor);
+    if (!unreal.Invoke(poseable, copy)) return false;
+    const auto boneAt = [&](uint64_t bone, Transform* out) {
+        Call get(getBone_);
+        get.Set("BoneName", bone).Set("BoneSpace", kComponentSpace);
+        if (!unreal.Invoke(poseable, get)) return false;
+        *out = get.Get<Transform>("ReturnValue");
+        return true;
+    };
+    const auto place = [&](uint64_t bone, const Transform& where) {
+        Call set(setBone_);
+        set.Set("BoneName", bone).Set("InTransform", where).Set("BoneSpace", kComponentSpace);
+        unreal.Invoke(poseable, set);
+    };
+    Transform waist;
+    if (!boneAt(boneWaist_, &waist)) return false;
+    // the hips and legs as the rider sits, each after its parent
+    for (const uint64_t bone : boneLegs_) {
+        Call get(socketAt_);
+        get.Set("InSocketName", bone).Set("TransformSpace", kSocketComponentSpace);
+        if (unreal.Invoke(body, get)) place(bone, get.Get<Transform>("ReturnValue"));
+    }
+    // The upper body stands as the bow's pose has it: upright in the world, as on foot, however the model sits on the horse
+    // (it leans with it), and turned to where the view looks.
+    const uintptr_t controller = unreal.Member(pawn, "Controller");
+    const int32_t at = controller ? unreal.PropertyOffset(controller, "ControlRotation") : -1;
+    Rotator view{};
+    const Function toWorld = unreal.Describe(unreal.FindFunction(body, "K2_GetComponentToWorld"));
+    if (at <= 0 || !toWorld.object || !unreal.Read(controller + static_cast<uintptr_t>(at), &view, sizeof(view))) return true;
+    Call placed(toWorld);
+    if (!unreal.Invoke(body, placed)) return true;
+    const Transform model = placed.Get<Transform>("ReturnValue");
+    // which way the body really stands: the drawn model's own turn in the world, which looks along its +y. (The
+    // character's turn follows the view while it sits on a horse, and says nothing about the model.)
+    const float ahead[3] = {0, 1, 0};
+    float looks[3];
+    Rotate(&model.qx, ahead, looks);
+    const float facing = std::atan2(looks[1], looks[0]) * 57.29578f;
+    const float yaw = std::remainder(view.yaw - facing, 360.0f), pitch = std::remainder(view.pitch, 360.0f);
+    Transform now;
+    if (!std::isfinite(yaw) || !std::isfinite(pitch) || !boneAt(boneWaist_, &now)) return true;
+    // The turn follows the view at a pace, and never goes round behind the back: from far to one side to far to the other
+    // it swings over the front, instead of jumping.
+    const uint64_t moment = GetTickCount64();
+    const float step = own_.twisted && moment - own_.twisted < 500 ? std::min(1.0f, static_cast<float>(moment - own_.twisted) * 0.012f) : 1.0f;
+    own_.twisted = moment;
+    own_.twist += (yaw - own_.twist) * step;
+    const float back[4] = {-model.qx, -model.qy, -model.qz, model.qw};
+    // a turn of the world, as the component sees it: the mesh looks along its +y, so a pitch of the view is a roll there
+    const auto inModel = [&](float lift, float out[4]) {
+        float world[4];
+        QuaternionOf(0, facing - 90.0f + own_.twist, -lift, world);
+        Multiply(back, world, out);
+    };
+    float turn[4], rotation[4];
+    // in the first person the arms hold to the camera at any pitch, as on foot; seen from outside the trunk bends less
+    inModel(eyes ? pitch : std::clamp(pitch, -60.0f, 60.0f), turn);
+    Multiply(turn, &waist.qx, rotation);
+    now.qx = rotation[0], now.qy = rotation[1], now.qz = rotation[2], now.qw = rotation[3];
+    place(boneWaist_, now);
+    if (eyes) {
+        // the camera, seen from the body: the head of the pose goes just behind and under it, as on foot
+        constexpr float kEyeRight = 1, kEyeAhead = 10, kEyeAbove = 5;  // cm from the head bone to the eyes, measured on foot
+        const uintptr_t manager = unreal.Member(controller, "PlayerCameraManager");
+        const Function camera = unreal.Describe(unreal.FindFunction(manager, "GetCameraLocation"));
+        Transform head, waistNow;
+        if (!camera.object) return true;
+        Call where(camera);
+        if (!unreal.Invoke(manager, where) || !boneAt(boneEyes_, &head) || !boneAt(boneWaist_, &waistNow)) return true;
+        struct Point {
+            float x, y, z;
+        };
+        const Point seen = where.Get<Point>("ReturnValue");
+        const float away[3] = {seen.x - model.tx, seen.y - model.ty, seen.z - model.tz};
+        const float eyeOffset[3] = {-kEyeRight, kEyeAhead, kEyeAbove};  // the mesh's right is its -x
+        float local[3], offset[3], tilted[4];
+        Rotate(back, away, local);
+        inModel(pitch, tilted);  // the eyes go round the head with the view
+        Rotate(tilted, eyeOffset, offset);
+        waistNow.tx += local[0] - offset[0] - head.tx, waistNow.ty += local[1] - offset[1] - head.ty,
+            waistNow.tz += local[2] - offset[2] - head.tz;
+        place(boneWaist_, waistNow);
+    }
+    return true;
 }
 
 // The arms of the first person view follow the view. The body they are posed on sits on the horse and faces the way the horse
@@ -1172,6 +1435,9 @@ bool Avatars::EnsureBones(Unreal& unreal) {
     socketLeft_ = data_.MakeName(unreal, "Socket_LeftHand");
     bonePelvis_ = data_.MakeName(unreal, "pelvis");
     boneEyes_ = data_.MakeName(unreal, "head");
+    boneWaist_ = data_.MakeName(unreal, "spine_01");
+    const char* legs[] = {"pelvis", "thigh_l", "calf_l", "foot_l", "thigh_r", "calf_r", "foot_r"};
+    for (size_t i = 0; i < std::size(legs); i++) boneLegs_[i] = data_.MakeName(unreal, legs[i]);
     if (!boneSpine_) {
         boneSpine_ = data_.MakeName(unreal, "spine_03");
         boneUpper_ = data_.MakeName(unreal, "upperarm_r");
@@ -1646,6 +1912,7 @@ void Avatars::RemoveAll(Unreal& unreal, const Log& log) {
         for (ObjectRef& one : own_.logs) Remove(unreal, one);
         Undress(unreal, own_.clothes);
         if (own_.pose.poseActor.object) DropPose(unreal, own_.pose);
+        DropDonor(unreal);
         own_.pose = Avatar{};
         own_.view = 1;
         if (job_) Remove(unreal, job_->renderer);
@@ -1774,10 +2041,88 @@ void Avatars::KeepArrows(Unreal& unreal, const PlayerObjects& objects, const Log
     }
 }
 
+void Avatars::KeepNock(Unreal& unreal, const PlayerObjects& objects, const Log& log) {
+    constexpr float kAimFar = 3000;  // cm: the arrow is aimed at what is this far along the middle of the screen
+    shotReady_ = false;
+    const uintptr_t held = objects.pawn ? unreal.Member(objects.pawn, "HeldItem") : 0;
+    const uintptr_t arrow = held && nock_ >= 0 ? unreal.Member(held, "Arrow") : 0;
+    const uintptr_t pivot = arrow ? unreal.Member(held, "ArrowPivot") : 0;
+    const auto call = [&](uintptr_t object, const char* name, const std::function<void(Call&)>& set) {
+        const Function function = unreal.Describe(unreal.FindFunction(object, name));
+        if (!function.object) return false;
+        Call one(function);
+        if (set) set(one);
+        return unreal.Invoke(object, one);
+    };
+    const auto show = [&](uintptr_t part, bool on) {
+        if (!setVisible_.object) return;
+        Call one(setVisible_);
+        one.Set("bNewVisibility", on).Set("bPropagateToChildren", false);
+        unreal.Invoke(part, one);
+    };
+    if (nocked_.object && (!pivot || nocked_.object != arrow)) {
+        if (unreal.Alive(nocked_)) show(nocked_.object, false);
+        if (unreal.Alive(nockPivot_)) show(nockPivot_.object, false);
+        nocked_ = nockPivot_ = ObjectRef{};
+    }
+    if (!pivot) return;
+    if (!nocked_.object) {
+        Grip grip;
+        if (setStaticMesh_.object && dressing_ && data_.Held(unreal, "StoneArrow", &grip, log) && unreal.Alive(grip.mesh)) {
+            Call mesh(setStaticMesh_);
+            mesh.Set("NewMesh", grip.mesh.object);
+            unreal.Invoke(arrow, mesh);
+        }
+        nocked_ = unreal.Reference(arrow);
+        nockPivot_ = unreal.Reference(pivot);
+    }
+    show(pivot, true);
+    show(arrow, true);
+    // the game turns the arrow's holder along as the string goes back
+    struct Point {
+        float x, y, z;
+    };
+    Point from{}, to{};
+    const int32_t first = unreal.PropertyOffset(held, "InitialArrowPivotRot"), last = unreal.PropertyOffset(held, "FinalArrowPivotRot");
+    if (first > 0 && last > 0 && unreal.Read(held + static_cast<uintptr_t>(first), &from, sizeof(from)) &&
+        unreal.Read(held + static_cast<uintptr_t>(last), &to, sizeof(to))) {
+        const float draw = std::clamp(nock_, 0.0f, 1.0f);
+        const Rotator turned{from.x + (to.x - from.x) * draw, from.y + (to.y - from.y) * draw, from.z + (to.z - from.z) * draw};
+        call(pivot, "K2_SetRelativeRotation", [&](Call& c) { c.Set("NewRotation", turned).Set("bSweep", false).Set("bTeleport", true); });
+    }
+    const uintptr_t controller = unreal.Member(objects.pawn, "Controller");
+    const uintptr_t manager = controller ? unreal.Member(controller, "PlayerCameraManager") : 0;
+    const Function where = unreal.Describe(unreal.FindFunction(arrow, "K2_GetComponentLocation"));
+    const Function eye = unreal.Describe(manager ? unreal.FindFunction(manager, "GetCameraLocation") : 0);
+    const Function look = unreal.Describe(manager ? unreal.FindFunction(manager, "GetCameraRotation") : 0);
+    if (!where.object || !eye.object || !look.object) return;
+    Call here(where), seen(eye), way(look);
+    if (!unreal.Invoke(arrow, here) || !unreal.Invoke(manager, seen) || !unreal.Invoke(manager, way)) return;
+    const Point at = here.Get<Point>("ReturnValue"), camera = seen.Get<Point>("ReturnValue");
+    const Rotator view = way.Get<Rotator>("ReturnValue");
+    const float pitch = view.pitch * 0.017453293f, yaw = view.yaw * 0.017453293f;
+    const float dx = camera.x + std::cos(pitch) * std::cos(yaw) * kAimFar - at.x,
+                dy = camera.y + std::cos(pitch) * std::sin(yaw) * kAimFar - at.y,
+                dz = camera.z + std::sin(pitch) * kAimFar - at.z;
+    shot_ = {at.x, at.y, at.z, std::atan2(dz, std::hypot(dx, dy)) * 57.29578f, std::atan2(dy, dx) * 57.29578f};
+    shotReady_ = std::isfinite(shot_.x + shot_.y + shot_.z + shot_.pitch + shot_.yaw);
+    if (!shotReady_) return;
+    if (!nockSaid_) {
+        nockSaid_ = true;
+        log("bow: an arrow is on the string at " + std::to_string(static_cast<int>(at.x)) + " " +
+            std::to_string(static_cast<int>(at.y)) + " " + std::to_string(static_cast<int>(at.z)) + ", the camera at " +
+            std::to_string(static_cast<int>(camera.x)) + " " + std::to_string(static_cast<int>(camera.y)) + " " +
+            std::to_string(static_cast<int>(camera.z)));
+    }
+}
+
 void Avatars::Forget() {
+    nocked_ = nockPivot_ = ObjectRef{};
+    shotReady_ = false;
     arrows_.clear();
     own_.logs.clear();
     own_.pose = Avatar{};
+    own_.donor = own_.donorActor = ObjectRef{};
     own_.view = 1;
     own_.mesh = ObjectRef{};
     own_.dirty = true;

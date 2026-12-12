@@ -54,7 +54,7 @@ constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
 //     the pitch of the aim) whose arrows the server flies and judges (Arrow, ArrowEnd).
 // 22: riding with the game's own horse: the server tells a rider it sits on a horse (Ride), and the client, which makes the
 //     game's horse and mounts it with the game's own way, says when it got off (Ride).
-constexpr uint16_t kProtocolVersion = 22;
+constexpr uint16_t kProtocolVersion = 23;
 constexpr const char* kClientVersion = "0.20.0-alpha";  // of this client (the DLL, the launcher and the bot)
 constexpr size_t kMaxVersion = 32;
 constexpr size_t kMaxMapName = 32;
@@ -256,8 +256,11 @@ enum class Msg : uint8_t {
     UseField,      // u32 field, u16 square: the player wants to work on that square of a field
     Swing,         // u8 phase (kSwingReady: the wind-up begins, kSwingRelease: the blow goes, kSwingStop: a feint, the
                    // wind-up lowered), u8 blow (Blow), i16 pitch (tenths of a degree, up positive: where a bow is aimed;
-                   // clamped): the player swings the weapon in its hand, the way its character faces when the blow
-                   // lands; a ranged weapon is drawn by the wind-up and its arrow flies when it is let go
+                   // clamped), i16 yaw (tenths of a degree, -1800..1800: where it is aimed, which on a horse is not the way the
+                   // character faces; kAimAhead: the way it faces), i16 x3 (cm from the character's middle: where a bow holds
+                   // its arrow, which it flies from when that is near the character; kNoArrowFrom first: not said): the player
+                   // swings the weapon in its hand, the way its character faces when the blow lands; a ranged weapon is drawn
+                   // by the wind-up and its arrow flies when it is let go
     Guard,         // u8 on, u8 side (Blow): the player holds its weapon up to block on that side, or lowers it
 
     // server -> client
@@ -313,7 +316,7 @@ enum class Msg : uint8_t {
                     // to kMaxOutfit, count * str row): what the player's own character wears; the models over its body
                     // (none: nothing any more) and the game's clothes it is dressed in (not outfitted: as the game
                     // leaves it)
-    Armed,          // u8 on (1 melee, 2 ranged: a bow), u16 cooldownMs, u16 windupMs: the player's own character
+    Armed,          // u8 on (1 melee, 2 ranged: a bow, 3 a bow with nothing to shoot: not drawn), u16 cooldownMs, u16 windupMs: the player's own character
                     // fights with what is in its hand:
                     // the left button held winds a blow up, let go it swings (Swing, no oftener than cooldownMs; the
                     // blow goes no sooner than windupMs after the wind-up began), the right one holds it up to block
@@ -343,6 +346,10 @@ constexpr float kArrowGravity = 980.0f;   // cm/s^2
 constexpr uint8_t kArrowLost = 0, kArrowStuck = 1, kArrowHit = 2;
 constexpr float kMaxArrowSpeed = 12000.0f;  // cm/s
 constexpr int16_t kMaxAimPitch = 900;       // tenths of a degree
+constexpr int16_t kAimAhead = 32767;        // Swing's yaw: the way the character faces
+constexpr int16_t kNoArrowFrom = 32767;     // Swing's first coordinate of the arrow's start: not said
+using ArrowFrom = std::array<int16_t, 3>;   // Swing: cm from the character's middle
+constexpr ArrowFrom kArrowFromNowhere{kNoArrowFrom, 0, 0};
 
 // Fighting (Armed, Swing): a weapon's reach and the most it may be swung.
 constexpr float kMaxWeaponReach = 500;      // cm

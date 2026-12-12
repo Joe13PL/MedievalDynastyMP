@@ -450,7 +450,7 @@ void Session() {
                                        " ms at least)"
                                  : "the server: the character does not fight");
                 bridge.SetArmed(e.armed, e.number, e.windupMs, [&tell](mdmp::game::Command command) { tell(std::move(command)); },
-                                e.ranged);
+                                e.ranged, e.empty);
                 mdmp::game::Command command{mdmp::game::Command::Kind::Armed};
                 command.alive = e.armed;
                 command.ranged = e.ranged;
@@ -640,7 +640,9 @@ void Session() {
             }
             bridge.UseTarget(link.useTarget, field, resource);
             bridge.SetBlow(static_cast<mdmp::Blow>(link.blow.load() % mdmp::kBlows));
-            bridge.SetPitch(link.pitch.load());
+            const uint64_t at = link.arrowFrom.load();
+            bridge.SetAim(link.pitch.load(), link.aimYaw.load(),
+                          {static_cast<int16_t>(at), static_cast<int16_t>(at >> 16), static_cast<int16_t>(at >> 32)});
         }
         bridge.SetPlacing(link.placing, [&link](const std::string& key) {
             std::lock_guard<std::mutex> lock(link.mutex);

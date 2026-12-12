@@ -55,8 +55,20 @@ public:
     // The own character's arms with a bow drawn on a horse, where the rider's animation has none: `draw` 0 to 1, negative
     // when the bow is not drawn there. A poseable copy of the body holds both arms up (the bow's hand out in front, the
     // string's hand back to the face) and the arms of the view follow it.
-    void OwnBow(float draw) {
-        if (!forcedBow_) own_.bowDraw = draw;
+    void OwnBow(float draw, bool aiming) {
+        if (!forcedBow_) own_.bowDraw = draw, own_.bowAiming = aiming;
+    }
+    // The own character's drawn bow, on foot or on a horse: `draw` 0 to 1 while an arrow is on the string (negative:
+    // none). The game's bow has an arrow of its own there, hidden; it is shown, as the server's arrows look.
+    void OwnNock(float draw) { nock_ = draw; }
+    // Where the arrow on the string is, and the way it has to leave to pass what the middle of the screen is on.
+    struct Shot {
+        float x = 0, y = 0, z = 0;    // world, cm
+        float pitch = 0, yaw = 0;     // degrees
+    };
+    bool OwnShot(Shot* out) const {
+        if (shotReady_) *out = shot_;
+        return shotReady_;
     }
     // The own character's right arm with a blow or a block of a sword on a horse, where the rider's animation has none of
     // the game's blows: `dir` the blow (Blow's number; negative: none), `phase` 0 to 3 (0 the hand at rest, 1 the top of the
@@ -197,6 +209,14 @@ private:
     };
     std::vector<FlyingArrow> arrows_;
     void KeepArrows(Unreal& unreal, const PlayerObjects& objects, const Log& log);
+    float nock_ = -1;  // see OwnNock
+    ObjectRef nocked_, nockPivot_;  // the parts of the held bow that are shown
+    bool shotReady_ = false, nockSaid_ = false;
+    Shot shot_;
+    void KeepNock(Unreal& unreal, const PlayerObjects& objects, const Log& log);
+    void KeepLed(Unreal& unreal, const PlayerObjects& objects, uintptr_t mesh, const Log& log);
+    uint64_t ledNext_ = 0;
+    bool ledSaid_ = false;
     // the game's animations of fighting in the third person (kFightClips): each blow, then the two blocks
     Clip fightClips_[kBlows + 2]{};
     const Clip* FightClip(Unreal& unreal, int which, const Log& log);
@@ -281,6 +301,16 @@ private:
         float leftRoll = 0;
     };
     void PoseBow(Unreal& unreal, Avatar& avatar, float draw);
+    // The drawn bow on a horse as on foot: the rider's animation layer leaves the weapon's poses out, so a second body of
+    // the character, not drawn and on an actor of its own (on the character itself its animation links the rider's layer
+    // again), is animated as on foot with the bow's layer. The poseable body takes its pose, keeps the
+    // hips and legs of the rider and turns at the waist towards the view. False when that body cannot be made.
+    // `eyes`: in first person the upper body is moved so that its head is where the rider's is, at the camera.
+    bool PoseFromDonor(Unreal& unreal, const PlayerObjects& objects, Avatar& pose, float draw, bool eyes, const Log& log);
+    void DropDonor(Unreal& unreal);
+    void TellFirstPerson(Unreal& unreal, uintptr_t pawn, uintptr_t donor, uintptr_t anim);
+    Function setAnimClass_, linkLayers_, socketAt_, noCollision_;
+    uint64_t boneWaist_ = 0, boneLegs_[7] = {};  // spine_01; the pelvis and the legs
     void TurnToView(Unreal& unreal, uintptr_t pawn, uintptr_t poseable);  // the own drawn arms follow the view
     void PoseFence(Unreal& unreal, Avatar& avatar, int dir, float phase, bool block);
     void ReachArm(Unreal& unreal, uintptr_t poseable, uint64_t upper, uint64_t fore, uint64_t hand, const float* target,
@@ -433,10 +463,14 @@ private:
         Avatar pose;         // the poseable body that holds the arm up (see KeepOwnPose)
         int view = 1;        // what the owner sees: 0 the animated body, 1 the poseable one, 2 the poseable one only as the arms of the view
         float bowDraw = -1;  // see OwnBow
+        bool bowAiming = false;
+        float twist = 0;         // degrees: how far the upper body is turned from the way the body stands
+        uint64_t twisted = 0;    // when `twist` was last moved
         int fenceDir = -1;   // see OwnFence
         float fencePhase = 0;
         bool fenceBlock = false;
         ULONGLONG poseTry = 0;
+        ObjectRef donor, donorActor;     // see PoseFromDonor
         std::vector<std::string> worn;  // the server's models over the body ...
         Clothes clothes;                // ... as they were made
         bool clothesShown = true;       // whether they are drawn now (the game shows the body)

@@ -189,22 +189,27 @@ void Adapter::Tick() {
     ControlPlayer(player, objects);
     link_.blow = static_cast<uint8_t>(control_.AimedBlow());
     link_.pitch = control_.AimPitch();
+    link_.aimYaw = control_.AimYaw();
     Correct(player, objects);
     Travel(player, objects, now);
     if (canSpawn_ && player.inWorld && !entry_.Left() && !entry_.Switching()) {
-        avatars_.OwnBow(control_.BowDraw());
+        avatars_.OwnBow(control_.BowDraw(), control_.RiderDraws());
+        avatars_.OwnNock(control_.Nocked());
         int fenceDir = -1;
         float fencePhase = 0;
         bool fenceBlock = false;
         if (!control_.Fence(&fenceDir, &fencePhase, &fenceBlock)) fenceDir = -1;
         avatars_.OwnFence(fenceDir, fencePhase, fenceBlock);
         avatars_.Update(unreal_, objects, wanted, log_);
+        AimBow(player);
         riding_.Tick(unreal_, features_, player, objects, !screenOpen && !windows_.InputTaken(), log_);
         if (riding_.TakeGotOff()) link_.reports.Push(Report{Report::Kind::GotOff});
     } else if (!player.inWorld) {
         riding_.Forget();  // a world was left: the horse went with it
     }
     ShowBlows(latched && player.inWorld && !entry_.Left() && !entry_.Switching() && alive_ && control_.Fencing() &&
+              !windows_.InputTaken());
+    ShowSight(latched && player.inWorld && !entry_.Left() && !entry_.Switching() && alive_ && control_.Aiming() &&
               !windows_.InputTaken());
     if (latched && player.inWorld && !entry_.Left() && !entry_.Switching()) {
         Resources(objects);
@@ -267,6 +272,21 @@ void Adapter::Buildings(const LocalPlayer& player, const PlayerObjects& objects)
     link_.placing = !worldBuildings_.Hint().empty() || !worldFields_.Hint().empty();
 }
 
+// With an arrow on the string the shot leaves from there, at what the middle of the screen is on; the server is told
+// both with the release.
+void Adapter::AimBow(const LocalPlayer& player) {
+    uint64_t from = static_cast<uint64_t>(kNoArrowFrom);
+    Avatars::Shot shot;
+    if (avatars_.OwnShot(&shot)) {
+        const auto cm = [](float v) { return static_cast<uint16_t>(static_cast<int16_t>(std::clamp(v, -30000.0f, 30000.0f))); };
+        from = static_cast<uint64_t>(cm(shot.x - player.x)) | static_cast<uint64_t>(cm(shot.y - player.y)) << 16 |
+               static_cast<uint64_t>(cm(shot.z - player.z)) << 32;
+        link_.pitch = static_cast<int16_t>(std::clamp(shot.pitch * 10.0f, -900.0f, 900.0f));
+        link_.aimYaw = static_cast<int16_t>(std::clamp(shot.yaw * 10.0f, -1800.0f, 1800.0f));
+    }
+    link_.arrowFrom = from;
+}
+
 void Adapter::Answered(const PlaceAnswer& answer) {
     placeRow_.clear();
     Report report{Report::Kind::Placed};
@@ -297,6 +317,15 @@ void Adapter::Fields(const LocalPlayer& player, const PlayerObjects& objects, co
     // nothing is worked on through a window of the server, by the dead, or while something is placed
     fieldTarget_ = alive_ && !windows_.InputTaken() && placeRow_.empty() ? WorldFields::At(player, wanted, prompts)
                                                                          : WorldFields::Target();
+}
+
+void Adapter::ShowSight(bool shown) {
+    if (shown == sightShown_) return;
+    sightShown_ = shown;
+    if (shown)
+        windows_.ShowOwn(kSightDoc, kSightPath, kSightRml, false, "{}", true);
+    else
+        windows_.Hide(kSightDoc);
 }
 
 void Adapter::ShowBlows(bool shown) {

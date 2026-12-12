@@ -92,13 +92,17 @@ public:
     bool Blocking() const { return guardWanted_; }
     // How far the bow is drawn on a horse (where the rider's animation has no bow poses and Avatars draws the arms), 0 to 1;
     // negative when it is not.
-    float BowDraw() const;
+    float BowDraw() const;  // on a horse: 0 to 1 while drawn, 0 with the bow only in the hand, negative: no bow there
+    bool RiderDraws() const { return drawing_; }
+    float Nocked() const;  // the draw while an arrow is on the string, on foot or on a horse; negative: none
+    bool Aiming() const { return drawing_ || bowUp_; }  // a bow is being drawn, in the saddle or on foot
     // A blow or a block of the sword on a horse, where the rider's animation has none of the game's blows: Avatars draws
     // the arm (OwnFence). False when there is none; else the blow's number, the phase (0 rest, 1 the top of the wind-up,
     // 2 the blow's end, 3 rest again) and whether it is a block.
     bool Fence(int* dir, float* phase, bool* block) const;
     // where the view looks, tenths of a degree, up positive (what a bow is aimed by)
     int16_t AimPitch() const { return static_cast<int16_t>(std::clamp(viewPitch_ * 10.0f, -900.0f, 900.0f)); }
+    int16_t AimYaw() const { return armed_ ? static_cast<int16_t>(std::clamp(viewYaw_ * 10.0f, -1800.0f, 1800.0f)) : kAimAhead; }
     void Hurt(bool blocked, float amount) { hurts_.push_back({blocked, amount}); }
     // The server says the character died, or lives again. A dead one falls as the game's characters do after a hard
     // landing (its ragdoll), cannot move, and stays down until the server brings it back. Kept up by Tick.
@@ -137,6 +141,7 @@ private:
     std::deque<ViewTurn> looks_;  // the view's turns of the last moments
     Blow aimed_ = Blow::Right;
     bool mounted_ = false;
+    float viewYaw_ = 0;    // degrees, -180..180
     float viewPitch_ = 0;  // degrees, up positive, of the control rotation as last read
     bool ranged_ = false;
     // A bow drawn from a horse (the rider's animation has no bow poses): the arms are drawn by Avatars (OwnBow) from this.
@@ -145,6 +150,7 @@ private:
     bool fenceMounted_ = false;
     Blow guardSide_ = Blow::Right;
     bool drawing_ = false;
+    bool riderBow_ = false;  // on a horse with a bow in the hand
     uint64_t drawFrom_ = 0, drawEnd_ = 0;
     bool bowUp_ = false;       // the game's bow is held up (its aiming pose: the arms only), for the draw
     uint64_t bowDownAt_ = 0;   // when it is let down after the arrow has gone

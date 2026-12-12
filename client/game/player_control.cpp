@@ -384,6 +384,8 @@ constexpr OwnBlowPath kOwnBlows[kBlows] = {
 constexpr uint64_t kFenceWindMs = 350;    // the sword's arm on a horse: the wind-up ...
 constexpr float kFenceStrikeMs = 220;     // ... the blow ...
 constexpr float kFenceEndMs = 420;        // ... and when the arm is back at rest, from the release
+constexpr float kBowDrawMs = 700;    // the draw of the game's bow from rest to full
+constexpr float kFullDraw = 5000;    // the strength of a full draw, to the character's and to the bow's animation blueprint
 constexpr float kBowDrawnAt = 0.5f;  // seconds into the thrust where the arm holds the bow out, for a draw on a horse
 constexpr uint64_t kAimWindowMs = 250;  // the mouse's way over this long ...
 constexpr float kAimLeastTurn = 1.5f;   // ... is a direction when the view turned this many degrees
@@ -458,6 +460,7 @@ void PlayerControl::KeepFighting(Unreal& unreal, uintptr_t pawn, const Log& log)
         mounted = at > 0 && unreal.Read(instance + static_cast<uintptr_t>(at), &flag, 1) && flag;
     }
     fenceMounted_ = mounted && held && !ranged_ && !frozen_;
+    riderBow_ = mounted && held && ranged_ && !frozen_;
     mounted_ = mounted;
     if (mounted && aimed_ == Blow::Overhead) aimed_ = Blow::Thrust;
     for (const auto& [phase, blow] : attacks_) {
@@ -498,6 +501,7 @@ void PlayerControl::KeepFighting(Unreal& unreal, uintptr_t pawn, const Log& log)
             // drawn bow is the thrust of the first person held at its far end, below
             for (const uintptr_t target : {held, pawn}) CallOn(unreal, target, "StartAiming", {}, log);
             if (!bowUp_) log("player control: the bow is held up for the draw");
+            if (!bowUp_ || bowDownAt_) drawFrom_ = now;
             bowUp_ = true;
             bowDownAt_ = 0;
             continue;
@@ -552,6 +556,18 @@ void PlayerControl::KeepFighting(Unreal& unreal, uintptr_t pawn, const Log& log)
     attacks_.clear();
     if (fenceDir_ >= 0 && (!fenceMounted_ || (fenceRelease_ && static_cast<float>(now - fenceRelease_) >= kFenceEndMs))) fenceDir_ = -1;
     if (drawing_ && (!held || !ranged_ || !mounted || (drawEnd_ && now >= drawEnd_))) drawing_ = false;
+    // The draw itself is the game's: its strength makes the character's arms pull, and the stretch of the bow's own
+    // animation blueprint bends it and takes the string along. Both go from nothing to full over the draw and back at once
+    // when the arrow goes, and are given every tick while the bow is up. (The bow's "Set Bow Stretch" is not used: it
+    // works out the value from the speed of the game's arrow, which is not the one flying here.)
+    if (bowUp_ && held && ranged_) {
+        const float draw =
+            bowDownAt_ ? 0.0f : kFullDraw * std::clamp(static_cast<float>(now - drawFrom_) / kBowDrawMs, 0.0f, 1.0f);
+        CallOn(unreal, pawn, "Update Range Strength", [draw](Call& c) { c.Set("Strength", draw); }, log);
+        if (const uintptr_t bowMesh = unreal.Member(held, "SkeletalMesh"))
+            if (const uintptr_t anim = unreal.Member(bowMesh, "AnimScriptInstance"))
+                CallOn(unreal, anim, "SetAnimBowStretch", [draw](Call& c) { c.Set("Stretch", draw); }, log);
+    }
     if (bowUp_ && (!held || !ranged_ || (bowDownAt_ && now >= bowDownAt_))) {
         if (const uintptr_t bow = held ? held : unreal.Member(pawn, "HeldItem")) CallOn(unreal, bow, "StopAiming", {}, log);
         CallOn(unreal, pawn, "StopAiming", {}, log);
@@ -590,11 +606,18 @@ bool PlayerControl::Fence(int* dir, float* phase, bool* block) const {
 }
 
 float PlayerControl::BowDraw() const {
-    if (!drawing_) return -1;
+    if (!drawing_) return riderBow_ ? 0.0f : -1.0f;
     const uint64_t now = GetTickCount64();
     const float drawn = std::clamp(static_cast<float>((drawEnd_ ? drawEnd_ - 350 : now) - drawFrom_) / 600.0f, 0.0f, 1.0f);
     if (!drawEnd_) return drawn;
     return drawn * (1 - std::clamp(static_cast<float>(now - (drawEnd_ - 350)) / 150.0f, 0.0f, 1.0f));
+}
+
+float PlayerControl::Nocked() const {
+    if (!ranged_ || frozen_) return -1;
+    if (drawing_ && !drawEnd_) return BowDraw();
+    if (bowUp_ && !bowDownAt_) return std::clamp(static_cast<float>(GetTickCount64() - drawFrom_) / kBowDrawMs, 0.0f, 1.0f);
+    return -1;
 }
 
 namespace {
@@ -739,6 +762,7 @@ void PlayerControl::KeepAim(Unreal& unreal, uintptr_t controller, const Log& log
     }
     const uint64_t now = GetTickCount64();
     viewPitch_ = std::remainder(view.pitch, 360.0f);
+    viewYaw_ = std::remainder(view.yaw, 360.0f);
     looks_.push_back({now, view.pitch, view.yaw});
     while (looks_.size() > 2 && now - looks_.front().at > kAimWindowMs) looks_.pop_front();
     const auto turn = [](float to, float from) { return std::remainder(to - from, 360.0f); };

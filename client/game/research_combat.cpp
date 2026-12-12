@@ -300,6 +300,15 @@ void Avatars::ResearchCombat(Unreal& unreal, const PlayerObjects& objects, const
         const uintptr_t held = unreal.Member(pawn, "HeldItem");
         if (!held) return log("combat: nothing held");
         call(held, a[0] == 0 ? "OnLeftClickLogic" : "CheckForInteraction", {});
+    } else if (name == "bowdraw" && a.size() >= 2) {  // the held bow up and drawn: the character's strength, the bow's
+        const uintptr_t held = unreal.Member(pawn, "HeldItem");
+        if (!held) return log("combat: nothing held");
+        call(held, "StartAiming", {});
+        call(pawn, "StartAiming", {});
+        call(pawn, "Update Range Strength", [&](Call& c) { c.Set("Strength", static_cast<float>(a[0])); });
+        if (const uintptr_t mesh = unreal.Member(held, "SkeletalMesh"))
+            if (const uintptr_t anim = unreal.Member(mesh, "AnimScriptInstance"))
+                call(anim, "SetAnimBowStretch", [&](Call& c) { c.Set("Stretch", static_cast<float>(a[1])); });
     } else if (name == "block" && !a.empty()) {
         call(pawn, "SetBlocking_Event", [&](Call& c) { c.Set("Blocking", a[0] != 0); });
     } else if (name == "hurt" && a.size() >= 2) {

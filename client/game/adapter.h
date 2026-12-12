@@ -63,6 +63,10 @@ struct Link {
     std::atomic<uint8_t> blow{static_cast<uint8_t>(Blow::Right)};
     // game -> network: where the view looks up (positive) or down, tenths of a degree: where a bow is aimed
     std::atomic<int16_t> pitch{0};
+    std::atomic<int16_t> aimYaw{kAimAhead};  // and which way, tenths of a degree (kAimAhead: not read yet)
+    // where the drawn bow holds its arrow, cm from the character's middle: three i16, the first in the low bits
+    // (kNoArrowFrom there: no arrow is drawn)
+    std::atomic<uint64_t> arrowFrom{static_cast<uint64_t>(kNoArrowFrom)};
     // network -> game: the game's resources the player may use, and what is out of the world; the revision grows with
     // every change of `taken`
     std::vector<ResourceKind> resourceKinds;
@@ -126,11 +130,13 @@ private:
     std::map<uint16_t, Sight> sight_;
     void HideMarks();
     void ShowBlows(bool shown);  // the compass of the blows (own_windows.h)
+    void ShowSight(bool shown);  // the sight of a drawn bow
     WorldBuildings worldBuildings_;
     std::string placeRow_;  // what the server asks the player to place
     uint8_t placeFlags_ = 0;  // ... and what it is (PlaceFlag)
     uint32_t placeRequest_ = 0;
     void Buildings(const LocalPlayer& player, const PlayerObjects& objects);
+    void AimBow(const LocalPlayer& player);
     void Answered(const PlaceAnswer& answer);  // a placing's end, to the server
     WorldFields worldFields_;
     WorldFields::Target fieldTarget_;
@@ -143,6 +149,7 @@ private:
     bool alive_ = true;
     bool marksShown_ = false;
     bool blowsShown_ = false;
+    bool sightShown_ = false;
     std::string blowsData_;
     std::string marksData_;
 
