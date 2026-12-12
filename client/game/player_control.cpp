@@ -458,6 +458,8 @@ void PlayerControl::KeepFighting(Unreal& unreal, uintptr_t pawn, const Log& log)
         mounted = at > 0 && unreal.Read(instance + static_cast<uintptr_t>(at), &flag, 1) && flag;
     }
     fenceMounted_ = mounted && held && !ranged_ && !frozen_;
+    mounted_ = mounted;
+    if (mounted && aimed_ == Blow::Overhead) aimed_ = Blow::Thrust;
     for (const auto& [phase, blow] : attacks_) {
         if (fenceMounted_) {
             // a sword on a horse: no montage (the rider's animation has none of the game's blows), Avatars draws the arm
@@ -731,7 +733,7 @@ void PlayerControl::KeepAim(Unreal& unreal, uintptr_t controller, const Log& log
     if (std::max(std::fabs(across), std::fabs(up)) < kAimLeastTurn) return;
     const Blow before = aimed_;
     if (std::fabs(across) >= std::fabs(up)) aimed_ = across > 0 ? Blow::Right : Blow::Left;
-    else aimed_ = up > 0 ? Blow::Overhead : Blow::Thrust;
+    else aimed_ = up > 0 && !mounted_ ? Blow::Overhead : Blow::Thrust;  // on a horse there is no blow from above
     if (aimed_ != before) log(std::string("player control: the mouse chose the direction ") + kBlowNames[static_cast<int>(aimed_) % kBlows]);
 }
 

@@ -111,7 +111,7 @@ body { width: 100%; height: 100%; font-size: 15dp; color: #f4ecd8; font-effect: 
 
 // The four directions of a blow, as in Mount & Blade, under every other window; they take no input. Shown while a weapon of
 // blows is out: the direction the mouse chose lights up (from the right, from the left, from above, the thrust), and
-// the block says which side it holds. The data are {"dir": "right" | "left" | "overhead" | "thrust", "block": bool}.
+// the block says which side it holds. The data are {"dir": "right" | "left" | "overhead" | "thrust", "block": bool, "mounted": bool}; from above is not shown on a horse.
 inline constexpr const char* kBlowsDoc = "mdmp:blows";
 inline constexpr const char* kBlowsPath = "mdmp/blows.rml";
 inline constexpr const char* kBlowsRml = R"RML(<rml>
@@ -134,7 +134,7 @@ body { width: 100%; height: 100%; font-size: 14dp; color: #d8cdb0; font-effect: 
 </head>
 <body data-model="server">
 <div class="compass" data-class-block="block">
-  <div class="cell up" data-class-on="dir == 'overhead'">z góry</div>
+  <div class="cell up" data-if="!mounted" data-class-on="dir == 'overhead'">z góry</div>
   <div class="cell left" data-class-on="dir == 'left'">z lewej</div>
   <div class="mid">{{ block ? 'BLOK' : '' }}</div>
   <div class="cell right" data-class-on="dir == 'right'">z prawej</div>

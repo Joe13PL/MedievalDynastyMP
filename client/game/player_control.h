@@ -86,6 +86,7 @@ public:
     void Guard(bool on) { guardWanted_ = armed_ && on; }
     // The direction the mouse went last (the view's turn over the last moments): of the next blow or block.
     Blow AimedBlow() const { return aimed_; }
+    bool Mounted() const { return mounted_; }  // the rider's animation says it sits on a horse (no blow from above there)
     // For the compass of the blows (own_windows.h, kBlowsDoc): a weapon of blows is out (not a bow), and the block is up.
     bool Fencing() const { return armed_ && !ranged_; }
     bool Blocking() const { return guardWanted_; }
@@ -135,6 +136,7 @@ private:
     };
     std::deque<ViewTurn> looks_;  // the view's turns of the last moments
     Blow aimed_ = Blow::Right;
+    bool mounted_ = false;
     float viewPitch_ = 0;  // degrees, up positive, of the control rotation as last read
     bool ranged_ = false;
     // A bow drawn from a horse (the rider's animation has no bow poses): the arms are drawn by Avatars (OwnBow) from this.

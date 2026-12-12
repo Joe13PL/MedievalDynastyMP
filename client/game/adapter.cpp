@@ -308,7 +308,8 @@ void Adapter::ShowBlows(bool shown) {
         return;
     }
     const std::string data = std::string("{\"dir\":\"") + kBlowNames[static_cast<int>(control_.AimedBlow()) % kBlows] +
-                             "\",\"block\":" + (control_.Blocking() ? "true" : "false") + "}";
+                             "\",\"block\":" + (control_.Blocking() ? "true" : "false") +
+                             ",\"mounted\":" + (control_.Mounted() ? "true" : "false") + "}";
     if (!blowsShown_) {
         blowsShown_ = true;
         blowsData_ = data;
