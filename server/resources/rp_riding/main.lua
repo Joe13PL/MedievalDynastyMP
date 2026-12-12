@@ -115,6 +115,8 @@ function hit(attacker, npc, amount)
     local horse = byNpc[npc]
     amount = tonumber(amount)
     if not horse or horse.dead or not amount or amount ~= amount then return false end
+    -- the rider's own blows and arrows go past the horse under him
+    if getNpcRider(npc) == attacker then return false end
     horse.health = horse.health - math.max(0, amount)
     if horse.health <= 0 then
         horse.dead = true

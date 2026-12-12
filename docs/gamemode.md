@@ -127,6 +127,10 @@ gdzie jeździec (`mountPlayer`, `getPlayerMount`, [Lua](lua.md#konie-i-strzały)
   (`/kon`, `/zsiadz` albo klawisz zsiadania z gry, X) zabiera konia z gry. Rozpisane w [plan-v2](plan-v2.md#jazda-z-gry-badania-2026-12-11-i-12).
   Jeździec jest sprawdzany serwerem z limitem `ridingSpeed` (domyślnie 1300 cm/s; koń z gry galopuje 1076), po zsiadzie
   wracają zwykłe limity.
+- **Miecz z konia w pierwszej osobie:** rysują go własne ręce jeźdźca (zamach po wciśnięciu, cios przy puszczeniu, blok pod
+  prawym przyciskiem; kierunek z ruchu myszy), a wskaźnik kierunku na ekranie podświetla wybrany. Własne ciosy i strzały
+  jeźdźca omijają jego konia. Po zsiadzie klient włącza z powrotem ruch i kamerę postaci (inaczej postać stoi, a P nie
+  przechodzi do trzeciej osoby).
 - **Cios z konia:** zamach i cios działają jak na piechotę, a cios z galopu (`GALLOP` 700 cm/s) bije do `rideBonus`
   (0,5) mocniej, w zależności od prędkości jeźdźca (`getPlayerVelocity`).
 - **Strzał z konia:** tak samo jak z ziemi, strzała wychodzi z wysokości siedzącego. Naciąg widać samymi rękami: z ziemi

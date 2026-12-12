@@ -181,12 +181,19 @@ void Adapter::Tick() {
     Travel(player, objects, now);
     if (canSpawn_ && player.inWorld && !entry_.Left() && !entry_.Switching()) {
         avatars_.OwnBow(control_.BowDraw());
+        int fenceDir = -1;
+        float fencePhase = 0;
+        bool fenceBlock = false;
+        if (!control_.Fence(&fenceDir, &fencePhase, &fenceBlock)) fenceDir = -1;
+        avatars_.OwnFence(fenceDir, fencePhase, fenceBlock);
         avatars_.Update(unreal_, objects, wanted, log_);
         riding_.Tick(unreal_, features_, player, objects, !screenOpen && !windows_.InputTaken(), log_);
         if (riding_.TakeGotOff()) link_.reports.Push(Report{Report::Kind::GotOff});
     } else if (!player.inWorld) {
         riding_.Forget();  // a world was left: the horse went with it
     }
+    ShowBlows(latched && player.inWorld && !entry_.Left() && !entry_.Switching() && alive_ && control_.Fencing() &&
+              !windows_.InputTaken());
     if (latched && player.inWorld && !entry_.Left() && !entry_.Switching()) {
         Resources(objects);
         Buildings(player, objects);
@@ -278,6 +285,27 @@ void Adapter::Fields(const LocalPlayer& player, const PlayerObjects& objects, co
     // nothing is worked on through a window of the server, by the dead, or while something is placed
     fieldTarget_ = alive_ && !windows_.InputTaken() && placeRow_.empty() ? WorldFields::At(player, wanted, prompts)
                                                                          : WorldFields::Target();
+}
+
+void Adapter::ShowBlows(bool shown) {
+    if (!shown) {
+        if (blowsShown_) {
+            blowsShown_ = false;
+            windows_.Hide(kBlowsDoc);
+        }
+        return;
+    }
+    const std::string data = std::string("{\"dir\":\"") + kBlowNames[static_cast<int>(control_.AimedBlow()) % kBlows] +
+                             "\",\"block\":" + (control_.Blocking() ? "true" : "false") + "}";
+    if (!blowsShown_) {
+        blowsShown_ = true;
+        blowsData_ = data;
+        windows_.ShowOwn(kBlowsDoc, kBlowsPath, kBlowsRml, false, data, true);
+        return;
+    }
+    if (data == blowsData_) return;
+    blowsData_ = data;
+    windows_.SetData(kBlowsDoc, data);
 }
 
 void Adapter::HideMarks() {

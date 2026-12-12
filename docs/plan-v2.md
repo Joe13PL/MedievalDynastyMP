@@ -883,6 +883,30 @@ z góra; cm), dostrojone na ekranie: lewa (-14, 42, 38) z obrotem dłoni 90°, p
 `do carry.bow N` (N % naciągu, -1 koniec), `carry.bowl/bowlp/bowlr` (lewa: cel, łokieć, obrót), `carry.bowf/bowr/bowrp/bowrr`
 (prawa: z, do, łokieć, obrót). Niesprawdzone: widok z trzeciej osoby, widok innych graczy.
 
+**Po zsiadzie z konia (2026-12-12, sprawdzone w grze): ruch i klawisz P.** `BeginDismountingActor` zostawia postać z wyłączonym
+komponentem ruchu (`CharacterMovement.IsActive` = 0, tick wyłączony): W nic nie robi, choć kamera i mysz działają. Koniec
+zsiadania gry (`OnDismountingPawnFinished`) włącza go z powrotem, ale u nas koń znika przed jego końcem. Do tego gra
+zostawia „kamerę akcji" w użyciu, więc `CanSwitchToTP` (bramka klawisza P, `CameraActionInput` → `PressedInput_CameraAction`)
+zwraca 0 i P nie przechodzi do trzeciej osoby. Poprawka w `Riding::Remove`: `SetActive(true)` i `SetComponentTickEnabled(true)`
+na `CharacterMovement` jeźdźca oraz `Change Camera(bUsePlayerCamera = true, BlendTime = 0)` na jeźdźcu; to jedyne miejsce, przez
+które przechodzi każde zsiadanie (`/zsiadz`, klawisz X, śmierć konia). Po poprawce: prędkość 380 po zsiadzie, `CanSwitchToTP` = 1,
+P przełącza widok. Narzędzia badawcze do tego: `model.pstate` (flagi pionka, ruchu, kamer i wszystkie pionki gracza),
+`model.pquery` (odpowiedzi funkcji gry), `model.pmount` (stan komponentu jeźdźca), `model.pdetach`; cele czasowników `call`/`set`:
+`movement`, `capsule`, `mesh`, `anim`, `tpcam`, `fpcam`, `tparm`, `fparm`. Pułapka testowa: `/kon` mówi „Koń jest za daleko", gdy
+koń serwera został dalej niż `callRange` (400 cm) od postaci; klawisz 2 chowa miecz, gdy jest już w ręce.
+
+**Miecz z konia i kierunki (2026-12-12).** Wskaźnik kierunku (`mdmp:blows`, `ShowBlows`): cztery pola („z góry", „z lewej",
+„z prawej", „pchnięcie") i napis BLOK; podświetla kierunek wybrany ruchem myszy (log klienta: „the mouse chose the direction").
+Na koniu animacja jeźdźca nie ma ciosów gry, więc własne ręce rysuje klient (`Avatars::OwnFence`, `PoseFence`, poseable kopia ciała
+jak przy łuku i kłodzie): zamach do góry po wciśnięciu, cios przy puszczeniu, blok pod prawym przyciskiem, lewa ręka na wodzach;
+kierunek bierze z ruchu myszy, a miecz przepina do gniazda chwytu poseable. Fazy: 0 spoczynek, 100 zamach, 200 koniec ciosu,
+300 spoczynek; czasy 350 / 220 / 420 ms (`PlayerControl::Fence`). Strojenie bez budowania: `do carry.fence KIERUNEK FAZA [blok]`
+(-1 puszcza), `carry.fencew/fences/fencer/fencep` (zamach, koniec ciosu, spoczynek, łokieć prawej), `carry.fencel/fencelp/fencelr`
+(lewa), `carry.fencerr/fencerw/fencers` (obroty dłoni). Sprawdzone w grze w widoku z pierwszej osoby, ręka w siodle i przy
+zamachu w każdym z czterech kierunków i w bloku; rzeczywisty przebieg (przytrzymanie, puszczenie) tylko raz, w gęstym lesie, więc
+niewiele widać. Chwyt miecza w dłoni jest do dostrojenia własnym narzędziem. `rp_riding.hit` pomija ciosy i strzały samego jeźdźca
+(wcześniej własny miecz zabijał mu konia).
+
 Co jeszcze **nie** było sprawdzone w chwili badań (część dalej niżej): `InputMode` kontrolera po dosiadaniu to 2 (tryb jazdy; w nim kontroler woła oś konia przez
 `GetCharacterMount`); przy 0 kontroler woła oś postaci. A/D i mysz na koniu, zsiadanie w ruchu, zatrzymanie, zachowanie
 konia po zsiadzie (zostaje pod AI hodowlanym), obrażenia konia, miecz i łuk w siodle. Tor `fin` (`OnMountingPawnFinished`)

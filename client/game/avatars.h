@@ -58,6 +58,13 @@ public:
     void OwnBow(float draw) {
         if (!forcedBow_) own_.bowDraw = draw;
     }
+    // The own character's right arm with a blow or a block of a sword on a horse, where the rider's animation has none of
+    // the game's blows: `dir` the blow (Blow's number; negative: none), `phase` 0 to 3 (0 the hand at rest, 1 the top of the
+    // wind-up, 2 the blow's end, 3 at rest again), `block` the weapon held up on the side `dir`. Drawn as the bow is.
+    void OwnFence(int dir, float phase, bool block) {
+        if (forcedFence_) return;
+        own_.fenceDir = dir, own_.fencePhase = phase, own_.fenceBlock = block;
+    }
     // What the player's own character wears over its body: the server's models of clothes (asset paths of .glb files;
     // none: nothing). They go on its body as on the others'; the owner sees them while the game shows the body (third
     // person), not from inside it. When `outfitted`, it is dressed in the game's clothes `outfit` (rows of the game's
@@ -259,10 +266,26 @@ private:
         float left[3] = {-14, 42, 38}, leftPole[3] = {0.5f, 0, -1}, leftRoll = 90;
         float from[3] = {22, 40, 0}, right[3] = {6, 24, 44}, rightPole[3] = {-0.91f, -0.18f, 0.27f}, rightRoll = 0;
     };
+    // where the sword's hand goes (from its shoulder, the body's mesh space as for the bow), for each blow: the top of the
+    // wind-up and the end of the blow, and where it rests
+    struct FenceTuning {
+        // +x is toward the body's left: from the right shoulder, outwards is negative. Tuned on the screen in first person on
+        // a horse (carry.fence*). The roll turns the blade about the forearm: -90 it points up, 0 to the left, 180 to the right.
+        float rest[3] = {-14, 30, 8};
+        float wind[kBlows][3] = {{-40, 0, 28}, {18, 28, 30}, {-18, -6, 62}, {-22, -8, 6}};
+        float strike[kBlows][3] = {{28, 48, 16}, {-52, 32, 10}, {-10, 52, -12}, {-14, 62, 22}};
+        float pole[3] = {-0.4f, -0.2f, -1};
+        float restRoll = -90, windRoll[kBlows] = {-90, -90, -90, -60}, strikeRoll[kBlows] = {0, -180, -250, -30};
+        // the other hand, on the reins (the copied pose leaves that arm stretched out)
+        float left[3] = {12, 30, 4}, leftPole[3] = {0.4f, -0.2f, -1};
+        float leftRoll = 0;
+    };
     void PoseBow(Unreal& unreal, Avatar& avatar, float draw);
+    void PoseFence(Unreal& unreal, Avatar& avatar, int dir, float phase, bool block);
     void ReachArm(Unreal& unreal, uintptr_t poseable, uint64_t upper, uint64_t fore, uint64_t hand, const float* target,
                   const float* pole, float roll, bool relativeToShoulder);
-    void BowToHand(Unreal& unreal, uintptr_t pawn, uintptr_t poseable);  // the bow in the hand of the poseable body, or of the animated one
+    // `sword`: the item goes to the socket the game holds it by (read when it is on the animated body), not the left hand's
+    void BowToHand(Unreal& unreal, uintptr_t pawn, uintptr_t poseable, bool sword = false);  // the bow in the hand of the poseable body, or of the animated one
     bool EnsureBones(Unreal& unreal);
     // the components that go with the body's pose (an avatar's parts, or the local character's)
     std::vector<uintptr_t> Followers(Unreal& unreal, const Avatar& avatar);
@@ -391,6 +414,9 @@ private:
     uint64_t boneSpine_ = 0, boneUpper_ = 0, boneFore_ = 0, boneHand_ = 0;  // FNames of spine_03, upperarm_r, lowerarm_r1, hand_r
     CarryTuning tuning_;
     BowTuning bow_;
+    FenceTuning fence_;
+    bool forcedFence_ = false;  // research: the pose is set by hand (carry.fence)
+    uint64_t gripSocket_ = 0;   // the socket the game holds a weapon by
     bool forcedBow_ = false;  // research: the draw is set by hand (carry.bow)
     uint64_t boneUpperL_ = 0, boneForeL_ = 0, boneHandL_ = 0, socketLeft_ = 0;  // FNames of upperarm_l, lowerarm_l1, hand_l, Socket_LeftHand
     uint32_t tuningRevision_ = 1;
@@ -405,6 +431,9 @@ private:
         Avatar pose;         // the poseable body that holds the arm up (see KeepOwnPose)
         int view = 1;        // what the owner sees: 0 the animated body, 1 the poseable one, 2 the poseable one only as the arms of the view
         float bowDraw = -1;  // see OwnBow
+        int fenceDir = -1;   // see OwnFence
+        float fencePhase = 0;
+        bool fenceBlock = false;
         ULONGLONG poseTry = 0;
         std::vector<std::string> worn;  // the server's models over the body ...
         Clothes clothes;                // ... as they were made

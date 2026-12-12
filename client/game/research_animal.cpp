@@ -940,6 +940,136 @@ void Avatars::ResearchAnimal(Unreal& unreal, const PlayerObjects& objects, const
             }
             log("hstate: " + unreal.ClassName(who) + text);
         }
+    } else if (name == "pstate") {
+        // do model.pstate: why the character on foot does not move (flags of the pawn, its movement, the controller)
+        const uintptr_t pawn = objects.pawn;
+        if (!pawn) return log("pstate: no pawn");
+        std::string text = unreal.ClassName(pawn);
+        for (const char* flag : {"IsDismounting", "IsMounting", "bLockMovement", "Inventory Open", "BlockCraftingMenuMovement", "InputDisabled", "bIsInDialogue", "IsAttached", "IsMounted", "ShouldRagdollOnDismount", "IgnoreDismountingAnimation"}) {
+            bool value = false;
+            if (unreal.GetBool(pawn, flag, &value)) text += std::string(" ") + flag + "=" + (value ? "1" : "0");
+        }
+        if (const uintptr_t move = unreal.Member(pawn, "CharacterMovement")) {
+            uint8_t mode = 255;
+            if (const int32_t o = unreal.PropertyOffset(move, "MovementMode"); o > 0) unreal.Read(move + o, &mode, 1);
+            float max = -1;
+            unreal.GetFloat(move, "MaxWalkSpeed", &max);
+            text += " MovementMode=" + std::to_string(mode) + " MaxWalkSpeed=" + std::to_string(max);
+        }
+        if (const uintptr_t controller = unreal.Member(pawn, "Controller")) {
+            uint8_t mode = 255;
+            if (const int32_t o = unreal.PropertyOffset(controller, "InputMode"); o > 0) unreal.Read(controller + o, &mode, 1);
+            text += " InputMode=" + std::to_string(mode) + " controller=" + unreal.ClassName(controller);
+            bool value = false;
+            for (const char* flag : {"IgnoreMoveInput", "IgnoreLookInput"})
+                if (unreal.GetBool(controller, flag, &value)) text += std::string(" ") + flag + "=" + (value ? "1" : "0");
+        }
+        const auto ask = [&](uintptr_t on, const char* function) {
+            const uintptr_t fn = on ? unreal.FindFunction(on, function) : 0;
+            if (!fn) return std::string(" ") + function + "=?";
+            const Function d = unreal.Describe(fn);
+            Call c(d);
+            if (!unreal.Invoke(on, c)) return std::string(" ") + function + "=refused";
+            return std::string(" ") + function + (c.Get<bool>("ReturnValue") ? "=1" : "=0");
+        };
+        const uintptr_t move = unreal.Member(pawn, "CharacterMovement");
+        const uintptr_t controller = unreal.Member(pawn, "Controller");
+        for (const char* f : {"IsFalling", "IsMovingOnGround", "IsFlying", "IsSwimming", "IsActive", "IsComponentTickEnabled", "IsRegistered"}) text += ask(move, f);
+        for (const char* f : {"IsMoveInputIgnored", "IsLookInputIgnored"}) text += ask(controller, f);
+        for (const char* component : {"TP_Camera", "FP_Camera", "TP_SpringArm", "FP_SpringArm"})
+            text += std::string(" ") + component + ask(unreal.Member(pawn, component), "IsActive");
+        if (const uintptr_t root = unreal.Member(pawn, "RootComponent")) {
+            const uintptr_t parent = unreal.Member(root, "AttachParent");
+            text += " attachedTo=" + (parent ? unreal.ClassName(parent) + "/" + unreal.ObjectName(parent) : std::string("-"));
+            for (const char* flag : {"bSimulatePhysics"}) {
+                bool value = false;
+                if (unreal.GetBool(root, flag, &value)) text += std::string(" ") + flag + "=" + (value ? "1" : "0");
+            }
+        }
+        if (const uintptr_t mesh = unreal.Member(pawn, "Mesh")) {
+            const uintptr_t parent = unreal.Member(mesh, "AttachParent");
+            text += " meshOn=" + (parent ? unreal.ClassName(parent) + "/" + unreal.ObjectName(parent) : std::string("-"));
+        }
+        log("pstate: " + text);
+        for (const uintptr_t who : unreal.FindSubclassInstances("BP_PlayerCharacter_C")) {
+            std::string at = "?";
+            if (const uintptr_t fn = unreal.FindFunction(who, "K2_GetActorLocation")) {
+                const Function d = unreal.Describe(fn);
+                Call c(d);
+                if (unreal.Invoke(who, c)) {
+                    const Vec v = c.Get<Vec>("ReturnValue");
+                    at = std::to_string(static_cast<int>(v.x)) + " " + std::to_string(static_cast<int>(v.y)) + " " + std::to_string(static_cast<int>(v.z));
+                }
+            }
+            const uintptr_t pc = unreal.Member(who, "Controller");
+            log("pstate: player pawn " + unreal.ObjectName(who) + (who == pawn ? " (ours)" : "") + " at " + at + " controller " + (pc ? unreal.ClassName(pc) : std::string("-")));
+        }
+    } else if (name == "pquery") {
+        // do model.pquery: what the controller's forward-axis event asks (IsDrunk, IsMounted, GetCharacterMount) and what the game answers
+        const uintptr_t pawn = objects.pawn;
+        const uintptr_t controller = pawn ? unreal.Member(pawn, "Controller") : 0;
+        if (!controller) return log("pquery: no controller");
+        for (const uintptr_t on : {controller, pawn}) {
+            for (const char* function : {"IsAnyRadialMenuOpen", "IsDrunk", "IsMounted", "GetCharacterMount", "GetCharacterPawn", "IsAnyMenuOpen", "CanSwitchToTP", "IsRagdolling", "IsFalling", "GetIsThirdPerson", "IsThirdPerson", "IsInTP"}) {
+                const uintptr_t fn = unreal.FindFunction(on, function);
+                if (!fn) continue;
+                const Function d = unreal.Describe(fn);
+                Call c(d);
+                std::string text = unreal.ClassName(on) + "." + function;
+                if (!unreal.Invoke(on, c)) { log("pquery: " + text + " refused"); continue; }
+                for (const auto& [n, prm] : d.params) {
+                    if (prm.size == 1) text += " " + n + "=" + (c.Get<bool>(n.c_str()) ? "1" : "0");
+                    else if (prm.size == 8) {
+                        const uintptr_t v = c.Get<uintptr_t>(n.c_str());
+                        text += " " + n + "=" + (v ? unreal.ClassName(v) : std::string("-"));
+                    }
+                }
+                log("pquery: " + text);
+            }
+        }
+    } else if (name == "pmount") {
+        // do model.pmount [N]: the rider component of the pawn (what the game thinks of the mount); N 1 = PawnFinishedDismounting,
+        // 2 = Reset, 3 = the pawn's OnDismountingPawnFinished with no mount
+        const int64_t what = a.empty() ? 0 : a[0];
+        for (const uintptr_t component : unreal.FindSubclassInstances("MountRiderComponent")) {
+            bool mounted = false, seated = false;
+            unreal.GetBool(component, "bIsMounted", &mounted);
+            unreal.GetBool(component, "bIsSeated", &seated);
+            const uintptr_t current = unreal.Member(component, "currentMount");
+            const uintptr_t previous = unreal.Member(component, "previousMount");
+            const uintptr_t owner = unreal.Member(component, "owningPawn");
+            log(std::string("pmount: ") + unreal.ObjectName(component) + " mounted=" + (mounted ? "1" : "0") + " seated=" + (seated ? "1" : "0") +
+                " current=" + (current ? unreal.ClassName(current) : std::string("-")) + " previous=" + (previous ? unreal.ClassName(previous) : std::string("-")) +
+                " owner=" + (owner ? unreal.ClassName(owner) : std::string("-")) + (owner == objects.pawn ? " (ours)" : ""));
+            if (owner != objects.pawn && unreal.Member(objects.pawn, "MountRiderComponent") != component) continue;
+            const char* function = what == 1 ? "PawnFinishedDismounting" : what == 2 ? "Reset" : nullptr;
+            if (!function) continue;
+            const uintptr_t fn = unreal.FindFunction(component, function);
+            if (!fn) { log(std::string("pmount: no ") + function); continue; }
+            const Function d = unreal.Describe(fn);
+            Call c(d);
+            log(std::string("pmount: ") + function + (unreal.Invoke(component, c) ? " ran" : " refused"));
+        }
+    } else if (name == "pdetach") {
+        // do model.pdetach: the pawn is let go of what it is attached to, and its movement set to walking
+        const uintptr_t pawn = objects.pawn;
+        if (!pawn) return log("pdetach: no pawn");
+        const uintptr_t fn = unreal.FindFunction(pawn, "K2_DetachFromActor");
+        if (fn) {
+            const Function d = unreal.Describe(fn);
+            Call c(d);
+            log(std::string("pdetach: ") + (unreal.Invoke(pawn, c) ? "ran" : "refused"));
+        } else {
+            log("pdetach: no K2_DetachFromActor");
+        }
+        if (const uintptr_t move = unreal.Member(pawn, "CharacterMovement")) {
+            if (const uintptr_t set = unreal.FindFunction(move, "SetMovementMode")) {
+                const Function d = unreal.Describe(set);
+                Call c(d);
+                c.Set("NewMovementMode", static_cast<uint8_t>(1));
+                log(std::string("pdetach: SetMovementMode(walking) ") + (unreal.Invoke(move, c) ? "ran" : "refused"));
+            }
+        }
     } else if (name == "hplayer") {
         // do model.hplayer: the horse's PlayerReference := the rider (what the forward-axis event needs before it takes input)
         if (animal_.spawned.empty() || !unreal.Alive(animal_.spawned.back())) return log("hplayer: no horse");

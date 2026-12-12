@@ -991,6 +991,40 @@ void Avatars::PoseBow(Unreal& unreal, Avatar& avatar, float draw) {
     ReachArm(unreal, poseable, boneUpper_, boneFore_, boneHand_, string, bow_.rightPole, bow_.rightRoll, true);
 }
 
+// The sword's hand (the right one) on a horse: from rest to the top of the wind-up, from there across to the blow's end, and
+// back to rest; or held up on the side `dir` as a block. The left hand is left to the rider's own animation (the reins).
+void Avatars::PoseFence(Unreal& unreal, Avatar& avatar, int dir, float phase, bool block) {
+    if (!avatar.poseable.object || !unreal.Alive(avatar.poseable) || !unreal.Alive(avatar.body) || !EnsureBones(unreal)) return;
+    Call copy(copyPose_);
+    copy.Set("InComponentToCopy", avatar.body.object);
+    if (!unreal.Invoke(avatar.poseable.object, copy)) return;
+    dir = std::clamp(dir, 0, kBlows - 1);
+    const auto mix = [](const float* a, const float* b, float t, float* out) {
+        for (int i = 0; i < 3; i++) out[i] = a[i] + (b[i] - a[i]) * t;
+    };
+    float at[3], roll;
+    const auto mixOne = [](float a, float b, float t) { return a + (b - a) * t; };
+    if (block) {
+        mix(fence_.wind[dir], fence_.wind[dir], 0, at);
+        at[1] += 12;
+        roll = fence_.windRoll[dir];
+    } else {
+        const float p = std::clamp(phase, 0.0f, 3.0f);
+        if (p <= 1) {
+            mix(fence_.rest, fence_.wind[dir], p, at);
+            roll = mixOne(fence_.restRoll, fence_.windRoll[dir], p);
+        } else if (p <= 2) {
+            mix(fence_.wind[dir], fence_.strike[dir], p - 1, at);
+            roll = mixOne(fence_.windRoll[dir], fence_.strikeRoll[dir], p - 1);
+        } else {
+            mix(fence_.strike[dir], fence_.rest, p - 2, at);
+            roll = mixOne(fence_.strikeRoll[dir], fence_.restRoll, p - 2);
+        }
+    }
+    ReachArm(unreal, avatar.poseable.object, boneUpper_, boneFore_, boneHand_, at, fence_.pole, roll, true);
+    ReachArm(unreal, avatar.poseable.object, boneUpperL_, boneForeL_, boneHandL_, fence_.left, fence_.leftPole, fence_.leftRoll, true);
+}
+
 std::vector<uintptr_t> Avatars::Followers(Unreal& unreal, const Avatar& avatar) {
     std::vector<uintptr_t> out = ClothesComponents(unreal, avatar.own ? own_.clothes : avatar.clothes);
     if (avatar.own) {
@@ -1041,8 +1075,9 @@ void Avatars::KeepOwnPose(Unreal& unreal, const PlayerObjects& objects, const Lo
     Avatar& pose = own_.pose;
     const uintptr_t mesh = objects.pawn ? unreal.Member(objects.pawn, kParts[0]) : 0;
     const bool bow = own_.bowDraw >= 0;
+    const bool fence = !bow && own_.fenceDir >= 0;
     const bool carrying = own_.count && !own_.logs.empty() && unreal.Alive(own_.mesh) && own_.mesh.object == mesh;
-    const bool want = mesh && poseableClass_ && isVisible_.object && (carrying || bow);
+    const bool want = mesh && poseableClass_ && isVisible_.object && (carrying || bow || fence);
     const bool have = pose.poseActor.object && unreal.Alive(pose.poseActor) && unreal.Alive(pose.poseable) && pose.body.object == mesh;
     if (pose.poseActor.object && (!want || !have)) {  // not wanted any more, or the body went
         if (have) BowToHand(unreal, objects.pawn, 0);
@@ -1069,15 +1104,18 @@ void Avatars::KeepOwnPose(Unreal& unreal, const PlayerObjects& objects, const Lo
         log("own arms: the poseable body is made");
     }
     const bool third = OwnBodyShown(unreal, objects.pawn);
-    const int view = third ? 1 : bow ? 2 : carrying ? 0 : 0;
+    const int view = third ? 1 : (bow || fence) ? 2 : 0;
     if (view != own_.view) {
         SetOwnView(unreal, pose, view);
         own_.view = view;
-        log("own arms: view " + std::to_string(view) + (bow ? " (bow)" : ""));
+        log("own arms: view " + std::to_string(view) + (bow ? " (bow)" : fence ? " (sword)" : ""));
     }
     if (bow && view) {
         PoseBow(unreal, pose, own_.bowDraw);
         BowToHand(unreal, objects.pawn, pose.poseable.object);
+    } else if (fence && view) {
+        PoseFence(unreal, pose, own_.fenceDir, own_.fencePhase, own_.fenceBlock);
+        BowToHand(unreal, objects.pawn, pose.poseable.object, true);
     } else {
         if (view == 1 || (view && carrying)) Pose(unreal, pose);
         BowToHand(unreal, objects.pawn, 0);
@@ -1103,15 +1141,22 @@ bool Avatars::EnsureBones(Unreal& unreal) {
 
 // The held bow goes to the left hand of the poseable body while its arms are drawn (`poseable` set), and back to the
 // animated body's hand after (0). The game keeps it on the left hand's socket of the animated body.
-void Avatars::BowToHand(Unreal& unreal, uintptr_t pawn, uintptr_t poseable) {
+void Avatars::BowToHand(Unreal& unreal, uintptr_t pawn, uintptr_t poseable, bool sword) {
     const uintptr_t held = pawn ? unreal.Member(pawn, "HeldItem") : 0;
     const uintptr_t root = held ? unreal.Member(held, "RootComponent") : 0;
     if (!root || !EnsureBones(unreal)) return;
     const uintptr_t parent = unreal.Member(root, "AttachParent");
-    const uintptr_t wanted = poseable ? poseable : unreal.Member(pawn, kParts[0]);
+    const uintptr_t mesh = unreal.Member(pawn, kParts[0]);
+    const uintptr_t wanted = poseable ? poseable : mesh;
+    // the socket the game holds it by, read while it is on the animated body
+    if (parent == mesh) {
+        const int32_t at = unreal.PropertyOffset(root, "AttachSocketName");
+        uint64_t name = 0;
+        if (at > 0 && unreal.Read(root + static_cast<uintptr_t>(at), &name, sizeof(name))) gripSocket_ = name;
+    }
     if (!wanted || parent == wanted) return;
     if (!poseable && unreal.ObjectName(parent).find("Poseable") == std::string::npos && unreal.ClassName(parent) != "PoseableMeshComponent") return;
-    Attach(unreal, held, wanted, socketLeft_);
+    Attach(unreal, held, wanted, sword && gripSocket_ ? gripSocket_ : socketLeft_);
 }
 
 void Avatars::KeepOwnLogs(Unreal& unreal, const PlayerObjects& objects, const Log& log) {

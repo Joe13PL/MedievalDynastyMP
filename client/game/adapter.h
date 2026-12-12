@@ -125,6 +125,7 @@ private:
     };
     std::map<uint16_t, Sight> sight_;
     void HideMarks();
+    void ShowBlows(bool shown);  // the compass of the blows (own_windows.h)
     WorldBuildings worldBuildings_;
     std::string placeRow_;  // what the server asks the player to place
     uint8_t placeFlags_ = 0;  // ... and what it is (PlaceFlag)
@@ -140,6 +141,8 @@ private:
     Riding riding_;  // the game's own horse the server says the character rides
     bool alive_ = true;
     bool marksShown_ = false;
+    bool blowsShown_ = false;
+    std::string blowsData_;
     std::string marksData_;
 
     Unreal& unreal_;

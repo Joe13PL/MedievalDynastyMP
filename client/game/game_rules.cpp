@@ -103,6 +103,14 @@ uintptr_t ResearchTarget(Unreal& unreal, uintptr_t world, const std::string& nam
     if (name == "pawn") return objects.pawn;
     if (name == "stats") return unreal.Member(objects.pawn, "BP_CharacterStatsComponent");
     if (name == "inventory") return unreal.Member(objects.pawn, "InventoryComponent");
+    if (name == "anim") return unreal.Member(unreal.Member(objects.pawn, "Mesh"), "AnimScriptInstance");
+    if (name == "tpcam") return unreal.Member(objects.pawn, "TP_Camera");
+    if (name == "fpcam") return unreal.Member(objects.pawn, "FP_Camera");
+    if (name == "tparm") return unreal.Member(objects.pawn, "TP_SpringArm");
+    if (name == "fparm") return unreal.Member(objects.pawn, "FP_SpringArm");
+    if (name == "movement") return unreal.Member(objects.pawn, "CharacterMovement");
+    if (name == "capsule") return unreal.Member(objects.pawn, "CapsuleComponent");
+    if (name == "mesh") return unreal.Member(objects.pawn, "Mesh");
     const uintptr_t controller = unreal.Member(objects.pawn, "Controller");
     if (name == "controller") return controller;
     if (name == "state") return unreal.Member(controller, "PlayerState");

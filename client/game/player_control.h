@@ -80,15 +80,22 @@ public:
     void Arm(bool armed, bool ranged = false) {
         armed_ = armed;
         ranged_ = armed && ranged;
-        if (!armed) guardWanted_ = false;
+        if (!armed) guardWanted_ = false, fenceDir_ = -1;
     }
     void Attack(uint8_t phase, Blow blow) { attacks_.push_back({phase, blow}); }
     void Guard(bool on) { guardWanted_ = armed_ && on; }
     // The direction the mouse went last (the view's turn over the last moments): of the next blow or block.
     Blow AimedBlow() const { return aimed_; }
+    // For the compass of the blows (own_windows.h, kBlowsDoc): a weapon of blows is out (not a bow), and the block is up.
+    bool Fencing() const { return armed_ && !ranged_; }
+    bool Blocking() const { return guardWanted_; }
     // How far the bow is drawn on a horse (where the rider's animation has no bow poses and Avatars draws the arms), 0 to 1;
     // negative when it is not.
     float BowDraw() const;
+    // A blow or a block of the sword on a horse, where the rider's animation has none of the game's blows: Avatars draws
+    // the arm (OwnFence). False when there is none; else the blow's number, the phase (0 rest, 1 the top of the wind-up,
+    // 2 the blow's end, 3 rest again) and whether it is a block.
+    bool Fence(int* dir, float* phase, bool* block) const;
     // where the view looks, tenths of a degree, up positive (what a bow is aimed by)
     int16_t AimPitch() const { return static_cast<int16_t>(std::clamp(viewPitch_ * 10.0f, -900.0f, 900.0f)); }
     void Hurt(bool blocked, float amount) { hurts_.push_back({blocked, amount}); }
@@ -121,7 +128,7 @@ private:
     ObjectRef ownBlows_[kBlows];  // the game's first person blows, loaded when first wanted
     bool blowsTold_ = false;      // a blow not shown was written down once
     uint32_t blowsPlayed_ = 0;    // which blows were written down, played or refused
-    void KeepAim(Unreal& unreal, uintptr_t controller);
+    void KeepAim(Unreal& unreal, uintptr_t controller, const Log& log);
     struct ViewTurn {
         uint64_t at;
         float pitch, yaw;
@@ -131,6 +138,10 @@ private:
     float viewPitch_ = 0;  // degrees, up positive, of the control rotation as last read
     bool ranged_ = false;
     // A bow drawn from a horse (the rider's animation has no bow poses): the arms are drawn by Avatars (OwnBow) from this.
+    int fenceDir_ = -1;  // the blow on a horse that is wound up or going (Fence)
+    uint64_t fenceFrom_ = 0, fenceRelease_ = 0;
+    bool fenceMounted_ = false;
+    Blow guardSide_ = Blow::Right;
     bool drawing_ = false;
     uint64_t drawFrom_ = 0, drawEnd_ = 0;
     bool bowUp_ = false;       // the game's bow is held up (its aiming pose: the arms only), for the draw

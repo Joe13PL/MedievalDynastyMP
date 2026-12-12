@@ -49,6 +49,31 @@ void Avatars::Research(const std::string& name, const std::vector<int64_t>& a, c
     } else if (name == "bowrp" && direction(bow_.rightPole)) {
     } else if (name == "bowrr" && !a.empty()) {
         bow_.rightRoll = at(0);
+    } else if (name == "fence" && !a.empty()) {
+        // a forced pose of the sword's arm: dir (0..3), phase in hundredths (0..300), block 0/1; dir -1 lets it go
+        own_.fenceDir = a[0] < 0 ? -1 : static_cast<int>(a[0]);
+        own_.fencePhase = at(1) / 100.0f;
+        own_.fenceBlock = a.size() > 2 && a[2] != 0;
+        forcedFence_ = a[0] >= 0;
+        return log("fence: dir " + std::to_string(a[0]));
+    } else if (name == "fencew" && a.size() >= 4 && a[0] >= 0 && a[0] < kBlows) {
+        for (size_t i = 0; i < 3; i++) fence_.wind[a[0]][i] = at(i + 1);
+    } else if (name == "fences" && a.size() >= 4 && a[0] >= 0 && a[0] < kBlows) {
+        for (size_t i = 0; i < 3; i++) fence_.strike[a[0]][i] = at(i + 1);
+    } else if (name == "fencer" && a.size() >= 3) {
+        for (size_t i = 0; i < 3; i++) fence_.rest[i] = at(i);
+    } else if (name == "fencep" && direction(fence_.pole)) {
+    } else if (name == "fencel" && a.size() >= 3) {
+        for (size_t i = 0; i < 3; i++) fence_.left[i] = at(i);
+    } else if (name == "fencelp" && direction(fence_.leftPole)) {
+    } else if (name == "fencelr" && !a.empty()) {
+        fence_.leftRoll = at(0);
+    } else if (name == "fencerr" && !a.empty()) {
+        fence_.restRoll = at(0);
+    } else if (name == "fencerw" && a.size() >= 2 && a[0] >= 0 && a[0] < kBlows) {
+        fence_.windRoll[a[0]] = at(1);
+    } else if (name == "fencers" && a.size() >= 2 && a[0] >= 0 && a[0] < kBlows) {
+        fence_.strikeRoll[a[0]] = at(1);
     } else if (name == "seat" && a.size() >= 2) {
         SetRiderSeat(at(0), at(1));
         return log("rider: seat " + std::to_string(a[0]) + " forward, " + std::to_string(a[1]) + " up");

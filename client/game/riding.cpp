@@ -73,7 +73,36 @@ void Riding::Fail(Unreal& unreal, const char* why, const Log& log) {
     retryAfter_ = Now() + kRetryMs;
 }
 
-void Riding::Remove(Unreal& unreal, const Log&) {
+void Riding::Remove(Unreal& unreal, const Log& log) {
+    // the mounting switches the rider's movement off (the game's own end of the dismounting switches it on again, and it does
+    // not run here): without this the character stands, looks around and does not walk
+    if (rider_.object && unreal.Alive(rider_)) {
+        if (const uintptr_t movement = unreal.Member(rider_.object, "CharacterMovement")) {
+            const Function active = unreal.Describe(unreal.FindFunction(movement, "SetActive"));
+            if (active.object) {
+                Call call(active);
+                call.Set("bNewActive", true).Set("bReset", false);
+                unreal.Invoke(movement, call);
+            }
+            const Function tick = unreal.Describe(unreal.FindFunction(movement, "SetComponentTickEnabled"));
+            if (tick.object) {
+                Call call(tick);
+                call.Set("bEnabled", true);
+                unreal.Invoke(movement, call);
+            }
+            log("riding: the rider's movement is switched on");
+        }
+        // ... and its own camera back: the game's dismounting ends with this call, and without it the game thinks an action
+        // camera is still in use and does not let the character go to the third person (the P key)
+        const Function view = unreal.Describe(unreal.FindFunction(rider_.object, "Change Camera"));
+        if (view.object) {
+            Call call(view);
+            call.Set("bUsePlayerCamera", true).Set("BlendTime", 0.0f);
+            log(std::string("riding: the rider's own camera ") + (unreal.Invoke(rider_.object, call) ? "is back" : "was refused"));
+        } else {
+            log("riding: the rider has no camera change");
+        }
+    }
     if (horse_.object && unreal.Alive(horse_)) {
         const Function destroy = unreal.Describe(unreal.FindFunction(horse_.object, "K2_DestroyActor"));
         if (destroy.object) {

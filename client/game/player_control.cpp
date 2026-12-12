@@ -381,6 +381,9 @@ constexpr OwnBlowPath kOwnBlows[kBlows] = {
     {"Combat/FP/AttackOneHand/AM_AOH_ComboFromRight_3", 0.38f},
     {"Combat/FP/AttackOneHand/AM_AOH_ComboFromRight_2", 0.06f},
 };
+constexpr uint64_t kFenceWindMs = 350;    // the sword's arm on a horse: the wind-up ...
+constexpr float kFenceStrikeMs = 220;     // ... the blow ...
+constexpr float kFenceEndMs = 420;        // ... and when the arm is back at rest, from the release
 constexpr float kBowDrawnAt = 0.5f;  // seconds into the thrust where the arm holds the bow out, for a draw on a horse
 constexpr uint64_t kAimWindowMs = 250;  // the mouse's way over this long ...
 constexpr float kAimLeastTurn = 1.5f;   // ... is a direction when the view turned this many degrees
@@ -454,7 +457,23 @@ void PlayerControl::KeepFighting(Unreal& unreal, uintptr_t pawn, const Log& log)
         uint8_t flag = 0;
         mounted = at > 0 && unreal.Read(instance + static_cast<uintptr_t>(at), &flag, 1) && flag;
     }
+    fenceMounted_ = mounted && held && !ranged_ && !frozen_;
     for (const auto& [phase, blow] : attacks_) {
+        if (fenceMounted_) {
+            // a sword on a horse: no montage (the rider's animation has none of the game's blows), Avatars draws the arm
+            if (phase == kSwingReady) {
+                fenceDir_ = static_cast<int>(blow) % kBlows;
+                fenceFrom_ = now;
+                fenceRelease_ = 0;
+                if (!(blowsPlayed_ & (1u << 8))) log(std::string("player control: the sword's arm on a horse, the blow ") + kBlowNames[fenceDir_]);
+                blowsPlayed_ |= 1u << 8;
+            } else if (phase == kSwingRelease) {
+                if (fenceDir_ >= 0 && !fenceRelease_) fenceRelease_ = now;
+            } else {
+                fenceDir_ = -1;
+            }
+            continue;
+        }
         if (ranged_ && held && !frozen_ && mounted) {
             // a bow on a horse: no montage, Avatars draws the arms (BowDraw)
             if (phase == kSwingReady) {
@@ -529,6 +548,7 @@ void PlayerControl::KeepFighting(Unreal& unreal, uintptr_t pawn, const Log& log)
         }
     }
     attacks_.clear();
+    if (fenceDir_ >= 0 && (!fenceMounted_ || (fenceRelease_ && static_cast<float>(now - fenceRelease_) >= kFenceEndMs))) fenceDir_ = -1;
     if (drawing_ && (!held || !ranged_ || !mounted || (drawEnd_ && now >= drawEnd_))) drawing_ = false;
     if (bowUp_ && (!held || !ranged_ || (bowDownAt_ && now >= bowDownAt_))) {
         if (const uintptr_t bow = held ? held : unreal.Member(pawn, "HeldItem")) CallOn(unreal, bow, "StopAiming", {}, log);
@@ -543,8 +563,28 @@ void PlayerControl::KeepFighting(Unreal& unreal, uintptr_t pawn, const Log& log)
     const bool guard = guardWanted_ && armed_ && held && !frozen_;
     if (guard != guardShown_) {
         guardShown_ = guard;
+        if (guard) guardSide_ = aimed_;
         CallOn(unreal, pawn, "SetBlocking_Event", [guard](Call& c) { c.Set("Blocking", guard); }, log);
     }
+}
+
+bool PlayerControl::Fence(int* dir, float* phase, bool* block) const {
+    if (guardShown_ && fenceMounted_) {
+        *dir = static_cast<int>(guardSide_) % kBlows, *phase = 0, *block = true;
+        return true;
+    }
+    if (fenceDir_ < 0) return false;
+    const uint64_t now = GetTickCount64();
+    *dir = fenceDir_, *block = false;
+    if (!fenceRelease_) {
+        *phase = std::clamp(static_cast<float>(now - fenceFrom_) / static_cast<float>(kFenceWindMs), 0.0f, 1.0f);
+        return true;
+    }
+    const float wound = std::clamp(static_cast<float>(fenceRelease_ - fenceFrom_) / static_cast<float>(kFenceWindMs), 0.0f, 1.0f);
+    const float r = static_cast<float>(now - fenceRelease_);
+    if (r < kFenceStrikeMs) *phase = wound + (2 - wound) * (r / kFenceStrikeMs);
+    else *phase = 2 + std::clamp((r - kFenceStrikeMs) / (kFenceEndMs - kFenceStrikeMs), 0.0f, 1.0f);
+    return true;
 }
 
 float PlayerControl::BowDraw() const {
@@ -676,7 +716,7 @@ bool PlayerControl::Look(Unreal& unreal, const PlayerObjects& objects, float pit
 // Which way the mouse went last, as Mount & Blade reads it: the view's turn over the last moments, the larger of across
 // and up or down; a turn too small to tell keeps what was chosen before. Right: a blow from the right (the mouse went
 // right), Overhead: up, Thrust: down. For a block the same: the side the mouse went to.
-void PlayerControl::KeepAim(Unreal& unreal, uintptr_t controller) {
+void PlayerControl::KeepAim(Unreal& unreal, uintptr_t controller, const Log& log) {
     struct Rotation {
         float pitch, yaw, roll;
     } view{};
@@ -689,8 +729,10 @@ void PlayerControl::KeepAim(Unreal& unreal, uintptr_t controller) {
     const auto turn = [](float to, float from) { return std::remainder(to - from, 360.0f); };
     const float across = turn(view.yaw, looks_.front().yaw), up = turn(view.pitch, looks_.front().pitch);
     if (std::max(std::fabs(across), std::fabs(up)) < kAimLeastTurn) return;
+    const Blow before = aimed_;
     if (std::fabs(across) >= std::fabs(up)) aimed_ = across > 0 ? Blow::Right : Blow::Left;
     else aimed_ = up > 0 ? Blow::Overhead : Blow::Thrust;
+    if (aimed_ != before) log(std::string("player control: the mouse chose the direction ") + kBlowNames[static_cast<int>(aimed_) % kBlows]);
 }
 
 void PlayerControl::Tick(Unreal& unreal, const PlayerObjects& objects, const Log& log) {
@@ -698,7 +740,7 @@ void PlayerControl::Tick(Unreal& unreal, const PlayerObjects& objects, const Log
     if (!features_.On("pause")) KeepRunning(unreal, objects.world, log);  // every frame: a pause stops all the others see
     const uintptr_t controller = unreal.Member(objects.pawn, "Controller");
     if (!controller) return;
-    if (armed_) KeepAim(unreal, controller);
+    if (armed_) KeepAim(unreal, controller, log);
     if (frozen_ || frozenPawn_.object) KeepFrozen(unreal, objects.pawn, controller, log);  // every frame while it matters
     if (!hand_.empty() || handState_ != Hand::Free) KeepHand(unreal, objects.pawn, log);
     if (swing_ || swings_ || swingsNone_) KeepSwinging(unreal, objects.pawn, log);

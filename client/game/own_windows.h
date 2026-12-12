@@ -109,4 +109,39 @@ body { width: 100%; height: 100%; font-size: 15dp; color: #f4ecd8; font-effect: 
 </rml>
 )RML";
 
+// The four directions of a blow, as in Mount & Blade, under every other window; they take no input. Shown while a weapon of
+// blows is out: the direction the mouse chose lights up (from the right, from the left, from above, the thrust), and
+// the block says which side it holds. The data are {"dir": "right" | "left" | "overhead" | "thrust", "block": bool}.
+inline constexpr const char* kBlowsDoc = "mdmp:blows";
+inline constexpr const char* kBlowsPath = "mdmp/blows.rml";
+inline constexpr const char* kBlowsRml = R"RML(<rml>
+<head>
+<title>Blows</title>
+<style>
+body { width: 100%; height: 100%; font-size: 14dp; color: #d8cdb0; font-effect: outline(1dp #000000d0); }
+.compass { position: absolute; left: 50%; top: 58%; width: 200dp; height: 120dp; margin-left: -100dp; }
+.cell { position: absolute; width: 88dp; height: 30dp; line-height: 30dp; text-align: center; background-color: #0b080660;
+        border: 1dp #6b5a3a80; }
+.up { left: 56dp; top: 0dp; }
+.down { left: 56dp; top: 90dp; }
+.left { left: 0dp; top: 45dp; }
+.right { left: 112dp; top: 45dp; }
+.mid { position: absolute; left: 82dp; top: 45dp; width: 36dp; height: 30dp; line-height: 30dp; text-align: center;
+       font-size: 12dp; color: #b0a58c; }
+.on { background-color: #6b4f24e0; border: 2dp #ffd070; color: #ffffff; font-weight: bold; }
+.block .on { background-color: #2a4a6be0; border-color: #9fd0ff; }
+</style>
+</head>
+<body data-model="server">
+<div class="compass" data-class-block="block">
+  <div class="cell up" data-class-on="dir == 'overhead'">z góry</div>
+  <div class="cell left" data-class-on="dir == 'left'">z lewej</div>
+  <div class="mid">{{ block ? 'BLOK' : '' }}</div>
+  <div class="cell right" data-class-on="dir == 'right'">z prawej</div>
+  <div class="cell down" data-class-on="dir == 'thrust'">pchnięcie</div>
+</div>
+</body>
+</rml>
+)RML";
+
 }  // namespace mdmp::game
