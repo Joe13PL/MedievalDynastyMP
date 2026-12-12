@@ -86,6 +86,9 @@ public:
     void Guard(bool on) { guardWanted_ = armed_ && on; }
     // The direction the mouse went last (the view's turn over the last moments): of the next blow or block.
     Blow AimedBlow() const { return aimed_; }
+    // How far the bow is drawn on a horse (where the rider's animation has no bow poses and Avatars draws the arms), 0 to 1;
+    // negative when it is not.
+    float BowDraw() const;
     // where the view looks, tenths of a degree, up positive (what a bow is aimed by)
     int16_t AimPitch() const { return static_cast<int16_t>(std::clamp(viewPitch_ * 10.0f, -900.0f, 900.0f)); }
     void Hurt(bool blocked, float amount) { hurts_.push_back({blocked, amount}); }
@@ -127,6 +130,9 @@ private:
     Blow aimed_ = Blow::Right;
     float viewPitch_ = 0;  // degrees, up positive, of the control rotation as last read
     bool ranged_ = false;
+    // A bow drawn from a horse (the rider's animation has no bow poses): the arms are drawn by Avatars (OwnBow) from this.
+    bool drawing_ = false;
+    uint64_t drawFrom_ = 0, drawEnd_ = 0;
     bool bowUp_ = false;       // the game's bow is held up (its aiming pose: the arms only), for the draw
     uint64_t bowDownAt_ = 0;   // when it is let down after the arrow has gone
     bool guardWanted_ = false, guardShown_ = false;

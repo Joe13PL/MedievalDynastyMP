@@ -987,6 +987,30 @@ void Avatars::ResearchAnimal(Unreal& unreal, const PlayerObjects& objects, const
                 .Set("CountAsPickUp", false).Set("NotificationDelay", 0.0f);
             log(std::string("aim: arrows added to the game's inventory: ") + (unreal.Invoke(inventory, c) ? "ran" : "refused"));
         }
+        else if (what == 25) {
+            // how the held item and the arms of the view are kept: parents and sockets
+            const auto describe = [&](const char* label, uintptr_t object) {
+                if (!object) return log(std::string("aim: ") + label + " none");
+                const uintptr_t actorRoot = unreal.Member(object, "RootComponent");
+                const uintptr_t root = actorRoot ? actorRoot : object;
+                const uintptr_t parent = root ? unreal.Member(root, "AttachParent") : 0;
+                const int32_t socketAt = root ? unreal.PropertyOffset(root, "AttachSocketName") : -1;
+                std::string socket = socketAt >= 0 ? unreal.NameAt(root + socketAt) : "?";
+                log(std::string("aim: ") + label + " " + unreal.ClassName(object) + " root " + (root ? unreal.ClassName(root) : "-") + " parent " +
+                    (parent ? unreal.ObjectName(parent) + "/" + unreal.ClassName(parent) : "-") + " socket " + socket);
+            };
+            describe("held", held);
+            for (const char* part : {"Mesh", "Torso"}) {
+                const uintptr_t component = unreal.Member(pawn, part);
+                describe(part, component);
+                if (!component) continue;
+                const uintptr_t master = unreal.Member(component, "MasterPoseComponent");
+                const Function isVisible = unreal.Describe(unreal.FindFunction(component, "IsVisible"));
+                Call visible(isVisible);
+                const bool shown = visible.Valid() && unreal.Invoke(component, visible) && visible.Get<bool>("ReturnValue");
+                log(std::string("aim: ") + part + " master " + (master ? unreal.ObjectName(master) : "-") + ", visible " + (shown ? "yes" : "no"));
+            }
+        }
         else if (what == 24) {
             // plays one of the bow's own montages through the pawn, as the sword's blow is played
             static const char* const kMontages[] = {"AM_Bow_Reload_From_Hold_FP", "AM_Bow_Shoot_FP", "AM_BowNew_Reload_FP",

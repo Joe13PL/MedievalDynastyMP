@@ -914,6 +914,83 @@ void Avatars::Pose(Unreal& unreal, Avatar& avatar) {
     }
 }
 
+// The arm reaches `target` (in the space of the component; from the shoulder when `relativeToShoulder`): the hand goes as
+// far as the two bones reach, the elbow towards `pole`; the hand is turned about the forearm by `roll` degrees.
+void Avatars::ReachArm(Unreal& unreal, uintptr_t poseable, uint64_t upperBone, uint64_t foreBone, uint64_t handBone, const float* want,
+                       const float* pole, float roll, bool relativeToShoulder) {
+    const auto boneAt = [&](uint64_t bone, Transform* out) {
+        Call get(getBone_);
+        get.Set("BoneName", bone).Set("BoneSpace", uint8_t{1});
+        if (!unreal.Invoke(poseable, get)) return false;
+        *out = get.Get<Transform>("ReturnValue");
+        return true;
+    };
+    Transform shoulder, elbow, hand;
+    if (!boneAt(upperBone, &shoulder) || !boneAt(foreBone, &elbow) || !boneAt(handBone, &hand)) return;
+    const auto length = [](const float* v) { return std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); };
+    const float s[3] = {shoulder.tx, shoulder.ty, shoulder.tz}, e[3] = {elbow.tx, elbow.ty, elbow.tz}, h[3] = {hand.tx, hand.ty, hand.tz};
+    float arm[3], fore[3];
+    for (int i = 0; i < 3; i++) arm[i] = e[i] - s[i], fore[i] = h[i] - e[i];
+    const float upper = length(arm), lower = length(fore);
+    if (upper < 1 || lower < 1) return;
+    float to[3];
+    for (int i = 0; i < 3; i++) to[i] = (relativeToShoulder ? s[i] : 0.0f) + want[i] - s[i];
+    const float distance = length(to);
+    if (distance < 1) return;
+    float direction[3];
+    for (int i = 0; i < 3; i++) direction[i] = to[i] / distance;
+    const float reach = std::min(std::max(distance, std::fabs(upper - lower) + 0.5f), upper + lower - 0.5f);
+    const float back = (upper * upper - lower * lower + reach * reach) / (2 * reach);
+    const float bend = std::sqrt(std::max(0.0f, upper * upper - back * back));
+    float side[3] = {pole[0], pole[1], pole[2]};
+    const float along = side[0] * direction[0] + side[1] * direction[1] + side[2] * direction[2];
+    for (int i = 0; i < 3; i++) side[i] -= direction[i] * along;
+    const float sideLength = length(side);
+    if (sideLength < 0.01f) return;
+    float newElbow[3], reached[3], bone[3];
+    for (int i = 0; i < 3; i++) {
+        newElbow[i] = s[i] + direction[i] * back + side[i] / sideLength * bend;
+        reached[i] = s[i] + direction[i] * reach;
+    }
+    for (int i = 0; i < 3; i++) bone[i] = newElbow[i] - s[i];
+    float upperDirection[3] = {bone[0] / upper, bone[1] / upper, bone[2] / upper};
+    for (int i = 0; i < 3; i++) bone[i] = reached[i] - newElbow[i];
+    const float lowerLength = length(bone);
+    if (lowerLength < 1) return;
+    float lowerDirection[3] = {bone[0] / lowerLength, bone[1] / lowerLength, bone[2] / lowerLength};
+    Aim(unreal, poseable, upperBone, upperDirection);
+    Aim(unreal, poseable, foreBone, lowerDirection);
+    Aim(unreal, poseable, handBone, lowerDirection);
+    if (roll != 0) {
+        Transform now;
+        if (boneAt(handBone, &now)) {
+            const float half = roll * 3.14159265f / 360.0f, sine = std::sin(half);
+            const float turn[4] = {lowerDirection[0] * sine, lowerDirection[1] * sine, lowerDirection[2] * sine, std::cos(half)};
+            float result[4];
+            Multiply(turn, &now.qx, result);
+            now.qx = result[0], now.qy = result[1], now.qz = result[2], now.qw = result[3];
+            Call set(setBone_);
+            set.Set("BoneName", handBone).Set("InTransform", now).Set("BoneSpace", uint8_t{1});
+            unreal.Invoke(poseable, set);
+        }
+    }
+}
+
+// Both arms with the bow: the left hand holds it out in front, the right one draws the string back to the face as `draw`
+// goes from 0 to 1.
+void Avatars::PoseBow(Unreal& unreal, Avatar& avatar, float draw) {
+    if (!avatar.poseable.object || !unreal.Alive(avatar.poseable) || !unreal.Alive(avatar.body) || !EnsureBones(unreal)) return;
+    Call copy(copyPose_);
+    copy.Set("InComponentToCopy", avatar.body.object);
+    if (!unreal.Invoke(avatar.poseable.object, copy)) return;
+    const uintptr_t poseable = avatar.poseable.object;
+    ReachArm(unreal, poseable, boneUpperL_, boneForeL_, boneHandL_, bow_.left, bow_.leftPole, bow_.leftRoll, true);
+    float string[3];
+    const float t = std::clamp(draw, 0.0f, 1.0f);
+    for (int i = 0; i < 3; i++) string[i] = bow_.from[i] + (bow_.right[i] - bow_.from[i]) * t;
+    ReachArm(unreal, poseable, boneUpper_, boneFore_, boneHand_, string, bow_.rightPole, bow_.rightRoll, true);
+}
+
 std::vector<uintptr_t> Avatars::Followers(Unreal& unreal, const Avatar& avatar) {
     std::vector<uintptr_t> out = ClothesComponents(unreal, avatar.own ? own_.clothes : avatar.clothes);
     if (avatar.own) {
@@ -948,34 +1025,37 @@ bool Avatars::OwnBodyShown(Unreal& unreal, uintptr_t pawn) {
     return false;
 }
 
-void Avatars::SetOwnView(Unreal& unreal, Avatar& pose, bool third) {
-    const uintptr_t leader = third ? pose.poseable.object : pose.body.object;
+void Avatars::SetOwnView(Unreal& unreal, Avatar& pose, int view) {
+    const uintptr_t leader = view ? pose.poseable.object : pose.body.object;
     for (const uintptr_t part : Followers(unreal, pose)) {
         Call set(setMasterPose_);
         set.Set("NewMasterBoneComponent", leader).Set("bForceUpdate", true);
         unreal.Invoke(part, set);
     }
     Call show(setVisible_);
-    show.Set("bNewVisibility", third).Set("bPropagateToChildren", false);
+    show.Set("bNewVisibility", view == 1).Set("bPropagateToChildren", false);
     unreal.Invoke(pose.poseable.object, show);
 }
 
 void Avatars::KeepOwnPose(Unreal& unreal, const PlayerObjects& objects, const Log& log) {
     Avatar& pose = own_.pose;
     const uintptr_t mesh = objects.pawn ? unreal.Member(objects.pawn, kParts[0]) : 0;
-    const bool want = own_.count && !own_.logs.empty() && mesh && poseableClass_ && isVisible_.object && unreal.Alive(own_.mesh) &&
-                      own_.mesh.object == mesh;
+    const bool bow = own_.bowDraw >= 0;
+    const bool carrying = own_.count && !own_.logs.empty() && unreal.Alive(own_.mesh) && own_.mesh.object == mesh;
+    const bool want = mesh && poseableClass_ && isVisible_.object && (carrying || bow);
     const bool have = pose.poseActor.object && unreal.Alive(pose.poseActor) && unreal.Alive(pose.poseable) && pose.body.object == mesh;
     if (pose.poseActor.object && (!want || !have)) {  // not wanted any more, or the body went
+        if (have) BowToHand(unreal, objects.pawn, 0);
         DropPose(unreal, pose);
         pose = Avatar{};
-        own_.third = true;
+        own_.view = 1;
     }
+    if (bow && !want) log("own arms: no bow arms: " + std::string(!mesh ? "no mesh" : !poseableClass_ ? "no poseable class" : "no visibility call"));
     if (!want) return;
     if (!pose.poseActor.object) {
         if (GetTickCount64() < own_.poseTry) return;
         pose.own = true;
-        pose.body = own_.mesh;
+        pose.body = unreal.Reference(mesh);
         for (size_t i = 1; i < std::size(kParts); i++)
             if (const uintptr_t part = unreal.Member(objects.pawn, kParts[i])) pose.ownParts.push_back(unreal.Reference(part));
         if (!MakePose(unreal, objects, pose, MoveState{}, log)) {
@@ -985,14 +1065,53 @@ void Avatars::KeepOwnPose(Unreal& unreal, const PlayerObjects& objects, const Lo
             own_.poseTry = GetTickCount64() + 5000;
             return;
         }
-        own_.third = true;
+        own_.view = 1;
+        log("own arms: the poseable body is made");
     }
     const bool third = OwnBodyShown(unreal, objects.pawn);
-    if (third != own_.third) {
-        SetOwnView(unreal, pose, third);
-        own_.third = third;
+    const int view = third ? 1 : bow ? 2 : carrying ? 0 : 0;
+    if (view != own_.view) {
+        SetOwnView(unreal, pose, view);
+        own_.view = view;
+        log("own arms: view " + std::to_string(view) + (bow ? " (bow)" : ""));
     }
-    if (third) Pose(unreal, pose);
+    if (bow && view) {
+        PoseBow(unreal, pose, own_.bowDraw);
+        BowToHand(unreal, objects.pawn, pose.poseable.object);
+    } else {
+        if (view == 1 || (view && carrying)) Pose(unreal, pose);
+        BowToHand(unreal, objects.pawn, 0);
+    }
+}
+
+bool Avatars::EnsureBones(Unreal& unreal) {
+    if (boneUpperL_) return true;
+    std::string why;
+    if (!data_.Prepare(unreal, &why)) return false;
+    boneUpperL_ = data_.MakeName(unreal, "upperarm_l");
+    boneForeL_ = data_.MakeName(unreal, "lowerarm_l1");
+    boneHandL_ = data_.MakeName(unreal, "hand_l");
+    socketLeft_ = data_.MakeName(unreal, "Socket_LeftHand");
+    if (!boneSpine_) {
+        boneSpine_ = data_.MakeName(unreal, "spine_03");
+        boneUpper_ = data_.MakeName(unreal, "upperarm_r");
+        boneFore_ = data_.MakeName(unreal, "lowerarm_r1");
+        boneHand_ = data_.MakeName(unreal, "hand_r");
+    }
+    return boneUpperL_ && boneSpine_;
+}
+
+// The held bow goes to the left hand of the poseable body while its arms are drawn (`poseable` set), and back to the
+// animated body's hand after (0). The game keeps it on the left hand's socket of the animated body.
+void Avatars::BowToHand(Unreal& unreal, uintptr_t pawn, uintptr_t poseable) {
+    const uintptr_t held = pawn ? unreal.Member(pawn, "HeldItem") : 0;
+    const uintptr_t root = held ? unreal.Member(held, "RootComponent") : 0;
+    if (!root || !EnsureBones(unreal)) return;
+    const uintptr_t parent = unreal.Member(root, "AttachParent");
+    const uintptr_t wanted = poseable ? poseable : unreal.Member(pawn, kParts[0]);
+    if (!wanted || parent == wanted) return;
+    if (!poseable && unreal.ObjectName(parent).find("Poseable") == std::string::npos && unreal.ClassName(parent) != "PoseableMeshComponent") return;
+    Attach(unreal, held, wanted, socketLeft_);
 }
 
 void Avatars::KeepOwnLogs(Unreal& unreal, const PlayerObjects& objects, const Log& log) {
@@ -1441,7 +1560,7 @@ void Avatars::RemoveAll(Unreal& unreal, const Log& log) {
         Undress(unreal, own_.clothes);
         if (own_.pose.poseActor.object) DropPose(unreal, own_.pose);
         own_.pose = Avatar{};
-        own_.third = true;
+        own_.view = 1;
         if (job_) Remove(unreal, job_->renderer);
         for (auto& kv : avatars_) Destroy(unreal, kv.second);
     }
@@ -1572,7 +1691,7 @@ void Avatars::Forget() {
     arrows_.clear();
     own_.logs.clear();
     own_.pose = Avatar{};
-    own_.third = true;
+    own_.view = 1;
     own_.mesh = ObjectRef{};
     own_.dirty = true;
     own_.clothes = Clothes{};

@@ -33,6 +33,22 @@ void Avatars::Research(const std::string& name, const std::vector<int64_t>& a, c
         arrows_.back().endPitch = at(4);
         arrows_.back().gone = GetTickCount64() + 60000;
         return log("arrow: put at " + std::to_string(a[0]) + " " + std::to_string(a[1]) + " " + std::to_string(a[2]));
+    } else if (name == "bow" && !a.empty()) {
+        own_.bowDraw = a[0] < 0 ? -1.0f : at(0) / 100.0f;  // a forced draw in percent (the real one overrides it each tick)
+        forcedBow_ = a[0] >= 0;
+        return log("bow: draw " + std::to_string(a[0]) + " %");
+    } else if (name == "bowl" && a.size() >= 3) {
+        for (size_t i = 0; i < 3; i++) bow_.left[i] = at(i);
+    } else if (name == "bowlp" && direction(bow_.leftPole)) {
+    } else if (name == "bowlr" && !a.empty()) {
+        bow_.leftRoll = at(0);
+    } else if (name == "bowf" && a.size() >= 3) {
+        for (size_t i = 0; i < 3; i++) bow_.from[i] = at(i);
+    } else if (name == "bowr" && a.size() >= 3) {
+        for (size_t i = 0; i < 3; i++) bow_.right[i] = at(i);
+    } else if (name == "bowrp" && direction(bow_.rightPole)) {
+    } else if (name == "bowrr" && !a.empty()) {
+        bow_.rightRoll = at(0);
     } else if (name == "seat" && a.size() >= 2) {
         SetRiderSeat(at(0), at(1));
         return log("rider: seat " + std::to_string(a[0]) + " forward, " + std::to_string(a[1]) + " up");

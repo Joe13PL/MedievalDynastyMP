@@ -52,6 +52,12 @@ public:
     // player sees the log at the edge of the view; in third person the body is drawn by a poseable copy that holds the
     // arm up to the log, as other players' bodies are (KeepOwnPose).
     void CarryOwn(const std::string& item, uint8_t count);
+    // The own character's arms with a bow drawn on a horse, where the rider's animation has none: `draw` 0 to 1, negative
+    // when the bow is not drawn there. A poseable copy of the body holds both arms up (the bow's hand out in front, the
+    // string's hand back to the face) and the arms of the view follow it.
+    void OwnBow(float draw) {
+        if (!forcedBow_) own_.bowDraw = draw;
+    }
     // What the player's own character wears over its body: the server's models of clothes (asset paths of .glb files;
     // none: nothing). They go on its body as on the others'; the owner sees them while the game shows the body (third
     // person), not from inside it. When `outfitted`, it is dressed in the game's clothes `outfit` (rows of the game's
@@ -243,7 +249,21 @@ private:
     // drawn by a poseable copy, as other players' are; in first person (the game hides the body) it is left alone.
     void KeepOwnPose(Unreal& unreal, const PlayerObjects& objects, const Log& log);
     bool OwnBodyShown(Unreal& unreal, uintptr_t pawn);
-    void SetOwnView(Unreal& unreal, Avatar& pose, bool third);
+    void SetOwnView(Unreal& unreal, Avatar& pose, int view);  // 0 the animated body, 1 the poseable one drawn, 2 it holds the arms of the view only
+    // the own arms drawn for a bow (KeepOwnPose), and the game's bow in the hand they hold
+    struct BowTuning {
+        // where a hand goes, from its shoulder, in the space of the body's mesh (x the body's left, y forward, z up; cm), and
+        // where its elbow points; the string's hand goes from `from` to `right` as the bow is drawn
+        // tuned on the screen in first person on a horse (carry.bow*): the bow upright in the left hand, the right one at the
+        // bottom of the view where the string is drawn to
+        float left[3] = {-14, 42, 38}, leftPole[3] = {0.5f, 0, -1}, leftRoll = 90;
+        float from[3] = {22, 40, 0}, right[3] = {6, 24, 44}, rightPole[3] = {-0.91f, -0.18f, 0.27f}, rightRoll = 0;
+    };
+    void PoseBow(Unreal& unreal, Avatar& avatar, float draw);
+    void ReachArm(Unreal& unreal, uintptr_t poseable, uint64_t upper, uint64_t fore, uint64_t hand, const float* target,
+                  const float* pole, float roll, bool relativeToShoulder);
+    void BowToHand(Unreal& unreal, uintptr_t pawn, uintptr_t poseable);  // the bow in the hand of the poseable body, or of the animated one
+    bool EnsureBones(Unreal& unreal);
     // the components that go with the body's pose (an avatar's parts, or the local character's)
     std::vector<uintptr_t> Followers(Unreal& unreal, const Avatar& avatar);
 #ifdef MDMP_RESEARCH
@@ -370,6 +390,9 @@ private:
     Function addComponent_, copyPose_, getBone_, setBone_, setVisible_, isVisible_;
     uint64_t boneSpine_ = 0, boneUpper_ = 0, boneFore_ = 0, boneHand_ = 0;  // FNames of spine_03, upperarm_r, lowerarm_r1, hand_r
     CarryTuning tuning_;
+    BowTuning bow_;
+    bool forcedBow_ = false;  // research: the draw is set by hand (carry.bow)
+    uint64_t boneUpperL_ = 0, boneForeL_ = 0, boneHandL_ = 0, socketLeft_ = 0;  // FNames of upperarm_l, lowerarm_l1, hand_l, Socket_LeftHand
     uint32_t tuningRevision_ = 1;
     struct OwnCarry {
         std::string item;
@@ -380,7 +403,8 @@ private:
         uint32_t tuned = 0;
         ULONGLONG nextTry = 0;
         Avatar pose;         // the poseable body that holds the arm up (see KeepOwnPose)
-        bool third = true;   // the body shown to the owner now: the poseable one is in use
+        int view = 1;        // what the owner sees: 0 the animated body, 1 the poseable one, 2 the poseable one only as the arms of the view
+        float bowDraw = -1;  // see OwnBow
         ULONGLONG poseTry = 0;
         std::vector<std::string> worn;  // the server's models over the body ...
         Clothes clothes;                // ... as they were made

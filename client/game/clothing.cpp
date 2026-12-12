@@ -257,7 +257,7 @@ void Avatars::KeepOwnClothes(Unreal& unreal, const PlayerObjects& objects, const
         own_.clothes = Clothes{};
         return;
     }
-    const bool posed = own_.third && unreal.Alive(own_.pose.poseable) && own_.pose.body.object == mesh;
+    const bool posed = own_.view != 0 && unreal.Alive(own_.pose.poseable) && own_.pose.body.object == mesh;
     const bool made = Dress(unreal, objects, own_.clothes, own_.worn, mesh, posed ? own_.pose.poseable.object : mesh, log);
     if (own_.clothes.actors.empty() || !isVisible_.object || !setVisible_.object) return;
     const ULONGLONG now = GetTickCount64();

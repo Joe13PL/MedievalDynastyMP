@@ -180,6 +180,7 @@ void Adapter::Tick() {
     Correct(player, objects);
     Travel(player, objects, now);
     if (canSpawn_ && player.inWorld && !entry_.Left() && !entry_.Switching()) {
+        avatars_.OwnBow(control_.BowDraw());
         avatars_.Update(unreal_, objects, wanted, log_);
         riding_.Tick(unreal_, features_, player, objects, !screenOpen && !windows_.InputTaken(), log_);
         if (riding_.TakeGotOff()) link_.reports.Push(Report{Report::Kind::GotOff});

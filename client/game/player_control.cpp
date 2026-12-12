@@ -455,6 +455,22 @@ void PlayerControl::KeepFighting(Unreal& unreal, uintptr_t pawn, const Log& log)
         mounted = at > 0 && unreal.Read(instance + static_cast<uintptr_t>(at), &flag, 1) && flag;
     }
     for (const auto& [phase, blow] : attacks_) {
+        if (ranged_ && held && !frozen_ && mounted) {
+            // a bow on a horse: no montage, Avatars draws the arms (BowDraw)
+            if (phase == kSwingReady) {
+                if (!drawing_) log("player control: the bow is drawn on a horse");
+                drawing_ = true, drawFrom_ = now, drawEnd_ = 0;
+                continue;
+            }
+            if (drawing_ && phase == kSwingRelease) {
+                drawEnd_ = now + 350;  // the arrow goes with the release
+                continue;
+            }
+            if (drawing_) {  // a draw that was let down without the shot
+                drawing_ = false;
+                continue;
+            }
+        }
         if (ranged_ && held && !frozen_ && !mounted && phase == kSwingReady) {
             // a bow is not swung: the game's own aiming pose lifts it, with the arms only. On a horse the rider's animation
             // blueprint takes the arms to the reins and leaves out the weapon's poses (seen in the game): there the
@@ -513,6 +529,7 @@ void PlayerControl::KeepFighting(Unreal& unreal, uintptr_t pawn, const Log& log)
         }
     }
     attacks_.clear();
+    if (drawing_ && (!held || !ranged_ || !mounted || (drawEnd_ && now >= drawEnd_))) drawing_ = false;
     if (bowUp_ && (!held || !ranged_ || (bowDownAt_ && now >= bowDownAt_))) {
         if (const uintptr_t bow = held ? held : unreal.Member(pawn, "HeldItem")) CallOn(unreal, bow, "StopAiming", {}, log);
         CallOn(unreal, pawn, "StopAiming", {}, log);
@@ -528,6 +545,14 @@ void PlayerControl::KeepFighting(Unreal& unreal, uintptr_t pawn, const Log& log)
         guardShown_ = guard;
         CallOn(unreal, pawn, "SetBlocking_Event", [guard](Call& c) { c.Set("Blocking", guard); }, log);
     }
+}
+
+float PlayerControl::BowDraw() const {
+    if (!drawing_) return -1;
+    const uint64_t now = GetTickCount64();
+    const float drawn = std::clamp(static_cast<float>((drawEnd_ ? drawEnd_ - 350 : now) - drawFrom_) / 600.0f, 0.0f, 1.0f);
+    if (!drawEnd_) return drawn;
+    return drawn * (1 - std::clamp(static_cast<float>(now - (drawEnd_ - 350)) / 150.0f, 0.0f, 1.0f));
 }
 
 namespace {

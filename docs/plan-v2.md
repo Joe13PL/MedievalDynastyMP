@@ -873,8 +873,15 @@ Naciąg łuku z konia, dalsze badania (2026-12-12, narzędzie `model.aim 19–24
 sloty postaci to `FullBody`, `AlwaysFullBody`, `LeftHand`, `RightHand`, `Emote`. Sekwencja łuku zagrana jako slot
 (`PlaySlotAnimationAsDynamicMontage`) w `FullBody` pokazuje na koniu sam łuk przed jeźdźcem (bez rąk), w `FireWeapon`
 nic; montaż `AM_BowNew_Reload_FP` unosi łuk z dołu. Żadna z nich nie pokazuje ani rąk, ani naciągniętej cięciwy, więc
-produkcyjnie zostaje wstrzymane pchnięcie. Pieszy ma natywny naciąg gry (poza celowania). Pozostaje: własne ułożenie rąk
-(jak kłoda na barku, ale dla pierwszej osoby, której ciało gra ukrywa) albo dostać się do animacji rąk pierwszej osoby.
+produkcyjnie zostaje wstrzymane pchnięcie. Pieszy ma natywny naciąg gry (poza celowania). Własne ręce (2026-12-12, sprawdzone w grze): w pierwszej osobie gra rysuje ręce przez część „Torso” postaci (przy ukrytym
+ciele), która idzie za ciałem z animacją; bank łuku trzyma kość `Socket_LeftHand` ciała. Podczas naciągu z konia klient
+(`Avatars::OwnBow`, `PlayerControl::BowDraw`) robi poseable kopię ciała (jak przy kłodzie na barku), układa na niej obie ręce
+dwukościowym IK (`ReachArm`: lewa trzyma łuk pionowo przed sobą, prawa idzie do cięciwy, od 0 do 1 w 0,6 s), przestawia
+„Torso” i włosy/czapkę/brodę na to poseable (ukryte: w widoku z pierwszej osoby widać tylko ręce) i przepina łuk z gry do
+`Socket_LeftHand` poseable; po strzale wszystko wraca. Cel rąk liczony od barku w przestrzeni siatki (x lewo, y przód,
+z góra; cm), dostrojone na ekranie: lewa (-14, 42, 38) z obrotem dłoni 90°, prawa (6, 24, 44). Strojenie bez budowania:
+`do carry.bow N` (N % naciągu, -1 koniec), `carry.bowl/bowlp/bowlr` (lewa: cel, łokieć, obrót), `carry.bowf/bowr/bowrp/bowrr`
+(prawa: z, do, łokieć, obrót). Niesprawdzone: widok z trzeciej osoby, widok innych graczy.
 
 Co jeszcze **nie** było sprawdzone w chwili badań (część dalej niżej): `InputMode` kontrolera po dosiadaniu to 2 (tryb jazdy; w nim kontroler woła oś konia przez
 `GetCharacterMount`); przy 0 kontroler woła oś postaci. A/D i mysz na koniu, zsiadanie w ruchu, zatrzymanie, zachowanie
