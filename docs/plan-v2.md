@@ -822,8 +822,29 @@ osobnej zgody. Przed każdą próbą w grze kopia zapisów.
 ## Jazda z gry (badania 2026-12-11 i 12)
 
 Cel: dosiadanie i jazda zrobione przez samą grę (wtyczka AdsMountingSystem), a na koniu nasza walka mieczem i łukiem.
-Stan: koń z gry da się utworzyć i dosiąść; nie umiem go jeszcze prowadzić. Nic z tego nie trafiło do gry; zostały narzędzia
-badawcze (tylko wersja badawcza klienta: `model.hbuy/ride/unride/prep/hint/hsummon/hcan/hposs/hctl/hdrive/hmove/hcam/hcams/dis`).
+Stan (2026-12-12): **jazda z gry działa** (przepis niżej), sprawdzona w grze klawiszem W: koń rusza i biegnie (640 do 718
+cm/s, bieg jeździecki 722, galop 1076), kamera jest poza koniem. Nic z tego nie jest jeszcze w kliencie produkcyjnym; są
+narzędzia badawcze (tylko wersja badawcza klienta:
+`model.hbuy/ride/unride/prep/hint/hsummon/hcan/hposs/hctl/hdrive/hmove/hcam/hcams/dis/cride/cdis/hrc/hmode/hbpi/hstate/hplayer/hview`).
+
+**Przepis na jazdę z gry (kolejno, wszystko na kliencie):**
+1. `BP_AnimalsManager_C.SpawnHusbandryAnimal("Horse_Male" lub "Horse_Female", Home = najbliższy `BP_MasterBuilding_C`,
+   `UseTransform/Home` = false)`, potem `K2_SetActorLocation` konia obok postaci.
+2. Kontroler gracza (`PC_Player_C`): `BeginMountingActor(newMount = koń, linkedActor = 0, mountingResponse)` (to jest natywny
+   tor wtyczki; `StartPawnMounting` na postaci daje to samo). Kontroler przejmuje konia (`riderController.mountActor` = koń,
+   `ownedPawn` = postać, pionek = koń), a `HasDriver` konia jest prawdą.
+3. **`PlayerReference` konia := postać jeźdźca** (zapis wskaźnika w pamięci). Bez tego zdarzenie konia
+   `MoveForward/Backwards_Axis` (`BP_HusbandryAI_C`) nic nie robi: sprawdza `HasDriver` i `IsValid(PlayerReference)`, a potem
+   flagi jeźdźca (`bLockMovement`, `Inventory Open`, `bIsInDialogue` i inne), i dopiero wtedy ustawia `TargetMountInputForward`.
+   Tego pola nie ustawia ani `BeginMountingActor`, ani `StartPawnMounting` (ustawia je prawdziwy tor z `Interact`).
+4. Kamera: `UpdateMountCamera(ViewMode, Force = true)` na koniu (bez tego ramię ma długość 0 i kamera jest we wnętrzu konia).
+   Tryb 0 i 1 dały podobny widok z poziomu jeźdźca; trzecia osoba zza konia jeszcze nie sprawdzona.
+5. Zsiadanie: `BeginDismountingActor(Response)` na kontrolerze (postać wraca jako pionek).
+
+Co jeszcze **nie** jest sprawdzone: `InputMode` kontrolera po dosiadaniu to 2 (tryb jazdy; w nim kontroler woła oś konia przez
+`GetCharacterMount`); przy 0 kontroler woła oś postaci. A/D i mysz na koniu, zsiadanie w ruchu, zatrzymanie, zachowanie
+konia po zsiadzie (zostaje pod AI hodowlanym), obrażenia konia, miecz i łuk w siodle. Tor `fin` (`OnMountingPawnFinished`)
+nie jest do jazdy potrzebny.
 
 - **Koń z gry powstaje.** `BP_AnimalsManager_C.SpawnHusbandryAnimal` zwraca konia, gdy `Home` jest budynkiem z świata
   (`BP_MasterBuilding_C`, w dolinie jest ich 118; pierwszy z listy wystarczył) **i `UseTransform/Home` = false** (koń staje
@@ -837,7 +858,7 @@ badawcze (tylko wersja badawcza klienta: `model.hbuy/ride/unride/prep/hint/hsumm
   Wszystkie konie są `IsMountableByPawn`, `CanMountActor` i `IsMountableActor` = prawda.
 - **Widok:** z koniem jako pionkiem kamera jest wewnątrz konia (ramię 0). Gdy kontroler oddać postaci jeźdźca
   (`Possess(postać)`), kamera jest dobra: pierwsza osoba z siodła, a `GetCharacterMount` zwraca konia.
-- **Sterowanie nie działa.** Z koniem jako pionkiem klawisz W nie rusza (kontroler woła `MoveForward/Backwards_Axis` konia przez
+- **(Przestarzałe: sterowanie działa, patrz przepis wyżej.)** Z koniem jako pionkiem klawisz W nie rusza (kontroler woła `MoveForward/Backwards_Axis` konia przez
   `GetCharacterMount` postaci, a jej już nie ma). Z postacią jako pionkiem koń ma nadal `AIC_Husbandry_C` (kontroler AI), nasze
   wywołanie osi nic nie rusza, a ruch postaci i konia bez kontrolera nie jest liczony (`bRunPhysicsWithNoController` = 0).
   Po `UnPossess` kontrolera AI koń z jeźdźcem został wyrzucony z miejsca (pozycja skoczyła o 100000 cm w kilka sekund):

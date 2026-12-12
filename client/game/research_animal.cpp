@@ -624,8 +624,12 @@ void Avatars::ResearchAnimal(Unreal& unreal, const PlayerObjects& objects, const
         }
     } else if (name == "hdrive") {
         // do model.hdrive [AXIS=1] [FUNCTION]: calls the possessed horse's input function with the axis value, ten times
-        const std::string function = "MoveForward/Backwards_Axis";
+        std::string function = "MoveForward/Backwards_Axis";
         uintptr_t driven = objects.pawn;
+        if (a.size() > 1 && a[1] == 2) {  // the controller's own input function, as the key axis calls it
+            driven = unreal.Member(objects.pawn, "Controller");
+            function = "MoveForwardBackwards";
+        }
         if (a.size() > 1 && a[1] == 1 && !animal_.spawned.empty() && unreal.Alive(animal_.spawned.back())) driven = animal_.spawned.back().object;
         {
             const uintptr_t fn2 = unreal.FindFunction(objects.pawn, "GetCharacterMount");
@@ -794,6 +798,166 @@ void Avatars::ResearchAnimal(Unreal& unreal, const PlayerObjects& objects, const
             }
         }
         log(std::string("hkey: ") + function + (unreal.Invoke(objects.pawn, call) ? " ran" : " was refused"));
+    } else if (name == "cride" || name == "cdis") {
+        // do model.cride [N]: the plugin's own way, through the controller (PC_Player.BeginMountingActor(horse N)); do model.cdis:
+        // BeginDismountingActor. The controller keeps the rider as its owned pawn, so its input reaches the horse.
+        const uintptr_t controller = unreal.Member(objects.pawn, "Controller");
+        if (!controller) return log("cride: the pawn has no controller");
+        const bool mount = name == "cride";
+        const char* function = mount ? "BeginMountingActor" : "BeginDismountingActor";
+        const uintptr_t fn = unreal.FindFunction(controller, function);
+        if (!fn) return log(std::string("cride: the controller has no ") + function);
+        const Function description = unreal.Describe(fn);
+        std::string params;
+        for (const auto& [n, p] : description.params) params += " " + n + ":" + p.type + "@" + std::to_string(p.offset) + "+" + std::to_string(p.size);
+        log(std::string("cride: ") + function + " takes" + params);
+        Call call(description);
+        if (mount) {
+            if (animal_.spawned.empty()) return log("cride: no horse");
+            const size_t pick = !a.empty() && static_cast<size_t>(a[0]) < animal_.spawned.size() ? static_cast<size_t>(a[0]) : animal_.spawned.size() - 1;
+            call.Set("newMount", static_cast<uintptr_t>(animal_.spawned[pick].object)).Set("linkedActor", uintptr_t{0});
+            riderOnFoot = unreal.Reference(objects.pawn);
+        }
+        const bool ran = unreal.Invoke(controller, call);
+        struct Response {
+            uint8_t status, custom, success;
+        };
+        const Response response = call.Get<Response>(mount ? "mountingResponse" : "Response");
+        log(std::string("cride: ") + function + (ran ? " ran" : " was refused") + ", status " + std::to_string(response.status) + " success " +
+            std::to_string(response.success));
+    } else if (name == "hrc") {
+        // do model.hrc: what the controller's rider component holds, and what PC_Player.GetCharacterMount says
+        const uintptr_t controller = unreal.Member(objects.pawn, "Controller");
+        if (!controller) return log("hrc: no controller");
+        log("hrc: controller " + unreal.ClassName(controller) + ", pawn " + unreal.ClassName(objects.pawn));
+        const uintptr_t component = unreal.Member(controller, "riderController");
+        if (component) {
+            for (const char* member : {"ownedPawn", "mountActor", "LinkedMountActor"}) {
+                const uintptr_t value = unreal.Member(component, member);
+                log(std::string("hrc: riderController.") + member + " = " + (value ? unreal.ClassName(value) : std::string("-")));
+            }
+        } else {
+            log("hrc: no riderController component");
+        }
+        const uintptr_t fn = unreal.FindFunction(controller, "GetCharacterMount");
+        if (fn) {
+            const Function d = unreal.Describe(fn);
+            Call c(d);
+            if (unreal.Invoke(controller, c)) {
+                std::string text;
+                for (const auto& [n, p] : d.params)
+                    if (p.size == 8) text += " " + n + "=" + unreal.ClassName(c.Get<uintptr_t>(n.c_str()));
+                log("hrc: GetCharacterMount gives" + text);
+            }
+        }
+        {
+            if (const int32_t o = unreal.PropertyOffset(controller, "InputMode"); o > 0) {
+                uint8_t mode = 0;
+                unreal.Read(controller + o, &mode, 1);
+                log("hrc: InputMode " + std::to_string(mode) + " (" + unreal.PropertyType(controller, "InputMode") + ")");
+            }
+            for (const char* variable : {"PlayerCharacterReference", "SpectatorPawnReference"}) {
+                const uintptr_t value = unreal.Member(controller, variable);
+                log(std::string("hrc: ") + variable + " = " + (value ? unreal.ClassName(value) : std::string("-")));
+            }
+            for (const char* variable : {"LockCameraPosition", "IsAutorunOn", "SprintOnHold"}) {
+                bool value = false;
+                if (unreal.GetBool(controller, variable, &value)) log(std::string("hrc: ") + variable + " " + (value ? "1" : "0"));
+            }
+        }
+        for (const char* question : {"GetWidgetToFocusInputOn", "IsMoveInputIgnored", "IsLookInputIgnored"}) {
+            const uintptr_t f2 = unreal.FindFunction(controller, question);
+            if (!f2) continue;
+            const Function d = unreal.Describe(f2);
+            Call c(d);
+            if (!unreal.Invoke(controller, c)) continue;
+            std::string text;
+            for (const auto& [n, p] : d.params) {
+                if (p.size == 8) text += " " + n + "=" + (c.Get<uintptr_t>(n.c_str()) ? "set" : "none");
+                if (p.size == 1) text += " " + n + "=" + (c.Get<bool>(n.c_str()) ? "1" : "0");
+            }
+            log(std::string("hrc: ") + question + text);
+        }
+    } else if (name == "hmode") {
+        // do model.hmode N: the controller's InputMode byte set to N (the mounting leaves it at 2 and the controller's
+        // forward and backward input checks it)
+        const uintptr_t controller = unreal.Member(objects.pawn, "Controller");
+        const int32_t o = controller ? unreal.PropertyOffset(controller, "InputMode") : -1;
+        if (o <= 0 || a.empty()) return log("hmode: no controller or no value");
+        const uint8_t value = static_cast<uint8_t>(a[0]);
+        log(std::string("hmode: InputMode := ") + std::to_string(value) + (unreal.Write(controller + o, &value, 1) ? " done" : " failed"));
+    } else if (name == "hbpi") {
+        // do model.hbpi N: a mount-interface call on the last horse (0 ChangeMountBehvaiorTree_BPI(false), 1 (true), 2 WasMounted_BPI,
+        // 3 MountSummon_BPI, 4 MountStop, 5 SetShouldSprint(true), 6 SetPlayerID_BPI(the character's id))
+        if (animal_.spawned.empty() || !unreal.Alive(animal_.spawned.back())) return log("hbpi: no horse");
+        const uintptr_t horse = animal_.spawned.back().object;
+        static const char* kNames[] = {"ChangeMountBehvaiorTree_BPI", "ChangeMountBehvaiorTree_BPI", "WasMounted_BPI", "MountSummon_BPI",
+                                       "MountStop", "SetShouldSprint", "SetPlayerID_BPI"};
+        const int64_t which = std::clamp<int64_t>(a.empty() ? 0 : a[0], 0, 6);
+        const uintptr_t fn = unreal.FindFunction(horse, kNames[which]);
+        if (!fn) return log(std::string("hbpi: the horse has no ") + kNames[which]);
+        const Function description = unreal.Describe(fn);
+        std::string text;
+        for (const auto& [n, p] : description.params) text += " " + n + ":" + p.type + "@" + std::to_string(p.offset) + "+" + std::to_string(p.size);
+        Call call(description);
+        for (const auto& [n, p] : description.params) {
+            if (p.size == 1) call.Set(n.c_str(), which == 1 || which == 5);
+        }
+        const bool ran = unreal.Invoke(horse, call);
+        log(std::string("hbpi: ") + kNames[which] + " takes" + text + (ran ? " ran" : " was refused"));
+    } else if (name == "hstate") {
+        // do model.hstate: what the horse's forward-axis event looks at (HasDriver, PlayerReference and its blocking flags)
+        if (animal_.spawned.empty() || !unreal.Alive(animal_.spawned.back())) return log("hstate: no horse");
+        const uintptr_t horse = animal_.spawned.back().object;
+        const uintptr_t reference = unreal.Member(horse, "PlayerReference");
+        log(std::string("hstate: PlayerReference ") + (reference ? unreal.ClassName(reference) : std::string("-")));
+        if (const uintptr_t fn = unreal.FindFunction(horse, "HasDriver")) {
+            const Function d = unreal.Describe(fn);
+            Call c(d);
+            if (unreal.Invoke(horse, c)) {
+                std::string text;
+                for (const auto& [n, p] : d.params) if (p.size == 1) text += " " + n + "=" + (c.Get<bool>(n.c_str()) ? "1" : "0");
+                log("hstate: HasDriver" + text);
+            }
+        }
+        float forward = 0;
+        if (unreal.GetFloat(horse, "TargetMountInputForward", &forward)) log("hstate: TargetMountInputForward " + std::to_string(forward));
+        for (const uintptr_t who : {reference, objects.pawn}) {
+            if (!who) continue;
+            std::string text;
+            for (const char* flag : {"bLockMovement", "Inventory Open", "BlockCraftingMenuMovement", "BlockModificationMenuMovement", "IsCrafting", "InputDisabled", "bIsInDialogue"}) {
+                bool value = false;
+                if (unreal.GetBool(who, flag, &value)) text += std::string(" ") + flag + "=" + (value ? "1" : "0");
+            }
+            log("hstate: " + unreal.ClassName(who) + text);
+        }
+    } else if (name == "hplayer") {
+        // do model.hplayer: the horse's PlayerReference := the rider (what the forward-axis event needs before it takes input)
+        if (animal_.spawned.empty() || !unreal.Alive(animal_.spawned.back())) return log("hplayer: no horse");
+        const uintptr_t horse = animal_.spawned.back().object;
+        const uintptr_t rider = riderOnFoot.object ? static_cast<uintptr_t>(riderOnFoot.object) : 0;
+        const int32_t o = unreal.PropertyOffset(horse, "PlayerReference");
+        if (o <= 0 || !rider) return log("hplayer: no property or no rider");
+        const uint64_t value = rider;
+        log(std::string("hplayer: PlayerReference := ") + unreal.ClassName(rider) + (unreal.Write(horse + o, &value, 8) ? " done" : " failed"));
+    } else if (name == "hview") {
+        // do model.hview [MODE=1]: horse.UpdateMountCamera(ViewMode, Force=true) (the mount camera by the game's view mode)
+        if (animal_.spawned.empty() || !unreal.Alive(animal_.spawned.back())) return log("hview: no horse");
+        const uintptr_t horse = animal_.spawned.back().object;
+        const uintptr_t fn = unreal.FindFunction(horse, "UpdateMountCamera");
+        if (!fn) return log("hview: the horse has no UpdateMountCamera");
+        const Function description = unreal.Describe(fn);
+        std::string text;
+        for (const auto& [n, p] : description.params) text += " " + n + ":" + p.type + "@" + std::to_string(p.offset) + "+" + std::to_string(p.size);
+        Call call(description);
+        for (const auto& [n, p] : description.params) {
+            if (p.size == 1 && p.type == "ByteProperty") call.Set(n.c_str(), static_cast<uint8_t>(a.empty() ? 1 : a[0]));
+            else if (p.size == 1) call.Set(n.c_str(), true);
+        }
+        uint8_t mode = 0;
+        if (const int32_t o = unreal.PropertyOffset(horse, "View Mode"); o > 0) unreal.Read(horse + o, &mode, 1);
+        const bool ran = unreal.Invoke(horse, call);
+        log("hview: UpdateMountCamera takes" + text + (ran ? " ran" : " was refused") + ", horse View Mode was " + std::to_string(mode));
     } else if (name == "hcam") {
         // do model.hcam: where the camera is and what it looks through, now that the character rides
         const auto where = [&](uintptr_t actor, const char* what) {
