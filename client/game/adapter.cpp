@@ -198,8 +198,8 @@ void Adapter::Tick() {
         int fenceDir = -1;
         float fencePhase = 0;
         bool fenceBlock = false;
-        if (!control_.Fence(&fenceDir, &fencePhase, &fenceBlock)) fenceDir = -1;
-        avatars_.OwnFence(fenceDir, fencePhase, fenceBlock);
+        const bool sword = control_.Fence(&fenceDir, &fencePhase, &fenceBlock);
+        avatars_.OwnSword(sword, fenceDir, fencePhase, fenceBlock);
         avatars_.Update(unreal_, objects, wanted, log_);
         AimBow(player);
         riding_.Tick(unreal_, features_, player, objects, !screenOpen && !windows_.InputTaken(), log_);

@@ -131,12 +131,16 @@ gdzie jeździec (`mountPlayer`, `getPlayerMount`, [Lua](lua.md#konie-i-strzały)
   wracają zwykłe limity.
 - **Kamera na koniu:** jak na piechotę: mysz rozgląda się, **P** przełącza pierwszą i trzecią osobę. Konia obraca się A i D, a W
   prowadzi go prosto, niezależnie od tego, gdzie patrzy jeździec.
-- **Miecz z konia w pierwszej osobie:** rysują go własne ręce jeźdźca (zamach po wciśnięciu, cios przy puszczeniu, blok pod
-  prawym przyciskiem; kierunek z ruchu myszy: z lewej, z prawej albo pchnięcie, bez ciosu z góry), a wskaźnik kierunku na
-  ekranie podświetla wybrany. Własne ciosy i strzały jeźdźca omijają jego konia. Po zsiadzie klient włącza z powrotem ruch i
+- **Miecz z konia (pierwsza i trzecia osoba):** zamach po wciśnięciu, cios przy puszczeniu, blok pod prawym przyciskiem;
+  kierunek z ruchu myszy: z lewej, z prawej albo pchnięcie (bez ciosu z góry), a wskaźnik kierunku na ekranie podświetla
+  wybrany. Cięcia idą po skosie: z prawej od góry po prawej w dół na lewo, z lewej lustrzanie; widziany z zewnątrz tułów
+  skręca i pochyla się razem z cięciem. Między ciosami miecz wisi nisko przy boku. Własne ciosy i strzały jeźdźca omijają
+  jego konia. Po zsiadzie klient włącza z powrotem ruch i
   kamerę postaci (inaczej postać stoi, a P nie przechodzi do trzeciej osoby).
-- **Cios z konia:** zamach i cios działają jak na piechotę, a cios z galopu (`GALLOP` 700 cm/s) bije do `rideBonus`
-  (0,5) mocniej, w zależności od prędkości jeźdźca (`getPlayerVelocity`).
+- **Cios z konia:** zamach i cios działają jak na piechotę. Siła rośnie z prędkością, z jaką jeździec i trafiony mijają
+  się albo pędzą na siebie: przy galopie (`GALLOP` 700 cm/s) o `rideBonus` (0,5), najwyżej o półtora raza tyle; jadący
+  obok w tym samym tempie nie dostaje nic więcej. Ostrze sięga poza bok konia: cios z prawej o 45° dalej w prawo, z lewej
+  w lewo, a każdy o 40 cm dalej niż z ziemi (serwer).
 - **Strzał z konia:** tak samo jak z ziemi, strzała wychodzi z wysokości siedzącego. Naciąg widać samymi rękami: z ziemi
   łuk unosi poza celowania z gry (`StartAiming`), z konia (gdzie animacja jeźdźca nie ma póz broni) w pierwszej osobie
   rysują go własne ręce jeźdźca.
@@ -145,7 +149,7 @@ gdzie jeździec (`mountPlayer`, `getPlayerMount`, [Lua](lua.md#konie-i-strzały)
 
 **Czego jeszcze nie ma:** walki pięściami, postawy bloku i drgnięcia u innych (widać tylko cios), ciosu kobiecych
 postaci ze szkieletem mieszkanki, zużycia pancerza i combo z gry; animacji napinania łuku z gry u innych graczy (strzelec
-robi ruch pchnięcia) i własnych rąk z bronią w trzeciej osobie na koniu. Wyglądu ciosu i naciągu z siodła u innego gracza
+robi ruch pchnięcia). Wyglądu ciosu i naciągu z siodła u innego gracza
 nie sprawdzono w grze.
 
 ## Temperatura i ubrania

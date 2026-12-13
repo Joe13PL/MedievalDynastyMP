@@ -1110,7 +1110,10 @@ addEventHandler("onPlayerShoot", function(power)
     if noArrow then cancelEvent() end
 end)
 addEventHandler("onPlayerSwing", function(hits, blow, held, ranged, power, speed)
-    if not ranged then return end
+    if not ranged then
+        print(("sword %s reached %d, %s"):format(getPlayerName(source), #hits, blow))
+        return
+    end
     local out = {}
     for _, hit in ipairs(hits) do
         out[#out + 1] = ("%s:%d:%s"):format(getPlayerName(hit.player), math.floor(hit.distance / 100 + 0.5), tostring(hit.blocked))
@@ -1134,6 +1137,8 @@ addEventHandler("onPlayerUIEvent", function(file, action, values)
         print("bowbad " .. allowed)
     elseif action == "bowempty" then
         setPlayerWeapon(source, { ranged = 4500, draw = 1000, windup = 300, cooldown = 500, arrows = 0 })
+    elseif action == "sword" then
+        print("sword " .. tostring(setPlayerWeapon(source, { reach = 150, angle = 60, cooldown = 200, windup = 0, strike = 0 })))
     elseif action == "noarrow" then
         noArrow = true
     elseif action == "arrow" then
@@ -1210,9 +1215,37 @@ void TestRide() {
     w.For(150);
     send(a, "where");
     CHECK(got("horse at 500 40"));
+    // From the saddle a blow from a side reaches further round to that side: one straight to the right of the rider is
+    // reached by the blow from the right, not by the one from the left, and the other way round.
+    send(a, "sword");
+    CHECK(got("sword true"));
+    float at = 500;
+    const auto strike = [&](float side, mdmp::Blow blow) {
+        for (int i = 0; i < 8; i++) {
+            b.Stand(at, 40 + side, 180);
+            w.For(30);
+        }
+        a.client.Swing(blow);
+        w.For(600);
+    };
+    strike(120, mdmp::Blow::Right);
+    CHECK(got("sword Anna reached 1, right"));
+    strike(120, mdmp::Blow::Left);
+    CHECK(got("sword Anna reached 0, left"));
+    strike(-120, mdmp::Blow::Left);
+    CHECK(got("sword Anna reached 1, left"));
+    strike(-120, mdmp::Blow::Right);
+    CHECK(got("sword Anna reached 0, right"));
     send(a, "dismount");
     CHECK(got("dismount true false"));
     CHECK(w.Until([&] { const auto* look = lookOf(b, annaId); return look && look->mount.empty(); }));
+    // (the horse under the rider is never among those reached: the counts above are one and none)
+    // on foot neither side is reached that far round
+    at = 2000;  // away from where the horse was left, which a blow on foot may hit
+    a.Stand(at, 40, 0);
+    w.For(200);
+    strike(120, mdmp::Blow::Right);
+    CHECK(Count("sword Anna reached 0, right") == 2);
     CHECK(w.Until([&] { return a.Last(Type::Ride) && !a.Last(Type::Ride)->mounted; }));
     send(a, "mount");
     CHECK(w.Until([&] { return Count("mount true true true") == 2; }));

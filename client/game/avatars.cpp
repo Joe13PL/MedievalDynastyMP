@@ -1007,40 +1007,6 @@ void Avatars::PoseBow(Unreal& unreal, Avatar& avatar, float draw) {
     ReachArm(unreal, poseable, boneUpper_, boneFore_, boneHand_, string, bow_.rightPole, bow_.rightRoll, true);
 }
 
-// The sword's hand (the right one) on a horse: from rest to the top of the wind-up, from there across to the blow's end, and
-// back to rest; or held up on the side `dir` as a block. The left hand is left to the rider's own animation (the reins).
-void Avatars::PoseFence(Unreal& unreal, Avatar& avatar, int dir, float phase, bool block) {
-    if (!avatar.poseable.object || !unreal.Alive(avatar.poseable) || !unreal.Alive(avatar.body) || !EnsureBones(unreal)) return;
-    Call copy(copyPose_);
-    copy.Set("InComponentToCopy", avatar.body.object);
-    if (!unreal.Invoke(avatar.poseable.object, copy)) return;
-    dir = std::clamp(dir, 0, kBlows - 1);
-    const auto mix = [](const float* a, const float* b, float t, float* out) {
-        for (int i = 0; i < 3; i++) out[i] = a[i] + (b[i] - a[i]) * t;
-    };
-    float at[3], roll;
-    const auto mixOne = [](float a, float b, float t) { return a + (b - a) * t; };
-    if (block) {
-        mix(fence_.wind[dir], fence_.wind[dir], 0, at);
-        at[1] += 12;
-        roll = fence_.windRoll[dir];
-    } else {
-        const float p = std::clamp(phase, 0.0f, 3.0f);
-        if (p <= 1) {
-            mix(fence_.rest, fence_.wind[dir], p, at);
-            roll = mixOne(fence_.restRoll, fence_.windRoll[dir], p);
-        } else if (p <= 2) {
-            mix(fence_.wind[dir], fence_.strike[dir], p - 1, at);
-            roll = mixOne(fence_.windRoll[dir], fence_.strikeRoll[dir], p - 1);
-        } else {
-            mix(fence_.strike[dir], fence_.rest, p - 2, at);
-            roll = mixOne(fence_.strikeRoll[dir], fence_.restRoll, p - 2);
-        }
-    }
-    ReachArm(unreal, avatar.poseable.object, boneUpper_, boneFore_, boneHand_, at, fence_.pole, roll, true);
-    ReachArm(unreal, avatar.poseable.object, boneUpperL_, boneForeL_, boneHandL_, fence_.left, fence_.leftPole, fence_.leftRoll, true);
-}
-
 std::vector<uintptr_t> Avatars::Followers(Unreal& unreal, const Avatar& avatar) {
     std::vector<uintptr_t> out = ClothesComponents(unreal, avatar.own ? own_.clothes : avatar.clothes);
     if (avatar.own) {
@@ -1101,12 +1067,10 @@ void Avatars::SetOwnView(Unreal& unreal, Avatar& pose, int view) {
 void Avatars::KeepOwnPose(Unreal& unreal, const PlayerObjects& objects, const Log& log) {
     Avatar& pose = own_.pose;
     const uintptr_t mesh = objects.pawn ? unreal.Member(objects.pawn, kParts[0]) : 0;
-    // The drawn bow is seen in both views. The sword's drawn arms are those of the first person view only.
-    const bool thirdNow = objects.pawn && isVisible_.object && OwnBodyShown(unreal, objects.pawn);
     const bool bow = own_.bowDraw >= 0;
-    const bool fence = !bow && own_.fenceDir >= 0 && !thirdNow;
+    const bool sword = !bow && own_.sword;  // in the saddle, in both views
     const bool carrying = own_.count && !own_.logs.empty() && unreal.Alive(own_.mesh) && own_.mesh.object == mesh;
-    const bool want = mesh && poseableClass_ && isVisible_.object && (carrying || bow || fence);
+    const bool want = mesh && poseableClass_ && isVisible_.object && (carrying || bow || sword);
     const bool have = pose.poseActor.object && unreal.Alive(pose.poseActor) && unreal.Alive(pose.poseable) && pose.body.object == mesh;
     if (pose.poseActor.object && (!want || !have)) {  // not wanted any more, or the body went
         if (have) BowToHand(unreal, objects.pawn, 0);
@@ -1114,7 +1078,7 @@ void Avatars::KeepOwnPose(Unreal& unreal, const PlayerObjects& objects, const Lo
         pose = Avatar{};
         own_.view = 1;
     }
-    if (!bow) DropDonor(unreal);
+    if (!bow && !sword) DropDonor(unreal);
     if (mesh && !pose.poseActor.object) KeepLed(unreal, objects, mesh, log);
     if (bow && !want) log("own arms: no bow arms: " + std::string(!mesh ? "no mesh" : !poseableClass_ ? "no poseable class" : "no visibility call"));
     if (!want) return;
@@ -1135,21 +1099,20 @@ void Avatars::KeepOwnPose(Unreal& unreal, const PlayerObjects& objects, const Lo
         log("own arms: the poseable body is made");
     }
     const bool third = OwnBodyShown(unreal, objects.pawn);
-    const int view = third ? 1 : (bow || fence) ? 2 : 0;
+    const int view = third ? 1 : (bow || sword) ? 2 : 0;
     if (view != own_.view) {
         SetOwnView(unreal, pose, view);
         own_.view = view;
-        log("own arms: view " + std::to_string(view) + (bow ? " (bow)" : fence ? " (sword)" : ""));
+        log("own arms: view " + std::to_string(view) + (bow ? " (bow)" : sword ? " (sword)" : ""));
     }
     if (bow && view) {
-        if (!PoseFromDonor(unreal, objects, pose, own_.bowDraw, view == 2, log)) {  // the arms bent to the bow by hand
+        if (!PoseFromDonor(unreal, objects, pose, own_.bowDraw, view == 2, false, log)) {  // the arms bent to the bow by hand
             PoseBow(unreal, pose, own_.bowDraw);
             TurnToView(unreal, objects.pawn, pose.poseable.object);
         }
         BowToHand(unreal, objects.pawn, pose.poseable.object);
-    } else if (fence && view) {
-        PoseFence(unreal, pose, own_.fenceDir, own_.fencePhase, own_.fenceBlock);
-        TurnToView(unreal, objects.pawn, pose.poseable.object);
+    } else if (sword && view) {
+        if (!PoseFromDonor(unreal, objects, pose, 0, view == 2, true, log)) Pose(unreal, pose);  // the rider as it sits
         BowToHand(unreal, objects.pawn, pose.poseable.object, true);
     } else {
         if (view == 1 || (view && carrying)) Pose(unreal, pose);
@@ -1179,30 +1142,38 @@ void Avatars::KeepLed(Unreal& unreal, const PlayerObjects& objects, uintptr_t me
 }
 
 // The donor has no character behind it, so its animation blueprint and the layers know nothing of one: left so, it plays
-// the third person draw. It is told what the blueprint of a character on foot with a drawn bow has in the first person
-// (read in the running game: the view mode, the bow in the hand, the aim offset).
-void Avatars::TellFirstPerson(Unreal& unreal, uintptr_t pawn, uintptr_t donor, uintptr_t anim) {
+// the third person with empty hands. It is told what the blueprint of a character on foot has with that weapon out
+// (read in the running game: the view mode, what is in the hand, the aim offset).
+void Avatars::TellDonor(Unreal& unreal, uintptr_t pawn, uintptr_t donor, uintptr_t anim, bool first, bool sword) {
     const uintptr_t mesh = unreal.Member(pawn, kParts[0]);
     const uintptr_t own = mesh ? unreal.Member(mesh, "AnimScriptInstance") : 0;
     const uintptr_t offset = own ? unreal.Member(own, "FullBodyAimOffset") : 0;
+    const auto ofCharacter = [&](const char* name, uint8_t otherwise) {
+        const int32_t at = own ? unreal.PropertyOffset(own, name) : -1;
+        uint8_t value = 0;
+        return at > 0 && unreal.Read(own + static_cast<uintptr_t>(at), &value, 1) && value ? value : otherwise;
+    };
+    // the game's tool types and the hand it holds them in: a bow 4 in the left (1), a one-handed sword 32 in the right (0)
+    const uint8_t view = first ? 1 : 0, tool = sword ? ofCharacter("ToolType", 32) : 4, hand = sword ? 0 : 1;
     const auto write = [&](uintptr_t instance, const char* name, const void* value, size_t size) {
         const int32_t at = unreal.PropertyOffset(instance, name);
         if (at > 0) unreal.Write(instance + static_cast<uintptr_t>(at), value, size);
     };
     const auto tell = [&](uintptr_t instance) {
-        const uint8_t first = 1, bowTool = 4, leftHand = 1;  // ALS_ViewMode, the game's tool type of a bow, the hand
-        const float clavicle = -11.35f;
-        write(instance, "ALS_ViewMode", &first, 1);
-        write(instance, "ViewMode", &first, 1);
-        write(instance, "ToolType", &bowTool, 1);
-        write(instance, "HolsterHand", &leftHand, 1);
+        const float clavicle = sword ? 0.0f : -11.35f;
+        // the additive layer over the pose leans the trunk back with the bow; the torch's blend is full
+        const float additive = sword ? 1.0f : 0.0f, whole = 1;
+        write(instance, "ALS_ViewMode", &view, 1);
+        write(instance, "ViewMode", &view, 1);
+        write(instance, "ToolType", &tool, 1);
+        write(instance, "HolsterHand", &hand, 1);
         write(instance, "ClavicleRotationMultiplier", &clavicle, sizeof(clavicle));
-        const float none = 0, whole = 1;  // no additive layer over the pose (it leans the trunk back), the torch's blend full
-        write(instance, "AdditiveBlend", &none, sizeof(none));
+        write(instance, "AdditiveBlend", &additive, sizeof(additive));
         write(instance, "TorchBlendWeight", &whole, sizeof(whole));
         if (offset) write(instance, "FullBodyAimOffset", &offset, sizeof(offset)), write(instance, "MontageAimOffset", &offset, sizeof(offset));
-        unreal.SetBool(instance, "IsHoldingBow", true);
+        unreal.SetBool(instance, "IsHoldingBow", !sword);
         unreal.SetBool(instance, "HeldItem", true);
+        if (sword) unreal.SetBool(instance, "isBlocking", own_.fenceBlock);
     };
     tell(anim);
     const int32_t at = unreal.PropertyOffset(donor, "LinkedInstances");
@@ -1216,18 +1187,250 @@ void Avatars::TellFirstPerson(Unreal& unreal, uintptr_t pawn, uintptr_t donor, u
         }
 }
 
+// The sword in the saddle: the game has no blows of a rider, and its one-handed ones on foot do not cut down across. So
+// the arm is led by hand: the grip goes a way given from the eyes (cm forward, right and up of where the view looks), the
+// blade turned as given, the elbow bent towards `pole`. A blow from a side starts high on that side and ends low on the
+// other. Between blows the sword hangs low by the horse's side, clear of the view. The numbers were set looking at it in
+// the game.
+namespace {
+struct BladeKey {
+    float hand[3], blade[3];
+};
+struct BladePath {
+    BladeKey wind, mid, end;
+    float edge[3], pole[3];  // which way the edge leads, and where the elbow points
+};
+constexpr BladePath kBladePaths[kBlows] = {
+    // from the right: held up at the right side, out at full reach, down across to the left
+    {{{48, 30, -20}, {0.12f, 0.35f, 0.93f}}, {{54, 16, -18}, {0.65f, -0.50f, 0.57f}}, {{46, -10, -13}, {0.55f, -0.71f, -0.44f}},
+     {0, -0.71f, -0.71f}, {-0.2f, 1.0f, -0.5f}},
+    // from the left, the sword hand across the body: held up at the left, out, down across to the right
+    {{{50, -10, -24}, {0.15f, -0.55f, 0.82f}}, {{54, -2, -18}, {0.65f, 0.45f, 0.61f}}, {{46, 28, -13}, {0.55f, 0.71f, -0.44f}},
+     {0, 0.71f, -0.71f}, {0.2f, 0.6f, -0.8f}},
+    // from above (not struck from a horse)
+    {{{24, 22, 8}, {-0.60f, 0.05f, 0.80f}}, {{52, 16, -10}, {0.75f, 0.0f, 0.66f}}, {{46, 14, -30}, {0.70f, -0.1f, -0.70f}},
+     {0, 0, -1}, {-0.2f, 1.0f, -0.4f}},
+    // the thrust
+    {{{30, 22, -18}, {0.98f, 0.0f, 0.18f}}, {{48, 18, -16}, {1.0f, 0.0f, 0.06f}}, {{68, 10, -15}, {1.0f, -0.05f, 0.0f}},
+     {0, 0, -1}, {-0.4f, 1.0f, -0.5f}},
+};
+// the sword only carried: the hand low by the side, the blade forward and a little down past the horse's neck
+constexpr BladeKey kBladeCarry = {{40, 26, -28}, {0.96f, 0.16f, -0.23f}};
+constexpr float kCarryEdge[3] = {0.23f, 0.0f, 0.97f}, kCarryPole[3] = {-0.4f, 1.0f, -0.5f};
+// the sword held against a blow of each direction
+constexpr BladeKey kBladeGuards[kBlows] = {
+    {{40, 28, -16}, {0.25f, -0.15f, 0.96f}},
+    {{40, -10, -16}, {0.25f, 0.15f, 0.96f}},
+    {{42, 26, -2}, {0.15f, -0.95f, 0.27f}},
+    {{42, 24, -12}, {0.15f, -0.95f, 0.27f}},
+};
+}  // namespace
+
+void Avatars::LeadBlade(Unreal& unreal, uintptr_t pawn, uintptr_t poseable, const float* eyes, const float* turn, const Log& log) {
+    const int which = own_.fenceDir;
+    if (which >= kBlows) return;
+    const float p = std::clamp(own_.fencePhase, 0.0f, 3.0f);
+    const auto ease = [](float t) { return t * t * (3 - 2 * t); };
+    const uintptr_t held = unreal.Member(pawn, "HeldItem");
+    const uintptr_t root = held ? unreal.Member(held, "RootComponent") : 0;
+    if (!root || !gripSocket_) return;
+
+    // the item's mesh: the root itself, or what hangs on it (the game's weapons have a bare root)
+    const auto childrenOf = [&](uintptr_t component) {
+        std::vector<uintptr_t> children;
+        const int32_t at = unreal.PropertyOffset(component, "AttachChildren");
+        uintptr_t data = 0;
+        int32_t count = 0;
+        if (at > 0 && unreal.Read(component + at, &data, sizeof(data)) && unreal.Read(component + at + sizeof(data), &count, sizeof(count)))
+            for (int32_t i = 0; i < std::clamp(count, 0, 16); i++)
+                if (const uintptr_t child = unreal.Pointer(data + i * sizeof(uintptr_t))) children.push_back(child);
+        return children;
+    };
+    // the blade's axes in the item: its longest side from the grip, and the next one across
+    if (!unreal.Alive(bladeOf_) || bladeOf_.object != root || (bladeMesh_.object && !unreal.Alive(bladeMesh_))) {
+        bladeOf_ = unreal.Reference(root);
+        bladeMesh_ = ObjectRef{};
+        struct Point {
+            float x, y, z;
+        };
+        const float along[3] = {0, 0, 1}, across[3] = {1, 0, 0};
+        std::copy(along, along + 3, bladeAlong_);
+        std::copy(across, across + 3, bladeAcross_);
+        std::vector<uintptr_t> parts{root};
+        for (size_t i = 0; i < parts.size() && i < 16; i++)
+            for (const uintptr_t child : childrenOf(parts[i])) parts.push_back(child);
+        for (const uintptr_t part : parts) {
+            const Function bounds = unreal.Describe(unreal.FindFunction(part, "GetLocalBounds"));
+            Call measure(bounds);
+            if (!bounds.object || !unreal.Invoke(part, measure)) continue;
+            const Point low = measure.Get<Point>("Min"), high = measure.Get<Point>("Max");
+            const float size[3] = {high.x - low.x, high.y - low.y, high.z - low.z};
+            const float middle[3] = {high.x + low.x, high.y + low.y, high.z + low.z};
+            const int longest = static_cast<int>(std::max_element(size, size + 3) - size);
+            if (size[longest] < 20) continue;  // nothing as long as a blade
+            int next = longest == 0 ? 1 : 0;
+            for (int i = 0; i < 3; i++)
+                if (i != longest && size[i] > size[next]) next = i;
+            for (int i = 0; i < 3; i++)
+                bladeAlong_[i] = i == longest ? (middle[i] < 0 ? -1.0f : 1.0f) : 0.0f, bladeAcross_[i] = i == next ? 1.0f : 0.0f;
+            bladeMesh_ = unreal.Reference(part);
+            log("own arms: the blade lies along " + std::to_string(longest) + " of " + unreal.ClassName(part) + " (" +
+                std::to_string(size[0]) + " x " + std::to_string(size[1]) + " x " + std::to_string(size[2]) + ", middle " +
+                std::to_string(middle[longest] / 2) + ")");
+            break;
+        }
+        if (!bladeMesh_.object) {
+            std::string classes;
+            for (const uintptr_t part : parts) classes += " " + unreal.ClassName(part);
+            log("own arms: the blade is not measured, of" + classes);
+        }
+    }
+
+    // where the grip goes and how the blade is turned, from the eyes
+    BladeKey key = kBladeCarry;
+    const float *edge = kCarryEdge, *pole = kCarryPole;
+    static constexpr float kGuardEdge[3] = {1, 0, 0}, kGuardPole[3] = {-0.3f, 1.0f, -0.7f};
+    const auto between = [](const BladeKey& a, const BladeKey& b, float t) {
+        BladeKey out{};
+        for (int i = 0; i < 3; i++)
+            out.hand[i] = a.hand[i] + (b.hand[i] - a.hand[i]) * t, out.blade[i] = a.blade[i] + (b.blade[i] - a.blade[i]) * t;
+        return out;
+    };
+    if (which < 0) {
+        // only carried
+    } else if (own_.fenceBlock) {
+        key = kBladeGuards[which];
+        edge = kGuardEdge, pole = kGuardPole;
+    } else {
+        const BladePath& path = kBladePaths[which];
+        edge = path.edge, pole = path.pole;
+        if (p <= 1) {
+            key = between(kBladeCarry, path.wind, ease(p));
+        } else if (p >= 2) {
+            key = between(path.end, kBladeCarry, ease(p - 2));
+        } else {
+            // a curve through the three: it passes the middle one half way, fastest there
+            const float t = ease(p - 1);
+            const auto curve = [t](float a, float m, float b) {
+                const float pull = 2 * m - (a + b) / 2;
+                return (1 - t) * (1 - t) * a + 2 * (1 - t) * t * pull + t * t * b;
+            };
+            for (int i = 0; i < 3; i++)
+                key.hand[i] = curve(path.wind.hand[i], path.mid.hand[i], path.end.hand[i]),
+                key.blade[i] = curve(path.wind.blade[i], path.mid.blade[i], path.end.blade[i]);
+        }
+    }
+    // forward, right, up of the view, as the drawn body has them: its mesh looks along +y and its right is -x
+    const auto inBody = [turn](const float* view, float* out) {
+        const float mesh[3] = {-view[1], view[0], view[2]};
+        Rotate(turn, mesh, out);
+    };
+    float hand[3], blade[3], lead[3], elbow[3];
+    inBody(key.hand, hand);
+    inBody(key.blade, blade);
+    inBody(edge, lead);
+    inBody(pole, elbow);
+
+    const auto boneAt = [&](uint64_t bone, Transform* out) {
+        Call get(getBone_);
+        get.Set("BoneName", bone).Set("BoneSpace", uint8_t{1});
+        if (!unreal.Invoke(poseable, get)) return false;
+        *out = get.Get<Transform>("ReturnValue");
+        return true;
+    };
+    // How the item sits to the hand's bone: the socket the game holds it by, seen from that bone. Asked of the animated
+    // body, both the same way: the posed one is read a frame late, and a turn taken from it fed on itself.
+    const uintptr_t body = unreal.Member(pawn, kParts[0]);
+    const auto socketOf = [&](uint64_t name, Transform* out) {
+        Call get(socketAt_);
+        get.Set("InSocketName", name).Set("TransformSpace", uint8_t{2});  // in the component's space
+        if (!body || !unreal.Invoke(body, get)) return false;
+        *out = get.Get<Transform>("ReturnValue");
+        return true;
+    };
+    Transform palm, grip;
+    if (!socketOf(boneHand_, &palm) || !socketOf(gripSocket_, &grip)) return;
+    const float unhand[4] = {-palm.qx, -palm.qy, -palm.qz, palm.qw};
+    float sits[4];
+    Multiply(unhand, &grip.qx, sits);
+    if (sits[0] * sits[0] + sits[1] * sits[1] + sits[2] * sits[2] + sits[3] * sits[3] < 0.5f) return;  // no pose yet
+    // ... and the turns from the item's root down to the mesh the blade was measured on
+    std::vector<uintptr_t> chain;
+    for (uintptr_t part = bladeMesh_.object; part && part != root && chain.size() < 4; part = unreal.Member(part, "AttachParent"))
+        chain.push_back(part);
+    chain.push_back(root);
+    for (auto part = chain.rbegin(); part != chain.rend(); ++part) {
+        const int32_t at = unreal.PropertyOffset(*part, "RelativeRotation");
+        struct Rotator {
+            float pitch, yaw, roll;
+        } relative{};
+        if (at <= 0 || !unreal.Read(*part + static_cast<uintptr_t>(at), &relative, sizeof(relative))) continue;
+        float turned[4], down[4];
+        QuaternionOf(relative.pitch, relative.yaw, relative.roll, turned);
+        Multiply(sits, turned, down);
+        std::copy(down, down + 4, sits);
+    }
+
+    float want[3];
+    for (int i = 0; i < 3; i++) want[i] = eyes[i] + hand[i];
+    ReachArm(unreal, poseable, boneUpper_, boneFore_, boneHand_, want, elbow, 0, false);
+
+    // the turn of the item that lays its long side along the blade and the one across it where the edge leads
+    const auto unit = [](float* v) {
+        const float length = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        if (length < 0.001f) return false;
+        v[0] /= length, v[1] /= length, v[2] /= length;
+        return true;
+    };
+    const auto cross = [](const float* a, const float* b, float* out) {
+        out[0] = a[1] * b[2] - a[2] * b[1], out[1] = a[2] * b[0] - a[0] * b[2], out[2] = a[0] * b[1] - a[1] * b[0];
+    };
+    float third[3], itemThird[3];
+    if (!unit(blade)) return;
+    const float along = lead[0] * blade[0] + lead[1] * blade[1] + lead[2] * blade[2];
+    for (int i = 0; i < 3; i++) lead[i] -= blade[i] * along;
+    if (!unit(lead)) return;
+    cross(blade, lead, third);
+    cross(bladeAlong_, bladeAcross_, itemThird);
+    float m[3][3];
+    for (int r = 0; r < 3; r++)
+        for (int k = 0; k < 3; k++) m[r][k] = blade[r] * bladeAlong_[k] + lead[r] * bladeAcross_[k] + third[r] * itemThird[k];
+    float item[4];  // the matrix as a quaternion, from its largest part
+    const float trace = m[0][0] + m[1][1] + m[2][2];
+    if (trace > 0) {
+        const float s = std::sqrt(trace + 1) * 2;
+        item[0] = (m[2][1] - m[1][2]) / s, item[1] = (m[0][2] - m[2][0]) / s, item[2] = (m[1][0] - m[0][1]) / s, item[3] = s / 4;
+    } else {
+        const int i = m[0][0] > m[1][1] && m[0][0] > m[2][2] ? 0 : m[1][1] > m[2][2] ? 1 : 2, j = (i + 1) % 3, k = (i + 2) % 3;
+        const float s = std::sqrt(std::max(0.0f, 1 + m[i][i] - m[j][j] - m[k][k])) * 2;
+        if (s < 0.001f) return;
+        item[i] = s / 4, item[j] = (m[j][i] + m[i][j]) / s, item[k] = (m[k][i] + m[i][k]) / s, item[3] = (m[k][j] - m[j][k]) / s;
+    }
+    const float unsit[4] = {-sits[0], -sits[1], -sits[2], sits[3]};
+    float aimed[4];
+    Multiply(item, unsit, aimed);
+    Transform now;
+    if (!boneAt(boneHand_, &now)) return;
+    now.qx = aimed[0], now.qy = aimed[1], now.qz = aimed[2], now.qw = aimed[3];
+    Call set(setBone_);
+    set.Set("BoneName", boneHand_).Set("InTransform", now).Set("BoneSpace", uint8_t{1});
+    unreal.Invoke(poseable, set);
+}
+
 void Avatars::DropDonor(Unreal& unreal) {
     if (own_.donorActor.object) Remove(unreal, own_.donorActor);
     own_.donor = own_.donorActor = ObjectRef{};
 }
 
-bool Avatars::PoseFromDonor(Unreal& unreal, const PlayerObjects& objects, Avatar& pose, float draw, bool eyes, const Log& log) {
+bool Avatars::PoseFromDonor(Unreal& unreal, const PlayerObjects& objects, Avatar& pose, float draw, bool eyes, bool sword,
+                             const Log& log) {
     constexpr uint8_t kComponentSpace = 1, kSocketComponentSpace = 2;  // EBoneSpaces, ERelativeTransformSpace
     constexpr float kFullDraw = 5000;  // the draw's strength at its full, as the game's animation blueprints count it
     const uintptr_t pawn = objects.pawn, body = pose.body.object;
     const uintptr_t held = unreal.Member(pawn, "HeldItem");
     if (!held || !setAnimClass_.object || !linkLayers_.object || !socketAt_.object || !EnsureBones(unreal)) return false;
     if (own_.donor.object && !unreal.Alive(own_.donor)) own_.donor = ObjectRef{};
+    if (own_.donor.object && own_.donorSword != sword) DropDonor(unreal);
     const auto call = [&](uintptr_t object, const char* name, const std::function<void(Call&)>& set) {
         const Function function = unreal.Describe(unreal.FindFunction(object, name));
         if (!function.object) return false;
@@ -1248,8 +1451,27 @@ bool Avatars::PoseFromDonor(Unreal& unreal, const PlayerObjects& objects, Avatar
         }
         return 0;
     };
+    // the layer of the weapon in the hand: of those linked to the character, the one that is not always there
+    const auto weapon = [&](uintptr_t component) -> uintptr_t {
+        const int32_t at = unreal.PropertyOffset(component, "LinkedInstances");
+        uintptr_t data = 0;
+        int32_t count = 0;
+        if (at <= 0 || !unreal.Read(component + at, &data, sizeof(data)) || !unreal.Read(component + at + sizeof(data), &count, sizeof(count)))
+            return 0;
+        for (int32_t i = 0; i < std::clamp(count, 0, 64); i++) {
+            const uintptr_t instance = unreal.Pointer(data + i * sizeof(uintptr_t));
+            if (!instance) continue;
+            const std::string name = unreal.ClassName(instance);
+            bool always = false;
+            for (const char* one : {"Player_Rider_AnimBP_C", "Player_Headbobbing_AnimBP_C", "Player_HoldingTorch_AnimBP_C",
+                                    "Player_Picking_AnimBP_C", "Player_FistAttack_AnimBP_C", "Player_AimOffset_AnimBP_C"})
+                always = always || name == one;
+            if (!always) return unreal.Pointer(instance + 0x10);  // its class
+        }
+        return 0;
+    };
     if (!own_.donor.object) {
-        const uintptr_t layer = linked(body, "Player_Bow_AnimBP_C");
+        const uintptr_t layer = sword ? weapon(body) : linked(body, "Player_Bow_AnimBP_C");
         const uintptr_t mesh = unreal.Member(body, "SkeletalMesh"), animation = unreal.Member(body, "AnimClass");
         if (!layer || !mesh || !animation) return false;
         const Transform identity{0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 1, 0};
@@ -1288,20 +1510,25 @@ bool Avatars::PoseFromDonor(Unreal& unreal, const PlayerObjects& objects, Avatar
         link.Set("InClass", layer);
         unreal.Invoke(donor, link);
         Attach(unreal, actor, body, 0);
-        log("own arms: the donor body of the bow is made");
+        own_.donorSword = sword;
+        log(std::string("own arms: the donor body of the ") + (sword ? "sword" : "bow") + " is made");
     }
     const uintptr_t donor = own_.donor.object, poseable = pose.poseable.object;
     const uintptr_t anim = unreal.Member(donor, "AnimScriptInstance");
     if (!anim) return false;
-    // drawn: the game's aiming pose; only in the hand: the one it walks with
-    call(anim, own_.bowAiming ? "StartAiming" : "StopAiming", {});
-    unreal.SetBool(anim, "isAiming", own_.bowAiming);
-    const float strength = kFullDraw * std::clamp(draw, 0.0f, 1.0f);
-    call(anim, "Set Range Strength", [&](Call& c) { c.Set("Strength", strength); });
-    if (eyes) TellFirstPerson(unreal, pawn, donor, anim);
-    if (const uintptr_t bowMesh = unreal.Member(held, "SkeletalMesh"))
-        if (const uintptr_t bowAnim = unreal.Member(bowMesh, "AnimScriptInstance"))
-            call(bowAnim, "SetAnimBowStretch", [&](Call& c) { c.Set("Stretch", strength); });
+    if (sword) {
+        TellDonor(unreal, pawn, donor, anim, eyes, true);
+    } else {
+        // drawn: the game's aiming pose; only in the hand: the one it walks with
+        call(anim, own_.bowAiming ? "StartAiming" : "StopAiming", {});
+        unreal.SetBool(anim, "isAiming", own_.bowAiming);
+        const float strength = kFullDraw * std::clamp(draw, 0.0f, 1.0f);
+        call(anim, "Set Range Strength", [&](Call& c) { c.Set("Strength", strength); });
+        if (eyes) TellDonor(unreal, pawn, donor, anim, true, false);
+        if (const uintptr_t bowMesh = unreal.Member(held, "SkeletalMesh"))
+            if (const uintptr_t bowAnim = unreal.Member(bowMesh, "AnimScriptInstance"))
+                call(bowAnim, "SetAnimBowStretch", [&](Call& c) { c.Set("Stretch", strength); });
+    }
 
     Call copy(copyPose_);
     copy.Set("InComponentToCopy", donor);
@@ -1318,8 +1545,8 @@ bool Avatars::PoseFromDonor(Unreal& unreal, const PlayerObjects& objects, Avatar
         set.Set("BoneName", bone).Set("InTransform", where).Set("BoneSpace", kComponentSpace);
         unreal.Invoke(poseable, set);
     };
-    Transform waist;
-    if (!boneAt(boneWaist_, &waist)) return false;
+    Transform waist, headAsCopied;
+    if (!boneAt(boneWaist_, &waist) || !boneAt(boneEyes_, &headAsCopied)) return false;
     // the hips and legs as the rider sits, each after its parent
     for (const uint64_t bone : boneLegs_) {
         Call get(socketAt_);
@@ -1361,31 +1588,52 @@ bool Avatars::PoseFromDonor(Unreal& unreal, const PlayerObjects& objects, Avatar
     float turn[4], rotation[4];
     // in the first person the arms hold to the camera at any pitch, as on foot; seen from outside the trunk bends less
     inModel(eyes ? pitch : std::clamp(pitch, -60.0f, 60.0f), turn);
-    Multiply(turn, &waist.qx, rotation);
+    // Seen from outside, the trunk goes with a blow: round and over to its side with the wind-up, through to the other
+    // with the blow, as a rider throws the body into it.
+    float bent[4] = {turn[0], turn[1], turn[2], turn[3]};
+    if (sword && !eyes && !own_.fenceBlock && (own_.fenceDir == static_cast<int>(Blow::Right) || own_.fenceDir == static_cast<int>(Blow::Left))) {
+        const float p = std::clamp(own_.fencePhase, 0.0f, 3.0f);
+        // degrees towards the side the blow comes from: the shoulders' turn and the lean
+        const float side = own_.fenceDir == static_cast<int>(Blow::Right) ? 1.0f : -1.0f;
+        const float round = side * (p < 1 ? 40 * p : p < 2 ? 40 - 75 * (p - 1) : -35 * (3 - p));
+        const float lean = side * (p < 1 ? 10 * p : p < 2 ? 10 - 24 * (p - 1) : -14 * (3 - p));
+        float world[4];
+        // (the mesh looks along its +y, so a lean to its side is a pitch here, as a pitch of the view is a roll)
+        QuaternionOf(lean, facing - 90.0f + own_.twist + round, -std::clamp(pitch, -60.0f, 60.0f), world);
+        Multiply(back, world, bent);
+    }
+    Multiply(bent, &waist.qx, rotation);
     now.qx = rotation[0], now.qy = rotation[1], now.qz = rotation[2], now.qw = rotation[3];
-    place(boneWaist_, now);
     if (eyes) {
-        // the camera, seen from the body: the head of the pose goes just behind and under it, as on foot
+        // the camera, seen from the body: the eyes of the donor go to it, the trunk with them round it, as on foot
         constexpr float kEyeRight = 1, kEyeAhead = 10, kEyeAbove = 5;  // cm from the head bone to the eyes, measured on foot
         const uintptr_t manager = unreal.Member(controller, "PlayerCameraManager");
         const Function camera = unreal.Describe(unreal.FindFunction(manager, "GetCameraLocation"));
-        Transform head, waistNow;
         if (!camera.object) return true;
         Call where(camera);
-        if (!unreal.Invoke(manager, where) || !boneAt(boneEyes_, &head) || !boneAt(boneWaist_, &waistNow)) return true;
+        if (!unreal.Invoke(manager, where)) return true;
         struct Point {
             float x, y, z;
         };
         const Point seen = where.Get<Point>("ReturnValue");
         const float away[3] = {seen.x - model.tx, seen.y - model.ty, seen.z - model.tz};
-        const float eyeOffset[3] = {-kEyeRight, kEyeAhead, kEyeAbove};  // the mesh's right is its -x
-        float local[3], offset[3], tilted[4];
+        float local[3];
         Rotate(back, away, local);
-        inModel(pitch, tilted);  // the eyes go round the head with the view
-        Rotate(tilted, eyeOffset, offset);
-        waistNow.tx += local[0] - offset[0] - head.tx, waistNow.ty += local[1] - offset[1] - head.ty,
-            waistNow.tz += local[2] - offset[2] - head.tz;
-        place(boneWaist_, waistNow);
+        const float fromEyes[3] = {waist.tx - (headAsCopied.tx - kEyeRight),  // the mesh's right is its -x
+                                   waist.ty - (headAsCopied.ty + kEyeAhead), waist.tz - (headAsCopied.tz + kEyeAbove)};
+        float tilted[4], offset[3];
+        inModel(pitch, tilted);  // the body goes round the eyes with the view
+        Rotate(tilted, fromEyes, offset);
+        now.tx = local[0] + offset[0], now.ty = local[1] + offset[1], now.tz = local[2] + offset[2];
+    }
+    place(boneWaist_, now);
+    if (sword) {
+        // where the eyes are now the trunk is placed: what the blade's way is measured from
+        const float toEyes[3] = {headAsCopied.tx - 1 - waist.tx, headAsCopied.ty + 10 - waist.ty, headAsCopied.tz + 5 - waist.tz};
+        float turned[3];
+        Rotate(turn, toEyes, turned);
+        const float eyesAt[3] = {now.tx + turned[0], now.ty + turned[1], now.tz + turned[2]};
+        LeadBlade(unreal, pawn, poseable, eyesAt, turn, log);
     }
     return true;
 }
@@ -1464,7 +1712,8 @@ void Avatars::BowToHand(Unreal& unreal, uintptr_t pawn, uintptr_t poseable, bool
     }
     if (!wanted || parent == wanted) return;
     if (!poseable && unreal.ObjectName(parent).find("Poseable") == std::string::npos && unreal.ClassName(parent) != "PoseableMeshComponent") return;
-    Attach(unreal, held, wanted, sword && gripSocket_ ? gripSocket_ : socketLeft_);
+    // back to the hand the game holds it in; on the drawn body the bow goes to the left one, where the pose has it
+    Attach(unreal, held, wanted, (sword || !poseable) && gripSocket_ ? gripSocket_ : socketLeft_);
 }
 
 void Avatars::KeepOwnLogs(Unreal& unreal, const PlayerObjects& objects, const Log& log) {

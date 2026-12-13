@@ -70,11 +70,12 @@ public:
         if (shotReady_) *out = shot_;
         return shotReady_;
     }
-    // The own character's right arm with a blow or a block of a sword on a horse, where the rider's animation has none of
-    // the game's blows: `dir` the blow (Blow's number; negative: none), `phase` 0 to 3 (0 the hand at rest, 1 the top of the
-    // wind-up, 2 the blow's end, 3 at rest again), `block` the weapon held up on the side `dir`. Drawn as the bow is.
-    void OwnFence(int dir, float phase, bool block) {
-        if (forcedFence_) return;
+    // The own character's sword on a horse, where the rider's animation has none of the game's blows: `held` it is in the
+    // hand there, `dir` the blow (Blow's number; negative: none), `phase` 0 to 3 (0 at rest, 1 the top of the wind-up, 2
+    // the blow's end, 3 at rest again), `block` the block. The body stands as the bow's does; the arm is led by hand.
+    void OwnSword(bool held, int dir, float phase, bool block) {
+        own_.sword = held;
+        if (forcedSwing_) return;
         own_.fenceDir = dir, own_.fencePhase = phase, own_.fenceBlock = block;
     }
     // What the player's own character wears over its body: the server's models of clothes (asset paths of .glb files;
@@ -286,33 +287,21 @@ private:
         float left[3] = {-4, 54, 22}, leftPole[3] = {0.5f, 0, -1}, leftRoll = 90;
         float from[3] = {22, 40, 0}, right[3] = {6, 24, 44}, rightPole[3] = {-0.91f, -0.18f, 0.27f}, rightRoll = 0;
     };
-    // where the sword's hand goes (from its shoulder, the body's mesh space as for the bow), for each blow: the top of the
-    // wind-up and the end of the blow, and where it rests
-    struct FenceTuning {
-        // +x is toward the body's left: from the right shoulder, outwards is negative. Tuned on the screen in first person on
-        // a horse (carry.fence*). The roll turns the blade about the forearm: -90 it points up, 0 to the left, 180 to the right.
-        float rest[3] = {-14, 30, 8};
-        float wind[kBlows][3] = {{-40, 0, 28}, {18, 28, 30}, {-18, -6, 62}, {-22, -8, 6}};
-        float strike[kBlows][3] = {{28, 48, 16}, {-52, 32, 10}, {-10, 52, -12}, {-14, 62, 22}};
-        float pole[3] = {-0.4f, -0.2f, -1};
-        float restRoll = -90, windRoll[kBlows] = {-90, -90, -90, -60}, strikeRoll[kBlows] = {0, -180, -250, -30};
-        // the other hand, on the reins (the copied pose leaves that arm stretched out)
-        float left[3] = {12, 30, 4}, leftPole[3] = {0.4f, -0.2f, -1};
-        float leftRoll = 0;
-    };
     void PoseBow(Unreal& unreal, Avatar& avatar, float draw);
     // The drawn bow on a horse as on foot: the rider's animation layer leaves the weapon's poses out, so a second body of
     // the character, not drawn and on an actor of its own (on the character itself its animation links the rider's layer
     // again), is animated as on foot with the bow's layer. The poseable body takes its pose, keeps the
     // hips and legs of the rider and turns at the waist towards the view. False when that body cannot be made.
     // `eyes`: in first person the upper body is moved so that its head is where the rider's is, at the camera.
-    bool PoseFromDonor(Unreal& unreal, const PlayerObjects& objects, Avatar& pose, float draw, bool eyes, const Log& log);
+    bool PoseFromDonor(Unreal& unreal, const PlayerObjects& objects, Avatar& pose, float draw, bool eyes, bool sword, const Log& log);
+    // The sword's arm in the saddle, for the blow or the block being made: the grip goes its way from the eyes (`eyes`, in
+    // the drawn body's space, `turn` the view there) and the blade is turned with it.
+    void LeadBlade(Unreal& unreal, uintptr_t pawn, uintptr_t poseable, const float* eyes, const float* turn, const Log& log);
     void DropDonor(Unreal& unreal);
-    void TellFirstPerson(Unreal& unreal, uintptr_t pawn, uintptr_t donor, uintptr_t anim);
+    void TellDonor(Unreal& unreal, uintptr_t pawn, uintptr_t donor, uintptr_t anim, bool first, bool sword);
     Function setAnimClass_, linkLayers_, socketAt_, noCollision_;
     uint64_t boneWaist_ = 0, boneLegs_[7] = {};  // spine_01; the pelvis and the legs
     void TurnToView(Unreal& unreal, uintptr_t pawn, uintptr_t poseable);  // the own drawn arms follow the view
-    void PoseFence(Unreal& unreal, Avatar& avatar, int dir, float phase, bool block);
     void ReachArm(Unreal& unreal, uintptr_t poseable, uint64_t upper, uint64_t fore, uint64_t hand, const float* target,
                   const float* pole, float roll, bool relativeToShoulder);
     // `sword`: the item goes to the socket the game holds it by (read when it is on the animated body), not the left hand's
@@ -445,8 +434,11 @@ private:
     uint64_t boneSpine_ = 0, boneUpper_ = 0, boneFore_ = 0, boneHand_ = 0;  // FNames of spine_03, upperarm_r, lowerarm_r1, hand_r
     CarryTuning tuning_;
     BowTuning bow_;
-    FenceTuning fence_;
-    bool forcedFence_ = false;  // research: the pose is set by hand (carry.fence)
+    bool forcedSwing_ = false;  // research: the blow is held by hand (carry.swing)
+    ObjectRef bladeMesh_;                // the part of it that has the blade
+    ObjectRef bladeOf_;                  // the item whose blade these are: ...
+    float bladeAlong_[3] = {0, 0, 1};    // ... its long axis, from the grip to the point, ...
+    float bladeAcross_[3] = {1, 0, 0};   // ... and the one across it, where the edge is
     uint64_t gripSocket_ = 0;   // the socket the game holds a weapon by
     bool forcedBow_ = false;  // research: the draw is set by hand (carry.bow)
     uint64_t boneUpperL_ = 0, boneForeL_ = 0, boneHandL_ = 0, socketLeft_ = 0;  // FNames of upperarm_l, lowerarm_l1, hand_l, Socket_LeftHand
@@ -466,9 +458,11 @@ private:
         bool bowAiming = false;
         float twist = 0;         // degrees: how far the upper body is turned from the way the body stands
         uint64_t twisted = 0;    // when `twist` was last moved
-        int fenceDir = -1;   // see OwnFence
+        bool sword = false;  // see OwnSword
+        int fenceDir = -1;
         float fencePhase = 0;
         bool fenceBlock = false;
+        bool donorSword = false;              // which weapon the donor is made for
         ULONGLONG poseTry = 0;
         ObjectRef donor, donorActor;     // see PoseFromDonor
         std::vector<std::string> worn;  // the server's models over the body ...

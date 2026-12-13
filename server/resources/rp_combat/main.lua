@@ -125,21 +125,28 @@ addEventHandler("onPlayerSwing", function(hits, blow, heldMs, ranged, power, spe
         return
     end
     local share, struck = scaleOf(blow), false
-    if getPlayerMount(attacker) then   -- from the saddle: the faster the horse goes, the harder the blow
-        local vx, vy = getPlayerVelocity(attacker)
-        share = share * (1 + number("rideBonus", 0.5, 0, 10) * math.min(1.5, math.sqrt((vx or 0) ^ 2 + (vy or 0) ^ 2) / GALLOP))
+    -- From the saddle the blow is harder the faster the two go past or at each other: a horse galloping at one who
+    -- stands hits hardest, one riding alongside at the same pace not at all.
+    local rider = getPlayerMount(attacker) and true
+    local ax, ay = 0, 0
+    if rider then ax, ay = getPlayerVelocity(attacker) end
+    local function bySpeed(victim)
+        if not rider or not isElement(victim) then return 1 end
+        local vx, vy = getPlayerVelocity(victim)
+        local closing = math.sqrt(((ax or 0) - (vx or 0)) ^ 2 + ((ay or 0) - (vy or 0)) ^ 2)
+        return 1 + number("rideBonus", 0.5, 0, 10) * math.min(1.5, closing / GALLOP)
     end
     for _, hit in ipairs(hits) do
         local victim = hit.player
         if isElement(victim) and isNpc(victim) then
             -- an animal of rp_hunting (when it runs), or a horse: no armour, no block
-            local amount = weapon.damage * number("damage", 40, 0, 1000) * share
+            local amount = weapon.damage * number("damage", 40, 0, 1000) * share * bySpeed(victim)
             if hitAnimal(attacker, victim, amount) then
                 share = share * weapon.next
                 struck = true
             end
         elseif isElement(victim) and not isPlayerDead(victim) and exports.rp_characters:getCharacterId(victim) then
-            local amount = weapon.damage * number("damage", 40, 0, 1000) * share * (1 - resistance(victim, weapon.kind))
+            local amount = weapon.damage * number("damage", 40, 0, 1000) * share * bySpeed(victim) * (1 - resistance(victim, weapon.kind))
             if hit.blocked then amount = amount * (1 - block(victim)) end
             hurt(attacker, victim, amount, hit.blocked)
             if not hit.blocked and isElement(victim) then stopPlayerSwing(victim) end

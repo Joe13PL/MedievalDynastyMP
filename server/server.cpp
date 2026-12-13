@@ -32,6 +32,8 @@ constexpr float kBodyRadius = 35;            // cm: a character is this wide aro
 constexpr float kReachSlack = 15;            // cm
 constexpr float kArcSlack = 10;              // degrees on either side
 constexpr float kHitHeight = 160;            // cm: the most the one hit may be above or below the attacker
+constexpr float kRiderSweep = 45;            // degrees: a rider's blow from a side reaches that much further to that side
+constexpr float kRiderReach = 40;            // cm: and a rider leaning out reaches that much further
 constexpr float kFacingBlock = 70;           // degrees: a block holds against a blow from this far either side of ahead
 constexpr float kCooldownSlack = 0.85f;      // a swing may come this much of the weapon's cooldown after the last one
                                              // (the network does not keep the client's rhythm)
@@ -649,7 +651,16 @@ void Server::Land(Session& s, uint32_t now) {
     blow.ranged = false, blow.power = 1;
     const uint32_t delay = s.peer ? s.peer->roundTripTime : 0;
     const uint32_t back = std::min(delay + kSeenLateMs, kMostRewindMs);
-    const float reach = weapon.reach + kBodyRadius + kReachSlack;
+    // From the saddle the blade goes past the horse's side: a blow from the right reaches further round to the right,
+    // one from the left to the left, and either a little further out.
+    const bool rider = MountOf(p.serial) != 0;
+    const float reach = weapon.reach + kBodyRadius + kReachSlack + (rider ? kRiderReach : 0.0f);
+    const auto outOfArc = [&](float dx, float dy, float widen) {
+        const float side = std::remainder(Heading(dx, dy) - p.state.yaw, 360.0f);  // positive: to the right
+        float most = weapon.angle / 2 + widen + kArcSlack;
+        if (rider && blow.blow == (side > 0 ? Blow::Right : Blow::Left)) most += kRiderSweep;
+        return std::fabs(side) > most;
+    };
     std::vector<SwingHit> hits;
     for (auto& kv : sessions_) {
         const Session& other = *kv.second;
@@ -665,7 +676,7 @@ void Server::Land(Session& s, uint32_t now) {
             if (flat > reach || std::fabs(z - p.state.z) > kHitHeight) return;
             if (flat > kBodyRadius) {
                 const float widen = std::atan(kBodyRadius / flat) * 57.29578f;
-                if (AngleBetween(Heading(dx, dy), p.state.yaw) > weapon.angle / 2 + widen + kArcSlack) return;
+                if (outOfArc(dx, dy, widen)) return;
             }
             if (best < 0 || flat < best) best = flat;
         };
@@ -682,13 +693,15 @@ void Server::Land(Session& s, uint32_t now) {
     for (const auto& [id, npc] : npcs_) {
         const Player& o = npc.player;
         const Creature* creature = o.look.creature.empty() || o.look.dead ? nullptr : FindCreature(o.look.creature);
-        if (!creature || o.dimension != p.dimension) continue;
+        if (!creature || o.dimension != p.dimension || id == MountOf(p.serial)) continue;  // not the horse it sits on
         const float dx = o.state.x - p.state.x, dy = o.state.y - p.state.y;
         const float flat = std::sqrt(dx * dx + dy * dy);
-        if (flat > weapon.reach + creature->radius + kReachSlack || std::fabs(o.state.z - p.state.z) > kHitHeight) continue;
+        if (flat > weapon.reach + creature->radius + kReachSlack + (rider ? kRiderReach : 0.0f) ||
+            std::fabs(o.state.z - p.state.z) > kHitHeight)
+            continue;
         if (flat > creature->radius) {
             const float widen = std::atan(creature->radius / flat) * 57.29578f;
-            if (AngleBetween(Heading(dx, dy), p.state.yaw) > weapon.angle / 2 + widen + kArcSlack) continue;
+            if (outOfArc(dx, dy, widen)) continue;
         }
         hits.push_back({id, flat, false});
     }

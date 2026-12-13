@@ -96,9 +96,9 @@ public:
     bool RiderDraws() const { return drawing_; }
     float Nocked() const;  // the draw while an arrow is on the string, on foot or on a horse; negative: none
     bool Aiming() const { return drawing_ || bowUp_; }  // a bow is being drawn, in the saddle or on foot
-    // A blow or a block of the sword on a horse, where the rider's animation has none of the game's blows: Avatars draws
-    // the arm (OwnFence). False when there is none; else the blow's number, the phase (0 rest, 1 the top of the wind-up,
-    // 2 the blow's end, 3 rest again) and whether it is a block.
+    // A sword in the saddle, where the rider's animation has none of the game's blows: Avatars draws the arms
+    // (OwnSword). False when there is none; else the blow's number (negative: the sword is only held), the phase (0 rest,
+    // 1 the top of the wind-up, 2 the blow's end, 3 rest again) and whether it is a block.
     bool Fence(int* dir, float* phase, bool* block) const;
     // where the view looks, tenths of a degree, up positive (what a bow is aimed by)
     int16_t AimPitch() const { return static_cast<int16_t>(std::clamp(viewPitch_ * 10.0f, -900.0f, 900.0f)); }

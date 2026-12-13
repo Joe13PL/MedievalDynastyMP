@@ -981,3 +981,17 @@ nie jest do jazdy potrzebny.
   (`SetPlayerID_BPI`) daje „konia gracza", który `SummonMount` przywołuje; (3) znaleźć, kto przy prawdziwej jeździe przejmuje
   konia (AI wyłączone, kontroler gracza) i kamerę; (4) dopiero potem walka i łuk w siodle (nasze `Swing/Arm`) i naciąg
   łuku samymi rękami (`AM_B_Shoot_TP`, `B_AimPose`).
+
+## Walka mieczem z siodła (2026-12-13)
+
+- **Wzór:** nagrania z Bannerlorda (miecz z konia): zamach trzymany z ostrzem po stronie ataku, długie cięcie z obrotem
+  tułowia, miecz w spoczynku nisko przy boku. Z Life is Feudal znalazła się tylko walka kopią w pierwszej osobie.
+  O obrażeniach: Bannerlord liczy je z prędkości obu stron (wpis twórców, za PC Gamer 2017).
+- **Animacja:** gra nie ma ciosów jeźdźca, a ciosy piesze nie tną po skosie, więc prawą rękę prowadzi klient
+  (`Avatars::LeadBlade`): położenie dłoni i kierunek ostrza od oczu dla zamachu, środka i końca, łokieć przez IK.
+- **Chwyt:** obrót dłoni liczy się z gniazda broni na animowanym ciele postaci. Odczyt z pozowanego szkieletu jest o klatkę
+  spóźniony i potrafił dać zerowy kwaternion, który potem sam się podtrzymywał (ostrze nie słuchało kierunku).
+- **Zasady (serwer):** własny koń nie jest trafiany (wcześniej każdy cios z siodła trafiał go z odległości 0), cios z boku
+  sięga dalej w swoją stronę, siła z prędkości względnej (`rp_combat`).
+- **Podgląd:** `carry.swing <kierunek> <faza*100> [1: blok]`, `-1` puszcza.
+- **Niesprawdzone:** wygląd u drugiego gracza, trafienie w grze w drugiego jeźdźca.
