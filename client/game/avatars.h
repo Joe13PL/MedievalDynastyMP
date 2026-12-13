@@ -127,6 +127,20 @@ private:
         ObjectRef body;                 // the body they hang on
         ULONGLONG retry = 0;            // lost ones are made again not before this
     };
+    // the measure of what a sword's arm holds (LeadBlade), taken once for each item
+    struct Blade {
+        ObjectRef of;                // the item's root whose blade these are: ...
+        ObjectRef mesh;              // ... the part of it that has the blade, ...
+        float along[3] = {0, 0, 1};  // ... its long axis, from the grip to the point, ...
+        float across[3] = {1, 0, 0}; // ... and the one across it, where the edge is
+    };
+    // what a sword's arm does this frame (OwnSword's dir, phase and block)
+    struct Stroke {
+        int dir = -1;
+        float phase = 0;
+        bool block = false;
+        bool outside = true;  // seen from outside, not from the rider's own eyes
+    };
     struct Avatar {
         std::vector<ObjectRef> parts;  // parts[0] carries the others
         ObjectRef body;                // its mesh component: the one that is animated
@@ -138,6 +152,9 @@ private:
         bool womanMoves = false;
         std::string held;              // what was put into the hand, also when that could not be done
         ObjectRef inHand;              // its actor
+        ObjectRef handOn;              // the body it hangs on
+        uint64_t handSocket = 0;       // the FName of the socket there ...
+        bool handTool = false;         // ... and whether it is a tool of the game's (it has swings)
         ObjectRef pusher;              // the unseen body that pushes doors
         float pushed[3]{};             // where it was put last
         Gait gait = Gait::Count;       // Count = no animation set yet
@@ -160,6 +177,12 @@ private:
         const Creature* creature = nullptr;
         std::string mount;              // the creature key it rides (PlayerLook.mount); empty: on foot
         int riding = -1;                // what the rider plays: 0 sits, 1 walks, 2 trots, 3 gallops; -1 nothing yet
+        // a rider's blow or block: its sword arm is led by hand, as the own character's (KeepRiderArm)
+        int fenceDir = -1;              // Blow's number; negative: the weapon is only held
+        uint64_t fenceFrom = 0, fenceRelease = 0;  // ms: the wind-up began; the blow was let go (0: it was not yet)
+        bool fenceBlock = false;
+        Blade blade;
+        uint64_t riderTry = 0;          // no poseable body for it is tried again before this
         int creatureGait = -1;          // what it plays: 0 stands, 1 walks, 2 trots, 3 runs, 4 lies dead; -1 nothing yet
         bool dead = false;              // as it is drawn: lying on its side
     };
@@ -269,7 +292,7 @@ private:
                                    uintptr_t on, const MoveState& state, const Log& log);
     bool MakePose(Unreal& unreal, const PlayerObjects& objects, Avatar& avatar, const MoveState& state, const Log& log);
     void DropPose(Unreal& unreal, Avatar& avatar);
-    void Pose(Unreal& unreal, Avatar& avatar);  // every frame while there is a poseable body
+    void Pose(Unreal& unreal, Avatar& avatar, const Log& log);  // every frame while there is a poseable body
     void Aim(Unreal& unreal, uintptr_t poseable, uint64_t bone, const float* direction);
     void KeepOwnCarry(Unreal& unreal, const PlayerObjects& objects, const Log& log);
     void KeepOwnLogs(Unreal& unreal, const PlayerObjects& objects, const Log& log);
@@ -296,7 +319,15 @@ private:
     bool PoseFromDonor(Unreal& unreal, const PlayerObjects& objects, Avatar& pose, float draw, bool eyes, bool sword, const Log& log);
     // The sword's arm in the saddle, for the blow or the block being made: the grip goes its way from the eyes (`eyes`, in
     // the drawn body's space, `turn` the view there) and the blade is turned with it.
-    void LeadBlade(Unreal& unreal, uintptr_t pawn, uintptr_t poseable, const float* eyes, const float* turn, const Log& log);
+    // `body` is the animated body, `item` the root of what is held, on the body's socket `socket`; `blade` keeps its measure.
+    void LeadBlade(Unreal& unreal, uintptr_t body, uintptr_t item, uint64_t socket, const Stroke& stroke, Blade& blade,
+                   uintptr_t poseable, const float* eyes, const float* turn, const Log& log);
+    // ---- another rider's sword arm ----
+    static bool LeadsArm(const Avatar& avatar);  // it rides, with a tool in its hand that is no bow
+    // Gives such a rider a poseable body (and takes it away when it is none any more), and what is held hangs on the body
+    // that is drawn.
+    void KeepRiderArm(Unreal& unreal, const PlayerObjects& objects, Avatar& avatar, const Remote& remote, const Log& log);
+    void PoseRider(Unreal& unreal, Avatar& avatar, const Log& log);  // every frame, on the poseable body
     void DropDonor(Unreal& unreal);
     void TellDonor(Unreal& unreal, uintptr_t pawn, uintptr_t donor, uintptr_t anim, bool first, bool sword);
     Function setAnimClass_, linkLayers_, socketAt_, noCollision_;
@@ -380,6 +411,7 @@ private:
     uintptr_t SpawnMesh(Unreal& unreal, uintptr_t world, uintptr_t mesh, const MoveState& state, uintptr_t* component,
                         const Log& log);
     void Follow(Unreal& unreal, uintptr_t actor, uintptr_t component, uintptr_t body, const char* what, const Log& log);
+    void FollowPose(Unreal& unreal, const Avatar& avatar, uintptr_t component);  // takes the poseable body's pose, if any
     bool Attach(Unreal& unreal, uintptr_t actor, uintptr_t component, uint64_t socket);
     // Puts what the avatar is to hold into its hand, or takes it away.
     void Hold(Unreal& unreal, const PlayerObjects& objects, Avatar& avatar, const Remote& remote, const Log& log);
@@ -435,10 +467,6 @@ private:
     CarryTuning tuning_;
     BowTuning bow_;
     bool forcedSwing_ = false;  // research: the blow is held by hand (carry.swing)
-    ObjectRef bladeMesh_;                // the part of it that has the blade
-    ObjectRef bladeOf_;                  // the item whose blade these are: ...
-    float bladeAlong_[3] = {0, 0, 1};    // ... its long axis, from the grip to the point, ...
-    float bladeAcross_[3] = {1, 0, 0};   // ... and the one across it, where the edge is
     uint64_t gripSocket_ = 0;   // the socket the game holds a weapon by
     bool forcedBow_ = false;  // research: the draw is set by hand (carry.bow)
     uint64_t boneUpperL_ = 0, boneForeL_ = 0, boneHandL_ = 0, socketLeft_ = 0;  // FNames of upperarm_l, lowerarm_l1, hand_l, Socket_LeftHand
@@ -462,6 +490,7 @@ private:
         int fenceDir = -1;
         float fencePhase = 0;
         bool fenceBlock = false;
+        Blade blade;
         bool donorSword = false;              // which weapon the donor is made for
         ULONGLONG poseTry = 0;
         ObjectRef donor, donorActor;     // see PoseFromDonor

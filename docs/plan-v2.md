@@ -994,4 +994,9 @@ nie jest do jazdy potrzebny.
 - **Zasady (serwer):** własny koń nie jest trafiany (wcześniej każdy cios z siodła trafiał go z odległości 0), cios z boku
   sięga dalej w swoją stronę, siła z prędkości względnej (`rp_combat`).
 - **Podgląd:** `carry.swing <kierunek> <faza*100> [1: blok]`, `-1` puszcza.
-- **Niesprawdzone:** wygląd u drugiego gracza, trafienie w grze w drugiego jeźdźca.
+- **U innych graczy:** ich jeździec dostaje pozowalną kopię animowanego ciała i ten sam prowadzony miecz
+  (`Avatars::PoseRider`); czasy ciosu są wspólne (`client/game/fence.h`). Tory liczone dla pierwszej osoby z zewnątrz
+  wyglądały jak wyciągnięta ręka, więc widok z zewnątrz (inni i własna trzecia osoba) ma osobne tory i spoczynek.
+  Trzymany blok nie gaśnie po czasie (gaśnie tylko niepuszczony zamach, po 20 s).
+- **Sprawdzone w grze (bot jako drugi jeździec):** spoczynek, cięcia z prawej i z lewej, blok, własna trzecia osoba.
+- **Niesprawdzone:** pchnięcie u drugiego gracza, trafienie w grze w drugiego jeźdźca, dwie prawdziwe gry.

@@ -134,7 +134,8 @@ gdzie jeździec (`mountPlayer`, `getPlayerMount`, [Lua](lua.md#konie-i-strzały)
 - **Miecz z konia (pierwsza i trzecia osoba):** zamach po wciśnięciu, cios przy puszczeniu, blok pod prawym przyciskiem;
   kierunek z ruchu myszy: z lewej, z prawej albo pchnięcie (bez ciosu z góry), a wskaźnik kierunku na ekranie podświetla
   wybrany. Cięcia idą po skosie: z prawej od góry po prawej w dół na lewo, z lewej lustrzanie; widziany z zewnątrz tułów
-  skręca i pochyla się razem z cięciem. Między ciosami miecz wisi nisko przy boku. Własne ciosy i strzały jeźdźca omijają
+  skręca i pochyla się razem z cięciem. Między ciosami miecz wisi nisko przy boku. Inni gracze widzą te same cięcia,
+  pchnięcie i blok u jadącego. Własne ciosy i strzały jeźdźca omijają
   jego konia. Po zsiadzie klient włącza z powrotem ruch i
   kamerę postaci (inaczej postać stoi, a P nie przechodzi do trzeciej osoby).
 - **Cios z konia:** zamach i cios działają jak na piechotę. Siła rośnie z prędkością, z jaką jeździec i trafiony mijają
@@ -149,8 +150,8 @@ gdzie jeździec (`mountPlayer`, `getPlayerMount`, [Lua](lua.md#konie-i-strzały)
 
 **Czego jeszcze nie ma:** walki pięściami, postawy bloku i drgnięcia u innych (widać tylko cios), ciosu kobiecych
 postaci ze szkieletem mieszkanki, zużycia pancerza i combo z gry; animacji napinania łuku z gry u innych graczy (strzelec
-robi ruch pchnięcia). Wyglądu ciosu i naciągu z siodła u innego gracza
-nie sprawdzono w grze.
+robi ruch pchnięcia). Wyglądu naciągu z siodła i pchnięcia mieczem u innego
+gracza nie sprawdzono w grze.
 
 ## Temperatura i ubrania
 

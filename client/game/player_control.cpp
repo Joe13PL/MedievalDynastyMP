@@ -1,4 +1,5 @@
 #include "player_control.h"
+#include "fence.h"
 
 #include <windows.h>
 
@@ -381,9 +382,6 @@ constexpr OwnBlowPath kOwnBlows[kBlows] = {
     {"Combat/FP/AttackOneHand/AM_AOH_ComboFromRight_3", 0.38f},
     {"Combat/FP/AttackOneHand/AM_AOH_ComboFromRight_2", 0.06f},
 };
-constexpr uint64_t kFenceWindMs = 350;    // the sword's arm on a horse: the wind-up ...
-constexpr float kFenceStrikeMs = 220;     // ... the blow ...
-constexpr float kFenceEndMs = 600;        // ... and when the arm is back at rest, from the release
 constexpr float kBowDrawMs = 700;    // the draw of the game's bow from rest to full
 constexpr float kFullDraw = 5000;    // the strength of a full draw, to the character's and to the bow's animation blueprint
 constexpr float kBowDrawnAt = 0.5f;  // seconds into the thrust where the arm holds the bow out, for a draw on a horse
@@ -591,16 +589,8 @@ bool PlayerControl::Fence(int* dir, float* phase, bool* block) const {
     *dir = -1, *phase = 0, *block = guardShown_;
     if (guardShown_) *dir = static_cast<int>(guardSide_) % kBlows;
     if (guardShown_ || fenceDir_ < 0) return true;
-    const uint64_t now = GetTickCount64();
     *dir = fenceDir_;
-    if (!fenceRelease_) {
-        *phase = std::clamp(static_cast<float>(now - fenceFrom_) / static_cast<float>(kFenceWindMs), 0.0f, 1.0f);
-        return true;
-    }
-    const float wound = std::clamp(static_cast<float>(fenceRelease_ - fenceFrom_) / static_cast<float>(kFenceWindMs), 0.0f, 1.0f);
-    const float r = static_cast<float>(now - fenceRelease_);
-    if (r < kFenceStrikeMs) *phase = wound + (2 - wound) * (r / kFenceStrikeMs);
-    else *phase = 2 + std::clamp((r - kFenceStrikeMs) / (kFenceEndMs - kFenceStrikeMs), 0.0f, 1.0f);
+    *phase = FencePhase(GetTickCount64(), fenceFrom_, fenceRelease_);
     return true;
 }
 
