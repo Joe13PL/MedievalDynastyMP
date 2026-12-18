@@ -76,7 +76,7 @@ Tak zapisuje je [`tools/make_terrain_grid.py`](../tools/make_terrain_grid.py).
 - **z PNG**: szara mapa wysokości (8 albo 16 bitów) z najniższą i najwyższą wysokością w metrach.
 
 Okno pokazuje od razu, ile punktów będzie miała siatka i ile pobiorą gracze. Mapa 1 km z siatką co 2 m to około 14 MB,
-2 km około 56 MB, a 4 km (największa przy odstępie 2 m) około 222 MB. Teren gry można później zamienić na własny:
+2 km około 56 MB, 4 km około 222 MB, a 8 km (największa przy odstępie 2 m) około 822 MB. Teren gry można później zamienić na własny:
 **Mapa → Zrób z terenu mapy gry teren własny**.
 
 ## Okno
@@ -125,7 +125,7 @@ Edytor znajduje między innymi:
 - budynki i meble spoza katalogu gry, model bez pliku;
 - drugi start (liczy się pierwszy);
 - mapę własną bez startu;
-- teren wyższy albo niższy niż 327 m (siatka serwera tyle nie mieści) i eksport większy niż 256 MB.
+- teren wyższy albo niższy niż 327 m (siatka serwera tyle nie mieści) i eksport większy niż 1 GB.
 
 ## Plik projektu `.mdmap`
 
@@ -149,8 +149,9 @@ Eksport zapisuje do folderu serwera:
 | `data/terrain/mapa_<nazwa>.bin` | tylko mapa własna: siatka wysokości dla serwera, w formacie `make_terrain_grid.py`; obecny serwer czyta tylko siatkę mapy gry (`data/terrain/<mapa>.bin`), tę przeczyta razem z klientem map |
 
 Nazwa zasobu powstaje z nazwy mapy: małe litery, bez polskich znaków, z przedrostkiem `mapa_`. Teren jest pocięty na
-kawałki po 64 × 64 oczka siatki. Każdy kawałek ma własny obraz podłoża 256 × 256 i kolizję. Pojedynczy plik zasobu
-może mieć najwyżej 16 MB, a cały zasób 256 MB.
+kawałki po 64 × 64 oczka siatki, a mapa większa niż 1024 takie kawałki (ponad 4 km co 2 m) po 128 × 128. Każdy kawałek
+ma własny obraz podłoża (256 × 256, przy 128 oczkach 512 × 512) i kolizję. Pojedynczy plik może mieć najwyżej 16 MB,
+a pliki graczy wszystkich zasobów serwera razem 1 GB (najwyżej 4096 plików).
 
 Osie: punkt `(x, y, z)` w `.glb` to `(x, z, y) / 100` w grze. glTF ma oś Y w górę i metry, a gra ma oś Z w górę i
 centymetry (tak samo jak w [`client/game/glb.h`](../client/game/glb.h)).

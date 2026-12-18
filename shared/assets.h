@@ -13,7 +13,7 @@ namespace mdmp::assets {
 
 constexpr size_t kMaxPath = 180;
 constexpr uint32_t kMaxFile = 16 * 1024 * 1024;
-constexpr uint64_t kMaxTotal = 256ull * 1024 * 1024;
+constexpr uint64_t kMaxTotal = 1024ull * 1024 * 1024;  // a big map's terrain (docs/mapy-duze.md): up to about 0.9 GB
 constexpr size_t kMaxFiles = 4096;
 constexpr size_t kMaxManifestPacket = 1024 * 1024;
 

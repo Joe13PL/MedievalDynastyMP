@@ -32,7 +32,7 @@ resources/nazwa/            a-z 0-9 _ -
   `autostart="false"` i nikt inny ich nie potrzebuje. Przykład całego trybu: [`rp`](gamemode.md).
 - Ścieżki: względne, małymi literami, bez `..`.
 - Typy plików klienta: `rml rcss png jpg jpeg webp tga ttf otf` i `glb` (modele ubrań, [opis](clothes.md)); do 16 MB
-  na plik, 256 MB łącznie.
+  na plik, 1 GB i 4096 plików łącznie (klient 0.20.0-alpha przyjmuje najwyżej 256 MB).
 - Pliki są wczytywane przy starcie zasobu. Po zmianie: `restart nazwa`; gracze online pobiorą tylko zmienione pliki.
 
 **Zależności:** zatrzymanie zasobu zatrzymuje najpierw te, które go potrzebują. `restart` uruchamia je potem ponownie.

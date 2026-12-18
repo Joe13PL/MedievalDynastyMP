@@ -2459,7 +2459,7 @@ bool Server::SetAssets(const std::string& owner, std::vector<std::pair<std::stri
         for (const auto& kv : list) total += kv.second->size();
         count += list.size();
     }
-    if (total > assets::kMaxTotal || count + next.size() > assets::kMaxFiles) return fail("the client files of all resources are too large");
+    if (total > assets::kMaxTotal || count + next.size() > assets::kMaxFiles) return fail("the client files of all resources are too large (more than 1 GB or 4096 files)");
     if (next.empty()) owners_.erase(owner);
     else owners_[owner] = std::move(next);
     RebuildAssets();

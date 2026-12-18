@@ -19,7 +19,7 @@ import struct
 from array import array
 
 from . import pngio
-from .model import CHUNK, GROUNDS, RESOURCE_LIMIT, TEXTURE, value_noise
+from .model import GROUNDS, RESOURCE_LIMIT, TEXTURE, chunk_for, megabytes, value_noise
 GROUND, BLOCKED, STEEP, ROAD, EDGE = 1, 2, 4, 8, 16
 
 
@@ -208,9 +208,12 @@ def piece_mesh(terrain, ix0, iy0, ix1, iy1):
     return pos, nor, uv, idx
 
 
-def export_terrain(doc, folder, progress=None, chunk=CHUNK, texture=TEXTURE):
-    """the pieces of the terrain into folder/terrain/, and terrain.json, which lists them; -> the manifest"""
+def export_terrain(doc, folder, progress=None, chunk=None, texture=TEXTURE):
+    """the pieces of the terrain into folder/terrain/, and terrain.json, which lists them; -> the manifest. Pieces of 64
+    cells, of 128 on a big map (model.chunk_for), the picture then twice as big"""
     t = doc.terrain
+    if chunk is None:
+        chunk, texture = chunk_for(t.w, t.h, texture)
     out = os.path.join(folder, "terrain")
     os.makedirs(out, exist_ok=True)
     for old in os.listdir(out):
@@ -236,7 +239,7 @@ def export_terrain(doc, folder, progress=None, chunk=CHUNK, texture=TEXTURE):
             done += 1
             if progress:
                 progress(done, nx * ny)
-    manifest = {"format": 1, "name": doc.name, "map": doc.game_map, "cell": t.cell, "chunks": pieces,
+    manifest = {"format": 1, "name": doc.name, "map": doc.game_map, "cell": t.cell, "chunk": chunk, "chunks": pieces,
                 "bounds": [t.x0, t.y0, t.x0 + t.width_cm, t.y0 + t.height_cm], "hideGameWorld": True}
     if doc.water is not None:
         manifest["water"] = {"file": "terrain/water.glb", "z": doc.water}
@@ -325,9 +328,9 @@ def export_to_server(doc, server, progress=None, texture=TEXTURE):
             f.write("</meta>\n")
         total = sum(os.path.getsize(os.path.join(folder, p)) for p in files)
         said.append(f"resources/{resource}/: {len(manifest['chunks'])} kawałków terenu, {len(doc.models)} modeli, "
-                    f"{total / 1048576:.1f} MB do pobrania przez graczy")
+                    f"{megabytes(total)} do pobrania przez graczy")
         if total > RESOURCE_LIMIT:
-            said.append(f"UWAGA: ponad {RESOURCE_LIMIT >> 20} MB, serwer nie przyjmie zasobu; zmniejsz mapę albo ustaw "
+            said.append(f"UWAGA: ponad {megabytes(RESOURCE_LIMIT)}, serwer nie przyjmie zasobu; zmniejsz mapę albo ustaw "
                         "większy odstęp siatki")
         grid = os.path.join(server, "data", "terrain", resource + ".bin")
         write_server_grid(doc, grid)

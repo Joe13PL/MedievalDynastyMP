@@ -11,8 +11,8 @@
         --name name        --map valley|oxbow|backwood     --water 0     the water's level (m)
     python tools/map_editor.py --selftest                 checks of the editor's files without a window (ctest)
 
-A big map (docs/mapy-duze.md): at most about 2049 x 2049 points of the grid (4 km at 2 m, 8 km at 4 m) and
-256 MB of export.
+A big map (docs/mapy-duze.md): at most 4097 x 4097 points of the grid (8 km at 2 m, 16 km at 4 m), about 0.9 GB
+of export (a server takes 1 GB of its players' files).
 
 Needs only Python 3.9+ with tkinter (part of the usual Windows installer).
 """
@@ -126,10 +126,10 @@ def selftest():
         check("House1" in cat.buildings and "SimpleChest" in cat.furniture, "the catalogs' minimum")
         check(math.isclose(t.falloff(0, 10), 1.0) and t.falloff(10, 10) == 0, "brush fall-off")
         # a big map: the limits, the estimate of the export, the description
-        from mapedit.model import RESOURCE_LIMIT, check_size, export_estimate
-        check_size(2049, 2049, 200)
+        from mapedit.model import RESOURCE_LIMIT, check_size, chunk_for, export_estimate
+        check_size(4097, 4097, 200)
         try:
-            check_size(2050, 2049, 200)
+            check_size(4098, 4097, 200)
             check(False, "a grid over the limit is refused")
         except ValueError as e:
             check("co najmniej" in str(e), "a grid over the limit says what to do")
@@ -138,8 +138,11 @@ def selftest():
         made = sum(os.path.getsize(os.path.join(res, "terrain", n)) for n in os.listdir(os.path.join(res, "terrain"))
                    if n.startswith("c_"))
         check(0.5 < size / made < 2, f"the estimate of the export is near what it made ({size} for {made})")
-        check(export_estimate(2049, 2049)[1] < RESOURCE_LIMIT < export_estimate(2049, 2049, texture=512)[1],
-              "4 km at 2 m fits a resource")
+        check(export_estimate(4097, 4097)[1] < RESOURCE_LIMIT < export_estimate(4097, 4097, texture=512)[1],
+              "8 km at 2 m fits the 1 GB of a server's files")
+        check(chunk_for(2049, 2049) == (64, 256) and chunk_for(2113, 2049) == (128, 512),
+              "pieces of 128 cells only past 1024 pieces of 64")
+        check(export_estimate(4097, 4097)[0] == 1024, "8 km at 2 m: 1024 pieces, far from the 4096 files a server sends")
         check(any("Rozmiar: 256 × 128 m" in line for line in doc.describe()), "the map's description")
         high = Terrain.flat(64, 64, 200)
         high.heights[0] = 40000.0

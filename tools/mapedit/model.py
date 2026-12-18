@@ -20,11 +20,20 @@ GROUNDS = (("Trawa", (86, 118, 52)), ("Ziemia", (116, 92, 62)), ("Skała", (122,
 NONE = -32768  # a cell of a scanned grid without ground
 
 # How big a map can be (docs/mapy-duze.md):
-MAX_VERTICES = 4_200_000     # of the terrain's grid: about 2049 x 2049 (4 km at 2 m, 8 km at 4 m)
+MAX_VERTICES = 4097 * 4097   # of the terrain's grid: 8 km at 2 m, 16 km at 4 m; its export is about 0.9 GB
 GRID_LIMIT = 32767           # cm: the server's grid keeps heights as int16, so -327.67..327.67 m
-RESOURCE_LIMIT = 256 << 20   # bytes of one resource a server takes (the terrain's pieces are one resource)
+RESOURCE_LIMIT = 1 << 30     # bytes of the client files of all resources a server takes (shared/assets.h kMaxTotal)
 CHUNK = 64                   # cells of a terrain piece's side (export.py)
 TEXTURE = 256                # pixels of a piece's picture side (export.py)
+MOST_PIECES = 1024           # more pieces than this: pieces of 128 cells (a server sends at most 4096 files)
+
+
+def chunk_for(w, h, texture=TEXTURE):
+    """(cells of a piece's side, pixels of its picture's side) for a grid of w x h vertices: pieces of 64 cells, and of
+    128 for a big map, the picture as fine on the ground either way"""
+    if math.ceil((w - 1) / CHUNK) * math.ceil((h - 1) / CHUNK) <= MOST_PIECES:
+        return CHUNK, texture
+    return 2 * CHUNK, 2 * texture
 
 # Object types: what they are called, which fields they have (with defaults) and what places them.
 #   game  - works with the released client (the server places the game's own things)
@@ -82,12 +91,14 @@ def check_size(w, h, cell_cm):
         side_m = math.sqrt((w - 1) * (h - 1)) * cell_cm / 100
         least = math.ceil(side_m * 100 / (math.sqrt(MAX_VERTICES) - 1) / 50) * 0.5
         raise ValueError(f"Za duża siatka: {w} × {h} = {w * h / 1e6:.1f} mln punktów, najwięcej {MAX_VERTICES / 1e6:.1f} mln "
-                         f"(około 2049 × 2049). Przy tym rozmiarze ustaw odstęp siatki co najmniej {least:g} m "
+                         f"(około 4097 × 4097). Przy tym rozmiarze ustaw odstęp siatki co najmniej {least:g} m "
                          "albo zmniejsz mapę.")
 
 
-def export_estimate(w, h, chunk=CHUNK, texture=TEXTURE):
+def export_estimate(w, h, chunk=None, texture=TEXTURE):
     """(pieces, bytes) the terrain's export makes for a grid of w x h vertices: what players download"""
+    if chunk is None:
+        chunk, texture = chunk_for(w, h, texture)
     total, pieces = 0, 0
     for cy in range(math.ceil((h - 1) / chunk)):
         ch = min(chunk, h - 1 - cy * chunk)
@@ -102,7 +113,14 @@ def export_estimate(w, h, chunk=CHUNK, texture=TEXTURE):
 
 
 def megabytes(n):
+    if n >= 1 << 30:
+        return f"{n / (1 << 30):.2f} GB"
     return f"{n / 1048576:.0f} MB" if n >= 10 * 1048576 else f"{n / 1048576:.1f} MB"
+
+
+def export_minutes(w, h):
+    """about how long the export takes on an ordinary computer (98 s for 2049 x 2049, measured)"""
+    return w * h * 23e-6 / 60
 
 
 # ---------------------------------------------------------------- terrain
@@ -632,7 +650,8 @@ class MapDoc:
             if self.mode == "custom":
                 pieces, size = export_estimate(t.w, t.h)
                 lines.append(f"Eksport: {pieces} kawałków terenu, około {megabytes(size)} do pobrania przez graczy "
-                             f"(najwięcej {RESOURCE_LIMIT >> 20} MB)")
+                             f"(najwięcej {megabytes(RESOURCE_LIMIT)} razem z innymi plikami serwera), "
+                             f"potrwa około {max(1, round(export_minutes(t.w, t.h)))} min")
         kinds = {}
         for o in self.objects:
             kinds[o["type"]] = kinds.get(o["type"], 0) + 1
@@ -654,7 +673,7 @@ class MapDoc:
             pieces, size = export_estimate(t.w, t.h)
             if size > RESOURCE_LIMIT:
                 found.append((None, f"Eksport będzie miał około {megabytes(size)} ({pieces} kawałków): serwer przyjmie "
-                                    f"najwyżej {RESOURCE_LIMIT >> 20} MB. Zmniejsz mapę albo ustaw większy odstęp siatki."))
+                                    f"najwyżej {megabytes(RESOURCE_LIMIT)}. Zmniejsz mapę albo ustaw większy odstęp siatki."))
         spawns = [o for o in self.objects if o["type"] == "spawn"]
         if len(spawns) > 1:
             found.append((spawns[1]["id"], "Więcej niż jeden start: liczy się pierwszy."))

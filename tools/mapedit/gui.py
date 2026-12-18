@@ -9,7 +9,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from . import export, render
 from .model import (GAME_MAPS, GROUNDS, RESOURCE_LIMIT, SIZED, TYPES, Catalog, MapDoc, Terrain, check_size, export_estimate,
-                    megabytes, new_object)
+                    export_minutes, megabytes, new_object)
 
 ZOOMS = [1 / 16, 1 / 12, 1 / 8, 1 / 6, 1 / 4, 1 / 3, 1 / 2, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32]  # pixels a vertex
 MARGIN = 40
@@ -373,11 +373,11 @@ class Editor:
 
     def terrain_undo_depth(self):
         """how many steps back the terrain keeps: 30, fewer on a big map (about 512 MB of copies at most; a map of
-        2049 x 2049 vertices takes 34 MB a copy)"""
+        2049 x 2049 vertices takes 34 MB a copy, of 4097 x 4097 134 MB)"""
         t = self.doc.terrain if self.doc else None
         if not t:
             return 30
-        return max(5, min(30, (512 << 20) // (8 * t.w * t.h)))
+        return max(3, min(30, (512 << 20) // (8 * t.w * t.h)))
 
     def _swap(self, src, dst):
         if not src:
@@ -1651,7 +1651,7 @@ class NewMapDialog:
             return self.estimate.set("Teren mapy gry: wymiary i siatka jak w grze (dolina ok. 2,6 × 2,1 km co 2,5 m).")
         if self.source.get() == "png":
             return self.estimate.set("Z PNG: jeden piksel to jeden punkt siatki, więc rozmiar mapy to szerokość obrazka "
-                                     "× odstęp siatki (najwięcej 2049 × 2049 pikseli).")
+                                     "× odstęp siatki (najwięcej 4097 × 4097 pikseli).")
         try:
             cell = self.num(self.cell, "") * 100
             sx, sy = self.num(self.size_x, ""), self.num(self.size_y, "")
@@ -1663,9 +1663,10 @@ class NewMapDialog:
         text = (f"Siatka {w} × {h} ({w * h / 1e6:.2f} mln punktów). Eksport: {pieces} kawałków, około "
                 f"{megabytes(size)} do pobrania przez graczy.")
         if size > RESOURCE_LIMIT:
-            text += f" To ponad {RESOURCE_LIMIT >> 20} MB: serwer tego nie przyjmie."
+            text += f" To ponad {megabytes(RESOURCE_LIMIT)}: serwer tego nie przyjmie."
         elif w * h > 1_000_000:
-            text += " Duża mapa: wzgórza i eksport potrwają do 2 minut, a okno w tym czasie nie odpowiada."
+            text += (f" Duża mapa: eksport potrwa około {max(1, round(export_minutes(w, h)))} min, wzgórza około "
+                     f"{max(1, round(export_minutes(w, h) / 3))} min, a okno w tym czasie nie odpowiada.")
         self.estimate.set(text)
 
     def make(self):

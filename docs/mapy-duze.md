@@ -45,9 +45,10 @@ mapę z tej samej liczby punktów, ale teren jest wtedy mniej dokładny: na przy
 
 | Granica | Ile | Co z niej wynika |
 |---|---|---|
-| Punkty siatki | około 4,2 mln (2049 × 2049) | 4 × 4 km co 2 m albo 8 × 8 km co 4 m |
-| Zasób z terenem | 256 MB | tyle najwyżej pobiorą gracze; 4 × 4 km co 2 m to około 222 MB |
-| Jeden plik zasobu | 16 MB | kawałek terenu ma około 0,2 MB, więc ta granica nie przeszkadza |
+| Punkty siatki | około 16,8 mln (4097 × 4097) | 8 × 8 km co 2 m albo 16 × 16 km co 4 m |
+| Pliki graczy wszystkich zasobów serwera razem | 1 GB | mapa 8 × 8 km co 2 m to około 822 MB; reszta zostaje na interfejs, ubrania i modele |
+| Jeden plik zasobu | 16 MB | kawałek terenu ma 0,2–0,85 MB, więc ta granica nie przeszkadza |
+| Liczba plików graczy | 4096 | mapa ponad 4 km co 2 m dzieli się na kawałki po 128 oczek zamiast 64, więc ma najwyżej 1024 kawałki |
 | Wysokości w siatce serwera | od -327 do 327 m | wyższe góry gracz zobaczy, ale serwer (NPC, zwierzęta) będzie je widział ucięte |
 
 Wymiary i czasy zmierzone na zwykłym komputerze:
@@ -59,18 +60,25 @@ Wymiary i czasy zmierzone na zwykłym komputerze:
 | 2 × 2 km co 2 m | 1025 × 1025 | 256 | około 56 MB | 7 s | 24 s |
 | 4 × 4 km co 2 m | 2049 × 2049 | 1024 | około 222 MB | 31 s | 98 s |
 | 8 × 8 km co 4 m | 2049 × 2049 | 1024 | około 222 MB | 31 s | 98 s |
+| **8 × 8 km co 2 m** (największa) | 4097 × 4097 | 1024 (po 128 oczek) | około 822 MB | 2 min | 6,5 min |
+| 16 × 16 km co 4 m (największa) | 4097 × 4097 | 1024 (po 128 oczek) | około 822 MB | 2 min | 6,5 min |
 | dla porównania: dolina gry | 1033 × 833 co 2,5 m | | | | |
 
-Rada: mapa do 2 × 2 km co 2 m wygodnie się edytuje i szybko pobiera. 4 × 4 km co 2 m to największa mapa, jaką serwer
-przyjmie w całości. Każdy gracz pobierze wtedy ponad 200 MB przed pierwszym wejściem na serwer.
+Rada: mapa do 2 × 2 km co 2 m wygodnie się edytuje i szybko pobiera. Największa mapa, 8 × 8 km co 2 m, ma około
+822 MB. Tyle pobierze każdy gracz przed pierwszym wejściem na serwer, a serwer trzyma te pliki w pamięci, więc
+potrzebuje na nie około 1 GB RAM więcej. Na VPS-ie z 2 GB pamięci lepiej zostać przy mapie do 4 × 4 km.
+
+Klient 0.20.0-alpha przyjmuje najwyżej 256 MB plików z serwera. Mapa ponad 4 × 4 km co 2 m wymaga więc nowego klienta,
+tak jak każdy własny teren.
 
 Okno **Nowa mapa** pokazuje te liczby, zanim mapa powstanie, a **Mapa → Informacje o mapie** pokazuje je dla mapy
 już otwartej. Z wiersza poleceń zrobi to `.\edytor_map.bat --info mapa.mdmap`. Za dużej siatki edytor nie zrobi, a od
 razu podpowie, jaki odstęp ustawić.
 
-Na dużej mapie wzgórza i eksport trwają do dwóch minut. Okno w tym czasie nie odpowiada, więc trzeba zaczekać.
-Cofanie zmian terenu (Ctrl+Z) pamięta na mapie 4 km 15 kroków zamiast 30, żeby nie zajmować więcej niż około 0,5 GB
-pamięci.
+Na dużej mapie wzgórza i eksport trwają długo: na mapie 8 × 8 km co 2 m wzgórza 2 minuty, eksport 6,5 minuty, a samo
+otwarcie mapy 20 sekund. Okno w tym czasie nie odpowiada, więc trzeba zaczekać. Potem pędzle i przesuwanie widoku
+działają bez opóźnień. Edytor zajmuje wtedy do 0,8 GB pamięci. Cofanie zmian terenu (Ctrl+Z) pamięta na mapie
+4 × 4 km 15 kroków, a na 8 × 8 km 3 kroki zamiast 30, żeby kopie terenu nie zajęły więcej niż około 0,5 GB.
 
 ## Krok 1: teren
 
@@ -100,8 +108,8 @@ co powstało. Projekt otworzysz potem w oknie: `.\edytor_map.bat wielka.mdmap`.
 Programy do terenu i programy graficzne zapisują teren jako szary obrazek: im jaśniej, tym wyżej.
 
 1. Zrób szary PNG, najlepiej 16-bitowy (8 bitów daje tylko 256 stopni wysokości, a na dużej mapie widać schodki).
-2. Jeden piksel to jeden punkt siatki. Obrazek 2049 × 2049 przy odstępie 2 m daje mapę 4 × 4 km, a 1025 × 1025 daje
-   mapę 2 × 2 km. Większego niż 2049 × 2049 pikseli edytor nie przyjmie.
+2. Jeden piksel to jeden punkt siatki. Obrazek 4097 × 4097 przy odstępie 2 m daje mapę 8 × 8 km, 2049 × 2049 daje
+   4 × 4 km, a 1025 × 1025 daje 2 × 2 km. Większego niż 4097 × 4097 pikseli edytor nie przyjmie.
 3. Zapamiętaj, jakiej wysokości w metrach ma odpowiadać czerń, a jakiej biel.
 4. W edytorze wybierz **Plik → Nowa mapa… → z obrazka PNG**, podaj plik, odstęp siatki oraz wysokość czerni i bieli.
    Bez okna:
@@ -147,9 +155,9 @@ Plik serwera może mieć najwyżej 4000 obiektów.
 ## Krok 4: sprawdzenie i zapis
 
 1. **F7** (Mapa → Sprawdź mapę) wypisuje obiekty poza mapą, pod wodą albo na stromym stoku, brak startu, teren poza
-   zakresem siatki serwera i eksport większy niż 256 MB. Kliknięcie w uwagę pokazuje obiekt.
+   zakresem siatki serwera i eksport większy niż 1 GB. Kliknięcie w uwagę pokazuje obiekt.
 2. **Mapa → Informacje o mapie** pokazuje rozmiar, wysokości i to, ile pobiorą gracze.
-3. **Ctrl+S** zapisuje projekt `.mdmap`. Mapa 4 × 4 km zajmuje około 15 MB. Projekt jest jedynym plikiem, z którego
+3. **Ctrl+S** zapisuje projekt `.mdmap`. Mapa 4 × 4 km zajmuje około 15 MB, a 8 × 8 km około 60 MB. Projekt jest jedynym plikiem, z którego
    da się dalej edytować, więc trzymaj jego kopię.
 
 ## Krok 5: eksport na serwer
@@ -194,9 +202,9 @@ serwera i trzymaj projekt `.mdmap`. Po wydaniu klienta map wystarczy wtedy jeden
 |---|---|
 | `.\edytor_map.bat` pisze, że nie ma Pythona albo tkinter | zainstaluj Pythona z python.org; jeśli już jest, uruchom jego instalator, wybierz **Modify** i zaznacz „tcl/tk and IDLE” |
 | „Za duża siatka” | zwiększ odstęp siatki (edytor podaje, do ilu) albo zmniejsz mapę |
-| „Eksport będzie miał około … MB” ponad 256 MB | to samo: większy odstęp albo mniejsza mapa |
+| „Eksport będzie miał około …” ponad 1 GB | to samo: większy odstęp albo mniejsza mapa |
 | „Teren sięga od … do … m” | obniż góry albo przesuń cały teren w dół: wczytaj PNG jeszcze raz z mniejszymi wysokościami czerni i bieli |
-| Okno nie odpowiada | na dużej mapie wzgórza i eksport trwają do dwóch minut; teren wylosujesz też bez okna (`--new`) |
+| Okno nie odpowiada | na dużej mapie wzgórza trwają do 2 minut, a eksport do 7 minut; teren wylosujesz też bez okna (`--new`) |
 | Paleta nie ma budynków gry | edytor nie znalazł serwera: **Plik → Folder serwera…** i wskaż folder z `mdmp_server.exe` |
 | Nie ma „kopii terenu mapy gry” | potrzebna jest paczka serwera z danymi gry (`data/terrain/valley.bin`) |
 
