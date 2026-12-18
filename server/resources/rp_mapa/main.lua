@@ -197,7 +197,7 @@ local function load()
         refused = "plik mapy data/rp_mapa/" .. path .. " jest dla mapy " .. tostring(data.map)
         return print("the map file data/rp_mapa/" .. path .. " is for " .. tostring(data.map) .. ", the server's is " .. MAP)
     end
-    if data.terrain ~= nil then
+    if type(data.terrain) == "table" then
         -- a map with a terrain of its own (docs/mapy-duze.md): its objects stand on that terrain, which the clients of
         -- today cannot show yet; on the game's terrain they would float or be buried
         refused = "plik mapy data/rp_mapa/" .. path .. " jest dla mapy z własnym terenem, którego obecny klient nie pokazuje"

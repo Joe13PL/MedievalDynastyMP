@@ -21,7 +21,7 @@ na niej stawiać wioski i zakazy budowy, wycinać lasy i nazywać miejsca (zob. 
 
 | Co | Skąd | Po co |
 |---|---|---|
-| Narzędzia MDMP: `edytor_map.bat`, `map_editor.py`, folder `mapedit/` | paczka `MDMP-tools` albo `MDMP-mapy` | edytor map (okno i polecenia bez okna) |
+| Narzędzia MDMP: `edytor_map.bat`, `map_editor.py`, folder `mapedit/` | paczka `MDMP-mapy` (sama do map) albo `MDMP-tools` (od wersji nowszej niż 0.20.0-alpha) | edytor map (okno i polecenia bez okna) |
 | Python 3.9 lub nowszy z `tkinter` | <https://www.python.org/downloads/>; w instalatorze zostaw zaznaczone „tcl/tk and IDLE” | edytor jest w Pythonie i innych bibliotek nie potrzebuje |
 | Paczka serwera `MDMP-server` rozpakowana obok narzędzi | paczka serwera | edytor bierze z niej katalogi budynków i mebli oraz teren map gry, a eksport zapisuje do niej |
 | Program graficzny, który zapisuje szary PNG 16-bitowy (na przykład GIMP albo Krita) | dowolny | gdy teren ma powstać poza edytorem albo z powiększonego terenu doliny |
@@ -32,7 +32,7 @@ Układ folderów po rozpakowaniu:
 ```
 MDMP\
   MDMP-server\      mdmp_server.exe, resources\, data\ ...
-  MDMP-tools\       edytor_map.bat, map_editor.py, mapedit\, docs\ ...
+  MDMP-mapy\        edytor_map.bat, map_editor.py, mapedit\, docs\ (albo MDMP-tools\ z tymi samymi plikami)
 ```
 
 Edytor sam znajduje serwer w folderze obok (`MDMP-server`, `server` albo innym, w którym jest `mdmp_server.exe` i
@@ -118,8 +118,8 @@ Góra obrazka to północ mapy (największe `y`).
    gry (`data/terrain/valley.bin`).
 2. **Plik → Zapisz mapę wysokości (PNG 16 bit)…**. Edytor powie, jakim wysokościom odpowiadają czerń i biel. Zapisz
    te liczby.
-3. W programie graficznym powiększ płótno obrazka (na przykład z 1033 × 833 do 1633 × 1433 pikseli) i dorysuj nowe
-   ziemie dookoła. Obrazek musi zostać szary i 16-bitowy (w GIMP-ie: **Obraz → Precyzja → 16 bitów**).
+3. W programie graficznym powiększ płótno obrazka (na przykład z 1033 × 833 do 1633 × 1433 pikseli, czyli z około
+   2,6 × 2,1 km do 4,1 × 3,6 km) i dorysuj nowe ziemie dookoła. Obrazek musi zostać szary i 16-bitowy (w GIMP-ie: **Obraz → Precyzja → 16 bitów**).
 4. **Plik → Nowa mapa… → z obrazka PNG**. Odstęp siatki ustaw na 2,5 m (tyle ma dolina), a czerń i biel na liczby
    z punktu 2.
 
@@ -165,27 +165,28 @@ Plik serwera może mieć najwyżej 4000 obiektów.
 To samo bez okna:
 
 ```powershell
-.\edytor_map.bat --export wielka.mdmap ..\MDMP-server
+.\edytor_map.bat --export wielka.mdmap ..\MDMP-server-kopia
 ```
 
-Na końcu eksport pisze, ile MB pobiorą gracze.
+Na końcu eksport pisze, ile MB pobiorą gracze. Mapę z własnym terenem eksportuj na razie do kopii folderu serwera
+(tu `MDMP-server-kopia`), nie do serwera, na którym grają gracze: dlaczego, mówi krok 6.
 
 ## Krok 6: wgranie na prawdziwy serwer
 
-Jeśli serwer stoi gdzie indziej, na przykład na VPS-ie z Linuksem, skopiuj na niego te trzy rzeczy w te same miejsca
-względem folderu serwera. Potem w grze wpisz `/mapa wczytaj` (potrzebne jest uprawnienie `rp.map`) albo uruchom serwer
-ponownie.
+**Mapa na terenie gry** (tryb „mapa gry”) działa od razu. Jeśli serwer stoi gdzie indziej, na przykład na VPS-ie
+z Linuksem, skopiuj na niego plik `data/rp_mapa/<mapa gry>.json` w to samo miejsce względem folderu serwera. Potem w grze
+wpisz `/mapa wczytaj` (potrzebne jest uprawnienie `rp.map`) albo uruchom serwer ponownie.
 
-Mapa na terenie gry (tryb „mapa gry”) stoi od razu. Mapa z własnym terenem czeka na klienta map:
+**Mapy z własnym terenem nie wgrywaj jeszcze na serwer, na którym grają gracze.** Eksportuj ją tylko do kopii folderu
+serwera i trzymaj projekt `.mdmap`. Po wydaniu klienta map wystarczy wtedy jeden eksport. Powody:
 
-- `rp_mapa` nie stawia jej obiektów, bo stoją na terenie, którego gracze jeszcze nie widzą (na terenie gry wisiałyby
-  w powietrzu albo tkwiły w ziemi). `/mapa` mówi wtedy „Mapa niewczytana: … z własnym terenem”;
+- eksport zastępuje plik `data/rp_mapa/<mapa gry>.json`, czyli obiekty, które już stoją na mapie gry;
+- serwer 0.20.0-alpha postawiłby obiekty mapy z własnym terenem na terenie gry: wisiałyby w powietrzu albo tkwiły
+  w ziemi, a start nowych postaci przeniósłby się w to samo złe miejsce. Nowsze `rp_mapa` takiej mapy nie stawia,
+  a `/mapa` mówi wtedy „Mapa niewczytana: … z własnym terenem”;
 - zasób `mapa_<nazwa>` ma `autostart="false"`, więc dziś nikt go nie pobiera;
 - obecny serwer czyta tylko siatkę mapy gry (`data/terrain/valley.bin`), a siatkę `mapa_<nazwa>.bin` będzie czytał
   razem z klientem map.
-
-Uwaga: eksport zastępuje plik `data/rp_mapa/<mapa gry>.json`. Na serwerze, na którym działa już mapa obiektów dla tej
-mapy gry, mapę z własnym terenem eksportuj do kopii folderu serwera, a nie do niego samego.
 
 ## Gdy coś nie działa
 
