@@ -3,8 +3,9 @@
 - the terrain of a map of its own cut into square pieces, each a glTF binary (.glb) with its baked ground picture,
   which a client downloads like any file of a resource and shows with collision (docs/mapy.md);
 - a flat plane of water, if the map has a water level (no collision);
-- the server's ground grid (data/terrain/<name>.bin, the format of tools/make_terrain_grid.py), so the server knows the
-  heights (getGroundZ, NPC paths) of the new terrain;
+- the server's ground grid (data/terrain/<name>.bin, the format of tools/make_terrain_grid.py), so the server can know
+  the heights (getGroundZ, NPC paths) of the new terrain; today's server reads only data/terrain/<game map>.bin, so
+  this one waits for the map client (docs/mapy.md);
 - data/rp_mapa/<map>.json, the objects that rp_mapa places.
 
 glTF is right handed, Y up, in metres; the game is left handed, Z up, in centimetres: a point (x, y, z) of the game is
@@ -18,10 +19,7 @@ import struct
 from array import array
 
 from . import pngio
-from .model import GROUNDS, value_noise
-
-CHUNK = 64          # cells of a piece's side
-TEXTURE = 256       # pixels of a piece's picture side
+from .model import CHUNK, GROUNDS, RESOURCE_LIMIT, TEXTURE, value_noise
 GROUND, BLOCKED, STEEP, ROAD, EDGE = 1, 2, 4, 8, 16
 
 
@@ -328,11 +326,13 @@ def export_to_server(doc, server, progress=None, texture=TEXTURE):
         total = sum(os.path.getsize(os.path.join(folder, p)) for p in files)
         said.append(f"resources/{resource}/: {len(manifest['chunks'])} kawałków terenu, {len(doc.models)} modeli, "
                     f"{total / 1048576:.1f} MB do pobrania przez graczy")
-        if total > 256 * 1048576:
-            said.append("UWAGA: ponad 256 MB, serwer nie przyjmie zasobu; zmniejsz mapę albo teksturę")
+        if total > RESOURCE_LIMIT:
+            said.append(f"UWAGA: ponad {RESOURCE_LIMIT >> 20} MB, serwer nie przyjmie zasobu; zmniejsz mapę albo ustaw "
+                        "większy odstęp siatki")
         grid = os.path.join(server, "data", "terrain", resource + ".bin")
         write_server_grid(doc, grid)
-        said.append(f"data/terrain/{resource}.bin: teren dla serwera (wysokości, A*)")
+        said.append(f"data/terrain/{resource}.bin: wysokości terenu dla serwera (getGroundZ, drogi NPC); serwer użyje "
+                    "ich razem z klientem map, dziś czyta tylko teren mapy gry (docs/mapy.md)")
     content = doc.server_file(resource)
     if resource:
         with open(os.path.join(server, "resources", resource, "terrain", "terrain.json"), encoding="utf-8") as f:

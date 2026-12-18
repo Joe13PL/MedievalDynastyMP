@@ -61,7 +61,8 @@ NEEDED = {
                "launcher_ui/rp_theme/fonts/alegreya-OFL.txt", "enet-LICENSE.txt", "mbedtls-LICENSE.txt",
                "rmlui-LICENSE.txt", "rmlui-containers-LICENSE.txt", "rmlui-directx-LICENSE.txt", "freetype-LICENSE.txt",
                "freetype-FTL.txt", "freetype-NOTICE.txt"],
-    "tools": ["mdmp_bot.exe", "mdmp_ui_preview.exe", "enet-LICENSE.txt", "mbedtls-LICENSE.txt", "rmlui-LICENSE.txt",
+    "tools": ["mdmp_bot.exe", "mdmp_ui_preview.exe", "map_editor.py", "edytor_map.bat", "mapedit/gui.py", "docs/mapy.md",
+              "docs/mapy-duze.md", "enet-LICENSE.txt", "mbedtls-LICENSE.txt", "rmlui-LICENSE.txt",
               "rmlui-containers-LICENSE.txt", "rmlui-directx-LICENSE.txt", "freetype-LICENSE.txt", "freetype-FTL.txt",
               "freetype-NOTICE.txt"],
 }

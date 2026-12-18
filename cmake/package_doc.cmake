@@ -9,5 +9,15 @@ if(MDMP_DOC_MARIADB)  # without it the package has neither the connector nor its
 endif()
 string(REGEX REPLACE "\\[([^][]*)\\]\\((roadmap\\.md|\\.\\./(tools|client|shared|third_party|tests|server)/)[^()]*\\)" "\\1"
        text "${text}")
+if(MDMP_DOC_KEEP)  # a document of the tools' package: only these documents are beside it, the other links become words
+  set(keep "https?:|#")
+  foreach(name IN LISTS MDMP_DOC_KEEP)
+    string(REPLACE "." "\\." name "${name}")
+    string(APPEND keep "|${name}")
+  endforeach()
+  string(REGEX REPLACE "\\]\\((${keep})" "]@KEEP@(\\1" text "${text}")
+  string(REGEX REPLACE "\\[([^][]*)\\]\\([^()]*\\)" "\\1" text "${text}")
+  string(REPLACE "]@KEEP@(" "](" text "${text}")
+endif()
 file(WRITE "${MDMP_DOC_TARGET}" "${text}")
 message(STATUS "Installing: ${MDMP_DOC_TARGET}")

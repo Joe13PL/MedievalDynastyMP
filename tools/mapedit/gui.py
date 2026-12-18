@@ -8,7 +8,8 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from . import export, render
-from .model import GAME_MAPS, GROUNDS, SIZED, TYPES, Catalog, MapDoc, Terrain, new_object
+from .model import (GAME_MAPS, GROUNDS, RESOURCE_LIMIT, SIZED, TYPES, Catalog, MapDoc, Terrain, check_size, export_estimate,
+                    megabytes, new_object)
 
 ZOOMS = [1 / 16, 1 / 12, 1 / 8, 1 / 6, 1 / 4, 1 / 3, 1 / 2, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32]  # pixels a vertex
 MARGIN = 40
@@ -23,15 +24,28 @@ CONFIG = os.path.join(os.path.expanduser("~"), ".mdmp", "map_editor.json")
 THING_COLOURS = {"fell": "#1f5a24", "mine": "#8a8a8a", "pick": "#8fcf5f"}
 
 
-def beside_server():
-    """the server folder of a package (dist/tools/ beside dist/server/) or of a build in the repository (dist/server/),
-    so that the editor knows the catalogs right after unpacking"""
-    root = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+def is_server(folder):
+    return os.path.isdir(os.path.join(folder, "resources")) and any(
+        os.path.isfile(os.path.join(folder, exe)) for exe in ("mdmp_server.exe", "mdmp_server"))
+
+
+def beside_server(tools=None):
+    """the server folder beside the editor's, so that it knows the catalogs right after unpacking: server/ of an install
+    (dist/tools/ beside dist/server/), dist/server/ of a build in the repository, or any folder beside tools/ that holds
+    a server (the packages unpack as MDMP-tools/ and MDMP-server/ or MDMP-server-linux/)"""
+    tools = tools or os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    root = os.path.dirname(tools)
     for folder in (os.path.join(root, "server"), os.path.join(root, "dist", "server")):
-        if os.path.isdir(os.path.join(folder, "resources")) and any(
-                os.path.isfile(os.path.join(folder, exe)) for exe in ("mdmp_server.exe", "mdmp_server")):
+        if is_server(folder):
             return folder
-    return None
+    try:
+        beside = sorted(e.path for e in os.scandir(root) if e.is_dir() and os.path.normcase(e.path) != os.path.normcase(tools))
+    except OSError:
+        return None
+    servers = [f for f in beside if is_server(f)]
+    # a Windows package first on Windows, then whatever there is
+    servers.sort(key=lambda f: ("linux" in os.path.basename(f).lower()) == (os.name == "nt"))
+    return servers[0] if servers else None
 
 
 def fmt(v):
@@ -138,6 +152,7 @@ class Editor:
         menu.add_cascade(label="Widok", menu=m)
         m = tk.Menu(menu, tearoff=0)
         m.add_command(label="Sprawdź mapę", command=self.check, accelerator="F7")
+        m.add_command(label="Informacje o mapie (rozmiar, eksport)…", command=self.info)
         m.add_command(label="Poziom wody…", command=self.set_water)
         m.add_command(label="Ustawienia mapy…", command=self.map_settings)
         m.add_command(label="Zrób z terenu mapy gry teren własny", command=self.unlock_terrain)
@@ -350,11 +365,19 @@ class Editor:
             # the terrain's copies are big: the oldest ones lose them first
             self.undo.pop(0)
         terrain_kept = [s for s in self.undo if "terrain" in s]
-        for s in terrain_kept[:-30]:
+        for s in terrain_kept[:-self.terrain_undo_depth()]:
             del s["terrain"]
         self.redo.clear()
         self.doc.dirty = True
         self.title()
+
+    def terrain_undo_depth(self):
+        """how many steps back the terrain keeps: 30, fewer on a big map (about 512 MB of copies at most; a map of
+        2049 x 2049 vertices takes 34 MB a copy)"""
+        t = self.doc.terrain if self.doc else None
+        if not t:
+            return 30
+        return max(5, min(30, (512 << 20) // (8 * t.w * t.h)))
 
     def _swap(self, src, dst):
         if not src:
@@ -1330,6 +1353,15 @@ class Editor:
             self.problem_ids.append(None)
         self.status.set(f"Sprawdzono: {len(found)} uwag.")
 
+    def info(self):
+        if not self.doc:
+            return
+        lines = self.doc.describe()
+        if self.doc.terrain:
+            lines.append(f"Cofanie zmian terenu: {self.terrain_undo_depth()} kroków")
+        lines.append("Serwer: " + (self.config.get("server") or "nie wybrany (Mapa → Folder serwera…)"))
+        messagebox.showinfo("Informacje o mapie", "\n\n".join(lines), parent=self.root)
+
     def problem_chosen(self, e=None):
         sel = self.problems.curselection()
         if sel and self.problem_ids[sel[0]]:
@@ -1595,9 +1627,13 @@ class NewMapDialog:
         ttk.Button(box, text="…", width=3, command=lambda: self.png.set(
             filedialog.askopenfilename(filetypes=[("PNG", "*.png")]) or self.png.get())).pack(side="left")
         r += 1
-        ttk.Label(f, text="Mapa 1 km co 2 m to ok. 20 MB do pobrania przez graczy; 2 km – ok. 80 MB.",
-                  foreground="#666").grid(row=r, column=0, columnspan=2, sticky="w", pady=6)
+        self.estimate = tk.StringVar()
+        ttk.Label(f, textvariable=self.estimate, foreground="#666", wraplength=440, justify="left").grid(
+            row=r, column=0, columnspan=2, sticky="w", pady=6)
         r += 1
+        for v in (self.size_x, self.size_y, self.cell, self.source):
+            v.trace_add("write", lambda *_: self.show_estimate())
+        self.show_estimate()
         b = ttk.Frame(f)
         b.grid(row=r, column=0, columnspan=2, sticky="e")
         ttk.Button(b, text="Utwórz", command=self.make).pack(side="left", padx=4)
@@ -1608,6 +1644,29 @@ class NewMapDialog:
             return float(var.get().replace(",", "."))
         except ValueError:
             raise ValueError(f"{label}: to nie liczba")
+
+    def show_estimate(self):
+        """what a terrain of this size makes: the grid, the export players download, the time it takes"""
+        if self.source.get() in ("game", "copy"):
+            return self.estimate.set("Teren mapy gry: wymiary i siatka jak w grze (dolina ok. 2,6 × 2,1 km co 2,5 m).")
+        if self.source.get() == "png":
+            return self.estimate.set("Z PNG: jeden piksel to jeden punkt siatki, więc rozmiar mapy to szerokość obrazka "
+                                     "× odstęp siatki (najwięcej 2049 × 2049 pikseli).")
+        try:
+            cell = self.num(self.cell, "") * 100
+            sx, sy = self.num(self.size_x, ""), self.num(self.size_y, "")
+            w, h = int(round(sx * 100 / cell)) + 1, int(round(sy * 100 / cell)) + 1
+            check_size(w, h, cell)
+        except (ValueError, ZeroDivisionError) as e:
+            return self.estimate.set(str(e) if str(e) and not str(e).startswith(":") else "Podaj liczby.")
+        pieces, size = export_estimate(w, h)
+        text = (f"Siatka {w} × {h} ({w * h / 1e6:.2f} mln punktów). Eksport: {pieces} kawałków, około "
+                f"{megabytes(size)} do pobrania przez graczy.")
+        if size > RESOURCE_LIMIT:
+            text += f" To ponad {RESOURCE_LIMIT >> 20} MB: serwer tego nie przyjmie."
+        elif w * h > 1_000_000:
+            text += " Duża mapa: wzgórza i eksport potrwają do 2 minut, a okno w tym czasie nie odpowiada."
+        self.estimate.set(text)
 
     def make(self):
         ed = self.ed

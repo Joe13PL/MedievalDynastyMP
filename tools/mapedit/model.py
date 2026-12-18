@@ -19,6 +19,13 @@ GAME_MAPS = ("valley", "oxbow", "backwood")
 GROUNDS = (("Trawa", (86, 118, 52)), ("Ziemia", (116, 92, 62)), ("Skała", (122, 120, 114)), ("Piasek", (194, 178, 128)))
 NONE = -32768  # a cell of a scanned grid without ground
 
+# How big a map can be (docs/mapy-duze.md):
+MAX_VERTICES = 4_200_000     # of the terrain's grid: about 2049 x 2049 (4 km at 2 m, 8 km at 4 m)
+GRID_LIMIT = 32767           # cm: the server's grid keeps heights as int16, so -327.67..327.67 m
+RESOURCE_LIMIT = 256 << 20   # bytes of one resource a server takes (the terrain's pieces are one resource)
+CHUNK = 64                   # cells of a terrain piece's side (export.py)
+TEXTURE = 256                # pixels of a piece's picture side (export.py)
+
 # Object types: what they are called, which fields they have (with defaults) and what places them.
 #   game  - works with the released client (the server places the game's own things)
 #   client - needs the client that shows the server's own terrain and models (docs/mapy.md)
@@ -64,6 +71,38 @@ def fbm(x, y, seed=0, octaves=5):
         amp *= 0.5
         freq *= 2.0
     return total / norm
+
+
+# ---------------------------------------------------------------- how big
+def check_size(w, h, cell_cm):
+    """ValueError (in Polish, for the window) when a grid of w x h vertices is too small or too big"""
+    if w < 3 or h < 3:
+        raise ValueError("Mapa musi mieć co najmniej 3 × 3 punkty siatki.")
+    if w * h > MAX_VERTICES:
+        side_m = math.sqrt((w - 1) * (h - 1)) * cell_cm / 100
+        least = math.ceil(side_m * 100 / (math.sqrt(MAX_VERTICES) - 1) / 50) * 0.5
+        raise ValueError(f"Za duża siatka: {w} × {h} = {w * h / 1e6:.1f} mln punktów, najwięcej {MAX_VERTICES / 1e6:.1f} mln "
+                         f"(około 2049 × 2049). Przy tym rozmiarze ustaw odstęp siatki co najmniej {least:g} m "
+                         "albo zmniejsz mapę.")
+
+
+def export_estimate(w, h, chunk=CHUNK, texture=TEXTURE):
+    """(pieces, bytes) the terrain's export makes for a grid of w x h vertices: what players download"""
+    total, pieces = 0, 0
+    for cy in range(math.ceil((h - 1) / chunk)):
+        ch = min(chunk, h - 1 - cy * chunk)
+        for cx in range(math.ceil((w - 1) / chunk)):
+            cw = min(chunk, w - 1 - cx * chunk)
+            vertices, triangles = (cw + 1) * (ch + 1), cw * ch * 2
+            index = 2 if vertices < 65536 else 4
+            # positions, normals and texture places; the triangles; the glTF's text; the picture (PNG, about 0.64 B a pixel)
+            total += vertices * 32 + triangles * 3 * index + 1400 + int(texture * texture * 0.64)
+            pieces += 1
+    return pieces, total
+
+
+def megabytes(n):
+    return f"{n / 1048576:.0f} MB" if n >= 10 * 1048576 else f"{n / 1048576:.1f} MB"
 
 
 # ---------------------------------------------------------------- terrain
@@ -146,8 +185,7 @@ class Terrain:
     @classmethod
     def flat(cls, size_x_m, size_y_m, cell_cm=200.0, height=0.0):
         w, h = int(round(size_x_m * 100 / cell_cm)) + 1, int(round(size_y_m * 100 / cell_cm)) + 1
-        if w < 3 or h < 3 or w * h > 4_200_000:
-            raise ValueError("a map of 3 to about 2049 x 2049 vertices")
+        check_size(w, h, cell_cm)
         t = cls(w, h, cell_cm, -(w - 1) * cell_cm / 2, -(h - 1) * cell_cm / 2)
         if height:
             t.heights = array("f", [float(height)]) * (w * h)
@@ -203,6 +241,7 @@ class Terrain:
     @classmethod
     def from_png(cls, path, cell_cm, low_cm, high_cm):
         w, h, channels, depth, samples = pngio.read(path)
+        check_size(w, h, cell_cm)
         top = 65535.0 if depth == 16 else 255.0
         heights = array("f", bytes(4 * w * h))
         for y in range(h):
@@ -577,10 +616,45 @@ class MapDoc:
             data["terrain"] = {"resource": terrain_resource, "hideGameWorld": True}
         return data
 
+    # ---- what the map is, in lines for people (the window's "Informacje o mapie" and map_editor.py --info)
+    def describe(self):
+        t = self.terrain
+        lines = [f"Mapa: {self.name}; serwer na mapie gry {self.game_map}; "
+                 + ("teren własny" if self.mode == "custom" else "teren mapy gry (tylko obiekty)")]
+        if t:
+            lines.append(f"Rozmiar: {t.width_cm / 100:.0f} × {t.height_cm / 100:.0f} m, odstęp siatki {t.cell / 100:g} m, "
+                         f"{t.w} × {t.h} = {t.w * t.h / 1e6:.2f} mln punktów (najwięcej {MAX_VERTICES / 1e6:.1f} mln)")
+            lo, hi = t.range()
+            lines.append(f"Wysokości: {lo / 100:.1f} … {hi / 100:.1f} m" +
+                         (f"; woda na {self.water / 100:.1f} m" if self.water is not None else ""))
+            lines.append(f"Środek: x {t.x0 + t.width_cm / 2:.0f}, y {t.y0 + t.height_cm / 2:.0f} cm; "
+                         f"rogi od ({t.x0:.0f}, {t.y0:.0f}) do ({t.x0 + t.width_cm:.0f}, {t.y0 + t.height_cm:.0f}) cm")
+            if self.mode == "custom":
+                pieces, size = export_estimate(t.w, t.h)
+                lines.append(f"Eksport: {pieces} kawałków terenu, około {megabytes(size)} do pobrania przez graczy "
+                             f"(najwięcej {RESOURCE_LIMIT >> 20} MB)")
+        kinds = {}
+        for o in self.objects:
+            kinds[o["type"]] = kinds.get(o["type"], 0) + 1
+        lines.append(f"Obiekty: {len(self.objects)}" + (" (" + ", ".join(
+            f"{TYPES.get(k, {'name': k})['name'].lower()} {n}" for k, n in sorted(kinds.items())) + ")" if kinds else "")
+                     + f"; warstwy: {len(self.layers)}; własne modele: {len(self.models)}")
+        return lines
+
     # ---- checks before export: a list of (object id or None, text)
     def problems(self, catalog=None):
         found = []
         t = self.terrain
+        if t and self.mode == "custom":
+            lo, hi = t.range()
+            if lo < -GRID_LIMIT or hi > GRID_LIMIT:
+                found.append((None, f"Teren sięga od {lo / 100:.0f} do {hi / 100:.0f} m: siatka serwera mieści wysokości "
+                                    f"od -327 do 327 m, a reszta zostanie w niej ucięta (gracz zobaczy teren dobrze). "
+                                    "Obniż teren albo przesuń całość w dół."))
+            pieces, size = export_estimate(t.w, t.h)
+            if size > RESOURCE_LIMIT:
+                found.append((None, f"Eksport będzie miał około {megabytes(size)} ({pieces} kawałków): serwer przyjmie "
+                                    f"najwyżej {RESOURCE_LIMIT >> 20} MB. Zmniejsz mapę albo ustaw większy odstęp siatki."))
         spawns = [o for o in self.objects if o["type"] == "spawn"]
         if len(spawns) > 1:
             found.append((spawns[1]["id"], "Więcej niż jeden start: liczy się pierwszy."))

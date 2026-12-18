@@ -1,0 +1,222 @@
+# Duża mapa: jak ją zrobić krok po kroku
+
+Ta instrukcja prowadzi od pustego folderu do dużej mapy wgranej na serwer. Edytor, jego okno, skróty i formaty plików
+opisuje [mapy.md](mapy.md). Tu jest to, co dotyczy dużych map: ile można, czym to zrobić i w jakiej kolejności.
+
+## Najpierw: co dziś widać w grze
+
+| Co | Widać w grze dziś? |
+|---|---|
+| Obiekty na mapie gry (Valley, Oxbow, Backwood): budynki, meble, wycinka, start, miejsca, zakazy budowy, znaczniki | **tak**, zasobem `rp_mapa` |
+| **Własny teren**, czyli nowa, większa mapa z wysokościami, podłożem i wodą | **jeszcze nie**: potrzebny jest nowy klient i protokół |
+
+Edytor już robi wszystkie pliki własnego terenu, a serwer je przyjmuje. Brakuje klienta, który pobierze teren i postawi
+go w miejscu świata gry. Próba w kliencie badawczym się udała: teren z edytora stał w grze z kolizją. Mapę można więc
+przygotować już teraz, a pokaże się po wydaniu klienta map.
+
+Jeśli „większa mapa” ma działać od razu, trzeba ją zbudować na mapie gry. Dolina (Valley) ma około 2,6 × 2,1 km. Można
+na niej stawiać wioski i zakazy budowy, wycinać lasy i nazywać miejsca (zob. [mapy.md](mapy.md)).
+
+## Co jest potrzebne
+
+| Co | Skąd | Po co |
+|---|---|---|
+| Narzędzia MDMP: `edytor_map.bat`, `map_editor.py`, folder `mapedit/` | paczka `MDMP-tools` albo `MDMP-mapy` | edytor map (okno i polecenia bez okna) |
+| Python 3.9 lub nowszy z `tkinter` | <https://www.python.org/downloads/>; w instalatorze zostaw zaznaczone „tcl/tk and IDLE” | edytor jest w Pythonie i innych bibliotek nie potrzebuje |
+| Paczka serwera `MDMP-server` rozpakowana obok narzędzi | paczka serwera | edytor bierze z niej katalogi budynków i mebli oraz teren map gry, a eksport zapisuje do niej |
+| Program graficzny, który zapisuje szary PNG 16-bitowy (na przykład GIMP albo Krita) | dowolny | gdy teren ma powstać poza edytorem albo z powiększonego terenu doliny |
+| Blender (niekonieczny) | <https://www.blender.org/> | własne modele `.glb` (domy, skały, mosty) |
+
+Układ folderów po rozpakowaniu:
+
+```
+MDMP\
+  MDMP-server\      mdmp_server.exe, resources\, data\ ...
+  MDMP-tools\       edytor_map.bat, map_editor.py, mapedit\, docs\ ...
+```
+
+Edytor sam znajduje serwer w folderze obok (`MDMP-server`, `server` albo innym, w którym jest `mdmp_server.exe` i
+`resources\`). Inny serwer wybierzesz w menu **Plik → Folder serwera…**.
+
+## Jak duża może być mapa
+
+Teren to siatka punktów co tyle metrów, ile ustawisz w polu „Co ile wierzchołek”. Większy odstęp pozwala zrobić większą
+mapę z tej samej liczby punktów, ale teren jest wtedy mniej dokładny: na przykład drogi i brzegi wychodzą grubsze.
+
+| Granica | Ile | Co z niej wynika |
+|---|---|---|
+| Punkty siatki | około 4,2 mln (2049 × 2049) | 4 × 4 km co 2 m albo 8 × 8 km co 4 m |
+| Zasób z terenem | 256 MB | tyle najwyżej pobiorą gracze; 4 × 4 km co 2 m to około 222 MB |
+| Jeden plik zasobu | 16 MB | kawałek terenu ma około 0,2 MB, więc ta granica nie przeszkadza |
+| Wysokości w siatce serwera | od -327 do 327 m | wyższe góry gracz zobaczy, ale serwer (NPC, zwierzęta) będzie je widział ucięte |
+
+Wymiary i czasy zmierzone na zwykłym komputerze:
+
+| Mapa | Siatka | Kawałki | Pobierają gracze | Wzgórza | Eksport |
+|---|---|---|---|---|---|
+| 512 × 512 m co 2 m | 257 × 257 | 16 | około 3,5 MB | 0,5 s | 2,5 s |
+| 1 × 1 km co 2 m | 513 × 513 | 64 | około 14 MB | 2 s | 7 s |
+| 2 × 2 km co 2 m | 1025 × 1025 | 256 | około 56 MB | 7 s | 24 s |
+| 4 × 4 km co 2 m | 2049 × 2049 | 1024 | około 222 MB | 31 s | 98 s |
+| 8 × 8 km co 4 m | 2049 × 2049 | 1024 | około 222 MB | 31 s | 98 s |
+| dla porównania: dolina gry | 1033 × 833 co 2,5 m | | | | |
+
+Rada: mapa do 2 × 2 km co 2 m wygodnie się edytuje i szybko pobiera. 4 × 4 km co 2 m to największa mapa, jaką serwer
+przyjmie w całości. Każdy gracz pobierze wtedy ponad 200 MB przed pierwszym wejściem na serwer.
+
+Okno **Nowa mapa** pokazuje te liczby, zanim mapa powstanie, a **Mapa → Informacje o mapie** pokazuje je dla mapy
+już otwartej. Z wiersza poleceń zrobi to `.\edytor_map.bat --info mapa.mdmap`. Za dużej siatki edytor nie zrobi, a od
+razu podpowie, jaki odstęp ustawić.
+
+Na dużej mapie wzgórza i eksport trwają do dwóch minut. Okno w tym czasie nie odpowiada, więc trzeba zaczekać.
+Cofanie zmian terenu (Ctrl+Z) pamięta na mapie 4 km 15 kroków zamiast 30, żeby nie zajmować więcej niż około 0,5 GB
+pamięci.
+
+## Krok 1: teren
+
+Wybierz jedną z trzech dróg.
+
+### a) Wzgórza z edytora
+
+Uruchom `edytor_map.bat` (dwa razy kliknij go w folderze narzędzi), potem **Plik → Nowa mapa…**. Wybierz „wzgórza losowe” i ustaw:
+
+- rozmiar, na przykład 2048 × 2048 m;
+- odstęp siatki: 2 m;
+- wysokość wzgórz w metrach;
+- wielkość wzgórz: większa daje łagodniejsze, szersze wzgórza;
+- ziarno losowania: inna liczba daje inny teren.
+
+To samo bez okna (okno nie zawiesza się wtedy na czas losowania):
+
+```powershell
+.\edytor_map.bat --new wielka.mdmap --size 2048x2048 --cell 2 --hills 60 --feature 400 --seed 7 --water 0 --name "Wielka dolina"
+```
+
+Polecenie zapisuje projekt `wielka.mdmap`. Stawia start nowych postaci na suchym lądzie najbliżej środka i wypisuje,
+co powstało. Projekt otworzysz potem w oknie: `.\edytor_map.bat wielka.mdmap`.
+
+### b) Mapa wysokości z innego programu (PNG)
+
+Programy do terenu i programy graficzne zapisują teren jako szary obrazek: im jaśniej, tym wyżej.
+
+1. Zrób szary PNG, najlepiej 16-bitowy (8 bitów daje tylko 256 stopni wysokości, a na dużej mapie widać schodki).
+2. Jeden piksel to jeden punkt siatki. Obrazek 2049 × 2049 przy odstępie 2 m daje mapę 4 × 4 km, a 1025 × 1025 daje
+   mapę 2 × 2 km. Większego niż 2049 × 2049 pikseli edytor nie przyjmie.
+3. Zapamiętaj, jakiej wysokości w metrach ma odpowiadać czerń, a jakiej biel.
+4. W edytorze wybierz **Plik → Nowa mapa… → z obrazka PNG**, podaj plik, odstęp siatki oraz wysokość czerni i bieli.
+   Bez okna:
+
+```powershell
+.\edytor_map.bat --new wyspy.mdmap --png wyspy.png --cell 2 --low -20 --high 140 --water 0
+```
+
+Góra obrazka to północ mapy (największe `y`).
+
+### c) Powiększona dolina gry
+
+1. **Plik → Nowa mapa… → kopia terenu mapy gry**, mapa `valley`. Potrzebny jest teren doliny z paczki serwera z danymi
+   gry (`data/terrain/valley.bin`).
+2. **Plik → Zapisz mapę wysokości (PNG 16 bit)…**. Edytor powie, jakim wysokościom odpowiadają czerń i biel. Zapisz
+   te liczby.
+3. W programie graficznym powiększ płótno obrazka (na przykład z 1033 × 833 do 1633 × 1433 pikseli) i dorysuj nowe
+   ziemie dookoła. Obrazek musi zostać szary i 16-bitowy (w GIMP-ie: **Obraz → Precyzja → 16 bitów**).
+4. **Plik → Nowa mapa… → z obrazka PNG**. Odstęp siatki ustaw na 2,5 m (tyle ma dolina), a czerń i biel na liczby
+   z punktu 2.
+
+Środek nowej mapy leży w punkcie 0, 0, a nie tam, gdzie środek doliny w grze. Dlatego obiekty stawia się dopiero po
+powiększeniu terenu. Podłoże też maluje się po powiększeniu, bo PNG niesie tylko wysokości.
+
+## Krok 2: dopracowanie terenu
+
+W oknie edytora:
+
+- pędzle 1–5 podnoszą, obniżają, wygładzają i spłaszczają teren albo dodają nierówności; promień zmienisz klawiszami
+  +/- albo Shift+kółkiem;
+- pędzel 6 maluje podłoże: trawę, ziemię, skałę i piasek. Ziemia (drogi) jest dla NPC drogą w siatce serwera;
+- **Mapa → Poziom wody…** ustawia jedną wodę na całą mapę. Dno ponad 60 cm pod wodą jest w siatce serwera zablokowane;
+- **F3** pokazuje podgląd 3D.
+
+Na dużej mapie pracuj w przybliżeniu: kółkiem przybliżysz widok, Home pokaże całą mapę.
+
+## Krok 3: obiekty
+
+Paleta po lewej ma budynki i meble gry, a także start, miejsca, zakazy budowy, znaczniki i własne modele `.glb`.
+Szkice trzymaj na osobnej warstwie z wyłączonym „dla serwera”: zapisują się w projekcie, ale serwer ich nie stawia.
+Plik serwera może mieć najwyżej 4000 obiektów.
+
+## Krok 4: sprawdzenie i zapis
+
+1. **F7** (Mapa → Sprawdź mapę) wypisuje obiekty poza mapą, pod wodą albo na stromym stoku, brak startu, teren poza
+   zakresem siatki serwera i eksport większy niż 256 MB. Kliknięcie w uwagę pokazuje obiekt.
+2. **Mapa → Informacje o mapie** pokazuje rozmiar, wysokości i to, ile pobiorą gracze.
+3. **Ctrl+S** zapisuje projekt `.mdmap`. Mapa 4 × 4 km zajmuje około 15 MB. Projekt jest jedynym plikiem, z którego
+   da się dalej edytować, więc trzymaj jego kopię.
+
+## Krok 5: eksport na serwer
+
+**F5** (Mapa → Eksportuj na serwer) zapisuje do folderu serwera:
+
+| Plik | Co to jest |
+|---|---|
+| `resources/mapa_<nazwa>/` | zasób z terenem dla graczy: kawałki `.glb`, woda, `terrain.json`, własne modele |
+| `data/rp_mapa/<mapa gry>.json` | obiekty mapy dla `rp_mapa` |
+| `data/terrain/mapa_<nazwa>.bin` | wysokości terenu dla serwera |
+
+To samo bez okna:
+
+```powershell
+.\edytor_map.bat --export wielka.mdmap ..\MDMP-server
+```
+
+Na końcu eksport pisze, ile MB pobiorą gracze.
+
+## Krok 6: wgranie na prawdziwy serwer
+
+Jeśli serwer stoi gdzie indziej, na przykład na VPS-ie z Linuksem, skopiuj na niego te trzy rzeczy w te same miejsca
+względem folderu serwera. Potem w grze wpisz `/mapa wczytaj` (potrzebne jest uprawnienie `rp.map`) albo uruchom serwer
+ponownie.
+
+Mapa na terenie gry (tryb „mapa gry”) stoi od razu. Mapa z własnym terenem czeka na klienta map:
+
+- `rp_mapa` nie stawia jej obiektów, bo stoją na terenie, którego gracze jeszcze nie widzą (na terenie gry wisiałyby
+  w powietrzu albo tkwiły w ziemi). `/mapa` mówi wtedy „Mapa niewczytana: … z własnym terenem”;
+- zasób `mapa_<nazwa>` ma `autostart="false"`, więc dziś nikt go nie pobiera;
+- obecny serwer czyta tylko siatkę mapy gry (`data/terrain/valley.bin`), a siatkę `mapa_<nazwa>.bin` będzie czytał
+  razem z klientem map.
+
+Uwaga: eksport zastępuje plik `data/rp_mapa/<mapa gry>.json`. Na serwerze, na którym działa już mapa obiektów dla tej
+mapy gry, mapę z własnym terenem eksportuj do kopii folderu serwera, a nie do niego samego.
+
+## Gdy coś nie działa
+
+| Objaw | Co zrobić |
+|---|---|
+| `.\edytor_map.bat` pisze, że nie ma Pythona albo tkinter | zainstaluj Pythona z python.org; jeśli już jest, uruchom jego instalator, wybierz **Modify** i zaznacz „tcl/tk and IDLE” |
+| „Za duża siatka” | zwiększ odstęp siatki (edytor podaje, do ilu) albo zmniejsz mapę |
+| „Eksport będzie miał około … MB” ponad 256 MB | to samo: większy odstęp albo mniejsza mapa |
+| „Teren sięga od … do … m” | obniż góry albo przesuń cały teren w dół: wczytaj PNG jeszcze raz z mniejszymi wysokościami czerni i bieli |
+| Okno nie odpowiada | na dużej mapie wzgórza i eksport trwają do dwóch minut; teren wylosujesz też bez okna (`--new`) |
+| Paleta nie ma budynków gry | edytor nie znalazł serwera: **Plik → Folder serwera…** i wskaż folder z `mdmp_server.exe` |
+| Nie ma „kopii terenu mapy gry” | potrzebna jest paczka serwera z danymi gry (`data/terrain/valley.bin`) |
+
+## Wszystkie polecenia bez okna
+
+Polecenia wpisuje się w PowerShellu albo w wierszu poleceń, w folderze narzędzi.
+
+| Polecenie | Robi |
+|---|---|
+| `.\edytor_map.bat` | okno edytora |
+| `.\edytor_map.bat mapa.mdmap` | okno z tym projektem |
+| `.\edytor_map.bat --new mapa.mdmap --size 2048x2048 --cell 2 --hills 60` | nowy projekt z wzgórzami |
+| `.\edytor_map.bat --new mapa.mdmap --png teren.png --cell 2 --low -20 --high 140` | nowy projekt z mapy wysokości |
+| `.\edytor_map.bat --info mapa.mdmap` | rozmiar, wysokości, wielkość eksportu, uwagi |
+| `.\edytor_map.bat --render mapa.mdmap obraz.png` | obraz mapy z góry, z obiektami |
+| `.\edytor_map.bat --export mapa.mdmap FOLDER_SERWERA` | eksport na serwer |
+| `.\edytor_map.bat --selftest` | sprawdza, czy edytor działa |
+
+Opcje `--new`: `--size SZERxWYS` (w metrach, domyślnie 1024x1024), `--cell` (odstęp siatki w m, domyślnie 2),
+`--hills` (wysokość wzgórz w m), `--feature` (wielkość wzgórz w m, 300), `--seed` (1), `--png`, `--low` i `--high`
+(wysokość czerni i bieli w m), `--water` (poziom wody w m), `--name`, `--map` (`valley`, `oxbow` albo `backwood`:
+mapa gry, na której stoi serwer).
+
+Na Linuksie i bez pliku `.bat` każde z tych poleceń działa także jako `python3 map_editor.py …`.

@@ -3,12 +3,15 @@
 Edytor map [`tools/map_editor.py`](../tools/map_editor.py) robi mapy dla serwera MDMP. Ma dwa tryby:
 
 - **mapa własna**: nowy teren (siatka wysokości, malowane podłoże, woda) i obiekty na nim. Teren wychodzi z edytora
-  jako modele `.glb` w kawałkach, które serwer wysyła graczom, oraz jako siatka wysokości dla serwera (`getGroundZ`,
-  wyszukiwanie drogi);
+  jako modele `.glb` w kawałkach, które serwer ma wysyłać graczom, oraz jako siatka wysokości dla serwera (`getGroundZ`,
+  wyszukiwanie drogi). Jedno i drugie zadziała razem z klientem map;
 - **mapa gry**: obiekty na Valley, Oxbow albo Backwood, czyli na terenie samej gry, którego zmienić się nie da.
 
 Obiekty to budynki i meble gry, własne modele `.glb`, wycinka rzeczy gry (drzew, kamieni, roślin), start nowych postaci,
 nazwane miejsca, zakazy budowy i znaczniki z `[E]`. Serwer czyta je zasobem [`rp_mapa`](../server/resources/rp_mapa/main.lua).
+
+Jak zrobić dużą mapę (granice rozmiaru, teren z PNG, powiększona dolina, polecenia bez okna, wgranie na serwer), opisuje
+krok po kroku [mapy-duze.md](mapy-duze.md).
 
 ## Co działa z jakim klientem
 
@@ -35,7 +38,7 @@ w Valley z kolizją, a postać po zrzuceniu ląduje na nim także wtedy, gdy kol
 ## Uruchomienie
 
 Potrzebny jest Python 3.9 lub nowszy z `tkinter`, który instalator dla Windows ma w zestawie. Innych bibliotek nie
-trzeba.
+trzeba. W paczce narzędzi edytor uruchamia `edytor_map.bat`: sprawdza Pythona i mówi, czego brakuje.
 
 ```powershell
 python tools\map_editor.py
@@ -51,11 +54,14 @@ Bez okna:
 |---|---|
 | `python tools\map_editor.py --render mapa.mdmap obraz.png` | obraz mapy z góry, z obiektami |
 | `python tools\map_editor.py --export mapa.mdmap FOLDER_SERWERA` | to samo co „Eksportuj na serwer” w oknie |
+| `python tools\map_editor.py --new mapa.mdmap --size 2048x2048 --hills 60` | nowa mapa z terenem własnym (opcje w [mapy-duze.md](mapy-duze.md#wszystkie-polecenia-bez-okna)) |
+| `python tools\map_editor.py --info mapa.mdmap` | rozmiar, wysokości, wielkość eksportu i uwagi |
 | `python tools\map_editor.py --selftest` | sprawdza pliki edytora bez okna (uruchamia go też `ctest`) |
 
 Katalogi budynków i mebli edytor czyta z `gamedata/` w repozytorium (jeśli są), z folderu serwera
 (`data/rp_building/buildings.json`, `data/rp_furniture/furniture.json`) i z polskich nazw w
-`server/resources/rp_building/names.lua`. W paczce serwera edytor sam znajduje folder `server\` obok `tools\`, a inny wybiera się w menu
+`server/resources/rp_building/names.lua`. Edytor sam znajduje serwer w folderze obok `tools\` (`server\`,
+`MDMP-server\` albo innym z `mdmp_server.exe` i `resources\`), a inny wybiera się w menu
 **Plik → Folder serwera…**. Wybór zapamiętuje plik `%USERPROFILE%\.mdmp\map_editor.json`. Rzeczy gry (drzewa, kamienie, rośliny) na mapie gry pochodzą z
 `data/rp_gathering/<mapa>/`, a teren mapy gry z siatki `data/terrain/<mapa>.bin` albo `gamedata/grid_<mapa>.bin`.
 Tak zapisuje je [`tools/make_terrain_grid.py`](../tools/make_terrain_grid.py).
@@ -69,8 +75,9 @@ Tak zapisuje je [`tools/make_terrain_grid.py`](../tools/make_terrain_grid.py).
 - **płaski** albo **wzgórza**: wymiary w metrach, odstęp siatki (2 m), wysokość i wielkość wzgórz, ziarno losowania;
 - **z PNG**: szara mapa wysokości (8 albo 16 bitów) z najniższą i najwyższą wysokością w metrach.
 
-Mapa 1 km z siatką co 2 m to około 20 MB do pobrania przez graczy, a 2 km około 80 MB. Teren gry można później
-zamienić na własny: **Mapa → Zrób z terenu mapy gry teren własny**.
+Okno pokazuje od razu, ile punktów będzie miała siatka i ile pobiorą gracze. Mapa 1 km z siatką co 2 m to około 14 MB,
+2 km około 56 MB, a 4 km (największa przy odstępie 2 m) około 222 MB. Teren gry można później zamienić na własny:
+**Mapa → Zrób z terenu mapy gry teren własny**.
 
 ## Okno
 
@@ -103,7 +110,7 @@ problemów (F7); kliknięcie w problem pokazuje obiekt.
 | +/- albo Shift+kółko | rozmiar stref, skala modeli; przy pędzlu: promień |
 | Ctrl+klik przy „spłaszcz” | bierze wysokość spod kursora |
 | Del, Ctrl+D, Ctrl+C / Ctrl+V | usuwa / powiela / kopiuje i wkleja w miejscu kursora |
-| Ctrl+Z / Ctrl+Y | cofa / ponawia (obiekty i teren, 30 kroków) |
+| Ctrl+Z / Ctrl+Y | cofa / ponawia (obiekty i teren, 30 kroków; teren dużej mapy mniej, na 4 km 15) |
 | Ctrl+N, Ctrl+O, Ctrl+S | nowa / otwórz / zapisz |
 | F7 / F5 | sprawdza mapę / eksportuje na serwer |
 
@@ -117,7 +124,8 @@ Edytor znajduje między innymi:
 - obiekty poza mapą, bez gruntu, pod wodą albo budynek i start na stoku ponad 30°;
 - budynki i meble spoza katalogu gry, model bez pliku;
 - drugi start (liczy się pierwszy);
-- mapę własną bez startu.
+- mapę własną bez startu;
+- teren wyższy albo niższy niż 327 m (siatka serwera tyle nie mieści) i eksport większy niż 256 MB.
 
 ## Plik projektu `.mdmap`
 
@@ -138,7 +146,7 @@ Eksport zapisuje do folderu serwera:
 |---|---|
 | `data/rp_mapa/<mapa gry>.json` | obiekty mapy dla `rp_mapa` (format 1, opisany niżej) |
 | `resources/mapa_<nazwa>/` | tylko mapa własna: zasób z terenem dla klientów (`terrain/c_X_Y.glb`, `terrain/water.glb`, `terrain.json`, `models/`, `meta.xml`) |
-| `data/terrain/mapa_<nazwa>.bin` | tylko mapa własna: siatka wysokości dla serwera, w formacie `make_terrain_grid.py` |
+| `data/terrain/mapa_<nazwa>.bin` | tylko mapa własna: siatka wysokości dla serwera, w formacie `make_terrain_grid.py`; obecny serwer czyta tylko siatkę mapy gry (`data/terrain/<mapa>.bin`), tę przeczyta razem z klientem map |
 
 Nazwa zasobu powstaje z nazwy mapy: małe litery, bez polskich znaków, z przedrostkiem `mapa_`. Teren jest pocięty na
 kawałki po 64 × 64 oczka siatki. Każdy kawałek ma własny obraz podłoża 256 × 256 i kolizję. Pojedynczy plik zasobu
@@ -212,7 +220,9 @@ bierze się z terenu mapy (`getGroundZ`). Obiekty warstw z `"server": false` ser
 | `model` | `file`, `yaw`, `pitch`, `roll`, `scale`, `collision` | własny model; **jeszcze pomijany** (wymaga nowego klienta) |
 
 Mapa własna ma też pole `terrain`: `{ "resource": "mapa_<nazwa>", "hideGameWorld": true, "manifest": {...} }`.
-`manifest` to treść `terrain.json` z zasobu terenu: kawałki, granice, woda. Obecny serwer go nie czyta.
+`manifest` to treść `terrain.json` z zasobu terenu: kawałki, granice, woda. Pliku z tym polem obecny `rp_mapa` nie
+stawia, bo jego obiekty stoją na terenie, którego klient jeszcze nie pokazuje. W logu jest wtedy `the map file ... is of a
+map with a terrain of its own`.
 
 ### Test
 
@@ -221,7 +231,7 @@ Mapa własna ma też pole `terrain`: `{ "resource": "mapa_<nazwa>", "hideGameWor
 - wczytanie pliku i to, co widzi gracz (budynki, mebel, wycięte rzeczy, start, miejsce, znacznik z `E`);
 - `/mapa` z uprawnieniem i bez, a także obszary chronione;
 - `/mapa wczytaj` po zmianie pliku;
-- odrzucenie pliku innej mapy i zepsutego JSON-a;
+- odrzucenie pliku innej mapy, mapy z własnym terenem i zepsutego JSON-a;
 - sprzątanie po zatrzymaniu zasobu.
 
 `ctest -R map` uruchamia go razem z testem edytora (`--selftest`).

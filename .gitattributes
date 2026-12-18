@@ -8,3 +8,5 @@ server/resources/rp_theme/fonts/** -text
 *.glb binary
 # copied as they are to the VPS (Linux): their lines end in LF on every checkout
 tools/feed/** text eol=lf
+# run by cmd.exe, which misreads a batch file with LF line ends and Polish letters
+tools/edytor_map.bat text eol=crlf

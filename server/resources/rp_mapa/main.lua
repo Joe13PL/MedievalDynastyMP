@@ -197,6 +197,13 @@ local function load()
         refused = "plik mapy data/rp_mapa/" .. path .. " jest dla mapy " .. tostring(data.map)
         return print("the map file data/rp_mapa/" .. path .. " is for " .. tostring(data.map) .. ", the server's is " .. MAP)
     end
+    if data.terrain ~= nil then
+        -- a map with a terrain of its own (docs/mapy-duze.md): its objects stand on that terrain, which the clients of
+        -- today cannot show yet; on the game's terrain they would float or be buried
+        refused = "plik mapy data/rp_mapa/" .. path .. " jest dla mapy z własnym terenem, którego obecny klient nie pokazuje"
+        return print("the map file data/rp_mapa/" .. path .. " is of a map with a terrain of its own, which the clients " ..
+                     "cannot show yet: nothing of it is placed")
+    end
     -- the editor's layers that stay out of the server's world (drafts)
     local off = {}
     for _, layer in ipairs(type(data.layers) == "table" and data.layers or {}) do

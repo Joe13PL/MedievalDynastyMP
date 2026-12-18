@@ -3,7 +3,16 @@
     python tools/map_editor.py [map.mdmap]               the window
     python tools/map_editor.py --render map.mdmap out.png   a picture of the map from above, with its objects
     python tools/map_editor.py --export map.mdmap SERVER    what the window's "Eksportuj na serwer" writes
+    python tools/map_editor.py --info map.mdmap             size, heights, what the export makes, the checks
+    python tools/map_editor.py --new map.mdmap [options]    a new map with a terrain of its own, without the window:
+        --size 2048x2048   metres (default 1024x1024)     --cell 2      metres between the grid's points
+        --hills 60         hills this high (m), or         --png h.png --low -10 --high 150 (black, white in m)
+        --feature 300      the hills' size (m)             --seed 1
+        --name name        --map valley|oxbow|backwood     --water 0     the water's level (m)
     python tools/map_editor.py --selftest                 checks of the editor's files without a window (ctest)
+
+A big map (docs/mapy-duze.md): at most about 2049 x 2049 points of the grid (4 km at 2 m, 8 km at 4 m) and
+256 MB of export.
 
 Needs only Python 3.9+ with tkinter (part of the usual Windows installer).
 """
@@ -116,8 +125,97 @@ def selftest():
         cat.load(None)
         check("House1" in cat.buildings and "SimpleChest" in cat.furniture, "the catalogs' minimum")
         check(math.isclose(t.falloff(0, 10), 1.0) and t.falloff(10, 10) == 0, "brush fall-off")
+        # a big map: the limits, the estimate of the export, the description
+        from mapedit.model import RESOURCE_LIMIT, check_size, export_estimate
+        check_size(2049, 2049, 200)
+        try:
+            check_size(2050, 2049, 200)
+            check(False, "a grid over the limit is refused")
+        except ValueError as e:
+            check("co najmniej" in str(e), "a grid over the limit says what to do")
+        pieces, size = export_estimate(t.w, t.h, texture=32)
+        check(pieces == 2, "the estimate's pieces")
+        made = sum(os.path.getsize(os.path.join(res, "terrain", n)) for n in os.listdir(os.path.join(res, "terrain"))
+                   if n.startswith("c_"))
+        check(0.5 < size / made < 2, f"the estimate of the export is near what it made ({size} for {made})")
+        check(export_estimate(2049, 2049)[1] < RESOURCE_LIMIT < export_estimate(2049, 2049, texture=512)[1],
+              "4 km at 2 m fits a resource")
+        check(any("Rozmiar: 256 × 128 m" in line for line in doc.describe()), "the map's description")
+        high = Terrain.flat(64, 64, 200)
+        high.heights[0] = 40000.0
+        check(any("-327" in text for _, text in MapDoc("w", "valley", "custom", high).problems()),
+              "heights over the server grid's range are found")
+        # the server beside the tools of unpacked packages
+        from mapedit.gui import beside_server
+        for folder in ("MDMP-tools", "MDMP-server/resources"):
+            os.makedirs(os.path.join(tmp, "pk", folder))
+        open(os.path.join(tmp, "pk", "MDMP-server", "mdmp_server.exe"), "w").close()
+        check(beside_server(os.path.join(tmp, "pk", "MDMP-tools")) == os.path.join(tmp, "pk", "MDMP-server"),
+              "the editor finds the server unpacked beside it")
     print(f"map editor self-test: {'OK' if not failures else str(len(failures)) + ' failed'}")
     return 1 if failures else 0
+
+
+def new_map(argv):
+    """--new: a map made from options, saved; -> the exit code"""
+    from mapedit.model import GAME_MAPS, MapDoc, Terrain, new_object
+    options = {"--size": "1024x1024", "--cell": "2", "--hills": None, "--feature": "300", "--seed": "1", "--png": None,
+               "--low": "-10", "--high": "150", "--name": None, "--map": "valley", "--water": None}
+    path, rest = argv[0], argv[1:]
+    if not path.endswith(".mdmap") or len(rest) % 2:
+        print("--new map.mdmap [--size WxH] [--cell M] [--hills M | --png FILE] ... (python map_editor.py --help)")
+        return 2
+    for key, value in zip(rest[::2], rest[1::2]):
+        if key not in options:
+            print(f"Nie znam opcji {key}.")
+            return 2
+        options[key] = value
+    try:
+        if options["--map"] not in GAME_MAPS:
+            raise ValueError(f"--map: jedna z {', '.join(GAME_MAPS)}")
+        cell = float(options["--cell"]) * 100
+        if options["--png"]:
+            t = Terrain.from_png(options["--png"], cell, float(options["--low"]) * 100, float(options["--high"]) * 100)
+        else:
+            sx, sy = (float(v) for v in options["--size"].lower().split("x"))
+            t = Terrain.flat(sx, sy, cell)
+            if options["--hills"]:
+                t.generate_hills(float(options["--hills"]) * 100, float(options["--feature"]), int(options["--seed"]))
+        name = options["--name"] or os.path.splitext(os.path.basename(path))[0]
+        doc = MapDoc(name, options["--map"], "custom", t)
+        if options["--water"] is not None:
+            doc.water = float(options["--water"]) * 100
+        doc.add(new_object("spawn", *dry_middle(t, doc.water)))
+        doc.save(path)
+    except (ValueError, OSError) as e:
+        print(f"Nie zrobiono mapy: {e}")
+        return 1
+    print(f"Zapisano {path}")
+    return info(doc)
+
+
+def dry_middle(t, water):
+    """the place nearest the map's middle with ground over the water (the start of a new map)"""
+    cx, cy = t.x0 + t.width_cm / 2, t.y0 + t.height_cm / 2
+    if water is None:
+        return cx, cy
+    step = max(t.cell, min(t.width_cm, t.height_cm) / 200)
+    best = None
+    for iy in range(int(t.height_cm // step) + 1):
+        for ix in range(int(t.width_cm // step) + 1):
+            x, y = t.x0 + ix * step, t.y0 + iy * step
+            far = (x - cx) ** 2 + (y - cy) ** 2
+            if (best is None or far < best[0]) and t.height_at(x, y) > water + 100:
+                best = (far, x, y)
+    return (best[1], best[2]) if best else (cx, cy)
+
+
+def info(doc, catalog=None):
+    for line in doc.describe():
+        print(line)
+    for _, text in doc.problems(catalog):
+        print("Uwaga:", text)
+    return 0
 
 
 def main(argv):
@@ -139,6 +237,14 @@ def main(argv):
         for line in export.export_to_server(MapDoc.load(argv[2], cat), argv[3]):
             print(line)
         return 0
+    if len(argv) >= 3 and argv[1] == "--new":
+        return new_map(argv[2:])
+    if len(argv) == 3 and argv[1] == "--info":
+        from mapedit.gui import beside_server
+        from mapedit.model import Catalog, MapDoc
+        cat = Catalog()
+        cat.load(beside_server())
+        return info(MapDoc.load(argv[2], cat), cat)
     if len(argv) > 2 or (len(argv) == 2 and argv[1].startswith("-")):
         print(__doc__)
         return 2
