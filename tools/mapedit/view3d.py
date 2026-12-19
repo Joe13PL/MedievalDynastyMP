@@ -215,8 +215,13 @@ DEPTH_TEST, BLEND, CULL = 0x0B71, 0x0BE2, 0x0B44
 
 
 class Pfd(ctypes.Structure):
-    _fields_ = [("size", ctypes.c_ushort), ("version", ctypes.c_ushort), ("flags", ctypes.c_uint32),
-                ("pixels", ctypes.c_ubyte * 19), ("depth", ctypes.c_ubyte), ("rest", ctypes.c_ubyte * 16)]
+    """Windows' PIXELFORMATDESCRIPTOR, 40 bytes"""
+    _fields_ = [("size", ctypes.c_uint16), ("version", ctypes.c_uint16), ("flags", ctypes.c_uint32)] + \
+               [(name, ctypes.c_uint8) for name in
+                ("type", "colour", "red", "red_shift", "green", "green_shift", "blue", "blue_shift", "alpha",
+                 "alpha_shift", "accum", "accum_red", "accum_green", "accum_blue", "accum_alpha", "depth", "stencil",
+                 "aux", "layer", "reserved")] + \
+               [("layer_mask", ctypes.c_uint32), ("visible_mask", ctypes.c_uint32), ("damage_mask", ctypes.c_uint32)]
 
 
 class Gl:
@@ -241,7 +246,7 @@ class Gl:
         self.hwnd = hwnd
         self.dc = user.GetDC(hwnd)
         pfd = Pfd(ctypes.sizeof(Pfd), 1, 0x25)  # draws to a window, with OpenGL, two buffers
-        pfd.pixels[1] = 32
+        pfd.colour = 32
         pfd.depth = 24
         number = gdi.ChoosePixelFormat(self.dc, ctypes.byref(pfd))
         if not number or not gdi.SetPixelFormat(self.dc, number, ctypes.byref(pfd)):
@@ -249,6 +254,11 @@ class Gl:
         self.context = gl.wglCreateContext(self.dc)
         if not self.context or not gl.wglMakeCurrent(self.dc, self.context):
             raise OSError("no OpenGL context")
+        bits = ctypes.c_int(0)
+        gl.glGetIntegerv(0x0D56, ctypes.byref(bits))
+        if not bits.value:  # hills would be drawn through each other
+            self.close()
+            raise OSError("no depth buffer")
 
     def current(self):
         self.gl.wglMakeCurrent(self.dc, self.context)

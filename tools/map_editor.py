@@ -172,7 +172,10 @@ def selftest():
         check(beside_server(os.path.join(tmp, "pk", "MDMP-tools")) == os.path.join(tmp, "pk", "MDMP-server"),
               "the editor finds the server unpacked beside it")
     # the 3D view without a window: the camera, the picking and the pieces of the mesh
+    import ctypes
+
     from mapedit import view3d
+    check(ctypes.sizeof(view3d.Pfd) == 40 and view3d.Pfd.depth.offset == 23, "3D: Windows' pixel format as it is laid out")
     t = Terrain.flat(512, 256, 200)
     t.sculpt("raise", 8000, 0, 3000, 1500)
     cam = view3d.Camera(0, 0, 0, yaw=90, pitch=40, dist=20000)
