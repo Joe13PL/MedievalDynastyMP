@@ -195,6 +195,8 @@ pobierają teren przed wejściem; ci, którzy już są w świecie, dostają go o
 
 - wyłączenie własnego terenu (plik mapy bez niego i `/mapa wczytaj`) zostawia graczy w świecie na starym terenie:
   ich klient ma dolinę schowaną aż do ponownego uruchomienia gry, więc dolinę zobaczą dopiero po nim;
+- w wodzie mapy z własnym terenem nie da się pływać: postać, która wejdzie po pierś, wraca na ostatnie suche
+  miejsce;
 - eksport zastępuje plik `data/rp_mapa/<mapa gry>.json`, czyli obiekty, które już stoją na mapie gry;
 - start nowych postaci z mapy własnej `rp_mapa` zapomina, gdy wrócisz do mapy bez własnego terenu (wtedy znów
   obowiązuje start gry albo ten z pliku mapy);
