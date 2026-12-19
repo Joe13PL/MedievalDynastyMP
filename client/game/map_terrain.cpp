@@ -248,6 +248,7 @@ bool MapTerrain::Tick(Unreal& unreal, const PlayerObjects& objects, Avatars& ava
     if (next_ == 0 && making_.empty()) {
         started_ = now;
         triangles_ = 0;
+        longest_ = 0;
         log("terrain: " + std::to_string(wanted_.size()) + " piece(s) to stand");
     }
     while (next_ < wanted_.size() && GetTickCount64() - now < kFrameMs) {
@@ -261,7 +262,9 @@ bool MapTerrain::Tick(Unreal& unreal, const PlayerObjects& objects, Avatars& ava
             done_ = true;
             return true;
         }
+        const ULONGLONG before = GetTickCount64();
         const ObjectRef actor = Make(unreal, objects, avatars, file->second, solid, log);
+        longest_ = std::max(longest_, GetTickCount64() - before);
         if (actor.object) making_.push_back({path, actor});
         next_++;
     }
@@ -274,7 +277,7 @@ bool MapTerrain::Tick(Unreal& unreal, const PlayerObjects& objects, Avatars& ava
     done_ = true;
     hides_ = hides_ || (hideWanted_ && !standing_.empty());
     log("terrain: " + std::to_string(standing_.size()) + " of " + std::to_string(wanted_.size()) + " piece(s) stand, " +
-        std::to_string(triangles_) + " triangles, in " + std::to_string(GetTickCount64() - started_) + " ms");
+        std::to_string(triangles_) + " triangles, in " + std::to_string(GetTickCount64() - started_) + " ms, the longest piece " + std::to_string(longest_) + " ms");
     return true;
 }
 

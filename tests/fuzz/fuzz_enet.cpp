@@ -72,7 +72,7 @@ struct Wire {
         server = enet_host_create(&any, 4, net::kChannelCount, 0, 0);
         client = enet_host_create(nullptr, 1, net::kChannelCount, 0, 0);
         FUZZ_EXPECT(server && client, "no hosts");
-        server->maximumPacketSize = mdmp::kMaxClientPacket;  // as server/server.cpp
+        server->maximumPacketSize = mdmp::kMaxServerPacket;  // as server/server.cpp
         client->maximumPacketSize = 2 * 1024 * 1024;         // as client/core/client.cpp
         server->mtu = client->mtu = 1200;                    // as shared/secure_transport.cpp
         net::SetIp(&atServer.self, "127.0.0.1");

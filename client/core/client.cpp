@@ -11,7 +11,6 @@ namespace fs = std::filesystem;
 
 namespace {
 constexpr uint32_t kConnectTimeoutMs = 12000;  // the encrypted handshake and the join, on a network that loses datagrams
-constexpr size_t kMaxServerPacket = 2 * 1024 * 1024;
 
 // known_servers.txt: "host:port fingerprint" lines.
 std::string RememberedKey(const fs::path& file, const std::string& server) {
@@ -699,14 +698,18 @@ bool Client::Store(const std::string& hash, const std::string& bytes) {
 }
 
 void Client::RequestFiles(const std::vector<std::string>& hashes) {
-    if (hashes.empty()) return;
-    Writer w(Msg::FileRequest);
-    w.U16(static_cast<uint16_t>(hashes.size()));
-    for (const auto& hash : hashes) {
-        w.Str(hash);
-        partial_[hash].clear();
+    // in messages of 500: a map of a thousand files asked for at once would not fit in what the server accepts (kMaxClientPacket)
+    constexpr size_t kAtOnce = 500;
+    for (size_t from = 0; from < hashes.size(); from += kAtOnce) {
+        const size_t count = std::min(kAtOnce, hashes.size() - from);
+        Writer w(Msg::FileRequest);
+        w.U16(static_cast<uint16_t>(count));
+        for (size_t i = from; i < from + count; i++) {
+            w.Str(hashes[i]);
+            partial_[hashes[i]].clear();
+        }
+        net::Send(peer_, net::kChanEvents, w.Data());
     }
-    net::Send(peer_, net::kChanEvents, w.Data());
 }
 
 void Client::HandleManifest(Reader& r) {

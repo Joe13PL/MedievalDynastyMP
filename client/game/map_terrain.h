@@ -64,6 +64,7 @@ private:
     size_t next_ = 0;  // the next piece of wanted_ to make
     ULONGLONG started_ = 0;
     size_t triangles_ = 0;
+    ULONGLONG longest_ = 0;  // the most a single piece took, the frame it held up, ms
 
     bool prepared_ = false, preparable_ = true;
     uintptr_t statics_ = 0, actorClass_ = 0, meshClass_ = 0, rendering_ = 0;

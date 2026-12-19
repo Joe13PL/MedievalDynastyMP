@@ -1,5 +1,7 @@
 #include "world_hider.h"
 
+#include <algorithm>
+
 #include <climits>
 #include <cstdlib>
 #include <map>
@@ -9,6 +11,8 @@ namespace {
 constexpr uint32_t kClassDefault = 0x10;  // EObjectFlags::RF_ClassDefaultObject
 constexpr uint32_t kWasLoaded = 0x80000;  // EObjectFlags::RF_WasLoaded: loaded from a package, here a level of the map
 constexpr int32_t kSlice = 8192;          // objects looked at in one frame
+constexpr int32_t kFirstSlice = 64;       // of the first look: as many at a time, until kFirstFrame ms of a frame are spent
+constexpr ULONGLONG kFirstFrame = 20;
 constexpr int32_t kChanged = 2000;        // this many objects more or fewer (a level loaded): another look
 constexpr ULONGLONG kCountEvery = 1000;   // ms between looks at the number of objects
 constexpr ULONGLONG kLookEvery = 60000;   // ms between looks also when the number stays
@@ -157,26 +161,41 @@ std::string WorldHider::Line(const Pass& pass) const {
            std::to_string(pass.sounds) + " sound(s) stopped; " + std::to_string(pass.ms) + " ms";
 }
 
-void WorldHider::Start(Unreal& unreal, uintptr_t world, const Log& log) {
-    if (!world || !Prepare(unreal, log)) return;
-    if (world_ != world) hidden_.clear(), done_.clear();
-    world_ = world;
-    // the actors first and then their parts: a part comes before its actor in the engine's array as often as after it
-    Pass pass;
+bool WorldHider::Start(Unreal& unreal, uintptr_t world, const Log& log) {
+    if (!world || !Prepare(unreal, log)) return true;  // nothing to hide, or no means to: nothing to wait for
+    if (world_ != world) hidden_.clear(), done_.clear(), first_ = 0, looks_ = 0;
+    else if (first_ == 0 && !hidden_.empty()) return true;
+    if (first_ == 0) {
+        world_ = world;
+        // the actors first and then their parts: a part comes before its actor in the engine's array as often as after it
+        first_ = kActors;
+        at_ = 0;
+        seen_ = unreal.ObjectCount();
+        pass_ = Pass{};
+        frames_ = 0;
+        firstMs_ = GetTickCount64();
+        firstLongest_ = 0;
+    }
+    frames_++;
     const ULONGLONG start = GetTickCount64();
-    seen_ = unreal.ObjectCount();
-    unreal.VisitObjects(0, INT_MAX, [&](uintptr_t object) { Look(unreal, object, kActors, pass); });
-    unreal.VisitObjects(0, INT_MAX, [&](uintptr_t object) { Look(unreal, object, kParts, pass); });
-    pass.ms = GetTickCount64() - start;
+    do {
+        at_ = unreal.VisitObjects(at_, kFirstSlice, [&](uintptr_t object) { Look(unreal, object, first_, pass_); });
+        if (at_ == 0) first_ = first_ == kActors ? kParts : 0;
+    } while (first_ != 0 && GetTickCount64() - start < kFirstFrame);
+    firstLongest_ = std::max(firstLongest_, GetTickCount64() - start);
+    if (first_ != 0) return false;
+    pass_.ms = GetTickCount64() - firstMs_;
     looking_ = false;
     nextCount_ = GetTickCount64() + kCountEvery;
     nextLook_ = GetTickCount64() + kLookEvery;
-    looks_ = 0;
-    log("world: the game's world: " + Line(pass));
+    log("world: the game's world: " + Line(pass_) + " over " + std::to_string(frames_) + " frames, the longest " +
+        std::to_string(firstLongest_) + " ms");
+    return true;
 }
 
 void WorldHider::Stop() {
     world_ = 0;
+    first_ = 0;
     looking_ = false;
     hidden_.clear();
     done_.clear();
@@ -184,6 +203,10 @@ void WorldHider::Stop() {
 
 void WorldHider::Tick(Unreal& unreal, uintptr_t world, const Log& log) {
     if (!world_) return;
+    if (first_) {
+        if (world != world_) Stop();
+        return;  // Start goes on
+    }
     if (world != world_) {
         log("world: another world: the game's world is no longer kept hidden");
         return Stop();
@@ -213,7 +236,10 @@ void WorldHider::Tick(Unreal& unreal, uintptr_t world, const Log& log) {
 }
 
 void WorldHider::Order(Unreal& unreal, uintptr_t world, const std::string& name, const Log& log) {
-    if (name == "hide") return Start(unreal, world, log);
+    if (name == "hide") {
+        while (!Start(unreal, world, log)) {}
+        return;
+    }
     if (name == "stop") {
         Stop();
         return log("world: no longer kept hidden (what is hidden stays hidden)");

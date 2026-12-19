@@ -65,6 +65,18 @@ Wymiary i czasy zmierzone na zwykłym komputerze:
 | 16 × 16 km co 4 m (największa) | 4097 × 4097 | 1024 (po 128 oczek) | około 822 MB | 2 min | 6,5 min |
 | dla porównania: dolina gry | 1033 × 833 co 2,5 m | | | | |
 
+Zmierzone w grze na mapie 8 × 8 km co 2 m (klient i serwer na jednym komputerze, 2026-12-19):
+
+| Co | Ile |
+|---|---|
+| Pierwsze pobranie 865 MB przy domyślnym limicie 4 MB/s na gracza (`download_kbps` w `server.cfg`) | 3 min 26 s |
+| Postawienie 1026 kawałków z kolizją (ekran logowania widać w tym czasie) | 76–77 s |
+| Ukrycie doliny gry | około 3 s |
+| Wejście z plikami już pobranymi (drugi i następny raz) | około 1 min 30 s |
+
+Na mapie tej wielkości pojedyncze klatki zatrzymują się w czasie wejścia na najwyżej 140 ms (kawałek terenu) i 190 ms
+(ukrywanie doliny). W świecie gra ma potem około 55 klatek na sekundę.
+
 Rada: mapa do 2 × 2 km co 2 m wygodnie się edytuje i szybko pobiera. Największa mapa, 8 × 8 km co 2 m, ma około
 822 MB. Tyle pobierze każdy gracz przed pierwszym wejściem na serwer, a serwer trzyma te pliki w pamięci, więc
 potrzebuje na nie około 1 GB RAM więcej. Na VPS-ie z 2 GB pamięci lepiej zostać przy mapie do 4 × 4 km.

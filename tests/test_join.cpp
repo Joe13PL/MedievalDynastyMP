@@ -4,6 +4,7 @@
 // everyone back.
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -1422,7 +1423,26 @@ void TestTerrain() {
     CHECK(w.lua->Errors() == 0);
 }
 
-int main() {
+// a big map is a thousand pieces and more: the client asks for them in several messages, or the server takes none
+void TestManyFiles() {
+    const fs::path resources = g_root / "wiele";
+    std::string meta = "<meta type=\"gamemode\">\n<script src=\"s.lua\" type=\"server\" />\n";
+    for (int i = 0; i < 1100; i++) {
+        const std::string name = "f/p_" + std::to_string(i) + ".glb";
+        meta += "<file src=\"" + name + "\" />\n";
+        WriteText(resources / "duzo" / name, "piece " + std::to_string(i));
+    }
+    WriteText(resources / "duzo" / "meta.xml", meta + "</meta>\n");
+    WriteText(resources / "duzo" / "s.lua", "");
+    World w(resources);
+    Player a("wiele-a");
+    CHECK(w.Join(a, "Wiktor"));
+    CHECK(w.Until([&] { return a.client.AssetsComplete() || a.client.Closed(); }, 60000));
+    CHECK(a.client.AssetsComplete());
+    std::printf("  downloaded %llu bytes, closed %d\n", static_cast<unsigned long long>(a.client.DownloadedBytes()), a.client.Closed());
+}
+
+int main(int argc, char** argv) {  // test_join [part of a test's name]
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     g_root = fs::temp_directory_path() / ("mdmp_join_" + std::to_string(GetCurrentProcessId()));
     fs::remove_all(g_root);
@@ -1437,8 +1457,10 @@ int main() {
                                                         {"stats and death", TestLife},
                                                         {"a fight", TestSwing}, {"blows", TestBlows},
                                                         {"riding and a bow", TestRide},
-                                                        {"a map's own terrain", TestTerrain}};
+                                                        {"a map's own terrain", TestTerrain},
+                                                        {"a thousand files", TestManyFiles}};
     for (const auto& [name, test] : tests) {
+        if (argc > 1 && !std::strstr(name, argv[1])) continue;
         std::printf("== %s\n", name);
         const size_t from = g_log.size();
         const int before = g_failures;

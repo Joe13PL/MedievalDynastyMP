@@ -236,7 +236,8 @@ bool Server::Start(const ServerConfig& config, std::string* error) {
         enet_deinitialize();
         return false;
     }
-    host_->maximumPacketSize = kMaxClientPacket;
+    host_->maximumPacketSize = kMaxServerPacket;  // bounds what is sent too; what a client may send is checked on receipt
+    host_->maximumWaitingData = 4 * 1024 * 1024;
     secure::Limits limits;
     limits.sessions = static_cast<size_t>(config_.maxPlayers) + 32;
     limits.perAddress = static_cast<size_t>(config_.perAddress);
@@ -1119,6 +1120,11 @@ void Server::HandleEvent(ENetEvent& event) {
         enet_peer_timeout(peer, 0, 5000, 15000);
         break;
     case ENET_EVENT_TYPE_RECEIVE: {
+        if (event.packet->dataLength > kMaxClientPacket) {
+            enet_packet_destroy(event.packet);
+            enet_peer_disconnect_later(peer, 0);
+            break;
+        }
         Reader r(event.packet->data, event.packet->dataLength);
         const auto type = static_cast<Msg>(r.U8());
         if (serial) {

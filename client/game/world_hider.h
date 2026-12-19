@@ -24,10 +24,11 @@ namespace mdmp::game {
 class WorldHider {
 public:
     using Log = std::function<void(const std::string&)>;
-    // Hides the world of `world` (the UWorld the player is in) now, in one go (about 1 s on Valley), and keeps it hidden.
-    void Start(Unreal& unreal, uintptr_t world, const Log& log);
+    // Hides the world of `world` (the UWorld the player is in) and keeps it hidden. All of Valley takes about 1 s of looking:
+    // a few milliseconds of it a frame. True once all of it is hidden (call it each frame until then).
+    bool Start(Unreal& unreal, uintptr_t world, const Log& log);
     void Stop();
-    bool On() const { return world_ != 0; }
+    bool On() const { return world_ != 0 && first_ == 0; }
     // Every frame. Another world than at Start: stops.
     void Tick(Unreal& unreal, uintptr_t world, const Log& log);
     // Research (hooks.cfg, research builds only): do world.hide 0 (Start), do world.stop 0, do world.status 0 (what of
@@ -65,6 +66,9 @@ private:
     std::unordered_map<uintptr_t, bool> keeps_;     // class of an actor -> it stays
     std::unordered_map<uintptr_t, bool> made_;      // class of an actor -> the game makes it at run time for its world
     std::function<bool(uintptr_t)> ours_;
+    // the first look, spread over frames: 0 done (or never), else the phase it is in (kActors, then kParts)
+    int first_ = 0;
+    ULONGLONG firstMs_ = 0, firstLongest_ = 0;
     // the look spread over frames
     bool looking_ = false;
     int32_t at_ = 0;    // the next place in the engine's array of objects

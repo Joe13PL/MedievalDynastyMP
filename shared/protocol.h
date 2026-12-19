@@ -245,6 +245,8 @@ constexpr size_t kFileChunk = 16 * 1024;
 constexpr size_t kSnapshotPerPacket = 32;  // 32 * 35 bytes stays below one datagram
 constexpr uint32_t kMoveIntervalMs = 30;   // a client sends at most one movement state per this (about 30 a second)
 constexpr size_t kMaxClientPacket = 64 * 1024;  // the largest message a server accepts
+// The largest a server sends and a client accepts: a big map's file list is over 64 KB (ENet bounds both ways alike).
+constexpr size_t kMaxServerPacket = 2 * 1024 * 1024;
 
 enum class Msg : uint8_t {
     // client -> server

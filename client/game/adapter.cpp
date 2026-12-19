@@ -540,8 +540,7 @@ void Adapter::ApplyFeatures() {
 bool Adapter::KeepTerrain(const LocalPlayer& player, const PlayerObjects& objects) {
     if (!latched || !player.inWorld || entry_.Left()) return true;
     if (!mapTerrain_.Tick(unreal_, objects, avatars_, log_)) return false;
-    if (mapTerrain_.HidesGame() && !hider_.On()) hider_.Start(unreal_, objects.world, log_);
-    return true;
+    return !mapTerrain_.HidesGame() || hider_.On() || hider_.Start(unreal_, objects.world, log_);
 }
 
 // Into the world, to another map, back to the menu: as client/game/entry.h decides.

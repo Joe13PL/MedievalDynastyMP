@@ -123,7 +123,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     ENetHost* server = enet_host_create(&any, 4, mdmp::net::kChannelCount, 0, 0);
     ENetHost* client = enet_host_create(nullptr, 1, mdmp::net::kChannelCount, 0, 0);
     FUZZ_EXPECT(server && client, "no hosts");
-    server->maximumPacketSize = mdmp::kMaxClientPacket;
+    server->maximumPacketSize = mdmp::kMaxServerPacket;
     client->maximumPacketSize = 2 * 1024 * 1024;
     g_server.socket = server->socket;
     g_client.socket = client->socket;

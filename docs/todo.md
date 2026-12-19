@@ -11,9 +11,10 @@ Etapy 1 i 2 są zrobione (2026-12-19, `3d676bc`, `1712c43`). Zostaje:
 1. **Ziemia z bliska.** Pod nogami teren to jednolita plama koloru (obraz 256 px na kawałek o boku kilkuset metrów).
    Zrobione: z bliska widać ziarno ziemi (tekstura powtarzana na kawałku albo dokładniejsze obrazy), bez fal i bez
    faktury tkaniny, sprawdzone zrzutem w grze.
-2. **Czas dużej mapy.** Niezmierzone: ile trwa postawienie 1024 kawałków mapy 8 × 8 km z kolizją i pobranie około
-   822 MB. Zrobione: zmierzone w grze, czas wejścia wpisany w [mapy-duze.md](mapy-duze.md), bez przycięcia klatki
-   ponad 100 ms.
+2. **Przycięcia przy wejściu na dużą mapę.** Najdłuższy kawałek terenu zatrzymuje klatkę na 140 ms, a ukrywanie
+   doliny na 190 ms (mapa 8 × 8 km; reszta czasów w [mapy-duze.md](mapy-duze.md)). Zrobione: żadna klatka przy wejściu
+   nie trwa ponad 100 ms (kolizja kawałka gotowana w tle albo mniejsze kawałki; najcięższe obiekty doliny po jednym
+   na klatkę).
 3. **Pływanie.** W wodzie mapy nie da się pływać: postać, która wejdzie po pierś, wraca na brzeg (`rp_mapa`).
    Zrobione: w wodzie mapy gra włącza swój stan pływania, sprawdzone w grze.
 4. **Etap 3: poszerzanie doliny.** Dolina zostaje, a nowa ziemia dochodzi do jej krawędzi bez uskoku
@@ -36,3 +37,7 @@ Etapy 1 i 2 są zrobione (2026-12-19, `3d676bc`, `1712c43`). Zostaje:
 - 2026-12-19, mapy: **morze i jeziora** (postać nie zejdzie głęboko, więc nie dojdzie do końca dna; `rp_mapa` odsyła
   ją na ostatnie suche miejsce; w grze sprawdzone z płytszym progiem na serwerze testowym, bo obok nie było dość
   głęboko).
+- 2026-12-19, mapy: **czas dużej mapy** zmierzony (mapa 8 × 8 km w grze), po naprawie dwóch błędów, przez które mapy
+  z ponad około 960 plikami w ogóle się nie pobierały: serwer nie mógł wysłać listy plików większej niż 64 KB, a
+  klient prosił o wszystkie pliki jednym pakietem (test `a thousand files`). Ukrywanie doliny rozłożone na klatki
+  (było jedno zatrzymanie na ponad 1 s).
