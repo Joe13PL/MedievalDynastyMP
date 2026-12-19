@@ -2,6 +2,7 @@
 
     python tools/map_editor.py [map.mdmap]               the window
     python tools/map_editor.py --render map.mdmap out.png   a picture of the map from above, with its objects
+    python tools/map_editor.py --render3d map.mdmap out.png the map as the 3D view shows it (Windows)
     python tools/map_editor.py --export map.mdmap SERVER    what the window's "Eksportuj na serwer" writes
     python tools/map_editor.py --info map.mdmap             size, heights, what the export makes, the checks
     python tools/map_editor.py --new map.mdmap [options]    a new map with a terrain of its own, without the window:
@@ -170,6 +171,37 @@ def selftest():
         open(os.path.join(tmp, "pk", "MDMP-server", "mdmp_server.exe"), "w").close()
         check(beside_server(os.path.join(tmp, "pk", "MDMP-tools")) == os.path.join(tmp, "pk", "MDMP-server"),
               "the editor finds the server unpacked beside it")
+    # the 3D view without a window: the camera, the picking and the pieces of the mesh
+    from mapedit import view3d
+    t = Terrain.flat(512, 256, 200)
+    t.sculpt("raise", 8000, 0, 3000, 1500)
+    cam = view3d.Camera(0, 0, 0, yaw=90, pitch=40, dist=20000)
+    for place in ((0, 0, 0), (4000, -2000, 0), (8000, 0, t.height_at(8000, 0))):
+        px, py = cam.project(*place, 1000, 700)
+        hit = view3d.pick(t, cam.eye(), cam.ray(px, py, 1000, 700))
+        check(hit is not None and math.dist(hit, place) < 30, f"3D: a click finds the ground where it is seen {place}")
+    low = view3d.Camera(0, 0, 0, pitch=10, dist=20000)  # the top of its picture is sky
+    check(view3d.pick(t, low.eye(), low.ray(500, 0, 1000, 700)) is None, "3D: a click into the sky finds nothing")
+    check(view3d.pick(t, (0, 0, 5000), (0, 0, 1)) is None, "3D: a ray upwards finds nothing")
+    doc = MapDoc("trzy", "valley", "custom", t)
+    pos, col, idx = view3d.chunk_mesh(doc, 0, 0, 1)
+    check(len(pos) == len(col) == 3 * 65 * 65 and len(idx) == 6 * 64 * 64 and max(idx) == 65 * 65 - 1, "3D: a whole piece")
+    check(view3d.chunk_count(t, 1) == (4, 2) and view3d.chunk_count(t, 3) == (2, 1), "3D: how many pieces")
+    pos, col, idx = view3d.chunk_mesh(doc, 1, 0, 3)
+    check(pos[0] == t.x0 + 192 * 200 and pos[-3] == t.x0 + 256 * 200 and len(idx) == 6 * 22 * 43,
+          "3D: a coarse piece reaches the map's edge")
+    check(view3d.chunks_touched(t, (60, 10, 70, 20), 1) == [(0, 0), (1, 0)], "3D: a brush on a seam touches both pieces")
+    check(view3d.mesh_step(Terrain(4097, 4097, 200, 0, 0)) == 5, "3D: a big map is drawn coarser")
+    doc.add(new_object("building", 1000, 1000, row="House1", yaw=45))
+    doc.add(new_object("clear", 1000, 1000, hx=3000, hy=3000))
+    check(view3d.object_at(doc.objects, 1100, 1100)["type"] == "building"
+          and view3d.object_at(doc.objects, 3500, 1000)["type"] == "clear"
+          and view3d.object_at(doc.objects, -9000, 0) is None, "3D: the object under a click")
+    cells = view3d.cells_of([("pine", 100, 100, 0), ("pine", -100, 100, 5), ("rock", 200, 4000, 0)])
+    check(sorted(cells) == [(-1, 0), (0, 0)] and len(cells[(0, 0)]) == 2, "3D: the game's things by squares")
+    check(not view3d.cells_near(view3d.Camera(dist=200000)) and (0, 0) in view3d.cells_near(view3d.Camera(dist=5000)),
+          "3D: the game's things show from near only")
+
     print(f"map editor self-test: {'OK' if not failures else str(len(failures)) + ' failed'}")
     return 1 if failures else 0
 
@@ -246,6 +278,16 @@ def main(argv):
         cat = Catalog()
         cat.load(beside_server())
         save_render(MapDoc.load(argv[2], cat), argv[3])
+        return 0
+    if len(argv) == 4 and argv[1] == "--render3d":
+        from mapedit import view3d
+        from mapedit.gui import beside_server
+        from mapedit.model import Catalog, MapDoc
+        cat = Catalog()
+        cat.load(beside_server())
+        doc = MapDoc.load(argv[2], cat)
+        things = cat.things_of(doc.game_map) if doc.mode == "game" else None
+        view3d.save_picture(doc, argv[3], things=things)
         return 0
     if len(argv) == 4 and argv[1] == "--export":
         from mapedit import export

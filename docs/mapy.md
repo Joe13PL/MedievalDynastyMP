@@ -105,7 +105,7 @@ problemów (F7); kliknięcie w problem pokazuje obiekt.
 |---|---|
 | kółko myszy | przybliża i oddala |
 | prawy albo środkowy przycisk, spacja + lewy | przesuwa widok |
-| Home / F / F3 | cała mapa / do zaznaczenia / podgląd 3D |
+| Home / F / F3 | cała mapa / do zaznaczenia / widok 3D |
 | V, P | zaznacz i przesuń / wstaw z palety |
 | 1–5 | teren: podnieś, obniż, wygładź, spłaszcz, nierówności |
 | 6, L | maluj podłoże (trawa, ziemia, skała, piasek) / pomiar odległości i spadku |
@@ -122,6 +122,25 @@ problemów (F7); kliknięcie w problem pokazuje obiekt.
 
 **Edycja → Postaw na terenie** ustawia `z` zaznaczonych obiektów na grunt. **Edycja → Spłaszcz teren pod
 zaznaczonymi budynkami** wyrównuje ziemię pod ich prostokątami.
+
+### Widok 3D (F3)
+
+Drugie okno na tę samą mapę: teren z cieniowaniem i podłożem, woda, obiekty jako bryły w kolorach rodzaju i obrys
+pędzla. Narzędzie, pędzel, warstwy i cofanie są wspólne z oknem głównym, a zmiany widać od razu w obu.
+
+| Mysz i klawisze w widoku 3D | Robi |
+|---|---|
+| lewy przycisk | pędzel terenu lub podłoża, wstawianie z palety, zaznaczanie i przesuwanie obiektów |
+| prawy przycisk (przeciągnij) | obraca kamerę |
+| środkowy przycisk albo W A S D | przesuwa kamerę |
+| kółko / Home | bliżej, dalej / cała mapa |
+| 1–6, V, P; Q/E; Del; Ctrl+Z, Ctrl+Y | jak w oknie głównym |
+
+Strefę czyszczenia rysuje się i mierzy odległość w widoku z góry. Drzewa i kamienie mapy gry pokazują się dopiero po
+przybliżeniu (poniżej 600 m). Bardzo duża mapa jest rysowana z co kilku punktów siatki (8 km: z co piątego), więc
+drobne nierówności lepiej oglądać w widoku z góry. Widok korzysta z OpenGL Windows i niczego nie trzeba doinstalować;
+gdy OpenGL nie działa, F3 pokazuje prosty nieruchomy podgląd. `python tools\map_editor.py --render3d mapa.mdmap obraz.png`
+zapisuje taki widok bez otwierania okna.
 
 ### Sprawdzanie (F7)
 

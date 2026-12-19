@@ -20,7 +20,8 @@ RELEASE = ROOT / "release"
 STAGE = RELEASE / "stage-mapy"
 DOCS = ["mapy.md", "mapy-duze.md"]
 NEEDED = ["edytor_map.bat", "map_editor.py", "mapedit/__init__.py", "mapedit/gui.py", "mapedit/model.py",
-          "mapedit/export.py", "mapedit/render.py", "mapedit/pngio.py", *(f"docs/{d}" for d in DOCS)]
+          "mapedit/export.py", "mapedit/render.py", "mapedit/pngio.py",
+          "mapedit/view3d.py", *(f"docs/{d}" for d in DOCS)]
 
 
 def plain_links(text, keep):

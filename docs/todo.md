@@ -26,7 +26,16 @@ Etapy 1 i 2 są zrobione (2026-12-19, `3d676bc`, `1712c43`). Zostaje:
 7. **Wydanie protokołu 24** (klient i serwer nowsze niż 0.20.0-alpha). *Decyzja właściciela*: bez niej nic nie jest
    wydawane ani wgrywane na VPS.
 
+## Edytor map (program)
+
+1. **Widok 3D: czego jeszcze nie ma.** Strefy czyszczenia i pomiaru nie da się narysować w 3D (tylko z góry), obiekty
+   to proste bryły bez modeli, na mapie 8 km siatka jest rzadsza także z bliska. Zrobione: rysowanie strefy i pomiar w
+   3D, własne `.glb` widoczne jako model, z bliska pełna siatka.
+
 ## Zrobione
+
+- Edytor map: widok 3D z edycją (F3), przez OpenGL z Windows bez doinstalowywania: pędzle, wstawianie i przesuwanie
+  obiektów, kamera; sprawdzone obrazem i sztucznymi kliknięciami na mapie testowej, 8 km i mapie gry.
 
 - 2026-12-19, mapy: **pasy przy wodzie** (eksport odsuwa grunt o 15 cm od poziomu wody; zrzut płaskiego środka
   `testymapa8` bez pasów), **teren włączany przy graczach w świecie** (`rp_mapa` przenosi ich na start mapy; w grze:

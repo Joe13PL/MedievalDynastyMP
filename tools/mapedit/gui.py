@@ -7,7 +7,7 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
-from . import export, render
+from . import export, render, view3d
 from .model import (GAME_MAPS, GROUNDS, RESOURCE_LIMIT, SIZED, TYPES, Catalog, MapDoc, Terrain, check_size, export_estimate,
                     duration, export_minutes, megabytes, new_object)
 
@@ -76,6 +76,7 @@ class Editor:
         self.palette_item = ("building", "House1")
         self.space = False
         self.last_dab = 0
+        self.views = []  # the 3D windows: told when the terrain or the objects change
         self._build()
         if path:
             self.open_path(path)
@@ -148,7 +149,7 @@ class Editor:
         m.add_separator()
         m.add_command(label="Cała mapa", command=self.fit, accelerator="Home")
         m.add_command(label="Do zaznaczenia", command=self.frame_selection, accelerator="F")
-        m.add_command(label="Podgląd 3D…", command=self.preview_3d, accelerator="F3")
+        m.add_command(label="Widok 3D…", command=self.preview_3d, accelerator="F3")
         menu.add_cascade(label="Widok", menu=m)
         m = tk.Menu(menu, tearoff=0)
         m.add_command(label="Sprawdź mapę", command=self.check, accelerator="F7")
@@ -404,6 +405,8 @@ class Editor:
 
     # ------------------------------------------------------------ the terrain's picture
     def rebuild_base(self, rect=None):
+        for view in self.views:
+            view.terrain_changed(rect)
         d = self.doc
         if not d or not d.terrain:
             self.base = None
@@ -466,6 +469,8 @@ class Editor:
             self.centre_on(sum(o["x"] for o in objs) / len(objs), sum(o["y"] for o in objs) / len(objs))
 
     def redraw(self):
+        for view in self.views:
+            view.request()
         c = self.canvas
         c.delete("all")
         if not self.doc or not self.doc.terrain:
@@ -1557,10 +1562,18 @@ class Editor:
         messagebox.showinfo("Skróty", HELP)
 
     def preview_3d(self):
-        Preview3D(self)
+        if not self.doc or not self.doc.terrain:
+            return
+        if self.views:
+            self.views[0].win.lift()
+            return self.views[0].win.focus_force()
+        try:
+            view3d.View3D(self)
+        except OSError:  # no OpenGL here: the plain picture of the terrain
+            Preview3D(self)
 
 
-HELP = """Widok: kółko myszy – przybliż; prawy lub środkowy przycisk (albo spacja + lewy) – przesuń; Home – cała mapa; F – do zaznaczenia; F3 – podgląd 3D.
+HELP = """Widok: kółko myszy – przybliż; prawy lub środkowy przycisk (albo spacja + lewy) – przesuń; Home – cała mapa; F – do zaznaczenia; F3 – widok 3D (tam też pędzle i obiekty).
 
 Narzędzia: V zaznacz, P wstaw z palety, 1–5 teren (podnieś, obniż, wygładź, spłaszcz, nierówności), 6 maluj podłoże, L pomiar. Esc – wróć do zaznaczania.
 

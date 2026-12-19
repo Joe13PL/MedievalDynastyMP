@@ -22,8 +22,9 @@ def _height_colour(t):
     return stops[-1][1]
 
 
-def terrain_rgb(doc, ix0=0, iy0=0, ix1=None, iy1=None, contours=True, things=None):
-    """-> (width, height, bytes RGB) of the vertices ix0..ix1, iy0..iy1 (inclusive), north up"""
+def terrain_rgb(doc, ix0=0, iy0=0, ix1=None, iy1=None, contours=True, things=None, xs=None, ys=None):
+    """-> (width, height, bytes RGB) of the vertices ix0..ix1, iy0..iy1 (inclusive), or of the columns xs and rows ys
+    (each rising), north up"""
     t = doc.terrain
     ix1 = t.w - 1 if ix1 is None else ix1
     iy1 = t.h - 1 if iy1 is None else iy1
@@ -36,12 +37,14 @@ def terrain_rgb(doc, ix0=0, iy0=0, ix1=None, iy1=None, contours=True, things=Non
     water = doc.water
     cols = [c for _, c in GROUNDS]
     custom = flags is None
-    out_w, out_h = ix1 - ix0 + 1, iy1 - iy0 + 1
+    xs = range(ix0, ix1 + 1) if xs is None else xs
+    ys = range(iy0, iy1 + 1) if ys is None else ys
+    out_w, out_h = len(xs), len(ys)
     out = bytearray(3 * out_w * out_h)
     o = 0
-    for iy in range(iy1, iy0 - 1, -1):
+    for iy in reversed(ys):
         up, down = min(t.h - 1, iy + 1), max(0, iy - 1)
-        for ix in range(ix0, ix1 + 1):
+        for ix in xs:
             i = iy * w + ix
             if flags is not None and not flags[i] & 1:
                 out[o:o + 3] = b"\x10\x10\x14"
