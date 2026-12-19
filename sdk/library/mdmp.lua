@@ -528,6 +528,19 @@ function getGroundZ(x, y) end
 ---@return string? why
 function setMapTerrain(resource, pieces, hideGame) end
 
+---editTerrain(stroke): one brush stroke on the map's own terrain (setMapTerrain), for every player, with the server's
+---ground. Raise by `amount` cm in the middle (negative lowers), or flatten towards the height `amount`; radius 1..50 m.
+---@param stroke { op: "raise"|"flatten", x: number, y: number, radius: number, amount: number }
+---@return boolean done
+---@return string? why
+function editTerrain(stroke) end
+
+---setTerrainEdits(strokes): these strokes, in order, instead of all before; {} leaves the terrain as its pieces are.
+---@param strokes { op: "raise"|"flatten", x: number, y: number, radius: number, amount: number }[]
+---@return boolean done
+---@return string? why
+function setTerrainEdits(strokes) end
+
 ---Whether a person can stand there: ground, not steep, nothing built or grown on it. False also without the ground of the map.
 ---@param x number
 ---@param y number

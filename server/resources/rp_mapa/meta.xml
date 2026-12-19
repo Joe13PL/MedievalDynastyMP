@@ -13,5 +13,6 @@
     <setting name="file" value="" />         <!-- the map file in data/rp_mapa/; empty: <map>.json, e.g. valley.json -->
     <setting name="setStart" value="true" /> <!-- the map's start becomes the start of the map (as /punktstartu) -->
     <export function="getStart" />
+    <script src="editor.lua" />   <!-- /teren: shaping the map's own terrain in the game -->
     <script src="main.lua" />
 </meta>

@@ -38,7 +38,7 @@ struct ClientEvent {
     enum class Type {
         Welcome, Rejected, Disconnected, PlayerJoined, PlayerLeft, Snapshot, AssetsReady, UiShow, UiHide, UiData, Policy,
         EnterWorld, Keys, Correct, Life, ObjectAdd, ObjectRemove, Clock, Look, Creator, ResourceKinds, Resources, Buildings, Placing, Fields, FieldPrompts, Frozen, Hand, Carry, Wear, Armed,
-        PlayerSwing, Hurt, PlayerGuard, Arrow, ArrowEnd, Ride, Terrain, Error
+        PlayerSwing, Hurt, PlayerGuard, Arrow, ArrowEnd, Ride, Terrain, TerrainEdits, Error
     };
     Type type;
     uint16_t id = 0;        // Welcome (own id), PlayerJoined / PlayerLeft, Look, PlayerSwing, PlayerGuard (whose)
@@ -54,6 +54,7 @@ struct ClientEvent {
     bool alive = true;      // Life
     bool mounted = false;   // Ride: the character sits on a horse (the game's own), or not any more
     bool hideGame = false;  // Terrain: the game's own world goes out of sight
+    std::vector<TerrainEdit> strokes;  // TerrainEdits: brush strokes on the terrain (alive: the earlier ones are gone)
     std::vector<std::pair<std::string, bool>> pieces;  // Terrain: asset paths of its models and whether each is solid;
                                                        // none: the game's own world
     bool frozen = false;    // Frozen

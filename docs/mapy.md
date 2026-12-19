@@ -142,6 +142,23 @@ drobne nierówności lepiej oglądać w widoku z góry. Widok korzysta z OpenGL 
 gdy OpenGL nie działa, F3 pokazuje prosty nieruchomy podgląd. `python tools\map_editor.py --render3d mapa.mdmap obraz.png`
 zapisuje taki widok bez otwierania okna.
 
+### Kształtowanie terenu w grze
+
+Na mapie z własnym terenem administrator (uprawnienie `rp.map`) pisze w grze `/teren`. Pędzel działa na ziemi kilka
+metrów przed postacią, a każde pociągnięcie widzą od razu wszyscy.
+
+| Klawisz | Robi |
+|---|---|
+| ↑ / ↓ | podnosi / obniża (dół poniżej poziomu wody staje się jeziorem) |
+| → | wyrównuje do wysokości, na której stoi postać |
+| ← | cofa ostatnie pociągnięcie |
+| PgUp / PgDn | promień 2, 4, 8, 16, 32 m |
+| Home / End | siła 25–400 cm |
+| `/teren` | kończy |
+
+Pociągnięcia zapisują się na serwerze w `data/rp_mapa/<mapa>.teren.json`. Plik dotyczy tego jednego terenu; program na
+komputerze go nie wczytuje, więc po nowym eksporcie terenu o tej samej nazwie pociągnięcia nakładają się na nowy.
+
 ### Sprawdzanie (F7)
 
 Edytor znajduje między innymi:

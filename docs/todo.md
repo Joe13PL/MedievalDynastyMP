@@ -26,6 +26,27 @@ Etapy 1 i 2 są zrobione (2026-12-19, `3d676bc`, `1712c43`). Zostaje:
 7. **Wydanie protokołu 24** (klient i serwer nowsze niż 0.20.0-alpha). *Decyzja właściciela*: bez niej nic nie jest
    wydawane ani wgrywane na VPS.
 
+## Edytor w grze (etap 4, wybrany przez właściciela: modele i tekstury z silnika)
+
+Kolejność właściciela (2026-12-19): najpierw kształtowanie terenu, potem tekstury, drzewa i jeziora, stawianie modeli
+gry na końcu.
+
+1. **Pędzle terenu w grze** (`/teren`: podnoszenie, obniżanie, wyrównywanie, cofanie, zapis). Napisane i przechodzą
+   testy z botami; zostaje próba w grze ze zrzutem: kawałki przebudowane, kolizja pod nogami, brak szwów między nimi.
+2. **Więcej pędzli**: wygładzanie, podgląd obrysu pędzla w świecie (teraz działa 2 m + promień przed postacią, bez
+   znacznika). Do tego pasy przy wodzie: podnoszenie i obniżanie może zostawić grunt na wysokości tafli (wyrównywanie
+   już tego pilnuje); zrobione: żaden punkt po pociągnięciu nie jest bliżej niż 15 cm od poziomu wody.
+3. **Tekstury ziemi gry na terenie mapy i malowanie nimi** (wczytywane w grze, nic nie trafia do paczek; może zamknąć
+   „ziemię z bliska”). Najpierw badanie w grze: ścieżki tekstur ziemi i jak je nałożyć.
+4. **Jeziora**: teraz jezioro powstaje tylko przez wykopanie dołu poniżej jednego poziomu wody mapy (mapa bez wody
+   nie ma jezior). Zrobione: ustawianie tafli w grze w wybranym miejscu i na wybranej wysokości.
+5. **Drzewa i rośliny gry** pędzlem na terenie mapy. Najpierw badanie w grze: modele drzew i jak je stawiać tak, żeby
+   dało się je ścinać.
+6. **Stawianie budynków i mebli gry** (`/edytor`): lista z gry, duch z gry, usuwanie, zapis na serwerze.
+7. **Wolna kamera i wskazywanie kursorem.** Badanie: czy ślad z `PlayerControl::Sees` oddaje punkt; tryb latania.
+8. Program na komputerze nie wczytuje pociągnięć ani obiektów z gry; po ponownym eksporcie terenu pociągnięcia
+   z `data/rp_mapa/<mapa>.teren.json` nakładają się na nowy.
+
 ## Edytor map (program)
 
 1. **Widok 3D: czego jeszcze nie ma.** Strefy czyszczenia i pomiaru nie da się narysować w 3D (tylko z góry), obiekty

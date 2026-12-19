@@ -414,6 +414,13 @@ void Session() {
                 tell(std::move(command));
                 break;
             }
+            case Type::TerrainEdits: {
+                mdmp::game::Command command{mdmp::game::Command::Kind::TerrainEdits};
+                command.alive = e.alive;
+                command.strokes = std::move(e.strokes);
+                tell(std::move(command));
+                break;
+            }
             case Type::Ride: {
                 log.Line(e.mounted ? "the server: the character rides" : "the server: the character gets off its horse");
                 mdmp::game::Command command{mdmp::game::Command::Kind::Ride};

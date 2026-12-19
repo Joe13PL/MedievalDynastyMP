@@ -17,6 +17,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "../../shared/terrain_brush.h"
+
 namespace mdmp::core {
 
 class Terrain {
@@ -57,6 +59,29 @@ public:
         flags_ = std::move(flags);
     }
     bool Ready() const { return !heights_.empty(); }
+    // whether the whole circle lies on the grid
+    bool Holds(float x, float y, float radius) const {
+        return Ready() && x - radius >= static_cast<float>(x0_) && y - radius >= static_cast<float>(y0_) &&
+               x + radius <= static_cast<float>(x0_ + (width_ - 1) * step_) &&
+               y + radius <= static_cast<float>(y0_ + (height_ - 1) * step_);
+    }
+    // a brush stroke on a map's own terrain (shared/terrain_brush.h): the same points change as in the players' pieces
+    void Apply(const TerrainEdit& edit) {
+        if (!Ready()) return;
+        const float step = static_cast<float>(step_);
+        const int i0 = std::max(0, static_cast<int>((edit.x - edit.radius - static_cast<float>(x0_)) / step));
+        const int j0 = std::max(0, static_cast<int>((edit.y - edit.radius - static_cast<float>(y0_)) / step));
+        const int i1 = std::min(width_ - 1, static_cast<int>((edit.x + edit.radius - static_cast<float>(x0_)) / step) + 1);
+        const int j1 = std::min(height_ - 1, static_cast<int>((edit.y + edit.radius - static_cast<float>(y0_)) / step) + 1);
+        for (int j = j0; j <= j1; j++)
+            for (int i = i0; i <= i1; i++) {
+                int16_t& h = heights_[Index(i, j)];
+                if (h == kNoGround) continue;
+                const float z = Brushed(edit, static_cast<float>(x0_ + i * step_), static_cast<float>(y0_ + j * step_),
+                                        static_cast<float>(h));
+                h = static_cast<int16_t>(std::lround(z));
+            }
+    }
     int Step() const { return step_; }
     int Width() const { return width_; }
     int Height() const { return height_; }

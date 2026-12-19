@@ -41,6 +41,7 @@ struct Command {  // network -> game
         Ride,        // the character sits on its horse of the game (`alive`), or does not any more
         ArrowEnd,    // that arrow is done: `how` (kArrowLost, kArrowStuck, kArrowHit) at the place `arrow` (x y z)
         Terrain,     // the map's own terrain: `pieces` (none: the game's own world), the game's world hidden (`alive`)
+        TerrainEdits,  // brush strokes on it: `strokes`; `alive`: the earlier ones are gone
     };
     Kind kind;
     std::set<std::string> features{};
@@ -68,6 +69,7 @@ struct Command {  // network -> game
     std::array<float, 6> arrow{};  // Arrow, ArrowEnd
     uint8_t how = 0;         // ArrowEnd
     std::vector<std::pair<std::string, bool>> pieces{};  // Terrain: asset paths of .glb files, solid
+    std::vector<TerrainEdit> strokes{};                  // TerrainEdits
 };
 
 struct Report {  // game -> network

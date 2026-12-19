@@ -16,6 +16,8 @@
 #include <utility>
 #include <vector>
 
+#include "../../shared/protocol.h"
+#include "glb.h"
 #include "unreal.h"
 
 namespace mdmp::game {
@@ -31,6 +33,9 @@ public:
     // next time a world is loaded when this one hid it (its ground cannot come back): the pieces then stay, or the
     // character would stand on nothing.
     void Want(Pieces pieces, bool hideGame);
+    // Brush strokes on the terrain (TerrainEdit); reset: the earlier ones are gone. The pieces under them are made again,
+    // a few a frame.
+    void Edit(const std::vector<TerrainEdit>& strokes, bool reset);
     void SetFiles(const std::map<std::string, std::filesystem::path>& files) { files_ = files; }
     // Every frame while the character is in the world: makes what is wanted stand, pieces until a few milliseconds are
     // spent. True when nothing is still to come (it stands, or it cannot be made: told in the log).
@@ -43,12 +48,21 @@ public:
 private:
     struct Piece {
         std::string path;
-        ObjectRef actor;
+        ObjectRef actor, mesh;
+        bool solid = false;
+        float x0 = 0, y0 = 0, x1 = 0, y1 = 0;  // where it lies
+        bool stale = false;                    // strokes under it are not in its shape yet
     };
     bool Prepare(Unreal& unreal, const Log& log);
-    // the piece's actor, or nothing (told in the log); counts its triangles
-    ObjectRef Make(Unreal& unreal, const PlayerObjects& objects, Avatars& avatars, const std::filesystem::path& file,
-                   bool solid, const Log& log);
+    // the piece made (its actor empty when it could not be; told in the log); counts its triangles
+    Piece Make(Unreal& unreal, const PlayerObjects& objects, Avatars& avatars, const std::filesystem::path& file,
+               bool solid, const Log& log);
+    bool Read(const std::filesystem::path& file, SkinnedModel* model, const Log& log);
+    void Brush(SkinnedModel& model) const;  // the strokes on its vertices, and its normals again where they changed
+    bool Shape(Unreal& unreal, uintptr_t mesh, const SkinnedModel& model, bool solid);
+    void Reshape(Unreal& unreal, const Log& log);  // stale pieces, a few milliseconds' worth
+    void Stale(const TerrainEdit& stroke);
+    std::vector<TerrainEdit> strokes_;
     void Remove(Unreal& unreal, std::vector<Piece>& pieces);
 
     Pieces wanted_;

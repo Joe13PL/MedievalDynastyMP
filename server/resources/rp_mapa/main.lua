@@ -378,6 +378,7 @@ local function load()
     terrain, water = nil, nil
     read()
     if before and not terrain then setMapTerrain(false) end
+    editorTerrain(terrain, water)
     if terrain and terrain ~= before then moveOnTerrain() end
     -- the start stood on a terrain that is gone: the game's start again, unless the file gave one now
     if not terrain and fileExists(TERRAIN_START) then

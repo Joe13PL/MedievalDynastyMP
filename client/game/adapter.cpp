@@ -84,6 +84,7 @@ void Adapter::TakeCommands() {
             mapTerrain_.Want(std::move(command.pieces), command.alive);
             ApplyFeatures();
             break;
+        case Command::Kind::TerrainEdits: mapTerrain_.Edit(command.strokes, command.alive); break;
         case Command::Kind::Frozen: control_.Freeze(command.frozen, command.swing); break;
         case Command::Kind::Hand: control_.Hold(command.row); break;
         case Command::Kind::Carry: avatars_.CarryOwn(command.row, command.count); break;

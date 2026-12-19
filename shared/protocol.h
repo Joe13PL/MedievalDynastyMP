@@ -13,6 +13,8 @@
 #include "creatures.h"
 #include "assets.h"
 
+#include "terrain_brush.h"
+
 namespace mdmp {
 
 constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
@@ -354,6 +356,9 @@ enum class Msg : uint8_t {
                     // u8 flags (kPieceSolid)): the map's own terrain, models among the client files that stand in the
                     // world as they are; none: the game's own world (from the next time it is loaded). Before the
                     // EnterWorld it is for: the client stands the terrain up before it puts the character there
+    TerrainEdit,    // u8 reset, u16 count (up to kTerrainEditsPerPacket), count * (u8 op, f32 x, y, radius, amount): brush
+                    // strokes on the map's own terrain (terrain_brush.h), after its Terrain and in order; reset: the strokes
+                    // before are gone
 };
 
 // Arrows (Arrow, ArrowEnd): the server flies them and the clients draw the same flight from the start and the velocity.

@@ -466,8 +466,13 @@ bool Server::SetMapTerrain(MapTerrain terrain, core::Terrain ground, std::string
     if (terrain.pieces.size() > kMaxTerrainPieces) return fail("more than " + std::to_string(kMaxTerrainPieces) + " pieces");
     for (const auto& [path, solid] : terrain.pieces)
         if (!IsWornPath(path) || !HasAsset(path)) return fail("'" + path + "' is not a client file (.glb) of a running resource");
+    // the same pieces again (the map file read once more): the players' worlds keep them with their strokes
+    const bool same = terrain.files == mapTerrain_.files && terrain.pieces == mapTerrain_.pieces;
     mapTerrain_ = std::move(terrain);
+    terrainBase_ = ground;
     terrain_ = std::move(ground);
+    if (!same) terrainEdits_.clear();
+    for (const TerrainEdit& edit : terrainEdits_) terrain_.Apply(edit);
     FlushManifest();  // the players have the pieces in their list before they hear of them
     Broadcast(TerrainPacket());
     LogLine("[terrain] " + std::to_string(mapTerrain_.pieces.size()) + " piece(s) of " + mapTerrain_.files +
@@ -478,9 +483,52 @@ bool Server::SetMapTerrain(MapTerrain terrain, core::Terrain ground, std::string
 void Server::ClearMapTerrain() {
     if (mapTerrain_.pieces.empty()) return;
     mapTerrain_ = MapTerrain{};
+    terrainBase_ = core::Terrain{};
+    terrainEdits_.clear();
     terrain_ = gameGround_;
     Broadcast(TerrainPacket());
     LogLine("[terrain] the game's own world again");
+}
+
+std::vector<std::vector<uint8_t>> Server::EditPackets(const std::vector<TerrainEdit>& edits, bool reset) {
+    std::vector<std::vector<uint8_t>> packets;
+    size_t at = 0;
+    do {
+        const size_t n = std::min(edits.size() - at, kTerrainEditsPerPacket);
+        Writer w(Msg::TerrainEdit);
+        w.U8(reset && at == 0 ? 1 : 0);
+        w.U16(static_cast<uint16_t>(n));
+        for (size_t i = at; i < at + n; i++) {
+            w.U8(edits[i].op);
+            w.F32(edits[i].x), w.F32(edits[i].y), w.F32(edits[i].radius), w.F32(edits[i].amount);
+        }
+        packets.push_back(w.Data());
+        at += n;
+    } while (at < edits.size());
+    return packets;
+}
+
+bool Server::EditTerrain(const std::vector<TerrainEdit>& edits, bool all, std::string* why) {
+    auto fail = [&](const char* text) {
+        if (why) *why = text;
+        return false;
+    };
+    if (mapTerrain_.pieces.empty()) return fail("the map has no terrain of its own");
+    if ((all ? 0 : terrainEdits_.size()) + edits.size() > kMaxTerrainEdits) return fail("too many strokes");
+    for (const TerrainEdit& edit : edits) {
+        if (!Valid(edit)) return fail("not a stroke");
+        if (terrainBase_.Ready() && !terrainBase_.Holds(edit.x, edit.y, edit.radius)) return fail("off the terrain");
+    }
+    if (all) {
+        terrainEdits_.clear();
+        terrain_ = terrainBase_;
+    }
+    for (const TerrainEdit& edit : edits) {
+        terrainEdits_.push_back(edit);
+        terrain_.Apply(edit);
+    }
+    for (const auto& packet : EditPackets(edits, all)) Broadcast(packet);
+    return true;
 }
 
 void Server::SendLife(Session& s) {
@@ -927,7 +975,11 @@ void Server::HandleHello(ENetPeer* peer, Reader& r) {
     Session& s = *sessions_.emplace(serial, std::move(session)).first->second;
     FlushPolicy(s);  // first the rules: with nothing turned on, everything of the game is off
     net::Send(peer, net::kChanEvents, ManifestPacket());
-    if (!mapTerrain_.pieces.empty()) net::Send(peer, net::kChanEvents, TerrainPacket());  // before any way into the world
+    if (!mapTerrain_.pieces.empty()) {  // before any way into the world
+        net::Send(peer, net::kChanEvents, TerrainPacket());
+        if (!terrainEdits_.empty())
+            for (const auto& packet : EditPackets(terrainEdits_, true)) net::Send(peer, net::kChanEvents, packet);
+    }
     // the build of the game as the client says it: what an owner puts into rp_policy.gameBuilds
     LogLine("[join] " + name + " (player " + std::to_string(wire) + ", client " + clientVersion + ", game " +
             (gameHash.empty() ? "none" : gameHash) + ")");

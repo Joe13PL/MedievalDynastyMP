@@ -373,6 +373,23 @@ void Client::Handle(const uint8_t* data, size_t size) {
         if (good && r.Done()) Push(std::move(e));
         break;
     }
+    case Msg::TerrainEdit: {
+        ClientEvent e{ClientEvent::Type::TerrainEdits};
+        const uint8_t reset = r.U8();
+        const uint16_t count = r.U16();
+        if (reset > 1 || count > kTerrainEditsPerPacket) break;
+        e.alive = reset != 0;
+        bool good = true;
+        for (uint16_t i = 0; i < count && good; i++) {
+            TerrainEdit edit;
+            edit.op = r.U8();
+            edit.x = r.F32(), edit.y = r.F32(), edit.radius = r.F32(), edit.amount = r.F32();
+            good = Valid(edit);
+            e.strokes.push_back(edit);
+        }
+        if (good && r.Done()) Push(std::move(e));
+        break;
+    }
     case Msg::Ride: {
         ClientEvent e{ClientEvent::Type::Ride};
         const uint8_t on = r.U8();

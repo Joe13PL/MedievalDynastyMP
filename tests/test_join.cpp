@@ -1360,6 +1360,13 @@ addEventHandler("onPlayerUIEvent", function(file, action)
         print("off " .. tostring(setMapTerrain(false)) .. " ground " .. tostring(getGroundZ(150, 150)))
     elseif action == "on" then
         on("teren")
+    elseif action == "dig" then
+        local up = editTerrain({ op = "raise", x = 100, y = 100, radius = 100, amount = 200 })
+        local off, why = editTerrain({ op = "raise", x = 0, y = 100, radius = 100, amount = 200 })
+        print(("dug %s %s %s ground %.0f"):format(tostring(up), tostring(off), tostring(why), getGroundZ(100, 100)))
+    elseif action == "flat" then
+        local fine = setTerrainEdits({ { op = "flatten", x = 100, y = 100, radius = 100, amount = 300 } })
+        print(("flattened %s ground %.0f"):format(tostring(fine), getGroundZ(100, 100)))
     end
 end)
 )LUA";
@@ -1410,17 +1417,102 @@ void TestTerrain() {
     CHECK(w.Until([&] { return a.Last(Type::Terrain) && a.Last(Type::Terrain)->pieces.size() == 2; }));
     CHECK(Count("terrain teren true nil ground 500") == 2);
 
+    // ---- brush strokes: the server's ground follows and every player is told ----
+    a.client.UiEvent("kraina:ui/k.rml", "dig", {});
+    CHECK(w.Until([&] { return Logged("dug true false off the terrain ground 700"); }));
+    CHECK(w.Until([&] { const ClientEvent* e = a.Last(Type::TerrainEdits); return e && !e->alive && e->strokes.size() == 1; }));
+    a.client.UiEvent("kraina:ui/k.rml", "flat", {});
+    CHECK(w.Until([&] { return Logged("flattened true ground 300"); }));
+    CHECK(w.Until([&] { const ClientEvent* e = a.Last(Type::TerrainEdits);
+                        return e && e->alive && e->strokes.size() == 1 && e->strokes[0].op == mdmp::kBrushFlatten; }));
+
     // one who comes later is told too
     CHECK(w.Join(b, "Bartek"));
     CHECK(w.Until([&] { return b.Last(Type::EnterWorld) != nullptr; }));
     CHECK(b.Last(Type::Terrain) && b.Last(Type::Terrain)->pieces.size() == 2);
     CHECK(index(b, Type::Terrain) < index(b, Type::EnterWorld));
+    CHECK(b.Last(Type::TerrainEdits) && b.Last(Type::TerrainEdits)->alive && b.Last(Type::TerrainEdits)->strokes.size() == 1);
+    CHECK(index(b, Type::Terrain) < index(b, Type::TerrainEdits) && index(b, Type::TerrainEdits) < index(b, Type::EnterWorld));
 
     // the resource with the pieces stops: the game's world again
     CHECK(w.lua->StopResource("teren"));
     CHECK(w.Until([&] { return a.Last(Type::Terrain) && a.Last(Type::Terrain)->pieces.empty() && b.Last(Type::Terrain) &&
                                b.Last(Type::Terrain)->pieces.empty(); }));
     CHECK(w.lua->Errors() == 0);
+}
+
+// /teren of rp_mapa (server/resources/rp_mapa/editor.lua, as shipped; what it asks of the gamemode stood in): the arrow
+// keys shape the terrain in front of the character, the strokes are kept in a file and come back with it
+void TestShaping() {
+    const fs::path resources = g_root / "shaping";
+    std::ifstream in(fs::path(MDMP_SOURCE_DIR) / "server" / "resources" / "rp_mapa" / "editor.lua", std::ios::binary);
+    const std::string editor((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    CHECK(!editor.empty());
+    for (const char* name : {"rp_characters", "rp_ui", "rp_chat"}) {
+        WriteText(resources / name / "meta.xml", "<meta>\n<export function=\"getCharacterId\" />\n<export function=\"setTask\" />\n"
+                                                 "<export function=\"notice\" />\n<script src=\"s.lua\" />\n</meta>\n");
+        WriteText(resources / name / "s.lua", "function getCharacterId() return 1 end\nfunction setTask(p, text) print('task ' .. text) end\n"
+                                              "function notice(p, text) print('notice ' .. text) end\n");
+    }
+    WriteText(resources / "ksztalt" / "meta.xml", "<meta type=\"gamemode\">\n<include resource=\"rp_characters\" />\n"
+              "<include resource=\"rp_ui\" />\n<include resource=\"rp_chat\" />\n<script src=\"stub.lua\" />\n"
+              "<script src=\"editor.lua\" />\n<script src=\"main.lua\" />\n</meta>\n");
+    WriteText(resources / "ksztalt" / "editor.lua", editor);
+    WriteText(resources / "ksztalt" / "stub.lua", "function hasPermission() return true end\n");
+    WriteText(resources / "ksztalt" / "main.lua", R"LUA(
+assert(setMapTerrain("teren2", { { file = "terrain/c_0_0.glb", solid = true } }, true))
+editorTerrain("teren2")
+print("start ground " .. getGroundZ(1000, 1000))
+addEventHandler("onPlayerReady", function()
+    spawnPlayer(source, { x = 1000, y = 1000, z = 610, yaw = 0 })
+    bindKey(source, "f2", "down", function(player) executeCommand(player, "teren") end)
+    bindKey(source, "f3", "down", function() print(("ground there %.0f"):format(getGroundZ(2000, 1000))) end)
+end)
+)LUA");
+    WriteText(resources / "teren2" / "meta.xml", "<meta autostart=\"false\">\n<file src=\"terrain/c_0_0.glb\" />\n</meta>\n");
+    WriteText(resources / "teren2" / "terrain" / "c_0_0.glb", "a piece");
+    {  // 41 x 41 points 1 m apart, all 5 m high
+        std::string grid = R"({"map":"teren2","x0":0,"y0":0,"step":100,"width":41,"height":41})" "\n";
+        for (int i = 0; i < 41 * 41; i++) grid += std::string("\xF4\x01", 2);
+        grid += std::string(41 * 41, '\x01');
+        WriteText(g_root / "data" / "terrain" / "teren2.bin", grid);
+    }
+    {
+        World w(resources);
+        CHECK(Logged("start ground 500"));
+        Player a("shaping");
+        CHECK(w.Join(a, "Anna"));
+        CHECK(w.Until([&] { return a.Last(Type::EnterWorld) != nullptr; }));
+        mdmp::MoveState stand;
+        stand.x = 1000, stand.y = 1000, stand.z = 610;
+        a.client.Move(stand, enet_time_get());
+        w.For(300);
+        auto press = [&](const char* key) {
+            a.client.Key(key, true);
+            a.client.Key(key, false);
+        };
+        press("f2");
+        CHECK(w.Until([&] { return Logged("task Teren:"); }));
+        w.For(300);
+        press("arrow_u");  // 8 m brush, 1 m strength, 10 m ahead of the character (x + 1000)
+        CHECK(w.Until([&] { return a.Last(Type::TerrainEdits) && a.Last(Type::TerrainEdits)->strokes.size() == 1; }));
+        press("f3");
+        CHECK(w.Until([&] { return Logged("ground there 600"); }));
+        press("arrow_d");
+        press("arrow_d");
+        w.For(300);
+        press("f3");
+        CHECK(w.Until([&] { return Logged("ground there 400"); }));
+        press("arrow_l");  // the last stroke undone
+        w.For(300);
+        const size_t before = g_log.size();
+        press("f3");
+        CHECK(w.Until([&] { return g_log.size() > before && g_log.back().find("ground there 500") != std::string::npos; }));
+        CHECK(w.lua->Errors() == 0);
+    }
+    World again(resources);  // the server started again: the strokes are on the terrain
+    CHECK(Logged("2 stroke(s) on its terrain"));
+    CHECK(again.lua->Errors() == 0);
 }
 
 // a big map is up to 4096 files, a thousand pieces and more: the client asks for them in several messages, or the server takes none
@@ -1458,6 +1550,7 @@ int main(int argc, char** argv) {  // test_join [part of a test's name]
                                                         {"a fight", TestSwing}, {"blows", TestBlows},
                                                         {"riding and a bow", TestRide},
                                                         {"a map's own terrain", TestTerrain},
+                                                        {"shaping the terrain", TestShaping},
                                                         {"thousands of files", TestManyFiles}};
     for (const auto& [name, test] : tests) {
         if (argc > 1 && !std::strstr(name, argv[1])) continue;

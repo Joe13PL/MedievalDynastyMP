@@ -858,6 +858,55 @@ int getGroundZ(lua_State* L) {
     return 1;
 }
 
+// one stroke from the table at `index` = { op = "raise" | "flatten", x, y, radius, amount }; false: not a stroke
+bool ReadStroke(lua_State* L, int index, TerrainEdit* out) {
+    if (!lua_istable(L, index)) return false;
+    index = lua_absindex(L, index);
+    lua_getfield(L, index, "op");
+    const char* op = lua_tostring(L, -1);
+    const bool known = op && (std::string(op) == "raise" || std::string(op) == "flatten");
+    if (known) out->op = std::string(op) == "raise" ? kBrushRaise : kBrushFlatten;
+    lua_pop(L, 1);
+    const auto number = [&](const char* name, float* value) {
+        lua_getfield(L, index, name);
+        const bool fine = lua_type(L, -1) == LUA_TNUMBER;
+        if (fine) *value = static_cast<float>(lua_tonumber(L, -1));
+        lua_pop(L, 1);
+        return fine;
+    };
+    return known && number("x", &out->x) && number("y", &out->y) && number("radius", &out->radius) &&
+           number("amount", &out->amount);
+}
+
+// editTerrain(stroke) -> true, or false and why: one brush stroke on the map's own terrain (setMapTerrain), for every
+// player, with the server's ground. stroke: { op = "raise" | "flatten", x, y, radius (1..50 m), amount }: raise by
+// amount cm in the middle (negative lowers), or flatten towards the height amount.
+int editTerrain(lua_State* L) {
+    TerrainEdit edit;
+    if (!ReadStroke(L, 1, &edit)) return Failed(L, "not a stroke");
+    std::string why;
+    if (!Self(L)->server.EditTerrain({edit}, false, &why)) return Failed(L, why);
+    return Bool(L, true);
+}
+
+// setTerrainEdits(strokes) -> true, or false and why: these strokes (editTerrain's, in order) instead of all before;
+// {} leaves the terrain as its pieces are.
+int setTerrainEdits(lua_State* L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    const lua_Integer count = luaL_len(L, 1);
+    if (count < 0 || count > static_cast<lua_Integer>(kMaxTerrainEdits)) return Failed(L, "too many strokes");
+    std::vector<TerrainEdit> edits(static_cast<size_t>(count));
+    for (lua_Integer i = 1; i <= count; i++) {
+        lua_geti(L, 1, i);
+        const bool fine = ReadStroke(L, -1, &edits[static_cast<size_t>(i - 1)]);
+        lua_pop(L, 1);
+        if (!fine) return Failed(L, "stroke " + std::to_string(i) + " is not one");
+    }
+    std::string why;
+    if (!Self(L)->server.EditTerrain(edits, true, &why)) return Failed(L, why);
+    return Bool(L, true);
+}
+
 // setMapTerrain(resource, pieces [, hideGame]) -> true, or false and why: the map's own terrain, made by the map editor
 // (docs/mapy.md). `pieces`: { { file = "terrain/c_0_0.glb", solid = true }, ... }, client files of the resource
 // `resource` (.glb, at most 2048), shown in every player's world where they are, with collision when solid (water is
@@ -1910,7 +1959,7 @@ const luaL_Reg* LuaHost::Impl::Api() {
         MDMP_API(setPlayerClothing), MDMP_API(getPlayerClothing),
         MDMP_API(setPlayerOutfit), MDMP_API(getPlayerOutfit),
         // figures the server moves
-        MDMP_API(createNpc), MDMP_API(destroyNpc), MDMP_API(isNpc), MDMP_API(getNpcs), MDMP_API(walkNpc), MDMP_API(walkNpcTo), MDMP_API(getGroundZ), MDMP_API(setMapTerrain), MDMP_API(isWalkable), MDMP_API(findPath),
+        MDMP_API(createNpc), MDMP_API(destroyNpc), MDMP_API(isNpc), MDMP_API(getNpcs), MDMP_API(walkNpc), MDMP_API(walkNpcTo), MDMP_API(getGroundZ), MDMP_API(setMapTerrain), MDMP_API(editTerrain), MDMP_API(setTerrainEdits), MDMP_API(isWalkable), MDMP_API(findPath),
         MDMP_API(setNpcPosition), MDMP_API(stopNpc), MDMP_API(setNpcCreature), MDMP_API(getNpcCreature),
         MDMP_API(mountPlayer), MDMP_API(dismountPlayer), MDMP_API(getPlayerMount), MDMP_API(getNpcRider),
         // the world

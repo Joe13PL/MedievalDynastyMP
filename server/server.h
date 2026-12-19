@@ -313,6 +313,10 @@ public:
     // The game's world again (from the next time a player's world is loaded), and the ground of the game's map.
     void ClearMapTerrain();
     const MapTerrain& GetMapTerrain() const { return mapTerrain_; }
+    // Brush strokes on the map's own terrain (TerrainEdit): one more, or (`all`) all of them instead of those before. Every
+    // player is told, and every one who joins later; the ground follows. False, with why: no terrain of the map's own, a
+    // stroke that is none or reaches off the ground, too many.
+    bool EditTerrain(const std::vector<TerrainEdit>& edits, bool all, std::string* why);
     bool PlaceNpc(PlayerId id, float x, float y, float z, float yaw);  // at once, standing
     // ---- riders. A player sits on a figure that is an animal that can be ridden (its creature's rider animations): the
     // figure goes wherever the rider's accepted movement goes, with its speed, and the others see the rider's look
@@ -476,7 +480,11 @@ private:
     core::Terrain terrain_;      // the ground now
     core::Terrain gameGround_;   // the game's map's (LoadTerrain)
     MapTerrain mapTerrain_;
+    core::Terrain terrainBase_;  // ... the map's own terrain's ground before any stroke
+    std::vector<TerrainEdit> terrainEdits_;
     std::vector<uint8_t> TerrainPacket() const;
+    // the packets of these strokes; `reset`: the first says the earlier ones are gone
+    static std::vector<std::vector<uint8_t>> EditPackets(const std::vector<TerrainEdit>& edits, bool reset);
     std::map<PlayerId, Npc> npcs_;
     uint32_t lastNpcStep_ = 0;
     void StepNpcs(uint32_t now);

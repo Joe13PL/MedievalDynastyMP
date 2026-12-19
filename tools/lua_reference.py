@@ -122,6 +122,8 @@ FUNCTIONS = {
     "walkNpcTo": "Postać sama szuka drogi po terenie mapy (`findPath`) i idzie nią, stojąc cały czas na gruncie; `onNpcArrive` po dojściu. Wymaga terenu mapy.",
     "getGroundZ": "Wysokość gruntu w tym miejscu albo `false` (serwer nie ma terenu tej mapy lub miejsce jest poza mapą). Stojąca postać jest 110 wyżej.",
     "setMapTerrain": "Własny teren mapy zamiast doliny gry: zasób z plikami `.glb` z edytora map, lista kawałków `{file, solid}` i czy schować świat gry. Gracze go pobierają i stawiają przed wejściem; serwer bierze swój grunt z `data/terrain/<zasób>.bin`. `setMapTerrain(false)` wraca do doliny. Zwraca `true` albo `false` i powód.",
+    "editTerrain": "Jedno pociągnięcie pędzla po własnym terenie mapy, u wszystkich graczy i w gruncie serwera: `raise` podnosi (ujemne `amount` obniża), `flatten` wyrównuje do wysokości `amount`; promień 1–50 m. Zwraca `true` albo `false` i powód.",
+    "setTerrainEdits": "Zastępuje wszystkie pociągnięcia podaną listą (cofanie, wczytanie z pliku); `{}` zostawia teren jak z kawałków.",
     "isWalkable": "Czy da się tam stanąć: jest grunt, nie za stromo, nic nie stoi ani nie rośnie. `false` także bez terenu mapy.",
     "findPath": "Droga z miejsca do miejsca po terenie mapy: lista `{x, y, z}` (cel ostatni), drogi są preferowane; miejsce, na którym nie da się stanąć, zostaje przesunięte do najbliższego dobrego (do 15 m). `false` i powód, gdy drogi nie ma.",
     "setNpcPosition": "Postać od razu w tym miejscu, stoi.",
