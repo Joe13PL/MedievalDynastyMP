@@ -68,7 +68,7 @@ private:
     std::function<bool(uintptr_t)> ours_;
     // the first look, spread over frames: 0 done (or never), else the phase it is in (kActors, then kParts)
     int first_ = 0;
-    ULONGLONG firstMs_ = 0, firstLongest_ = 0;
+    ULONGLONG firstMs_ = 0, firstLongest_ = 0, firstAt_ = 0;  // the last: when the last step of it was made
     // the look spread over frames
     bool looking_ = false;
     int32_t at_ = 0;    // the next place in the engine's array of objects

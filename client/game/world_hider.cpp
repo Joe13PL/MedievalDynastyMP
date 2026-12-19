@@ -163,7 +163,8 @@ std::string WorldHider::Line(const Pass& pass) const {
 
 bool WorldHider::Start(Unreal& unreal, uintptr_t world, const Log& log) {
     if (!world || !Prepare(unreal, log)) return true;  // nothing to hide, or no means to: nothing to wait for
-    if (world_ != world) hidden_.clear(), done_.clear(), first_ = 0, looks_ = 0;
+    // another world, or a first look left half way (the player left the world and no step of it was made): from the start
+    if (world_ != world || (first_ && GetTickCount64() - firstAt_ > 2000)) hidden_.clear(), done_.clear(), first_ = 0, looks_ = 0;
     else if (first_ == 0 && !hidden_.empty()) return true;
     if (first_ == 0) {
         world_ = world;
@@ -177,7 +178,7 @@ bool WorldHider::Start(Unreal& unreal, uintptr_t world, const Log& log) {
         firstLongest_ = 0;
     }
     frames_++;
-    const ULONGLONG start = GetTickCount64();
+    const ULONGLONG start = firstAt_ = GetTickCount64();
     do {
         at_ = unreal.VisitObjects(at_, kFirstSlice, [&](uintptr_t object) { Look(unreal, object, first_, pass_); });
         if (at_ == 0) first_ = first_ == kActors ? kParts : 0;
@@ -237,6 +238,7 @@ void WorldHider::Tick(Unreal& unreal, uintptr_t world, const Log& log) {
 
 void WorldHider::Order(Unreal& unreal, uintptr_t world, const std::string& name, const Log& log) {
     if (name == "hide") {
+        Stop();  // everything is looked over again
         while (!Start(unreal, world, log)) {}
         return;
     }
