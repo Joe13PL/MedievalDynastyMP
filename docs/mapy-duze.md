@@ -188,11 +188,16 @@ wpisz `/mapa wczytaj` (potrzebne jest uprawnienie `rp.map`) albo uruchom serwer 
 
 **Mapa z własnym terenem** potrzebuje serwera i klienta nowszych niż 0.20.0-alpha (protokół 24). Skopiuj na serwer
 trzy rzeczy z eksportu: folder `resources/mapa_<nazwa>`, plik `data/terrain/mapa_<nazwa>.bin` i plik
-`data/rp_mapa/<mapa gry>.json`. Potem uruchom serwer ponownie albo wpisz `refresh` w konsoli serwera i `/mapa wczytaj`
-w grze. Serwer pisze wtedy `[terrain] N piece(s) of mapa_<nazwa>, the game's world hidden`, a gracze przy wejściu
-pobierają teren. Uważaj na dwie rzeczy:
+`data/rp_mapa/<mapa gry>.json`. Potem **uruchom serwer ponownie**; gracze, którzy byli w grze, łączą się jeszcze raz.
+Serwer pisze wtedy `[terrain] N piece(s) of mapa_<nazwa>, the game's world hidden`, a gracze przy wejściu pobierają
+teren. Uważaj na te rzeczy:
 
+- nie włączaj terenu przez `/mapa wczytaj` przy graczach w świecie: ich klient schowa dolinę razem z gruntem pod nimi;
 - eksport zastępuje plik `data/rp_mapa/<mapa gry>.json`, czyli obiekty, które już stoją na mapie gry;
+- start nowych postaci z mapy własnej `rp_mapa` zapomina, gdy wrócisz do mapy bez własnego terenu (wtedy znów
+  obowiązuje start gry albo ten z pliku mapy);
+- po grze na serwerze z własnym terenem uruchom grę ponownie przed wejściem na serwer z doliną gry (dolina wraca
+  dopiero z nowym wczytaniem świata);
 - serwer 0.20.0-alpha takiej mapy nie pokaże: `/mapa` mówi wtedy „Mapa niewczytana: …”, a obiekty mapy nie stają.
 
 ## Gdy coś nie działa

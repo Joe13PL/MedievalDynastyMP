@@ -9,6 +9,7 @@
 -- checked here, so a broken or foreign file places nothing wrong: what cannot be read is told in the log and left out.
 local MAP = getServerMap()
 local MOST = 4000             -- objects of one map file
+local TERRAIN_START = MAP .. "-terrain-start.txt"  -- there while the start of MAP stands on a map's own terrain
 local TEXT, LABEL = 300, 64   -- the longest sign's text and label (bytes)
 
 local TYPES = { building = true, furniture = true, clear = true, remove = true, spawn = true, place = true,
@@ -124,7 +125,11 @@ function PLACE.spawn(object)
     if not z then return "no height (no z and no terrain of the map)" end
     if start then return "a second start (the first one counts)" end
     start = { x = object.x, y = object.y, z = z + 110, yaw = finite(object.yaw, 3600) and object.yaw or 0 }
-    if get("setStart") ~= false and not exports.rp_characters:setStart(MAP, start) then return "the start was refused" end
+    if get("setStart") ~= false then
+        if not exports.rp_characters:setStart(MAP, start) then return "the start was refused" end
+        -- a start on the map's own terrain is no place in the game's valley: forgotten when the terrain goes (load)
+        if terrain then fileWrite(TERRAIN_START, MAP) end
+    end
 end
 
 function PLACE.place(object)
@@ -214,6 +219,24 @@ local function described()
         "; " .. (count.covered or 0) .. " of the game's things cleared, " .. skipped .. " left out"
 end
 
+-- the place nearest the middle of the bounds (x0, y0, x1, y1) that one can stand on, a metre above the water
+local function dryStart(bounds, water)
+    local mx, my = (bounds[1] + bounds[3]) / 2, (bounds[2] + bounds[4]) / 2
+    local reach = math.min(bounds[3] - bounds[1], bounds[4] - bounds[2]) / 2
+    local lowest = water and water + 100 or -math.huge
+    for ring = 0, 40 do
+        local radius = reach * ring / 40
+        local steps = ring == 0 and 1 or 8 + ring * 2
+        for i = 0, steps - 1 do
+            local angle = i / steps * 2 * math.pi
+            local x, y = mx + math.cos(angle) * radius, my + math.sin(angle) * radius
+            local z = getGroundZ(x, y)
+            if z and z >= lowest and isWalkable(x, y) then return x, y end
+        end
+    end
+    return mx, my
+end
+
 local function read()
     local path = fileName()
     if not fileExists(path) then return print(described()) end
@@ -262,13 +285,17 @@ local function read()
             end
         end
     end
-    -- a map of its own terrain without a start: the middle of the terrain (the game's start is in a valley that is gone)
-    local bounds = terrain and type(data.terrain.manifest) == "table" and data.terrain.manifest.bounds
+    -- a map of its own terrain without a start: dry ground nearest the middle of the terrain (the game's start is in
+    -- a valley that is gone)
+    local manifest = terrain and type(data.terrain.manifest) == "table" and data.terrain.manifest
+    local bounds = manifest and manifest.bounds
     if not start and type(bounds) == "table" and finite(bounds[1]) and finite(bounds[2]) and finite(bounds[3]) and
             finite(bounds[4]) then
-        local x, y = (bounds[1] + bounds[3]) / 2, (bounds[2] + bounds[4]) / 2
+        local water = type(manifest.water) == "table" and finite(manifest.water.z) and manifest.water.z or nil
+        local x, y = dryStart(bounds, water)
         local problem = PLACE.spawn({ x = x, y = y, yaw = 0 })
-        print("the map " .. MAP .. " has no start: the middle of its terrain" .. (problem and (", refused: " .. problem) or ""))
+        print("the map " .. MAP .. " has no start: dry ground near the middle of its terrain at " .. math.floor(x) ..
+              ", " .. math.floor(y) .. (problem and (", refused: " .. problem) or ""))
     end
     exports.rp_building:reserve("rp_mapa", made.reserved)
     print(described())
@@ -282,6 +309,14 @@ local function load()
     terrain = nil
     read()
     if before and not terrain then setMapTerrain(false) end
+    -- the start stood on a terrain that is gone: the game's start again, unless the file gave one now
+    if not terrain and fileExists(TERRAIN_START) then
+        if not start or get("setStart") == false then
+            exports.rp_characters:clearStart(MAP)
+            print("the start of " .. MAP .. " stood on the map's own terrain: forgotten, the game's start again")
+        end
+        fileDelete(TERRAIN_START)
+    end
 end
 
 addEventHandler("onPlayerEnterZone", function(zone)

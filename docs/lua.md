@@ -485,6 +485,8 @@ a postacie i zwierzęta gry się nie pojawiają (nowa mapa). Bez tego teren stoi
 - `setMapTerrain(false)` wraca do doliny gry od następnego wczytania świata u gracza (w świecie, który ją schował,
   jej grunt nie wraca), a grunt serwera to znów siatka mapy gry.
 - Teren znika, gdy zatrzyma się zasób, który go włączył, albo zasób z jego plikami.
+- Najlepiej włączać go przy starcie serwera. Gracz, który już jest w świecie, dostaje go od razu: jego klient stawia
+  teren i chowa dolinę razem z gruntem pod postacią, więc przenieś ją wtedy na nowy teren (`spawnPlayer`).
 - Wymaga klienta z protokołem 24. `rp_mapa` robi to sam dla pliku mapy z własnym terenem.
 
 ## Zasoby świata gry

@@ -27,6 +27,7 @@
     <export function="findPlayer" />
     <export function="keyOfName" />
     <export function="setStart" />
+    <export function="clearStart" />
     <export function="setNametagColor" />
     <export function="dress" />
     <script src="looks.lua" />

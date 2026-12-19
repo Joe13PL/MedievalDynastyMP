@@ -607,6 +607,14 @@ function setStart(map, place)
     return true
 end
 
+-- a start said with setStart forgotten: the setting again, or none (rp_mapa, when a map's own terrain goes)
+function clearStart(map)
+    if type(map) ~= "string" or map == "" then return false end
+    starts[map] = nil
+    dbQuery("DELETE FROM rp_starts WHERE map = ?", { map })
+    return true
+end
+
 -- from now on the character comes back where it stands now (a bed's place); tag: what that is, for clearHome
 function setHome(player, tag)
     local character = playing[player]
