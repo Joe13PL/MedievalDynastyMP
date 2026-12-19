@@ -4,6 +4,7 @@
 // and whether the game's navigation mesh has the place (the very data its own NPCs find their paths with). hooks.cfg:
 //     do terrain.probe 0                       logs what lines traced down from the player's place meet, and the navigation
 //     do terrain.scan x0 y0 x1 y1 step         traces the rectangle (cm) with that step (cm); progress goes to the log
+//     do terrain.grounds 0                     logs the landscape's material and the ground textures the game has loaded
 //     do terrain.stop 0                        stops a scan, keeping what was read
 //     do terrain.save 0                        writes what was read (a scan that ends does it by itself)
 // The result is dist\client\terrain_<map>.bin; tools/terrain_view.py reads it (a picture and the numbers).
@@ -41,6 +42,7 @@ private:
                std::string* what);
     uint8_t Kind(const std::string& what);
     void Probe(Unreal& unreal, const LocalPlayer& player, const PlayerObjects& objects, const Log& log);
+    static void Grounds(Unreal& unreal, const Log& log);
     void Save(const std::string& world, const Log& log);
 
     uintptr_t library_ = 0, statics_ = 0, navigation_ = 0;

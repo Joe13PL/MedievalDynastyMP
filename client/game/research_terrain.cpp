@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <set>
 
 namespace mdmp::game {
 namespace {
@@ -42,6 +43,49 @@ std::string HomeFolder() {
 }
 
 }  // namespace
+
+void TerrainResearch::Grounds(Unreal& unreal, const Log& log) {
+    struct Array {
+        uintptr_t data;
+        int32_t num, max;
+    };
+    const auto path = [&](uintptr_t object) {
+        return object ? unreal.ObjectName(unreal.Outer(object)) + "." + unreal.ObjectName(object) : std::string("-");
+    };
+    const auto wanted = [&](std::string name) {
+        std::transform(name.begin(), name.end(), name.begin(), [](char c) { return static_cast<char>(std::tolower(c)); });
+        for (const char* word : {"ground", "grass", "soil", "mud", "sand", "gravel", "dirt", "forest", "snow", "road", "landscape"})
+            if (name.find(word) != std::string::npos) return true;
+        return false;
+    };
+    // the textures a material instance and its parents set
+    std::set<uintptr_t> told;
+    const auto material = [&](uintptr_t start) {
+        for (uintptr_t m = start; m && told.insert(m).second; m = unreal.Member(m, "Parent")) {
+            log("terrain: material " + unreal.ClassName(m) + " " + path(m));
+            const int32_t at = unreal.PropertyOffset(m, "TextureParameterValues");
+            Array values{};
+            if (at < 0 || !unreal.Read(m + at, &values, sizeof(values)) || values.num <= 0 || values.num > 256) continue;
+            for (int32_t i = 0; i < values.num; i++) {
+                const uintptr_t item = values.data + static_cast<uintptr_t>(i) * 40;
+                log("terrain:   " + unreal.NameAt(item) + " = " + path(unreal.Pointer(item + 16)));
+            }
+        }
+    };
+    int landscapes = 0;
+    for (const char* kind : {"Landscape", "LandscapeStreamingProxy"})
+        for (const uintptr_t actor : unreal.FindInstances(kind)) {
+            landscapes++;
+            material(unreal.Member(actor, "LandscapeMaterial"));
+        }
+    int textures = 0, materials = 0;
+    for (const uintptr_t texture : unreal.FindSubclassInstances("Texture2D", 40000))
+        if (wanted(unreal.ObjectName(texture)) && textures++ < 300) log("terrain: texture " + path(texture));
+    for (const uintptr_t mic : unreal.FindSubclassInstances("MaterialInstanceConstant", 20000))
+        if (wanted(unreal.ObjectName(mic)) && materials++ < 40) material(mic);
+    log("terrain: " + std::to_string(landscapes) + " landscape actor(s), " + std::to_string(textures) + " ground texture(s), " +
+        std::to_string(materials) + " ground material(s)");
+}
 
 bool TerrainResearch::Prepare(Unreal& unreal, const PlayerObjects& objects, const Log& log) {
     if (preparedFor_ == objects.world && library_) return true;
@@ -152,6 +196,7 @@ void TerrainResearch::Order(Unreal& unreal, const LocalPlayer& player, const Pla
         return log("terrain: stopped");
     }
     if (name == "save") return Save(player.world, log);
+    if (name == "grounds") return Grounds(unreal, log);
     if (!Prepare(unreal, objects, log)) return log("terrain: the engine's line cannot be traced");
     if (name == "probe") return Probe(unreal, player, objects, log);
     if (name == "scan" && arguments.size() >= 5) {
