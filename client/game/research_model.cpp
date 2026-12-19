@@ -274,7 +274,7 @@ void Avatars::HideWorld(Unreal& unreal, const PlayerObjects& objects, int64_t mo
     std::vector<uintptr_t> ours;
     for (const ObjectRef& one : model_.spawned)
         if (unreal.Alive(one)) ours.push_back(one.object);
-    for (const uintptr_t actor : unreal.FindSubclassInstances("Actor")) {
+    for (const uintptr_t actor : unreal.FindSubclassInstances("Actor", size_t{1} << 20)) {
         const std::string cls = unreal.ClassName(actor);
         if (cls.rfind("Default__", 0) == 0 || unreal.ObjectName(actor).rfind("Default__", 0) == 0) continue;
         classes[cls]++;
@@ -303,7 +303,7 @@ void Avatars::HideWorld(Unreal& unreal, const PlayerObjects& objects, int64_t mo
         for (const auto& [cls, n] : classes) top.emplace_back(n, cls);
         std::sort(top.rbegin(), top.rend());
         std::string line;
-        for (size_t i = 0; i < top.size() && i < 80; i++)
+        for (size_t i = 0; i < top.size(); i++)
             line += " " + top[i].second + "=" + std::to_string(top[i].first) + "(k" + std::to_string(WorldKind(top[i].second)) + ")";
         return log("world: " + std::to_string(top.size()) + " classes of actors:" + line);
     }

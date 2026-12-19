@@ -121,9 +121,9 @@ public:
     std::vector<uintptr_t> Made(uintptr_t cls, const std::function<void()>& make);
     // Every object whose class has this name (not the class default object), at most 64 of them; one pass over all objects.
     std::vector<uintptr_t> FindInstances(const std::string& className);
-    // Every object whose class is this one or comes from it (no class default objects), at most 4096 of them; one pass
+    // Every object whose class is this one or comes from it (no class default objects), at most `limit` of them; one pass
     // over all objects.
-    std::vector<uintptr_t> FindSubclassInstances(const std::string& parent);
+    std::vector<uintptr_t> FindSubclassInstances(const std::string& parent, size_t limit = 4096);
     // Every object whose name contains the text (any case), the first `limit` of them: for research.
     std::vector<uintptr_t> FindByName(const std::string& text, size_t limit);
     Function Describe(uintptr_t function);

@@ -401,6 +401,49 @@ Pytanie: czy twórca serwera może dodać własne modele (budynki, meble, ubrani
 Wniosek: budynki, meble, ozdoby i rzeczy w ręce z serwera są możliwe (glTF/GLB + PNG, statyczne, z kolizją), a ubrania
 i zbroje jako prawdziwe siatki szkieletowe (następna sekcja).
 
+## Mapy z własnym terenem: cała dolina znika, edytor w grze (2026-12-19)
+
+**Próba z mapą z edytora (`testymapa8`, 512 × 512 m) nie przeszła oceny właściciela projektu.** Teren pojawił się jako łata
+obok wciąż widocznej doliny. Przyczyna, sprawdzona na zrzutach ekranu z gry: przeszukiwanie aktorów
+(`Unreal::FindSubclassInstances`) kończyło się na 4096 obiektach, a Valley ma ich więcej. Rozkaz `do model.world 1 63`
+chował 4010 aktorów, a resztę zostawiał: między innymi 2872 z 3864 `StaticMeshActor`, 826 z 1108 rzeczy do podniesienia
+i cały poziom tła `Map_Landscape_Background_C` z drugim krajobrazem, czyli góry na horyzoncie. Po zniesieniu granicy
+(parametr `limit`, rozkaz badawczy przeszukuje wszystko) znika 11 905 aktorów. Na zrzucie zostaje wtedy tylko niebo,
+teren z edytora i woda.
+
+Decyzje właściciela projektu:
+
+- **Dwa rodzaje map.**
+  - **Nowa mapa:** cała dolina znika, zostaje tylko teren z edytora.
+  - **Poszerzenie:** dolina zostaje, a nowe ziemie dochodzą do niej z boku, z równą krawędzią.
+- **Edytor w grze.** Gry nie da się otworzyć w edytorze UE4: to UE 4.27 z podpisanym `.pak`, zaszyfrowanym indeksem
+  i bez narzędzi do modów od twórców. Pełny podgląd z prawdziwymi budynkami, meblami i drzewami gry jest więc możliwy
+  tylko w samej grze. Edytor Tk zostaje do pracy na całej mapie naraz: wzgórza, obraz PNG, rozmiar, eksport.
+
+Kolejność:
+
+1. **Cała dolina znika, sprawdzone obrazem.**
+   - Schować wszystko przy wejściu na mapę.
+   - Chować to, co gra doda później: aktorów doładowanych z kolejnych poziomów i postawionych przez wytwarzacze
+     (`BP_POI_Spawner_C` 550, `BP_SpawnPointWildAnimal_C`).
+   - Zdjąć kolizję roślinności i kamieni.
+   - Brzeg mapy: woda po horyzont albo pasmo gór z edytora, żeby nie było widać pustki za wodą.
+2. **Klient map w zwykłej wersji** (nowa wersja protokołu).
+   - Pobranie zasobu terenu i postawienie go.
+   - Materiał terenu.
+   - Siatka serwera z eksportu dla `getGroundZ`.
+   - `rp_mapa` stawia obiekty mapy z własnym terenem.
+3. **Poszerzenie doliny.**
+   - Edytor zaczyna od siatki doliny (`data/terrain/valley.bin`) jako krawędzi, której nie wolno zmienić.
+   - Nowy teren leży tylko poza granicami doliny (x od −1080 do +1502 m, y od −1040 do +1042 m), a wzdłuż krawędzi
+     dochodzi do wysokości doliny.
+   - Nic nie jest chowane.
+4. **Edytor w grze**, dla administratora serwera, w kilku etapach:
+   - wolna kamera i okno edytora (RmlUi);
+   - pędzle terenu na żywo (przebudowa kawałków `ProceduralMeshComponent`) i malowanie podłoża;
+   - stawianie i przesuwanie budynków, mebli i drzew gry (te same katalogi co w edytorze Tk), z obrotem i cofaniem;
+   - zapis na serwer jako projekt `.mdmap` i eksport tak jak z edytora Tk.
+
 ## Własny teren mapy zamiast terenu gry: próba techniczna (2026-12-08)
 
 **Wynik: da się.** (Valley, gra 2.7.0.5, jeden komputer; klient badawczy, `client/game/research_model.cpp`, rozkazy

@@ -292,7 +292,7 @@ std::vector<uintptr_t> Unreal::FindInstances(const std::string& className) {
     return found;
 }
 
-std::vector<uintptr_t> Unreal::FindSubclassInstances(const std::string& parent) {
+std::vector<uintptr_t> Unreal::FindSubclassInstances(const std::string& parent, size_t limit) {
     std::vector<uintptr_t> found;
     std::unordered_map<uintptr_t, bool> classes;  // class -> comes from the parent
     ForEachObject([&](uintptr_t object) {
@@ -300,7 +300,7 @@ std::vector<uintptr_t> Unreal::FindSubclassInstances(const std::string& parent) 
         auto known = classes.find(cls);
         if (known == classes.end()) known = classes.emplace(cls, IsInstanceOf(object, parent.c_str())).first;
         if (known->second && ObjectName(object).rfind("Default__", 0) != 0) found.push_back(object);
-        return found.size() < 4096;
+        return found.size() < limit;
     });
     return found;
 }
