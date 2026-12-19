@@ -14,8 +14,8 @@ Etapy 1 i 2 są zrobione (2026-12-19, `3d676bc`, `1712c43`). Zostaje:
 2. **Czas dużej mapy.** Niezmierzone: ile trwa postawienie 1024 kawałków mapy 8 × 8 km z kolizją i pobranie około
    822 MB. Zrobione: zmierzone w grze, czas wejścia wpisany w [mapy-duze.md](mapy-duze.md), bez przycięcia klatki
    ponad 100 ms.
-3. **Morze.** Dno kończy się około 3 km od krawędzi mapy, a w wodzie nie da się pływać. Zrobione: do końca dna nie da
-   się dojść (albo go nie widać), a woda działa jak woda (pływanie) albo nie da się w nią wejść.
+3. **Pływanie.** W wodzie mapy nie da się pływać: postać, która wejdzie po pierś, wraca na brzeg (`rp_mapa`).
+   Zrobione: w wodzie mapy gra włącza swój stan pływania, sprawdzone w grze.
 4. **Etap 3: poszerzanie doliny.** Dolina zostaje, a nowa ziemia dochodzi do jej krawędzi bez uskoku
    ([plan-v2.md](plan-v2.md)).
 5. **Etap 4: edytor w grze** (wolna kamera, pędzle na żywo, stawianie obiektów gry, zapis na serwer).
@@ -33,3 +33,6 @@ Etapy 1 i 2 są zrobione (2026-12-19, `3d676bc`, `1712c43`). Zostaje:
   nie stoi na terenie mapy, trafia po 0,5 s na start mapy; w grze: Adam Probny z miejsca w dolinie na start mapy).
 - 2026-12-19, mapy: **materiał terenu** (płaska mapa normalnych i bez powtarzanej faktury materiału butów; zrzuty w
   grze w południe: bez fal i połysku tkaniny).
+- 2026-12-19, mapy: **morze i jeziora** (postać nie zejdzie głęboko, więc nie dojdzie do końca dna; `rp_mapa` odsyła
+  ją na ostatnie suche miejsce; w grze sprawdzone z płytszym progiem na serwerze testowym, bo obok nie było dość
+  głęboko).

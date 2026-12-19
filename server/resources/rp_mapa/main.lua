@@ -22,6 +22,7 @@ local start            -- { x, y, z, yaw } of the map's start, or nil
 local loaded = false   -- a map file was read
 local refused          -- why the file was not read, for /mapa
 local terrain          -- the resource of the map's own terrain while it is shown, or nil
+local water            -- the height of that terrain's water, cm, or nil
 
 local function forget()
     made = { buildings = {}, furniture = {}, markers = {}, zones = {}, covers = {}, reserved = {} }
@@ -200,6 +201,8 @@ local function showTerrain(data)
     local ok, why = setMapTerrain(data.terrain.resource, pieces, data.terrain.hideGameWorld ~= false)
     if not ok then return why end
     terrain = data.terrain.resource
+    local sea = data.terrain.manifest.water
+    water = type(sea) == "table" and tonumber(sea.z) or nil
     return true
 end
 
@@ -342,12 +345,37 @@ addEventHandler("onPlayerSpawn", function()
 end)
 addEventHandler("onPlayerQuit", function() justMoved[source] = nil end)
 
+-- Nobody swims in the map's water: its seabed runs out 3 km past the map and the game does not know it is water. A
+-- character that wades in up to the chest goes back where it last stood dry.
+local dry, pulled = {}, {}  -- player -> where it last stood dry; players just pulled back
+setTimer(function()
+    if not water then return end
+    for _, player in ipairs(getPlayers()) do
+        local x, y, z = getPlayerPosition(player)
+        if x and exports.rp_characters:getCharacterId(player) and not isPlayerDead(player) then
+            if z >= water + 50 then
+                dry[player] = { x = x, y = y, z = z, yaw = getPlayerRotation(player) or nil }
+            elseif z < water - 30 and not pulled[player] then
+                local back = dry[player] or start
+                if back then
+                    pulled[player] = true
+                    setTimer(function() pulled[player] = nil end, 2000, 1)
+                    print("the map's water: " .. getPlayerName(player) .. " went too deep, back to dry ground")
+                    exports.rp_chat:notice(player, "Za głęboko: nie da się tu pływać. Wracasz na brzeg.")
+                    spawnPlayer(player, { x = back.x, y = back.y, z = back.z, yaw = back.yaw })
+                end
+            end
+        end
+    end
+end, 500, 0)
+addEventHandler("onPlayerQuit", function() dry[source], pulled[source] = nil, nil end)
+
 -- the map file again: what stood goes, the file's things are placed; a terrain the file no longer has goes too (the same
 -- terrain again changes nothing in the players' worlds)
 local function load()
     clean()
     local before = terrain
-    terrain = nil
+    terrain, water = nil, nil
     read()
     if before and not terrain then setMapTerrain(false) end
     if terrain and terrain ~= before then moveOnTerrain() end
