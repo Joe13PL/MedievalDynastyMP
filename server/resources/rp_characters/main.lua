@@ -42,10 +42,14 @@ dbQuery("SELECT `character`, map, x, y, z, yaw, tag FROM rp_homes", function(ok,
 end)
 
 local starts = {}    -- map -> { x, y, z, yaw }, from rp_starts
+local startsSaid = {}  -- maps whose start setStart or clearStart changed before rp_starts was read: they stay so
 
 dbQuery("SELECT map, x, y, z, yaw FROM rp_starts", function(ok, rows)
     if not ok then return print("cannot read the start places: " .. rows) end
-    for _, row in ipairs(rows) do starts[row.map] = { x = row.x, y = row.y, z = row.z, yaw = row.yaw } end
+    for _, row in ipairs(rows) do
+        if not startsSaid[row.map] then starts[row.map] = { x = row.x, y = row.y, z = row.z, yaw = row.yaw } end
+    end
+    startsSaid = nil
 end)
 
 -- ---- names ----
@@ -602,6 +606,7 @@ function setStart(map, place)
     local x, y, z, yaw = tonumber(place.x), tonumber(place.y), tonumber(place.z), tonumber(place.yaw)
     if not (x and y and z and yaw) then return false end
     starts[map] = { x = x, y = y, z = z, yaw = yaw }
+    if startsSaid then startsSaid[map] = true end
     dbQuery("INSERT INTO rp_starts(map, x, y, z, yaw) VALUES(?, ?, ?, ?, ?) ON CONFLICT(map) DO UPDATE SET " ..
         "x = excluded.x, y = excluded.y, z = excluded.z, yaw = excluded.yaw", { map, x, y, z, yaw })
     return true
@@ -611,6 +616,7 @@ end
 function clearStart(map)
     if type(map) ~= "string" or map == "" then return false end
     starts[map] = nil
+    if startsSaid then startsSaid[map] = true end
     dbQuery("DELETE FROM rp_starts WHERE map = ?", { map })
     return true
 end

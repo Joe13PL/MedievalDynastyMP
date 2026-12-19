@@ -301,6 +301,22 @@ local function read()
     print(described())
 end
 
+-- players in the world who do not stand on the map's terrain now (they stood in the game's valley, which their client
+-- hides once the terrain stands): to the map's start. Their client puts them there after the terrain stands.
+local function moveOnTerrain()
+    if not start then return end
+    local moved = 0
+    for _, player in ipairs(getPlayers()) do
+        local x, y, z = getPlayerPosition(player)
+        local ground = x and getGroundZ(x, y)
+        if x and exports.rp_characters:getCharacterId(player) and (not ground or math.abs(z - (ground + 110)) > 500) then
+            spawnPlayer(player, { x = start.x, y = start.y, z = start.z, yaw = start.yaw })
+            moved = moved + 1
+        end
+    end
+    if moved > 0 then print("the map's own terrain is on: " .. moved .. " player(s) to the map's start") end
+end
+
 -- the map file again: what stood goes, the file's things are placed; a terrain the file no longer has goes too (the same
 -- terrain again changes nothing in the players' worlds)
 local function load()
@@ -309,6 +325,7 @@ local function load()
     terrain = nil
     read()
     if before and not terrain then setMapTerrain(false) end
+    if terrain and terrain ~= before then moveOnTerrain() end
     -- the start stood on a terrain that is gone: the game's start again, unless the file gave one now
     if not terrain and fileExists(TERRAIN_START) then
         if not start or get("setStart") == false then

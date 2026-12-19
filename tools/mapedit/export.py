@@ -11,6 +11,7 @@
 glTF is right handed, Y up, in metres; the game is left handed, Z up, in centimetres: a point (x, y, z) of the game is
 (x, z, y) / 100 in the file, as client/game/glb.h reads it back.
 """
+import copy
 import json
 import math
 import os
@@ -189,6 +190,23 @@ def normal_at(terrain, ix, iy):
     return -dx / n, -dy / n, 1 / n
 
 
+SHORE = 15.0  # cm: no ground this near the water's level, or the two fight for the same pixels (stripes in the game)
+
+
+def shored(terrain, water):
+    """the terrain with every point nearer than SHORE to the water moved away from it: one at or over the level up
+    (dry, as the editor draws it), one under it down; the terrain itself when nothing is that near"""
+    if water is None:
+        return terrain
+    lo, hi = water - SHORE, water + SHORE
+    heights = terrain.heights
+    if not any(lo < z < hi for z in heights):
+        return terrain
+    out = copy.copy(terrain)
+    out.heights = array("f", (z if not lo < z < hi else (hi if z >= water else lo) for z in heights))
+    return out
+
+
 def piece_mesh(terrain, ix0, iy0, ix1, iy1):
     pos, nor, uv, idx = array("f"), array("f"), array("f"), []
     cw, ch = ix1 - ix0, iy1 - iy0
@@ -253,7 +271,7 @@ def border_mesh(terrain, water):
 def export_terrain(doc, folder, progress=None, chunk=None, texture=TEXTURE):
     """the pieces of the terrain into folder/terrain/, and terrain.json, which lists them; -> the manifest. Pieces of 64
     cells, of 128 on a big map (model.chunk_for), the picture then twice as big"""
-    t = doc.terrain
+    t = shored(doc.terrain, doc.water)
     if chunk is None:
         chunk, texture = chunk_for(t.w, t.h, texture)
     out = os.path.join(folder, "terrain")
@@ -307,7 +325,7 @@ def export_terrain(doc, folder, progress=None, chunk=None, texture=TEXTURE):
 # ---------------------------------------------------------------- the server's grid
 def write_server_grid(doc, path):
     """heights (int16 cm) and flags of every vertex, the format of tools/make_terrain_grid.py"""
-    t = doc.terrain
+    t = shored(doc.terrain, doc.water)
     w, h = t.w, t.h
     heights = array("h", bytes(2 * w * h))
     flags = bytearray(w * h)
@@ -384,7 +402,7 @@ def export_to_server(doc, server, progress=None, texture=TEXTURE):
         grid = os.path.join(server, "data", "terrain", resource + ".bin")
         write_server_grid(doc, grid)
         said.append(f"data/terrain/{resource}.bin: wysokości terenu dla serwera (getGroundZ, drogi NPC); serwer użyje "
-                    "ich razem z klientem map, dziś czyta tylko teren mapy gry (docs/mapy.md)")
+                    "ich, gdy rp_mapa włączy ten teren (serwer i klient nowsze niż 0.20.0-alpha, docs/mapy.md)")
     content = doc.server_file(resource)
     if resource:
         with open(os.path.join(server, "resources", resource, "terrain", "terrain.json"), encoding="utf-8") as f:

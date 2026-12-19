@@ -122,6 +122,12 @@ def selftest():
         check(written["terrain"]["resource"] == "mapa_proba" and len(written["terrain"]["manifest"]["chunks"]) == 2,
               "the objects' file names the terrain")
         check(any("data/rp_mapa/valley.json" in line for line in lines), "export says what it wrote")
+        # ground at the water's level is moved off it (no stripes in the game), the rest stays
+        flat = Terrain.flat(64, 64, 200)
+        flat.heights[0], flat.heights[1], flat.heights[2] = 0.0, -10.0, 40.0
+        moved = export.shored(flat, 0.0)
+        check(moved.heights[0] == 15.0 and moved.heights[1] == -15.0 and moved.heights[2] == 40.0 and
+              flat.heights[0] == 0.0 and export.shored(flat, None) is flat, "ground is kept off the water's level")
         # checks before export
         doc.add(new_object("building", 99999, 0, row="House1"))
         found = [text for _, text in doc.problems()]
