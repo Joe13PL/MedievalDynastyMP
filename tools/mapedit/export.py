@@ -208,6 +208,48 @@ def piece_mesh(terrain, ix0, iy0, ix1, iy1):
     return pos, nor, uv, idx
 
 
+def border_mesh(terrain, water):
+    """a ring of ground around the map, so that past its edge there is neither nothing to see nor nothing to stand on:
+    with water a sea floor that sinks away under it, without water a ring of hills that ends in a cliff too steep to
+    climb. Its inner edge is the map's edge, vertex for vertex. -> (positions, normals, uv, indices)"""
+    t = terrain
+    w, h = t.w, t.h
+    loop = [(ix, 0) for ix in range(w)] + [(w - 1, iy) for iy in range(1, h)] + \
+           [(ix, h - 1) for ix in range(w - 2, -1, -1)] + [(0, iy) for iy in range(h - 2, 0, -1)]
+    if water is None:  # out (cm), how much higher than the edge (cm): 11 degrees, 28, and a cliff
+        rings = [(0, 0), (20000, 4000), (60000, 25000), (66000, 60000)]
+    else:  # under the water, down to 40 m below it
+        rings = [(0, None), (30000, -1500), (250000, -4000), (300000, -4000)]
+    pos, nor, uv, idx = array("f"), array("f"), array("f"), []
+    for ix, iy in loop:
+        ox = (-1 if ix == 0 else 1 if ix == w - 1 else 0)
+        oy = (-1 if iy == 0 else 1 if iy == h - 1 else 0)
+        n = math.hypot(ox, oy)
+        ox, oy = ox / n, oy / n
+        x, y = t.to_world(ix, iy)
+        edge = t.heights[iy * w + ix]
+        for out, rise in rings:
+            if rise is None:
+                z = edge
+            elif water is None:
+                z = edge + rise
+            else:
+                z = min(edge, water + rise)
+            px, py = x + ox * out, y + oy * out
+            pos.extend((px, py, z))
+            nor.extend((0.0, 0.0, 1.0))
+            uv.extend((px / 5000, py / 5000))
+    r, count = len(rings), len(loop)
+    for i in range(count):
+        j = (i + 1) % count
+        for k in range(r - 1):
+            a, b = i * r + k, j * r + k  # this ring, the next place along the edge
+            c, d = a + 1, b + 1          # the ring further out
+            # front up as piece_mesh has it
+            idx.extend((a, b, c, b, d, c))
+    return pos, nor, uv, idx
+
+
 def export_terrain(doc, folder, progress=None, chunk=None, texture=TEXTURE):
     """the pieces of the terrain into folder/terrain/, and terrain.json, which lists them; -> the manifest. Pieces of 64
     cells, of 128 on a big map (model.chunk_for), the picture then twice as big"""
@@ -241,13 +283,20 @@ def export_terrain(doc, folder, progress=None, chunk=None, texture=TEXTURE):
                 progress(done, nx * ny)
     manifest = {"format": 1, "name": doc.name, "map": doc.game_map, "cell": t.cell, "chunk": chunk, "chunks": pieces,
                 "bounds": [t.x0, t.y0, t.x0 + t.width_cm, t.y0 + t.height_cm], "hideGameWorld": True}
+    ring = border_mesh(t, doc.water)
+    ground = (96, 112, 70) if doc.water is None else (88, 82, 64)  # grass of the hills, the sea's floor
+    write_glb(os.path.join(out, "border.glb"), [ring], pngio.encode(4, 4, bytes(ground) * 16, 3, 8), name="brzeg")
+    manifest["border"] = {"file": "terrain/border.glb"}
     if doc.water is not None:
+        # to the horizon: 30 km past the edges
         manifest["water"] = {"file": "terrain/water.glb", "z": doc.water}
-        x0, y0 = t.x0 - 20000, t.y0 - 20000
-        x1, y1 = t.x0 + t.width_cm + 20000, t.y0 + t.height_cm + 20000
+        far = 3000000
+        x0, y0 = t.x0 - far, t.y0 - far
+        x1, y1 = t.x0 + t.width_cm + far, t.y0 + t.height_cm + far
         z = doc.water
         quad = (array("f", [x0, y0, z, x1, y0, z, x0, y1, z, x1, y1, z]), array("f", [0, 0, 1] * 4),
-                array("f", [0, 1, 40, 1, 0, -39, 40, -39]), [0, 2, 1, 1, 2, 3])
+                array("f", [x0 / 5000, -y0 / 5000, x1 / 5000, -y0 / 5000, x0 / 5000, -y1 / 5000, x1 / 5000, -y1 / 5000]),
+                [0, 2, 1, 1, 2, 3])
         blue = pngio.encode(4, 4, bytes((38, 72, 98)) * 16, 3, 8)
         write_glb(os.path.join(out, "water.glb"), [quad], blue, name="woda")
     with open(os.path.join(out, "terrain.json"), "w", encoding="utf-8") as f:
@@ -313,7 +362,7 @@ def export_to_server(doc, server, progress=None, texture=TEXTURE):
         models = os.path.join(folder, "models")
         if os.path.isdir(models):
             shutil.rmtree(models)
-        files = [p["file"] for p in manifest["chunks"]] + ([manifest["water"]["file"]] if "water" in manifest else [])
+        files = [p["file"] for p in manifest["chunks"]] + [manifest[k]["file"] for k in ("border", "water") if k in manifest]
         for name, src in doc.models.items():
             os.makedirs(models, exist_ok=True)
             shutil.copyfile(src, os.path.join(models, name))

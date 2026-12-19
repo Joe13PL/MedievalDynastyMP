@@ -172,6 +172,15 @@ public:
     std::string NameAt(uintptr_t address);  // the FName stored there
     std::string ObjectName(uintptr_t object);
     std::string OuterName(uintptr_t object);  // of what it belongs to: for a function, its class
+    // A look over all objects spread over frames: visit(object) for the places [from, from + count) of the engine's array
+    // of objects. -> where to go on next time; 0 once the end was reached.
+    int32_t VisitObjects(int32_t from, int32_t count, const std::function<void(uintptr_t)>& visit);
+    uintptr_t ClassOf(uintptr_t object) const;
+    // flags and class in one read (for looks over every object); false = cannot be read
+    bool ObjectHead(uintptr_t object, uint32_t* flags, uintptr_t* cls) const;
+    bool ClassComesFrom(uintptr_t cls, const char* parent);  // the class is that one or one of its children
+    uintptr_t Outer(uintptr_t object) const;      // what it belongs to (UObjectBase::OuterPrivate); 0 = none
+    uint32_t ObjectFlags(uintptr_t object) const;  // UObjectBase::ObjectFlags (EObjectFlags: 0x80000 RF_WasLoaded)
     std::string ClassName(uintptr_t object);
 
 private:

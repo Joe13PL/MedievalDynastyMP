@@ -99,8 +99,17 @@ def selftest():
         p = [struct.unpack_from("<3f", binary, js["bufferViews"][0]["byteOffset"] + 12 * k) for k in idx]
         cross_y = (p[1][2] - p[0][2]) * (p[2][0] - p[0][0]) - (p[1][0] - p[0][0]) * (p[2][2] - p[0][2])
         check(cross_y > 0, "triangles face up (counter-clockwise from above)")
+        # the border ring: its inner edge is the map's edge, it faces up as the pieces do
+        js, binary = export.read_glb(os.path.join(res, "terrain", "border.glb"))
+        idx = struct.unpack_from("<3H", binary, js["bufferViews"][3]["byteOffset"])
+        p = [struct.unpack_from("<3f", binary, js["bufferViews"][0]["byteOffset"] + 12 * k) for k in idx]
+        cross_y = (p[1][2] - p[0][2]) * (p[2][0] - p[0][0]) - (p[1][0] - p[0][0]) * (p[2][2] - p[0][2])
+        x, y, z = struct.unpack_from("<3f", binary, js["bufferViews"][0]["byteOffset"])
+        check(cross_y > 0 and abs(x + 128) < 1e-4 and abs(z + 64) < 1e-4 and abs(y - t.heights[0] / 100) < 1e-4,
+              "the border starts at the map's corner and faces up")
         meta = open(os.path.join(res, "meta.xml"), encoding="utf-8").read()
-        check(meta.count("<file ") == 3 and "terrain/water.glb" in meta, "the resource lists its files")
+        check(meta.count("<file ") == 4 and "terrain/water.glb" in meta and "terrain/border.glb" in meta,
+              "the resource lists its files")
         with open(os.path.join(tmp, "data", "terrain", "mapa_proba.bin"), "rb") as f:
             head = json.loads(f.readline())
             heights = struct.unpack(f"<{head['width'] * head['height']}h", f.read(2 * head["width"] * head["height"]))

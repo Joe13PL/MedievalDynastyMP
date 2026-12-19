@@ -166,7 +166,7 @@ Plik serwera może mieć najwyżej 4000 obiektów.
 
 | Plik | Co to jest |
 |---|---|
-| `resources/mapa_<nazwa>/` | zasób z terenem dla graczy: kawałki `.glb`, woda, `terrain.json`, własne modele |
+| `resources/mapa_<nazwa>/` | zasób z terenem dla graczy: kawałki `.glb`, brzeg wokół mapy, woda, `terrain.json`, własne modele |
 | `data/rp_mapa/<mapa gry>.json` | obiekty mapy dla `rp_mapa` |
 | `data/terrain/mapa_<nazwa>.bin` | wysokości terenu dla serwera |
 

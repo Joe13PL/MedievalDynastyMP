@@ -422,12 +422,24 @@ Decyzje właściciela projektu:
 
 Kolejność:
 
-1. **Cała dolina znika, sprawdzone obrazem.**
-   - Schować wszystko przy wejściu na mapę.
-   - Chować to, co gra doda później: aktorów doładowanych z kolejnych poziomów i postawionych przez wytwarzacze
-     (`BP_POI_Spawner_C` 550, `BP_SpawnPointWildAnimal_C`).
-   - Zdjąć kolizję roślinności i kamieni.
-   - Brzeg mapy: woda po horyzont albo pasmo gór z edytora, żeby nie było widać pustki za wodą.
+1. **Cała dolina znika, sprawdzone obrazem.** Zrobione 2026-12-19 (`client/game/world_hider.h`, w badawczym
+   kliencie rozkazy `do world.hide 0` i `do world.status 0`):
+   - Chowane są wszyscy aktorzy wczytani z poziomów (`RF_WasLoaded`), poza słońcem, światłem nieba, mgłą, niebem,
+     efektami kamery i tym, co prowadzi grę (menedżery, tryb gry, postacie). Na Valley to 11 899 z 11 932.
+   - Chowane jest też to, co gra stawia w czasie gry: meble wsi, rzeczy, stosy (756 przy wejściu), oraz
+     `BP_FurnitureInstanceManager_C`, który rysuje meble.
+   - Krajobraz traci kolizję przez usunięcie komponentów (304), roślinność i kamienie przez wyłączenie kolizji
+     komponentów (3824). Skan 106 × 101 linii w lesie przy starcie: przed 10 706 trafień, po 0.
+   - Dźwięki schowanych aktorów milkną (462).
+   - Wejście trwa około 0,9 s. Potem cały świat jest przeglądany po kawałku (8192 obiekty na klatkę, około 4 ms przez
+     24 klatki), gdy liczba obiektów zmieni się o 2000, i co minutę.
+   - Eksport edytora dokłada brzeg (`border.glb`, z kolizją): dno morza, gdy mapa ma wodę (wtedy woda sięga 30 km),
+     albo pierścień wzgórz kończący się urwiskiem.
+   - Zrzuty z gry na mapie `testymapa8` ze środka i z krawędzi, w obie strony: widać tylko teren mapy, morze i niebo.
+   - Zostaje do klienta map:
+     - `SetOurs`: budynki i meble serwera są klasami gry, więc klient map musi je wskazać jako nasze.
+     - Za morzem, około 3 km od krawędzi, kończy się dno.
+     - Woda nie daje pływania.
 2. **Klient map w zwykłej wersji** (nowa wersja protokołu).
    - Pobranie zasobu terenu i postawienie go.
    - Materiał terenu.

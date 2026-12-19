@@ -32,6 +32,7 @@
 #include "research_season.h"
 #include "research_tools.h"
 #include "riding.h"
+#include "world_hider.h"
 #include "resources.h"
 #include "unreal.h"
 
@@ -172,6 +173,7 @@ private:
     Log log_;
     Entry entry_;
     CreatorPreview creator_;
+    WorldHider hider_;  // a map with a terrain of its own: the game's world out of sight (client/game/world_hider.h)
     std::optional<Command> correction_;  // the latest the server sent, until the character is put back
     std::string failure_;
     uint32_t filesSeen_ = 0;

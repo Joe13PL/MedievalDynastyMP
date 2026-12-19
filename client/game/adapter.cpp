@@ -472,6 +472,10 @@ void Adapter::ControlPlayer(const LocalPlayer& player, const PlayerObjects& obje
             foliage_.Order(unreal_, objects, order.name, order.arguments, log_);
             continue;
         }
+        if (order.owner == "world" && player.inWorld) {
+            hider_.Order(unreal_, objects.world, order.name, log_);
+            continue;
+        }
 #endif
         if (order.owner != "player" || !player.inWorld) {
             log_("order " + order.owner + "." + order.name + " refused: no character in the world");
@@ -495,6 +499,7 @@ void Adapter::ControlPlayer(const LocalPlayer& player, const PlayerObjects& obje
 #endif
         else log_("order " + order.owner + "." + order.name + " is not known");
     }
+    if (player.inWorld) hider_.Tick(unreal_, objects.world, log_);
     if (latched && player.inWorld && !entry_.Left()) {
         control_.Tick(unreal_, objects, log_);
         control_.HoldInput(unreal_, objects, windows_.InputTaken(), log_);

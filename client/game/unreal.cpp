@@ -9,6 +9,7 @@ namespace mdmp::game {
 
 namespace {
 // UE 4.27, 64-bit
+constexpr uintptr_t kObjectFlags = 0x08;      // UObjectBase::ObjectFlags
 constexpr uintptr_t kObjectIndex = 0x0C;      // UObjectBase::InternalIndex
 constexpr uintptr_t kObjectClass = 0x10;      // UObjectBase::ClassPrivate
 constexpr uintptr_t kObjectName = 0x18;       // UObjectBase::NamePrivate
@@ -304,6 +305,49 @@ std::vector<uintptr_t> Unreal::FindSubclassInstances(const std::string& parent, 
     });
     return found;
 }
+
+int32_t Unreal::VisitObjects(int32_t from, int32_t count, const std::function<void(uintptr_t)>& visit) {
+    const auto array = Value<ChunkedArray>(objectArray_);
+    from = std::max(0, from);
+    const int32_t end = count >= array.numElements - from ? array.numElements : from + count;
+    std::vector<uint8_t> items;
+    for (int32_t at = from; at < end;) {
+        const int32_t chunk = at / kItemsPerChunk, first = at % kItemsPerChunk;
+        if (chunk >= 1024) break;
+        const int32_t n = std::min(kItemsPerChunk - first, end - at);
+        items.resize(static_cast<size_t>(n) * kItemSize);
+        const uintptr_t base = Pointer(array.chunks + 8 * static_cast<uintptr_t>(chunk)) + kItemSize * static_cast<uintptr_t>(first);
+        if (Read(base, items.data(), items.size()))
+            for (int32_t i = 0; i < n; i++) {
+                uintptr_t object;
+                std::memcpy(&object, items.data() + static_cast<size_t>(i) * kItemSize, 8);
+                if (object) visit(object);
+            }
+        at += n;
+    }
+    return end >= array.numElements ? 0 : end;
+}
+
+uintptr_t Unreal::ClassOf(uintptr_t object) const { return Pointer(object + kObjectClass); }
+
+bool Unreal::ObjectHead(uintptr_t object, uint32_t* flags, uintptr_t* cls) const {
+    static_assert(kObjectClass == kObjectFlags + 8, "ObjectFlags, InternalIndex, ClassPrivate follow each other");
+    uint8_t head[16];
+    if (!Read(object + kObjectFlags, head, sizeof(head))) return false;
+    std::memcpy(flags, head, 4);
+    std::memcpy(cls, head + 8, 8);
+    return true;
+}
+
+bool Unreal::ClassComesFrom(uintptr_t cls, const char* parent) {
+    for (int depth = 0; cls && depth < 32; depth++, cls = Pointer(cls + kStructSuper))
+        if (ObjectName(cls) == parent) return true;
+    return false;
+}
+
+uintptr_t Unreal::Outer(uintptr_t object) const { return Pointer(object + kObjectOuter); }
+
+uint32_t Unreal::ObjectFlags(uintptr_t object) const { return Value<uint32_t>(object + kObjectFlags); }
 
 std::vector<uintptr_t> Unreal::FindByName(const std::string& text, size_t limit) {
     std::string wanted = text;

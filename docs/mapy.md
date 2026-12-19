@@ -145,7 +145,7 @@ Eksport zapisuje do folderu serwera:
 | Plik | Co to jest |
 |---|---|
 | `data/rp_mapa/<mapa gry>.json` | obiekty mapy dla `rp_mapa` (format 1, opisany niżej) |
-| `resources/mapa_<nazwa>/` | tylko mapa własna: zasób z terenem dla klientów (`terrain/c_X_Y.glb`, `terrain/water.glb`, `terrain.json`, `models/`, `meta.xml`) |
+| `resources/mapa_<nazwa>/` | tylko mapa własna: zasób z terenem dla klientów (`terrain/c_X_Y.glb`, `terrain/border.glb`: brzeg z kolizją (dno morza albo wzgórza z urwiskiem), `terrain/water.glb`: woda po horyzont, `terrain.json`, `models/`, `meta.xml`) |
 | `data/terrain/mapa_<nazwa>.bin` | tylko mapa własna: siatka wysokości dla serwera, w formacie `make_terrain_grid.py`; obecny serwer czyta tylko siatkę mapy gry (`data/terrain/<mapa>.bin`), tę przeczyta razem z klientem map |
 
 Nazwa zasobu powstaje z nazwy mapy: małe litery, bez polskich znaków, z przedrostkiem `mapa_`. Teren jest pocięty na
