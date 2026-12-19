@@ -256,6 +256,19 @@ bool Avatars::Fabric(Unreal& unreal, const PlayerObjects& objects, uintptr_t* fo
     return true;
 }
 
+uint64_t Avatars::FabricName(Unreal& unreal, const char* list, int32_t size, const char* name) const {
+    if (!unreal.Alive(fabric_)) return 0;
+    const int32_t at = unreal.PropertyOffset(fabric_.object, list);
+    ByteArray values{};
+    if (at < 0 || !unreal.Read(fabric_.object + at, &values, sizeof(values)) || values.num <= 0 || values.num > 64) return 0;
+    for (int32_t i = 0; i < values.num; i++) {
+        const uintptr_t entry = reinterpret_cast<uintptr_t>(values.data) + static_cast<uintptr_t>(i) * size;
+        uint64_t found = 0;
+        if (unreal.NameAt(entry) == name) return unreal.Read(entry, &found, sizeof(found)) ? found : 0;
+    }
+    return 0;
+}
+
 // The own character's: on its body, posed as the body that is drawn; drawn only while the game shows the body to its
 // owner (third person), as the body's own hair and hat are.
 void Avatars::KeepOwnClothes(Unreal& unreal, const PlayerObjects& objects, const Log& log) {

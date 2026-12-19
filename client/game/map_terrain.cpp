@@ -11,6 +11,11 @@
 #include "glb.h"
 
 namespace mdmp::game {
+
+namespace {
+// a 4 x 4 PNG of a flat normal (the game reads an imported picture as sRGB, so 188 stands for one half)
+constexpr uint8_t kFlatNormal[] = {137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 4, 0, 0, 0, 4, 8, 2, 0, 0, 0, 38, 147, 9, 41, 0, 0, 0, 17, 73, 68, 65, 84, 120, 218, 99, 216, 179, 231, 63, 28, 49, 16, 199, 1, 0, 253, 145, 39, 113, 5, 188, 61, 20, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130};
+}  // namespace
 namespace {
 
 constexpr uint8_t kAlwaysSpawn = 1;          // ESpawnActorCollisionHandlingMethod::AlwaysSpawn
@@ -89,9 +94,10 @@ bool MapTerrain::Prepare(Unreal& unreal, const Log& log) {
         {"K2_DestroyActor", "Actor"},
         {"ImportBufferAsTexture2D", "KismetRenderingLibrary"},
         {"CreateDynamicMaterialInstance", "PrimitiveComponent"},
-        {"SetTextureParameterValue", "MaterialInstanceDynamic"}};
+        {"SetTextureParameterValue", "MaterialInstanceDynamic"},
+        {"SetScalarParameterValue", "MaterialInstanceDynamic"}};
     const auto found = unreal.FindObjects(wanted);
-    for (size_t i = 0; i < 10; i++)  // the last three only paint it
+    for (size_t i = 0; i < 10; i++)  // the last four only paint it
         if (!found[i]) {
             log("terrain: the game has no " + wanted[i].second + "." + wanted[i].first + ": the map's terrain is not shown");
             return false;
@@ -100,7 +106,7 @@ bool MapTerrain::Prepare(Unreal& unreal, const Log& log) {
     actorClass_ = found[1];
     meshClass_ = found[2];
     rendering_ = found[3];
-    Function* functions[] = {&begin_, &finish_, &addComponent_, &section_, &collide_, &destroy_, &import_, &dynamic_, &setTexture_};
+    Function* functions[] = {&begin_, &finish_, &addComponent_, &section_, &collide_, &destroy_, &import_, &dynamic_, &setTexture_, &setScalar_};
     for (size_t i = 0; i < std::size(functions); i++) *functions[i] = unreal.Describe(found[i + 4]);
     if (!begin_.object || !finish_.object || !addComponent_.object || !section_.object || !collide_.object || !destroy_.object) {
         log("terrain: a function of the game cannot be described: the map's terrain is not shown");
@@ -180,6 +186,28 @@ ObjectRef MapTerrain::Make(Unreal& unreal, const PlayerObjects& objects, Avatars
     Call set(setTexture_);
     set.Set("ParameterName", parameter).Set("Value", texture);
     unreal.Invoke(instance, set);
+    // The clothes' own relief (a shoe's normal map, a weave repeated by the detail tiling) stretched over hundreds of metres
+    // makes ripples on the ground: a flat normal map and no tiling instead.
+    const uint64_t normal = avatars.FabricName(unreal, "TextureParameterValues", 40, "Normal");
+    if (normal) {
+        const std::vector<uint8_t> flat(std::begin(kFlatNormal), std::end(kFlatNormal));
+        Call load(import_);
+        load.Set("WorldContextObject", objects.world).Set("Buffer", ArrayOf(flat));
+        const uintptr_t relief = unreal.Invoke(rendering_, load) ? load.Get<uintptr_t>("ReturnValue") : 0;
+        if (relief) {
+            Call put(setTexture_);
+            put.Set("ParameterName", normal).Set("Value", relief);
+            unreal.Invoke(instance, put);
+        }
+    }
+    if (setScalar_.object)
+        for (const char* tiling : {"Detail U tilling", "Detail V Tilling"}) {
+            const uint64_t name = avatars.FabricName(unreal, "ScalarParameterValues", 36, tiling);
+            if (!name) continue;
+            Call none(setScalar_);
+            none.Set("ParameterName", name).Set("Value", 0.0f);
+            unreal.Invoke(instance, none);
+        }
     return made;
 }
 

@@ -114,6 +114,35 @@ void Avatars::RunModelOrders(Unreal& unreal, const PlayerObjects& objects, const
                 log(line);
             }
             log("model: " + std::to_string(model_.materials.size()) + " material instance(s) with textures");
+        } else if (name == "fabric") {  // every parameter the clothes' material and its parents set
+            const uintptr_t torso = objects.pawn ? unreal.Member(objects.pawn, "Torso") : 0;
+            Call get(getMaterial_);
+            get.Set("ElementIndex", int32_t{0});
+            uintptr_t material = torso && unreal.Invoke(torso, get) ? get.Get<uintptr_t>("ReturnValue") : 0;
+            for (int depth = 0; material && depth < 8; depth++, material = unreal.Member(material, "Parent")) {
+                log("model: fabric " + std::to_string(depth) + " " + unreal.ClassName(material) + " " + unreal.ObjectName(material));
+                const struct { const char* property; int32_t size; int kind; } lists[] = {
+                    {"TextureParameterValues", 40, 0}, {"ScalarParameterValues", 36, 1}, {"VectorParameterValues", 48, 2}};
+                for (const auto& list : lists) {
+                    const int32_t at = unreal.PropertyOffset(material, list.property);
+                    RawArray values{};
+                    if (at < 0 || !unreal.Read(material + at, &values, sizeof(values)) || values.num <= 0 || values.num > 128) continue;
+                    for (int32_t i = 0; i < values.num; i++) {
+                        const uintptr_t item = reinterpret_cast<uintptr_t>(values.data) + static_cast<uintptr_t>(i) * list.size;
+                        std::string line = "model: fabric   " + unreal.NameAt(item);
+                        if (list.kind == 0) {
+                            const uintptr_t texture = unreal.Pointer(item + 16);
+                            line += " texture " + (texture ? unreal.ObjectName(texture) : std::string("-"));
+                        } else {
+                            float v[4] = {};
+                            unreal.Read(item + 16, v, list.kind == 1 ? 4 : 16);
+                            line += " = " + std::to_string(v[0]);
+                            if (list.kind == 2) line += " " + std::to_string(v[1]) + " " + std::to_string(v[2]) + " " + std::to_string(v[3]);
+                        }
+                        log(line);
+                    }
+                }
+            }
         } else if (name == "remove") {
             for (ObjectRef& one : model_.spawned) Remove(unreal, one);
             model_.spawned.clear();

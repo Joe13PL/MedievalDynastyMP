@@ -67,7 +67,7 @@ private:
 
     bool prepared_ = false, preparable_ = true;
     uintptr_t statics_ = 0, actorClass_ = 0, meshClass_ = 0, rendering_ = 0;
-    Function begin_, finish_, addComponent_, section_, collide_, destroy_, import_, dynamic_, setTexture_;
+    Function begin_, finish_, addComponent_, section_, collide_, destroy_, import_, dynamic_, setTexture_, setScalar_;
 };
 
 }  // namespace mdmp::game

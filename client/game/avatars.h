@@ -102,6 +102,8 @@ public:
     // A material of the game's clothes that takes a picture (its texture parameter's FName in `parameter`), found among
     // the own character's materials once; false: none (the models keep the material they have).
     bool Fabric(Unreal& unreal, const PlayerObjects& objects, uintptr_t* material, uint64_t* parameter, const Log& log);
+    // the FName of another parameter of that material, by its name; 0 = it has none
+    uint64_t FabricName(Unreal& unreal, const char* list, int32_t size, const char* name) const;
 #ifdef MDMP_RESEARCH
     // Research (client/game/research_carry.cpp): the places of the carried logs and the turns of the arm, tried while
     // somebody carries (hooks.cfg):
