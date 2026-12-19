@@ -1,7 +1,9 @@
 <!-- Roleplay: the map's own content, made with the map editor (tools/map_editor.py, docs/mapy.md) and saved as
      data/rp_mapa/<map>.json: the game's buildings and furniture, ground cleared of the game's trees, plants and stones,
-     the start of new characters, named places, places where nothing may be built, and signs with [E]. The game's
-     terrain is the game's: the file only says what stands on it. Without a file for the server's map nothing changes. -->
+     the start of new characters, named places, places where nothing may be built, and signs with [E]. A map of its own
+     terrain names the editor's resource of it (mapa_<name>, client files alone): rp_mapa starts it and asks for it with
+     setMapTerrain, so players stand on it with the game's valley gone. Without a file for the server's map nothing
+     changes. -->
 <meta autostart="false">
     <include resource="rp_characters" />
     <include resource="rp_chat" />

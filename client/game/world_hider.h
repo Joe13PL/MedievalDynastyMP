@@ -34,8 +34,8 @@ public:
     // the levels is not hidden).
     void Order(Unreal& unreal, uintptr_t world, const std::string& name, const Log& log);
 
-    // Our own actors, never hidden: the map client names them (it has to, before the server's buildings and furniture,
-    // which are of the game's classes, are shown on a map with a terrain of its own).
+    // Our own actors, never hidden, nor what hangs on them or belongs to them (doors, squares): the client names them
+    // (client/game/adapter.cpp: the map's terrain, the server's buildings, furniture and fields, of the game's classes).
     void SetOurs(std::function<bool(uintptr_t)> ours) { ours_ = std::move(ours); }
 
     // Whether an actor of this class stays: the picture or the game needs it.
@@ -54,6 +54,7 @@ private:
     Kind KindOf(Unreal& unreal, uintptr_t cls);
     void Look(Unreal& unreal, uintptr_t object, int phases, Pass& pass);
     bool Hide(Unreal& unreal, uintptr_t actor);
+    bool Ours(Unreal& unreal, uintptr_t actor);  // SetOurs names it, or what it hangs on or belongs to
     std::string Line(const Pass& pass) const;
 
     uintptr_t world_ = 0;

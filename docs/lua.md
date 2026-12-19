@@ -30,6 +30,7 @@ resources/nazwa/            a-z 0-9 _ -
 - Gamemode startuje po pozostałych zasobach. Nie można go dołączyć przez `<include>`.
 - Zmiana gamemode'u (`gamemode <nazwa>`) zatrzymuje też zasoby, które stary dołączał przez `<include>`, mają
   `autostart="false"` i nikt inny ich nie potrzebuje. Przykład całego trybu: [`rp`](gamemode.md).
+- Zasób bez `<script>` może mieć same pliki klienta: tak wygląda teren mapy z edytora ([własny teren mapy](#własny-teren-mapy)).
 - Ścieżki: względne, małymi literami, bez `..`.
 - Typy plików klienta: `rml rcss png jpg jpeg webp tga ttf otf` i `glb` (modele ubrań, [opis](clothes.md)); do 16 MB
   na plik, 1 GB i 4096 plików łącznie (klient 0.20.0-alpha przyjmuje najwyżej 256 MB).
@@ -468,6 +469,23 @@ Siatkę robi się z zrzutu wersji badawczej klienta (`tools/make_terrain_grid.py
 Miejsce, na którym nie da się stanąć, jest przesuwane do najbliższego dobrego (do 15 m). Szukanie drogi ma limit
 (300 tys. sprawdzonych komórek): bardzo długa droga lub taka, której nie ma, kończy się `false`. Bez pliku te funkcje
 zwracają `false`, a postacie chodzą po prostej, więc zasób powinien sobie z tym radzić (jak `rp_npc`).
+
+### Własny teren mapy
+
+`setMapTerrain(zasób, kawałki [, chowajGrę])` pokazuje u każdego gracza teren zrobiony w [edytorze map](mapy.md).
+`kawałki` to lista `{ file = "terrain/c_0_0.glb", solid = true }`: pliki `.glb` zasobu `zasób` (najwyżej 2048),
+z kolizją, gdy `solid` (woda jej nie ma). Przy `chowajGrę` dolina gry znika razem z kolizją, dźwiękami i rzeczami,
+a postacie i zwierzęta gry się nie pojawiają (nowa mapa). Bez tego teren stoi obok doliny.
+
+- Zasób z samymi plikami (bez skryptów) jest uruchamiany, jeśli nie działa. Taki robi edytor (`resources/mapa_<nazwa>/`).
+- Grunt serwera to od tej chwili `data/terrain/<zasób>.bin` (`getGroundZ`, `isWalkable`, `findPath`); bez tego pliku
+  serwer nie zna gruntu, dopóki teren jest włączony.
+- Gracz dostaje teren przed wejściem do świata. Jego klient najpierw stawia cały teren, potem chowa dolinę, a dopiero
+  potem stawia postać.
+- `setMapTerrain(false)` wraca do doliny gry od następnego wczytania świata u gracza (w świecie, który ją schował,
+  jej grunt nie wraca), a grunt serwera to znów siatka mapy gry.
+- Teren znika, gdy zatrzyma się zasób, który go włączył, albo zasób z jego plikami.
+- Wymaga klienta z protokołem 24. `rp_mapa` robi to sam dla pliku mapy z własnym terenem.
 
 ## Zasoby świata gry
 

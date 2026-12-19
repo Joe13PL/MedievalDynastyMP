@@ -8,11 +8,12 @@ opisuje [mapy.md](mapy.md). Tu jest to, co dotyczy dużych map: ile można, czym
 | Co | Widać w grze dziś? |
 |---|---|
 | Obiekty na mapie gry (Valley, Oxbow, Backwood): budynki, meble, wycinka, start, miejsca, zakazy budowy, znaczniki | **tak**, zasobem `rp_mapa` |
-| **Własny teren**, czyli nowa, większa mapa z wysokościami, podłożem i wodą | **jeszcze nie**: potrzebny jest nowy klient i protokół |
+| **Własny teren**, czyli nowa, większa mapa z wysokościami, podłożem i wodą | **tak, od wersji nowszej niż 0.20.0-alpha** (protokół 24) |
 
-Edytor już robi wszystkie pliki własnego terenu, a serwer je przyjmuje. Brakuje klienta, który pobierze teren i postawi
-go w miejscu świata gry. Próba w kliencie badawczym się udała: teren z edytora stał w grze z kolizją. Mapę można więc
-przygotować już teraz, a pokaże się po wydaniu klienta map.
+Klient pobiera teren z serwera, stawia go z kolizją, chowa całą dolinę gry i dopiero wtedy wpuszcza postać. Serwer
+bierze swój grunt z eksportu, więc obiekty mapy, start i zwierzęta stoją na nowym terenie. Klient i serwer
+0.20.0-alpha tego nie potrafią: mapę z własnym terenem wgrywaj tylko na serwer nowszy, a gracze muszą mieć nowy
+klient.
 
 Jeśli „większa mapa” ma działać od razu, trzeba ją zbudować na mapie gry. Dolina (Valley) ma około 2,6 × 2,1 km. Można
 na niej stawiać wioski i zakazy budowy, wycinać lasy i nazywać miejsca (zob. [mapy.md](mapy.md)).
@@ -68,8 +69,8 @@ Rada: mapa do 2 × 2 km co 2 m wygodnie się edytuje i szybko pobiera. Najwięks
 822 MB. Tyle pobierze każdy gracz przed pierwszym wejściem na serwer, a serwer trzyma te pliki w pamięci, więc
 potrzebuje na nie około 1 GB RAM więcej. Na VPS-ie z 2 GB pamięci lepiej zostać przy mapie do 4 × 4 km.
 
-Klient 0.20.0-alpha przyjmuje najwyżej 256 MB plików z serwera. Mapa ponad 4 × 4 km co 2 m wymaga więc nowego klienta,
-tak jak każdy własny teren.
+Klient 0.20.0-alpha przyjmuje najwyżej 256 MB plików z serwera i nie pokazuje własnego terenu. Każda mapa z własnym
+terenem wymaga więc nowego klienta.
 
 Okno **Nowa mapa** pokazuje te liczby, zanim mapa powstanie, a **Mapa → Informacje o mapie** pokazuje je dla mapy
 już otwartej. Z wiersza poleceń zrobi to `.\edytor_map.bat --info mapa.mdmap`. Za dużej siatki edytor nie zrobi, a od
@@ -176,8 +177,8 @@ To samo bez okna:
 .\edytor_map.bat --export wielka.mdmap ..\MDMP-server-kopia
 ```
 
-Na końcu eksport pisze, ile MB pobiorą gracze. Mapę z własnym terenem eksportuj na razie do kopii folderu serwera
-(tu `MDMP-server-kopia`), nie do serwera, na którym grają gracze: dlaczego, mówi krok 6.
+Na końcu eksport pisze, ile MB pobiorą gracze. Najpierw eksportuj do kopii folderu serwera (tu `MDMP-server-kopia`)
+i obejrzyj mapę w grze: dlaczego, mówi krok 6.
 
 ## Krok 6: wgranie na prawdziwy serwer
 
@@ -185,16 +186,14 @@ Na końcu eksport pisze, ile MB pobiorą gracze. Mapę z własnym terenem ekspor
 z Linuksem, skopiuj na niego plik `data/rp_mapa/<mapa gry>.json` w to samo miejsce względem folderu serwera. Potem w grze
 wpisz `/mapa wczytaj` (potrzebne jest uprawnienie `rp.map`) albo uruchom serwer ponownie.
 
-**Mapy z własnym terenem nie wgrywaj jeszcze na serwer, na którym grają gracze.** Eksportuj ją tylko do kopii folderu
-serwera i trzymaj projekt `.mdmap`. Po wydaniu klienta map wystarczy wtedy jeden eksport. Powody:
+**Mapa z własnym terenem** potrzebuje serwera i klienta nowszych niż 0.20.0-alpha (protokół 24). Skopiuj na serwer
+trzy rzeczy z eksportu: folder `resources/mapa_<nazwa>`, plik `data/terrain/mapa_<nazwa>.bin` i plik
+`data/rp_mapa/<mapa gry>.json`. Potem uruchom serwer ponownie albo wpisz `refresh` w konsoli serwera i `/mapa wczytaj`
+w grze. Serwer pisze wtedy `[terrain] N piece(s) of mapa_<nazwa>, the game's world hidden`, a gracze przy wejściu
+pobierają teren. Uważaj na dwie rzeczy:
 
 - eksport zastępuje plik `data/rp_mapa/<mapa gry>.json`, czyli obiekty, które już stoją na mapie gry;
-- serwer 0.20.0-alpha postawiłby obiekty mapy z własnym terenem na terenie gry: wisiałyby w powietrzu albo tkwiły
-  w ziemi, a start nowych postaci przeniósłby się w to samo złe miejsce. Nowsze `rp_mapa` takiej mapy nie stawia,
-  a `/mapa` mówi wtedy „Mapa niewczytana: … z własnym terenem”;
-- zasób `mapa_<nazwa>` ma `autostart="false"`, więc dziś nikt go nie pobiera;
-- obecny serwer czyta tylko siatkę mapy gry (`data/terrain/valley.bin`), a siatkę `mapa_<nazwa>.bin` będzie czytał
-  razem z klientem map.
+- serwer 0.20.0-alpha takiej mapy nie pokaże: `/mapa` mówi wtedy „Mapa niewczytana: …”, a obiekty mapy nie stają.
 
 ## Gdy coś nie działa
 

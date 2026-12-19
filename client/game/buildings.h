@@ -57,6 +57,7 @@ public:
     const std::string& Hint() const { return hint_; }  // what the player is told while placing; "" when not
     // The world is gone (or another): its buildings and its ghost went with it.
     void Forget();
+    bool Owns(uintptr_t actor) const;  // one of the server's buildings or furniture (not the ghost)
 
 private:
     struct Standing {

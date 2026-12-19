@@ -99,6 +99,9 @@ public:
     void ArrowEnded(uint32_t id, uint8_t how, const std::array<float, 6>& where);
     // Where the server's models of clothes lie on this computer (asset path -> file in the cache), whenever that changes.
     void SetFiles(const std::map<std::string, std::filesystem::path>& files);
+    // A material of the game's clothes that takes a picture (its texture parameter's FName in `parameter`), found among
+    // the own character's materials once; false: none (the models keep the material they have).
+    bool Fabric(Unreal& unreal, const PlayerObjects& objects, uintptr_t* material, uint64_t* parameter, const Log& log);
 #ifdef MDMP_RESEARCH
     // Research (client/game/research_carry.cpp): the places of the carried logs and the turns of the arm, tried while
     // somebody carries (hooks.cfg):
@@ -267,7 +270,7 @@ private:
     bool clothesBroken_ = false;  // the engine failed to build one: no more are tried until restart
     Function spawnObject_, importTexture_, dynamicMaterial_, setTexture_;
     uintptr_t skeletalMeshClass_ = 0, renderingLibrary_ = 0;
-    ObjectRef fabric_;              // a material of the game's clothes with a picture parameter ...
+    ObjectRef fabric_;              // a material of the game's clothes with a picture parameter ... (Fabric)
     uint64_t fabricParameter_ = 0;  // ... this one (its FName)
     bool fabricLooked_ = false;
     // ---- carrying on the shoulder ----

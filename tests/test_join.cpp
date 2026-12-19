@@ -1338,6 +1338,90 @@ void TestRide() {
 
 }  // namespace
 
+// A map's own terrain (setMapTerrain, Terrain): pieces among the client files of a resource of files alone, which is
+// started for it; every player is told before the way into the world, and one who joins later too; the server's ground
+// is the terrain's grid while it is on; off, and the stop of the resource with the pieces, bring the game's world back.
+const char* const kTerrainScript = R"LUA(
+local function on(name, pieces)
+    local ok, why = setMapTerrain(name, pieces or { { file = "terrain/c_0_0.glb", solid = true }, { file = "terrain/water.glb" } }, true)
+    print(("terrain %s %s %s ground %s"):format(name, tostring(ok), tostring(why), tostring(getGroundZ(150, 150))))
+end
+on("brak")
+on("zly")
+on("teren", { { file = "terrain/missing.glb", solid = true } })
+on("teren")
+addEventHandler("onPlayerReady", function()
+    showUI(source, "ui/k.rml", { modal = false })
+    spawnPlayer(source, { x = 100, y = 100, z = 610, yaw = 0 })
+end)
+addEventHandler("onPlayerUIEvent", function(file, action)
+    if action == "off" then
+        print("off " .. tostring(setMapTerrain(false)) .. " ground " .. tostring(getGroundZ(150, 150)))
+    elseif action == "on" then
+        on("teren")
+    end
+end)
+)LUA";
+
+void TestTerrain() {
+    const fs::path resources = g_root / "terrain";
+    Make(resources, "kraina", "type=\"gamemode\"", kTerrainScript, {"ui/k.rml"});
+    Make(resources, "zly", "autostart=\"false\"", "print('zly runs')");
+    WriteText(resources / "teren" / "meta.xml", "<meta autostart=\"false\">\n<file src=\"terrain/c_0_0.glb\" />\n"
+                                                "<file src=\"terrain/water.glb\" />\n</meta>\n");
+    WriteText(resources / "teren" / "terrain" / "c_0_0.glb", "a piece of the terrain");
+    WriteText(resources / "teren" / "terrain" / "water.glb", "the water");
+    {  // its grid: 3 x 3 points 1 m apart, all 5 m high
+        std::string grid = R"({"map":"teren","x0":0,"y0":0,"step":100,"width":3,"height":3})" "\n";
+        for (int i = 0; i < 9; i++) grid += std::string("\xF4\x01", 2);
+        grid += std::string(9, '\x01');
+        WriteText(g_root / "data" / "terrain" / "teren.bin", grid);
+    }
+    World w(resources);
+    CHECK(Logged("terrain brak false there is no resource 'brak' ground false"));
+    CHECK(Logged("terrain zly false the resource 'zly' is not running, and only one of client files alone is started here ground false"));
+    CHECK(!Logged("zly runs"));
+    CHECK(Logged("terrain teren false 'teren/terrain/missing.glb' is not a client file (.glb) of a running resource ground false"));
+    CHECK(Logged("terrain teren true nil ground 500"));
+    CHECK(Logged("[terrain] 2 piece(s) of teren, the game's world hidden (asked by kraina)"));
+
+    Player a("terrain-a"), b("terrain-b");
+    CHECK(w.Join(a, "Anna"));
+    CHECK(w.Until([&] { return a.Last(Type::EnterWorld) != nullptr; }));
+    const auto index = [&](const Player& p, Type type) {
+        for (size_t i = 0; i < p.events.size(); i++)
+            if (p.events[i].type == type) return i;
+        return p.events.size();
+    };
+    const ClientEvent* told = a.Last(Type::Terrain);
+    CHECK(told && told->hideGame && told->pieces.size() == 2);
+    CHECK(told && told->pieces[0] == std::make_pair(std::string("teren/terrain/c_0_0.glb"), true) &&
+          told->pieces[1] == std::make_pair(std::string("teren/terrain/water.glb"), false));
+    CHECK(index(a, Type::Terrain) < index(a, Type::EnterWorld));  // before the way into the world
+    CHECK(w.server.HasAsset("teren/terrain/c_0_0.glb"));
+
+    // off: the game's world, and no ground; on again
+    a.client.UiEvent("kraina:ui/k.rml", "off", {});
+    CHECK(w.Until([&] { return Logged("off true ground false"); }));
+    CHECK(w.Until([&] { return a.Last(Type::Terrain) && a.Last(Type::Terrain)->pieces.empty(); }));
+    CHECK(Logged("[terrain] the game's own world again"));
+    a.client.UiEvent("kraina:ui/k.rml", "on", {});
+    CHECK(w.Until([&] { return a.Last(Type::Terrain) && a.Last(Type::Terrain)->pieces.size() == 2; }));
+    CHECK(Count("terrain teren true nil ground 500") == 2);
+
+    // one who comes later is told too
+    CHECK(w.Join(b, "Bartek"));
+    CHECK(w.Until([&] { return b.Last(Type::EnterWorld) != nullptr; }));
+    CHECK(b.Last(Type::Terrain) && b.Last(Type::Terrain)->pieces.size() == 2);
+    CHECK(index(b, Type::Terrain) < index(b, Type::EnterWorld));
+
+    // the resource with the pieces stops: the game's world again
+    CHECK(w.lua->StopResource("teren"));
+    CHECK(w.Until([&] { return a.Last(Type::Terrain) && a.Last(Type::Terrain)->pieces.empty() && b.Last(Type::Terrain) &&
+                               b.Last(Type::Terrain)->pieces.empty(); }));
+    CHECK(w.lua->Errors() == 0);
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     g_root = fs::temp_directory_path() / ("mdmp_join_" + std::to_string(GetCurrentProcessId()));
@@ -1352,7 +1436,8 @@ int main() {
                                                         {"frozen", TestFrozen},
                                                         {"stats and death", TestLife},
                                                         {"a fight", TestSwing}, {"blows", TestBlows},
-                                                        {"riding and a bow", TestRide}};
+                                                        {"riding and a bow", TestRide},
+                                                        {"a map's own terrain", TestTerrain}};
     for (const auto& [name, test] : tests) {
         std::printf("== %s\n", name);
         const size_t from = g_log.size();

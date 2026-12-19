@@ -444,11 +444,21 @@ Kolejność:
      - `SetOurs`: budynki i meble serwera są klasami gry, więc klient map musi je wskazać jako nasze.
      - Za morzem, około 3 km od krawędzi, kończy się dno.
      - Woda nie daje pływania.
-2. **Klient map w zwykłej wersji** (nowa wersja protokołu).
-   - Pobranie zasobu terenu i postawienie go.
-   - Materiał terenu.
-   - Siatka serwera z eksportu dla `getGroundZ`.
-   - `rp_mapa` stawia obiekty mapy z własnym terenem.
+2. **Klient map w zwykłej wersji** (protokół 24). **Zrobione (2026-12-19), sprawdzone w grze jako nowy gracz.**
+   - Serwer: `setMapTerrain(zasób, kawałki, schowaj)` uruchamia zasób samych plików `.glb` (bez skryptu), bierze grunt
+     z `data/terrain/<zasób>.bin` i wysyła wiadomość `Terrain` przed wejściem do świata, także graczom, którzy dojdą
+     później. Zatrzymanie zasobu wraca do doliny.
+   - `rp_mapa` woła go dla mapy z własnym terenem i stawia jej obiekty na nowym gruncie; mapa bez startu daje start na
+     środku terenu.
+   - Klient (`client/game/map_terrain.cpp`): kawałki z kolizją (bez kolizji woda), do 8 ms na klatkę; potem
+     `WorldHider`; dopiero wtedy postać wchodzi. Budynki, meble i pola serwera oraz nasz teren są „nasze” (`SetOurs`),
+     więc przegląd ich nie chowa. Zwierzęta i NPC gry są wtedy wyłączone.
+   - Wynik na `testymapa8` (512 × 512 m, 18 kawałków, 137 218 trójkątów): pobranie 8,8 MB, kawałki w 2,2 s, schowanie
+     doliny w 1 s (12 654 aktorów, 304 kawałki kolizji krajobrazu, 3679 kolizji roślin, 462 dźwięki). Zrzuty w cztery
+     strony: tylko teren mapy, morze i niebo; ławka mapy stoi po 15 minutach; zwierzęta `rp_hunting` chodzą po
+     wzgórzach mapy.
+   - Zostaje: materiał terenu to nadal materiał ubrań gry; teren płaski na poziomie wody migocze z wodą; nie zmierzony
+     czas kolizji na mapie 8 km.
 3. **Poszerzenie doliny.**
    - Edytor zaczyna od siatki doliny (`data/terrain/valley.bin`) jako krawędzi, której nie wolno zmienić.
    - Nowy teren leży tylko poza granicami doliny (x od −1080 do +1502 m, y od −1040 do +1042 m), a wzdłuż krawędzi

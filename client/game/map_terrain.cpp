@@ -1,0 +1,253 @@
+// The map's own terrain on a player's screen: see client/game/map_terrain.h. The way of making a piece is the one the
+// research tried on 2026-12-08 (docs/plan-v2.md, "Własny teren mapy zamiast terenu gry"): a ProceduralMeshComponent with
+// collision cooked from its triangles.
+#include "map_terrain.h"
+
+#include <algorithm>
+#include <fstream>
+#include <iterator>
+
+#include "avatars.h"
+#include "glb.h"
+
+namespace mdmp::game {
+namespace {
+
+constexpr uint8_t kAlwaysSpawn = 1;          // ESpawnActorCollisionHandlingMethod::AlwaysSpawn
+constexpr ULONGLONG kFrameMs = 8;            // pieces are made until this much of a frame is spent
+constexpr ULONGLONG kFileWaitMs = 180000;    // a piece's file not downloaded after this long: the terrain is given up
+struct RawArray {  // TArray as the engine lays it out
+    const void* data;
+    int32_t num, max;
+};
+template <class T>
+RawArray ArrayOf(const std::vector<T>& v) {
+    return {v.empty() ? nullptr : v.data(), static_cast<int32_t>(v.size()), static_cast<int32_t>(v.size())};
+}
+struct alignas(16) Transform {  // FTransform
+    float qx, qy, qz, qw, tx, ty, tz, pad1, sx, sy, sz, pad2;
+};
+constexpr Transform kIdentity{0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 1, 0};
+struct V3 {
+    float x, y, z;
+};
+struct V2 {
+    float x, y;
+};
+
+}  // namespace
+
+void MapTerrain::Want(Pieces pieces, bool hideGame) {
+    if (pieces == wanted_ && hideGame == hideWanted_) return;
+    wanted_ = std::move(pieces);
+    hideWanted_ = hideGame;
+    done_ = false;
+    restart_ = true;  // pieces of an earlier list being made go
+    keptNoted_ = false;
+}
+
+bool MapTerrain::Owns(uintptr_t actor) const {
+    for (const auto* list : {&standing_, &making_})
+        for (const Piece& piece : *list)
+            if (piece.actor.object == actor) return true;
+    return false;
+}
+
+void MapTerrain::Forget() {
+    standing_.clear();
+    making_.clear();
+    standingFor_.clear();
+    hides_ = false;
+    next_ = 0;
+    world_ = 0;
+    done_ = wanted_.empty();
+}
+
+void MapTerrain::Remove(Unreal& unreal, std::vector<Piece>& pieces) {
+    for (Piece& piece : pieces)
+        if (unreal.Alive(piece.actor)) {
+            Call destroy(destroy_);
+            unreal.Invoke(piece.actor.object, destroy);
+        }
+    pieces.clear();
+}
+
+bool MapTerrain::Prepare(Unreal& unreal, const Log& log) {
+    if (prepared_) return true;
+    if (!preparable_) return false;
+    preparable_ = false;  // once: what the game lacks it lacks for good
+    const std::vector<std::pair<std::string, std::string>> wanted = {
+        {"Default__GameplayStatics", "/Script/Engine"},
+        {"SkeletalMeshActor", "/Script/Engine"},
+        {"ProceduralMeshComponent", "/Script/ProceduralMeshComponent"},
+        {"Default__KismetRenderingLibrary", "/Script/Engine"},
+        {"BeginDeferredActorSpawnFromClass", "GameplayStatics"},
+        {"FinishSpawningActor", "GameplayStatics"},
+        {"AddComponentByClass", "Actor"},
+        {"CreateMeshSection", "ProceduralMeshComponent"},
+        {"SetActorEnableCollision", "Actor"},
+        {"K2_DestroyActor", "Actor"},
+        {"ImportBufferAsTexture2D", "KismetRenderingLibrary"},
+        {"CreateDynamicMaterialInstance", "PrimitiveComponent"},
+        {"SetTextureParameterValue", "MaterialInstanceDynamic"}};
+    const auto found = unreal.FindObjects(wanted);
+    for (size_t i = 0; i < 10; i++)  // the last three only paint it
+        if (!found[i]) {
+            log("terrain: the game has no " + wanted[i].second + "." + wanted[i].first + ": the map's terrain is not shown");
+            return false;
+        }
+    statics_ = found[0];
+    actorClass_ = found[1];
+    meshClass_ = found[2];
+    rendering_ = found[3];
+    Function* functions[] = {&begin_, &finish_, &addComponent_, &section_, &collide_, &destroy_, &import_, &dynamic_, &setTexture_};
+    for (size_t i = 0; i < std::size(functions); i++) *functions[i] = unreal.Describe(found[i + 4]);
+    if (!begin_.object || !finish_.object || !addComponent_.object || !section_.object || !collide_.object || !destroy_.object) {
+        log("terrain: a function of the game cannot be described: the map's terrain is not shown");
+        return false;
+    }
+    prepared_ = true;
+    return true;
+}
+
+ObjectRef MapTerrain::Make(Unreal& unreal, const PlayerObjects& objects, Avatars& avatars, const std::filesystem::path& file,
+                           bool solid, const Log& log) {
+    std::ifstream in(file, std::ios::binary);
+    const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    SkinnedModel model;
+    std::string why;
+    if (!ReadStaticGlb(bytes, &model, &why)) {
+        log("terrain: " + file.filename().string() + ": " + why);
+        return {};
+    }
+    Call begin(begin_);
+    begin.Set("WorldContextObject", objects.world).Set("ActorClass", actorClass_).Set("SpawnTransform", kIdentity)
+        .Set("CollisionHandlingOverride", kAlwaysSpawn);
+    const uintptr_t actor = unreal.Invoke(statics_, begin) ? begin.Get<uintptr_t>("ReturnValue") : 0;
+    if (!actor) {
+        log("terrain: the game made no actor for a piece");
+        return {};
+    }
+    Call finish(finish_);
+    finish.Set("Actor", actor).Set("SpawnTransform", kIdentity);
+    unreal.Invoke(statics_, finish);
+    const ObjectRef made = unreal.Reference(actor);
+    Call add(addComponent_);
+    add.Set("Class", meshClass_).Set("bManualAttachment", false).Set("RelativeTransform", kIdentity).Set("bDeferredFinish", false);
+    const uintptr_t mesh = unreal.Invoke(actor, add) ? add.Get<uintptr_t>("ReturnValue") : 0;
+    if (!mesh) {
+        log("terrain: a piece got no ProceduralMeshComponent");
+        return made;
+    }
+    std::vector<V3> vertices, normals;
+    std::vector<V2> uv;
+    const std::vector<int32_t> indices(model.indices.begin(), model.indices.end());
+    const size_t count = model.positions.size() / 3;
+    vertices.reserve(count), normals.reserve(count), uv.reserve(count);
+    for (size_t v = 0; v < count; v++) {
+        vertices.push_back({model.positions[v * 3], model.positions[v * 3 + 1], model.positions[v * 3 + 2]});
+        normals.push_back({model.normals[v * 3], model.normals[v * 3 + 1], model.normals[v * 3 + 2]});
+        uv.push_back({model.uv[v * 2], model.uv[v * 2 + 1]});
+    }
+    const std::vector<uint32_t> colors;
+    const std::vector<uint8_t> tangents;
+    Call section(section_);
+    section.Set("SectionIndex", int32_t{0}).Set("Vertices", ArrayOf(vertices)).Set("Triangles", ArrayOf(indices))
+        .Set("Normals", ArrayOf(normals)).Set("UV0", ArrayOf(uv)).Set("VertexColors", ArrayOf(colors))
+        .Set("Tangents", ArrayOf(tangents)).Set("bCreateCollision", solid);
+    if (!unreal.Invoke(mesh, section)) {
+        log("terrain: CreateMeshSection failed for " + file.filename().string());
+        return made;
+    }
+    Call collide(collide_);
+    collide.Set("bNewActorEnableCollision", solid);
+    unreal.Invoke(actor, collide);
+    triangles_ += indices.size() / 3;
+
+    // its picture on a material of the game's clothes; without one it keeps the engine's
+    uintptr_t material = 0;
+    uint64_t parameter = 0;
+    if (model.picture.empty() || !import_.object || !dynamic_.object || !setTexture_.object ||
+        !avatars.Fabric(unreal, objects, &material, &parameter, log))
+        return made;
+    Call import(import_);
+    import.Set("WorldContextObject", objects.world).Set("Buffer", ArrayOf(model.picture));
+    const uintptr_t texture = unreal.Invoke(rendering_, import) ? import.Get<uintptr_t>("ReturnValue") : 0;
+    Call dynamic(dynamic_);
+    dynamic.Set("ElementIndex", int32_t{0}).Set("SourceMaterial", material).Set("OptionalName", uint64_t{0});
+    const uintptr_t instance = texture && unreal.Invoke(mesh, dynamic) ? dynamic.Get<uintptr_t>("ReturnValue") : 0;
+    if (!instance) return made;
+    Call set(setTexture_);
+    set.Set("ParameterName", parameter).Set("Value", texture);
+    unreal.Invoke(instance, set);
+    return made;
+}
+
+bool MapTerrain::Tick(Unreal& unreal, const PlayerObjects& objects, Avatars& avatars, const Log& log) {
+    if (objects.world != world_) {
+        Forget();
+        world_ = objects.world;
+    }
+    if (restart_) {
+        restart_ = false;
+        Remove(unreal, making_);
+        next_ = 0;
+    }
+    if (done_) return true;
+    if (wanted_.empty()) {
+        if (hides_) {  // the game's ground of this world is gone: the terrain stays under the character
+            if (!keptNoted_) log("terrain: the server wants the game's own world, which comes back the next time the world is loaded");
+            keptNoted_ = true;
+        } else {
+            Remove(unreal, standing_);
+            standingFor_.clear();
+        }
+        Remove(unreal, making_);
+        next_ = 0;
+        done_ = true;
+        return true;
+    }
+    if (wanted_ == standingFor_) {  // only whether the game's world is hidden changed
+        hides_ = hides_ || hideWanted_;
+        done_ = true;
+        return true;
+    }
+    if (!Prepare(unreal, log)) {
+        done_ = true;
+        return true;
+    }
+    const ULONGLONG now = GetTickCount64();
+    if (next_ == 0 && making_.empty()) {
+        started_ = now;
+        triangles_ = 0;
+        log("terrain: " + std::to_string(wanted_.size()) + " piece(s) to stand");
+    }
+    while (next_ < wanted_.size() && GetTickCount64() - now < kFrameMs) {
+        const auto& [path, solid] = wanted_[next_];
+        const auto file = files_.find(path);
+        if (file == files_.end()) {  // not downloaded yet
+            if (now - started_ < kFileWaitMs) return false;
+            log("terrain: " + path + " was not downloaded: the map's terrain is not shown");
+            Remove(unreal, making_);
+            next_ = 0;
+            done_ = true;
+            return true;
+        }
+        const ObjectRef actor = Make(unreal, objects, avatars, file->second, solid, log);
+        if (actor.object) making_.push_back({path, actor});
+        next_++;
+    }
+    if (next_ < wanted_.size()) return false;
+    Remove(unreal, standing_);  // the old list goes only now: the character never stands on nothing
+    standing_ = std::move(making_);
+    making_.clear();
+    standingFor_ = wanted_;
+    next_ = 0;
+    done_ = true;
+    hides_ = hides_ || (hideWanted_ && !standing_.empty());
+    log("terrain: " + std::to_string(standing_.size()) + " of " + std::to_string(wanted_.size()) + " piece(s) stand, " +
+        std::to_string(triangles_) + " triangles, in " + std::to_string(GetTickCount64() - started_) + " ms");
+    return true;
+}
+
+}  // namespace mdmp::game

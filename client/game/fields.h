@@ -50,6 +50,7 @@ public:
     const std::string& Hint() const { return hint_; }  // what the player is told while marking out; "" when not
     // The world is gone (or another): its fields and its ghost went with it.
     void Forget();
+    bool Owns(uintptr_t actor) const;  // one of the server's fields
 
 private:
     struct Standing {

@@ -858,6 +858,69 @@ int getGroundZ(lua_State* L) {
     return 1;
 }
 
+// setMapTerrain(resource, pieces [, hideGame]) -> true, or false and why: the map's own terrain, made by the map editor
+// (docs/mapy.md). `pieces`: { { file = "terrain/c_0_0.glb", solid = true }, ... }, client files of the resource
+// `resource` (.glb, at most 2048), shown in every player's world where they are, with collision when solid (water is
+// not). hideGame: the game's own world goes out of sight and out of reach (a new map; without it the terrain stands with
+// the valley, as land added to it). A resource of client files only (no scripts) is started when it is not running.
+// The server's ground becomes data/terrain/<resource>.bin (getGroundZ, isWalkable, findPath); without that file the
+// server knows no ground while the terrain is on. The players are told before their next way into the world; one who is
+// in the world gets the terrain at once. setMapTerrain(false) -> true: the game's own world again, from the next time a
+// player's world is loaded (its ground cannot come back in a world that hid it), and the ground of the game's map.
+// The terrain goes when the resource that set it stops, or the one with its files.
+int setMapTerrain(lua_State* L) {
+    Impl* self = Self(L);
+    if (lua_isboolean(L, 1) && !lua_toboolean(L, 1)) {
+        self->server.ClearMapTerrain();
+        return Bool(L, true);
+    }
+    const std::string name = luaL_checkstring(L, 1);
+    luaL_checktype(L, 2, LUA_TTABLE);
+    const bool hide = lua_toboolean(L, 3) != 0;
+    if (!scripting::IsResourceName(name)) return Failed(L, "a bad resource name");
+    Server::MapTerrain terrain;
+    terrain.owner = scripting::CurrentResource(L)->name;
+    terrain.files = name;
+    terrain.hideGame = hide;
+    const lua_Integer count = luaL_len(L, 2);
+    if (count < 1 || count > static_cast<lua_Integer>(kMaxTerrainPieces))
+        return Failed(L, "from 1 to " + std::to_string(kMaxTerrainPieces) + " pieces");
+    for (lua_Integer i = 1; i <= count; i++) {
+        lua_geti(L, 2, i);
+        if (!lua_istable(L, -1)) return Failed(L, "piece " + std::to_string(i) + " is not a table");
+        lua_getfield(L, -1, "file");
+        const char* file = lua_tostring(L, -1);
+        const std::string path = file ? name + "/" + file : std::string();
+        lua_pop(L, 1);
+        lua_getfield(L, -1, "solid");
+        const bool solid = lua_toboolean(L, -1) != 0;
+        lua_pop(L, 2);
+        if (!IsWornPath(path)) return Failed(L, "piece " + std::to_string(i) + " has no file (.glb)");
+        terrain.pieces.emplace_back(path, solid);
+    }
+    Resource* files = self->Find(name);
+    if (!files) {  // made after the server started (the editor's export)
+        self->Scan();
+        files = self->Find(name);
+    }
+    if (!files) return Failed(L, "there is no resource '" + name + "'");
+    if (!files->running) {
+        std::string error;
+        if (!self->ParseMeta(*files, &error)) return Failed(L, "the resource '" + name + "': " + error);
+        if (!files->scripts.empty() || !files->includes.empty() || files->gamemode)
+            return Failed(L, "the resource '" + name + "' is not running, and only one of client files alone is started here");
+        std::set<std::string> chain;
+        if (!self->Start(name, chain)) return Failed(L, "the resource '" + name + "' cannot be started");
+    }
+    core::Terrain ground;
+    std::string why;
+    const fs::path grid = fs::path(self->options.dataDirectory) / "terrain" / (name + ".bin");
+    if (std::error_code ec; fs::exists(grid, ec) && !ground.Load(grid.string(), &why))
+        self->Out("[lua] the ground of the terrain " + grid.string() + " cannot be read: " + why);
+    if (!self->server.SetMapTerrain(std::move(terrain), std::move(ground), &why)) return Failed(L, why);
+    return Bool(L, true);
+}
+
 // isWalkable(x, y) -> whether a person can stand there (ground, not steep, nothing built or grown on it); false also when
 // the server has no ground of this map
 int isWalkable(lua_State* L) {
@@ -1847,7 +1910,7 @@ const luaL_Reg* LuaHost::Impl::Api() {
         MDMP_API(setPlayerClothing), MDMP_API(getPlayerClothing),
         MDMP_API(setPlayerOutfit), MDMP_API(getPlayerOutfit),
         // figures the server moves
-        MDMP_API(createNpc), MDMP_API(destroyNpc), MDMP_API(isNpc), MDMP_API(getNpcs), MDMP_API(walkNpc), MDMP_API(walkNpcTo), MDMP_API(getGroundZ), MDMP_API(isWalkable), MDMP_API(findPath),
+        MDMP_API(createNpc), MDMP_API(destroyNpc), MDMP_API(isNpc), MDMP_API(getNpcs), MDMP_API(walkNpc), MDMP_API(walkNpcTo), MDMP_API(getGroundZ), MDMP_API(setMapTerrain), MDMP_API(isWalkable), MDMP_API(findPath),
         MDMP_API(setNpcPosition), MDMP_API(stopNpc), MDMP_API(setNpcCreature), MDMP_API(getNpcCreature),
         MDMP_API(mountPlayer), MDMP_API(dismountPlayer), MDMP_API(getPlayerMount), MDMP_API(getNpcRider),
         // the world

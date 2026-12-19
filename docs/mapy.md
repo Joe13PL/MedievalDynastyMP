@@ -23,17 +23,23 @@ krok po kroku [mapy-duze.md](mapy-duze.md).
 | Nazwane miejsce („Okolica: …” na HUD) | tak | |
 | Zakaz budowy (koło albo prostokąt) | tak | ziemia pod budynkami mapy też jest chroniona |
 | Znacznik `[E]` z napisem i tekstem | tak | tekst pokazuje się na czacie po `E` |
-| **Własny teren** (`.glb`) i ukrycie świata gry | **nie** | wymaga nowego klienta i protokołu; edytor już zapisuje wszystkie pliki |
+| **Własny teren** (`.glb`) i ukrycie świata gry | tak, od wersji nowszej niż 0.20.0-alpha | klient i serwer z protokołem 24; 0.20.0-alpha go nie pokazuje |
 | **Własne modele `.glb`**, pochylenie, przechylenie i skala | **nie** | wymaga nowego klienta; w edytorze można je już stawiać |
 
 Gra jest zbudowana w Unreal Engine 4. Jej pliki `.pak` są podpisane, więc nowych poziomów do niej dodać się nie da.
 Badanie (`client/game/research_model.cpp`, `docs/plan-v2.md`) pokazało, że klient umie w trakcie gry zrobić siatkę
-z kolizją (`ProceduralMeshComponent`) i teksturę z pliku PNG. Na tym ma stanąć własny teren: klient pobierze kawałki
-`.glb` z zasobu serwera i postawi je w świecie. Dopóki to nie jest gotowe, mapa własna nie pokazuje się w grze, a
-`rp_mapa` stawia na mapie gry tylko obiekty z części „tak” tabeli.
+z kolizją (`ProceduralMeshComponent`) i teksturę z pliku PNG. Na tym stoi własny teren:
 
-Próba w kliencie badawczym (2026-12-08, opis w `docs/plan-v2.md`) potwierdziła tę drogę: teren z edytora stanął
-w Valley z kolizją, a postać po zrzuceniu ląduje na nim także wtedy, gdy kolizja krajobrazu gry jest usunięta.
+1. `rp_mapa` czyta plik mapy, uruchamia zasób terenu z eksportu (`mapa_<nazwa>`, same pliki `.glb`) i woła
+   `setMapTerrain`. Serwer bierze od tej chwili swój grunt z `data/terrain/mapa_<nazwa>.bin`, więc obiekty mapy,
+   start i zwierzęta stoją na nowym terenie.
+2. Gracz pobiera kawałki razem z innymi plikami serwera. Klient stawia je z kolizją, potem chowa całą dolinę gry
+   (krajobraz, rośliny, skały, wodę, budynki, dźwięki) i dopiero wtedy wpuszcza postać.
+3. Mapa bez startu daje start na środku terenu.
+
+Sprawdzone 2026-12-19 w grze, jako nowy gracz, na mapie 512 × 512 m: kawałki w 2,2 s, schowanie doliny w 1 s,
+z doliny nie zostaje nic widocznego, ławka mapy stoi. Klient i serwer 0.20.0-alpha (protokół 23) tego nie potrafią:
+taką mapę wgrywaj tylko na serwer nowszy niż 0.20.0-alpha.
 
 ## Uruchomienie
 
@@ -232,7 +238,7 @@ map with a terrain of its own`.
 - wczytanie pliku i to, co widzi gracz (budynki, mebel, wycięte rzeczy, start, miejsce, znacznik z `E`);
 - `/mapa` z uprawnieniem i bez, a także obszary chronione;
 - `/mapa wczytaj` po zmianie pliku;
-- odrzucenie pliku innej mapy, mapy z własnym terenem i zepsutego JSON-a;
+- odrzucenie pliku innej mapy, zepsutego JSON-a i mapy z własnym terenem, którego zasobu nie ma;
 - sprzątanie po zatrzymaniu zasobu.
 
 `ctest -R map` uruchamia go razem z testem edytora (`--selftest`).

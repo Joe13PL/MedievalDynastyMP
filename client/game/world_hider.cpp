@@ -66,6 +66,22 @@ WorldHider::Kind WorldHider::KindOf(Unreal& unreal, uintptr_t cls) {
     return kind;
 }
 
+bool WorldHider::Ours(Unreal& unreal, uintptr_t actor) {
+    if (!ours_) return false;
+    // also what the game hangs on ours or gives to it: a building's doors, a field's squares
+    for (int depth = 0; actor && depth < 4; depth++) {
+        if (ours_(actor)) return true;
+        uintptr_t up = unreal.Member(actor, "Owner");
+        if (!up) {
+            const uintptr_t root = unreal.Member(actor, "RootComponent");
+            const uintptr_t parent = root ? unreal.Member(root, "AttachParent") : 0;
+            up = parent ? unreal.Outer(parent) : 0;  // a component's outer is its actor
+        }
+        actor = up;
+    }
+    return false;
+}
+
 bool WorldHider::Hide(Unreal& unreal, uintptr_t actor) {
     Call hide(hide_);
     hide.Set("bNewHidden", true);
@@ -90,12 +106,13 @@ void WorldHider::Look(Unreal& unreal, uintptr_t object, int phases, Pass& pass) 
         if (keep == keeps_.end()) keep = keeps_.emplace(cls, Keeps(unreal.ObjectName(cls))).first;
         if (!(flags & kWasLoaded)) {
             pass.made++;
-            if (keep->second || (ours_ && ours_(object))) return;
+            if (keep->second) return;
             if (!(phases & kMade)) {
                 auto made = made_.find(cls);
                 if (made == made_.end()) made = made_.emplace(cls, GameMade(unreal.ObjectName(cls))).first;
                 if (!made->second) return;
             }
+            if (Ours(unreal, object)) return;
             if (Hide(unreal, object)) hidden_.insert(object), pass.hidden++, pass.madeHidden++;
             return;
         }

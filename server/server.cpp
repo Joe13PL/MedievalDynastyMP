@@ -435,6 +435,53 @@ void Server::SendRide(Session& s, bool on) {
     net::Send(s.peer, net::kChanEvents, w.Data());
 }
 
+// ---------------------------------------------------------------- the map's own terrain
+
+bool Server::LoadTerrain(const std::string& path, std::string* why) {
+    core::Terrain ground;
+    if (!ground.Load(path, why)) return false;
+    if (mapTerrain_.pieces.empty()) terrain_ = ground;
+    gameGround_ = std::move(ground);
+    return true;
+}
+
+std::vector<uint8_t> Server::TerrainPacket() const {
+    Writer w(Msg::Terrain);
+    w.U8(mapTerrain_.hideGame ? kTerrainHideGame : 0);
+    w.U16(static_cast<uint16_t>(mapTerrain_.pieces.size()));
+    for (const auto& [path, solid] : mapTerrain_.pieces) {
+        w.Str(path);
+        w.U8(solid ? kPieceSolid : 0);
+    }
+    return w.Data();
+}
+
+bool Server::SetMapTerrain(MapTerrain terrain, core::Terrain ground, std::string* why) {
+    auto fail = [&](const std::string& text) {
+        if (why) *why = text;
+        return false;
+    };
+    if (terrain.pieces.empty()) return fail("a terrain of no pieces");
+    if (terrain.pieces.size() > kMaxTerrainPieces) return fail("more than " + std::to_string(kMaxTerrainPieces) + " pieces");
+    for (const auto& [path, solid] : terrain.pieces)
+        if (!IsWornPath(path) || !HasAsset(path)) return fail("'" + path + "' is not a client file (.glb) of a running resource");
+    mapTerrain_ = std::move(terrain);
+    terrain_ = std::move(ground);
+    FlushManifest();  // the players have the pieces in their list before they hear of them
+    Broadcast(TerrainPacket());
+    LogLine("[terrain] " + std::to_string(mapTerrain_.pieces.size()) + " piece(s) of " + mapTerrain_.files +
+            (mapTerrain_.hideGame ? ", the game's world hidden" : "") + " (asked by " + mapTerrain_.owner + ")");
+    return true;
+}
+
+void Server::ClearMapTerrain() {
+    if (mapTerrain_.pieces.empty()) return;
+    mapTerrain_ = MapTerrain{};
+    terrain_ = gameGround_;
+    Broadcast(TerrainPacket());
+    LogLine("[terrain] the game's own world again");
+}
+
 void Server::SendLife(Session& s) {
     Writer w(Msg::Life);
     w.U8(s.player.dead ? 0 : 1);
@@ -879,6 +926,7 @@ void Server::HandleHello(ENetPeer* peer, Reader& r) {
     Session& s = *sessions_.emplace(serial, std::move(session)).first->second;
     FlushPolicy(s);  // first the rules: with nothing turned on, everything of the game is off
     net::Send(peer, net::kChanEvents, ManifestPacket());
+    if (!mapTerrain_.pieces.empty()) net::Send(peer, net::kChanEvents, TerrainPacket());  // before any way into the world
     // the build of the game as the client says it: what an owner puts into rp_policy.gameBuilds
     LogLine("[join] " + name + " (player " + std::to_string(wire) + ", client " + clientVersion + ", game " +
             (gameHash.empty() ? "none" : gameHash) + ")");
@@ -2467,6 +2515,7 @@ bool Server::SetAssets(const std::string& owner, std::vector<std::pair<std::stri
 }
 
 void Server::RemoveOwner(const std::string& owner) {
+    if (owner == mapTerrain_.owner || owner == mapTerrain_.files) ClearMapTerrain();
     for (const PlayerId id : Npcs())
         if (npcs_.at(id).owner == owner) RemoveNpc(id);
     SetResourceKinds(owner, {});

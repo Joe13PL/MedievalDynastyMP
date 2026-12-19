@@ -204,6 +204,27 @@ void Avatars::PaintClothing(Unreal& unreal, const PlayerObjects& objects, uintpt
     if (!model.model || model.model->picture.empty() || !importTexture_.object || !dynamicMaterial_.object ||
         !setTexture_.object || !renderingLibrary_)
         return;
+    uintptr_t material = 0;
+    if (!Fabric(unreal, objects, &material, nullptr, log)) return;
+    if (!unreal.Alive(model.texture)) {
+        const std::vector<uint8_t>& picture = model.model->picture;
+        Call import(importTexture_);
+        import.Set("WorldContextObject", objects.world)
+            .Set("Buffer", ByteArray{picture.data(), static_cast<int32_t>(picture.size()), static_cast<int32_t>(picture.size())});
+        const uintptr_t texture = unreal.Invoke(renderingLibrary_, import) ? import.Get<uintptr_t>("ReturnValue") : 0;
+        if (!texture) return log("clothes: a model's picture did not become a texture");
+        model.texture = unreal.Reference(texture);
+    }
+    Call dynamic(dynamicMaterial_);
+    dynamic.Set("ElementIndex", int32_t{0}).Set("SourceMaterial", material).Set("OptionalName", uint64_t{0});
+    const uintptr_t instance = unreal.Invoke(component, dynamic) ? dynamic.Get<uintptr_t>("ReturnValue") : 0;
+    if (!instance) return;
+    Call set(setTexture_);
+    set.Set("ParameterName", fabricParameter_).Set("Value", model.texture.object);
+    unreal.Invoke(instance, set);
+}
+
+bool Avatars::Fabric(Unreal& unreal, const PlayerObjects& objects, uintptr_t* found, uint64_t* parameter, const Log& log) {
     const uintptr_t torso = objects.pawn ? unreal.Member(objects.pawn, "Torso") : 0;
     if (!unreal.Alive(fabric_) && !fabricLooked_ && torso) {
         fabricLooked_ = true;
@@ -229,23 +250,10 @@ void Avatars::PaintClothing(Unreal& unreal, const PlayerObjects& objects, uintpt
         }
         if (!fabric_.object) log("clothes: no material of the game's clothes takes a picture; models keep the body's material");
     }
-    if (!unreal.Alive(fabric_)) return;
-    if (!unreal.Alive(model.texture)) {
-        const std::vector<uint8_t>& picture = model.model->picture;
-        Call import(importTexture_);
-        import.Set("WorldContextObject", objects.world)
-            .Set("Buffer", ByteArray{picture.data(), static_cast<int32_t>(picture.size()), static_cast<int32_t>(picture.size())});
-        const uintptr_t texture = unreal.Invoke(renderingLibrary_, import) ? import.Get<uintptr_t>("ReturnValue") : 0;
-        if (!texture) return log("clothes: a model's picture did not become a texture");
-        model.texture = unreal.Reference(texture);
-    }
-    Call dynamic(dynamicMaterial_);
-    dynamic.Set("ElementIndex", int32_t{0}).Set("SourceMaterial", fabric_.object).Set("OptionalName", uint64_t{0});
-    const uintptr_t instance = unreal.Invoke(component, dynamic) ? dynamic.Get<uintptr_t>("ReturnValue") : 0;
-    if (!instance) return;
-    Call set(setTexture_);
-    set.Set("ParameterName", fabricParameter_).Set("Value", model.texture.object);
-    unreal.Invoke(instance, set);
+    if (!unreal.Alive(fabric_)) return false;
+    *found = fabric_.object;
+    if (parameter) *parameter = fabricParameter_;
+    return true;
 }
 
 // The own character's: on its body, posed as the body that is drawn; drawn only while the game shows the body to its

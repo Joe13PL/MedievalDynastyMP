@@ -512,6 +512,22 @@ function walkNpcTo(npc, x, y, speed) end
 ---@return number|false
 function getGroundZ(x, y) end
 
+---@class mdmp.TerrainPiece
+---@field file string a client file (.glb, no skeleton) of the terrain's resource, e.g. "terrain/c_0_0.glb"
+---@field solid? boolean with collision (water: not)
+
+---The map's own terrain, made by the map editor (docs/mapy.md): its pieces stand in every player's world where they are.
+---hideGame: the game's own world goes out of sight and out of reach (a new map). A resource of client files alone is started
+---when it is not running. The server's ground becomes data/terrain/<resource>.bin (getGroundZ, isWalkable, findPath).
+---setMapTerrain(false): the game's world again (from the next time a player's world is loaded) and the game's map's ground.
+---It goes when the resource that set it stops, or the one with its pieces.
+---@param resource string|false
+---@param pieces? mdmp.TerrainPiece[] at most 2048
+---@param hideGame? boolean
+---@return boolean ok
+---@return string? why
+function setMapTerrain(resource, pieces, hideGame) end
+
 ---Whether a person can stand there: ground, not steep, nothing built or grown on it. False also without the ground of the map.
 ---@param x number
 ---@param y number

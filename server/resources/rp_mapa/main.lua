@@ -3,7 +3,9 @@
 -- characters, named places, places where nothing may be built and signs with [E]. All of it is read from
 -- data/rp_mapa/<map>.json when the resource starts (or with /mapa wczytaj) and goes with the resource.
 --
--- The game's terrain cannot be changed: the file only says what stands on it. What a thing is made of in the file is
+-- A map with a terrain of its own (docs/mapy-duze.md) brings it in a resource the editor made (resources/mapa_<name>/):
+-- setMapTerrain shows its pieces in every player's world instead of the game's valley, and the objects stand on it.
+-- Otherwise the game's terrain stays and the file only says what stands on it. What a thing is made of in the file is
 -- checked here, so a broken or foreign file places nothing wrong: what cannot be read is told in the log and left out.
 local MAP = getServerMap()
 local MOST = 4000             -- objects of one map file
@@ -18,6 +20,7 @@ local skipped = 0      -- objects of the file that were left out
 local start            -- { x, y, z, yaw } of the map's start, or nil
 local loaded = false   -- a map file was read
 local refused          -- why the file was not read, for /mapa
+local terrain          -- the resource of the map's own terrain while it is shown, or nil
 
 local function forget()
     made = { buildings = {}, furniture = {}, markers = {}, zones = {}, covers = {}, reserved = {} }
@@ -167,6 +170,34 @@ local function clean()
     forget()
 end
 
+-- the pieces of the map's own terrain, from the editor's manifest (data.terrain.manifest): -> { {file, solid} }
+local function piecesOf(manifest)
+    local pieces = {}
+    if type(manifest) ~= "table" then return pieces end
+    for _, chunk in ipairs(type(manifest.chunks) == "table" and manifest.chunks or {}) do
+        if type(chunk) == "table" and type(chunk.file) == "string" then
+            pieces[#pieces + 1] = { file = chunk.file, solid = true }
+        end
+    end
+    if type(manifest.border) == "table" and type(manifest.border.file) == "string" then
+        pieces[#pieces + 1] = { file = manifest.border.file, solid = true }
+    end
+    if type(manifest.water) == "table" and type(manifest.water.file) == "string" then
+        pieces[#pieces + 1] = { file = manifest.water.file, solid = false }  -- water: no collision
+    end
+    return pieces
+end
+
+-- the map's own terrain on (true) or why not
+local function showTerrain(data)
+    local pieces = piecesOf(data.terrain.manifest)
+    if type(data.terrain.resource) ~= "string" or #pieces == 0 then return "no resource or no pieces of the terrain" end
+    local ok, why = setMapTerrain(data.terrain.resource, pieces, data.terrain.hideGameWorld ~= false)
+    if not ok then return why end
+    terrain = data.terrain.resource
+    return true
+end
+
 local function fileName()
     local named = tostring(get("file") or "")
     return named ~= "" and named or (MAP .. ".json")
@@ -179,12 +210,11 @@ local function described()
     for _, kind in ipairs({ "building", "furniture", "clear", "remove", "spawn", "place", "protect", "marker" }) do
         parts[#parts + 1] = kind .. " " .. (count[kind] or 0)
     end
-    return "the map " .. MAP .. ": " .. table.concat(parts, ", ") .. "; " .. (count.covered or 0) ..
-        " of the game's things cleared, " .. skipped .. " left out"
+    return "the map " .. MAP .. (terrain and (" (terrain " .. terrain .. ")") or "") .. ": " .. table.concat(parts, ", ") ..
+        "; " .. (count.covered or 0) .. " of the game's things cleared, " .. skipped .. " left out"
 end
 
-local function load()
-    clean()
+local function read()
     local path = fileName()
     if not fileExists(path) then return print(described()) end
     local content, why = fileRead(path)
@@ -198,11 +228,14 @@ local function load()
         return print("the map file data/rp_mapa/" .. path .. " is for " .. tostring(data.map) .. ", the server's is " .. MAP)
     end
     if type(data.terrain) == "table" then
-        -- a map with a terrain of its own (docs/mapy-duze.md): its objects stand on that terrain, which the clients of
-        -- today cannot show yet; on the game's terrain they would float or be buried
-        refused = "plik mapy data/rp_mapa/" .. path .. " jest dla mapy z własnym terenem, którego obecny klient nie pokazuje"
-        return print("the map file data/rp_mapa/" .. path .. " is of a map with a terrain of its own, which the clients " ..
-                     "cannot show yet: nothing of it is placed")
+        -- a map with a terrain of its own (docs/mapy-duze.md): first the terrain, then what stands on it (the server's
+        -- ground is the terrain's now: getGroundZ answers of it)
+        local shown = showTerrain(data)
+        if shown ~= true then
+            refused = "teren mapy z pliku data/rp_mapa/" .. path .. " nie został pokazany: " .. tostring(shown)
+            return print("the terrain of the map file data/rp_mapa/" .. path .. " cannot be shown: " .. tostring(shown) ..
+                         "; nothing of it is placed")
+        end
     end
     -- the editor's layers that stay out of the server's world (drafts)
     local off = {}
@@ -229,8 +262,26 @@ local function load()
             end
         end
     end
+    -- a map of its own terrain without a start: the middle of the terrain (the game's start is in a valley that is gone)
+    local bounds = terrain and type(data.terrain.manifest) == "table" and data.terrain.manifest.bounds
+    if not start and type(bounds) == "table" and finite(bounds[1]) and finite(bounds[2]) and finite(bounds[3]) and
+            finite(bounds[4]) then
+        local x, y = (bounds[1] + bounds[3]) / 2, (bounds[2] + bounds[4]) / 2
+        local problem = PLACE.spawn({ x = x, y = y, yaw = 0 })
+        print("the map " .. MAP .. " has no start: the middle of its terrain" .. (problem and (", refused: " .. problem) or ""))
+    end
     exports.rp_building:reserve("rp_mapa", made.reserved)
     print(described())
+end
+
+-- the map file again: what stood goes, the file's things are placed; a terrain the file no longer has goes too (the same
+-- terrain again changes nothing in the players' worlds)
+local function load()
+    clean()
+    local before = terrain
+    terrain = nil
+    read()
+    if before and not terrain then setMapTerrain(false) end
 end
 
 addEventHandler("onPlayerEnterZone", function(zone)

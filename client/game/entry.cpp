@@ -62,7 +62,7 @@ Entry::Action Entry::Step(const Situation& s) {
             nextReturn_ = 0;
             return Return(s, "the server asks for another map");
         }
-        if (s.now - inWorldSince_ < kEnterSettleMs) return {};
+        if (s.now - inWorldSince_ < kEnterSettleMs || !s.groundReady) return {};
         asked_ = false;
         Action action;
         action.kind = Action::Kind::Arrive;

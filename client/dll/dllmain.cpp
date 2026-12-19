@@ -404,6 +404,16 @@ void Session() {
                 tell(std::move(command));
                 break;
             }
+            case Type::Terrain: {
+                log.Line(e.pieces.empty() ? "the server: the game's own world"
+                                          : "the server: a terrain of the map's own, " + std::to_string(e.pieces.size()) +
+                                                " piece(s)" + (e.hideGame ? ", the game's world hidden" : ""));
+                mdmp::game::Command command{mdmp::game::Command::Kind::Terrain};
+                command.alive = e.hideGame;
+                command.pieces = std::move(e.pieces);
+                tell(std::move(command));
+                break;
+            }
             case Type::Ride: {
                 log.Line(e.mounted ? "the server: the character rides" : "the server: the character gets off its horse");
                 mdmp::game::Command command{mdmp::game::Command::Kind::Ride};

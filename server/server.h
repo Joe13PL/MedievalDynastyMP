@@ -295,9 +295,24 @@ public:
     bool WalkNpc(PlayerId id, float x, float y, float z, float speed);
     // The same through several places one after the other; hooks.npcArrived only after the last.
     bool WalkNpcPath(PlayerId id, const std::vector<std::array<float, 3>>& points, float speed);
-    // The ground of the map, from a grid file (core/terrain.h); false, with why, when it cannot be read.
-    bool LoadTerrain(const std::string& path, std::string* why) { return terrain_.Load(path, why); }
+    // The ground of the game's map, from a grid file (core/terrain.h); false, with why, when it cannot be read. While the
+    // map has a terrain of its own (SetMapTerrain) that terrain's ground is the ground instead.
+    bool LoadTerrain(const std::string& path, std::string* why);
     const core::Terrain& Ground() const { return terrain_; }
+    // ---- a map's own terrain (Terrain): pieces among the client files that every player's world shows, the game's own
+    // world hidden or not
+    struct MapTerrain {
+        std::string owner;  // the resource that asked for it: it goes when that one stops
+        std::string files;  // the resource whose client files the pieces are: it goes when that one stops
+        bool hideGame = false;
+        std::vector<std::pair<std::string, bool>> pieces;  // asset path (IsWornPath), solid
+    };
+    // Every player is told now, and every one who joins later. `ground`: the grid of that terrain (not Ready(): the
+    // server knows no ground while it is on). False, with why: no pieces, too many, or one that is not a client file.
+    bool SetMapTerrain(MapTerrain terrain, core::Terrain ground, std::string* why);
+    // The game's world again (from the next time a player's world is loaded), and the ground of the game's map.
+    void ClearMapTerrain();
+    const MapTerrain& GetMapTerrain() const { return mapTerrain_; }
     bool PlaceNpc(PlayerId id, float x, float y, float z, float yaw);  // at once, standing
     // ---- riders. A player sits on a figure that is an animal that can be ridden (its creature's rider animations): the
     // figure goes wherever the rider's accepted movement goes, with its speed, and the others see the rider's look
@@ -458,7 +473,10 @@ private:
         float tx = 0, ty = 0, tz = 0, speed = 0;
         std::deque<std::array<float, 3>> rest;  // the places to go to after that one
     };
-    core::Terrain terrain_;
+    core::Terrain terrain_;      // the ground now
+    core::Terrain gameGround_;   // the game's map's (LoadTerrain)
+    MapTerrain mapTerrain_;
+    std::vector<uint8_t> TerrainPacket() const;
     std::map<PlayerId, Npc> npcs_;
     uint32_t lastNpcStep_ = 0;
     void StepNpcs(uint32_t now);

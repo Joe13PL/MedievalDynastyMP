@@ -21,6 +21,7 @@ public:
         uint64_t menuFor = 0;      // ... for this long (ms)
         bool inWorld = false;      // the character is in a world
         bool rulesInPlace = false; // every built-in block is on: only then may a world be loaded
+        bool groundReady = true;   // the map's own terrain stands (or there is none): only then is the character put there
     };
     struct Action {
         enum class Kind {

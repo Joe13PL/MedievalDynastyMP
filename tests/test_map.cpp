@@ -142,16 +142,19 @@ void TestMap() {
     CHECK(Count("the map file data/rp_mapa/valley.json is for oxbow, the server's is valley") == 1);
     CHECK(w.Until([&] { return p.Heard("Mapa niewczytana: plik mapy data/rp_mapa/valley.json jest dla mapy oxbow"); }));
 
-    // ---- a map with a terrain of its own places nothing: its objects stand on a terrain the clients cannot show ----
+    // ---- a map with a terrain of its own whose terrain is not there places nothing: its objects would stand on the
+    // game's terrain (the terrain shown: tests/test_join.cpp, "a map's own terrain") ----
     {
         std::string own = MapFile("valley", true);
-        own.insert(own.find('{') + 1, R"("terrain":{"resource":"mapa_proba","hideGameWorld":true},)");
+        own.insert(own.find('{') + 1, R"("terrain":{"resource":"mapa_proba","hideGameWorld":true,)"
+                                      R"("manifest":{"chunks":[{"file":"terrain/c_0_0.glb"}],"water":{"file":"terrain/water.glb"}}},)");
         Write(data / "rp_mapa" / "valley.json", own);
     }
     CHECK(Chat(w, p, "/mapa wczytaj"));
-    CHECK(w.Until([&] { return Count("is of a map with a terrain of its own") == 1; }));
+    CHECK(w.Until([&] { return Count("the terrain of the map file data/rp_mapa/valley.json cannot be shown: there is no "
+                                     "resource 'mapa_proba'; nothing of it is placed") == 1; }));
     CHECK(p.buildings.empty() && p.gone.empty());
-    CHECK(w.Until([&] { return p.Heard("Mapa niewczytana: plik mapy data/rp_mapa/valley.json jest dla mapy z własnym terenem"); }));
+    CHECK(w.Until([&] { return p.Heard("Mapa niewczytana: teren mapy z pliku data/rp_mapa/valley.json nie został pokazany"); }));
 
     // ---- a file that is not one ----
     Write(data / "rp_mapa" / "valley.json", "{ not json");

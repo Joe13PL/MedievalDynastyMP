@@ -116,6 +116,7 @@ w ręce nie istnieje w żadnym pojemniku.
 | serwer: `ArrowEnd` | numer strzały (`u32`), jak (`u8`: 0 zgubiona, 1 wbita, 2 trafiła), miejsce (3 × `f32`) | koniec lotu; wbita zostaje 10 s |
 | serwer: `Ride` | siedzi (`u8`, 0–1) | `mountPlayer` / `dismountPlayer`: postać siedzi na koniu (1) albo już nie (0); klient robi wtedy konia z gry i dosiada go jego własnym torem, albo zsiada i konia zabiera |
 | klient: `Ride` | tylko 0 (`u8`) | postać zsiadła (klawisz zsiadania z gry albo konia nie udało się zrobić); serwer zdejmuje jeźdźca (`dismountPlayer`) i odpowiada `Ride` 0 |
+| serwer: `Terrain` | flagi (`u8`: 1 schowaj świat gry), liczba kawałków (`u16`, do 2048), tyle razy: ścieżka `.glb` (tekst) i flagi kawałka (`u8`: 1 z kolizją) | `setMapTerrain`: własny teren mapy z plików serwera (od protokołu 24). Przychodzi przed wejściem do świata; klient stawia kawałki, chowa świat gry, a dopiero potem wpuszcza postać. Pusta lista: z powrotem dolina gry (świat już schowany wraca dopiero przy ponownym wejściu do gry) |
 | serwer: `Hurt` | zablokowany (`u8`), ile (`f32`, 0–1 000 000) | `showPlayerHurt`: własna postać pokazuje trafienie (drgnięcie z gry albo cios przyjęty na broń); tylko obraz |
 
 Łuk (`setPlayerWeapon { ranged, draw }`): zamach napina łuk, puszczenie wypuszcza strzałę, jeśli napięcie trwało

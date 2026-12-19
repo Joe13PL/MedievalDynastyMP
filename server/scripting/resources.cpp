@@ -109,7 +109,8 @@ bool LuaHost::Impl::ParseMeta(Resource& r, std::string* error) const {
             r.settings[name] = Attribute(tag, "value");
         }
     }
-    if (r.scripts.empty()) return fail("no <script> in meta.xml");
+    // a resource of client files alone (a map's terrain, made by the map editor) needs none
+    if (r.scripts.empty() && (r.files.empty() || r.gamemode)) return fail("no <script> in meta.xml");
     return true;
 }
 

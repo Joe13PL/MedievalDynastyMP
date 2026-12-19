@@ -198,7 +198,8 @@ if(WIN32)
               client/game/research_building.cpp client/game/research_furniture.cpp
               client/game/research_field.cpp client/game/research_tools.cpp client/game/research_carry.cpp client/game/research_terrain.cpp
               client/game/research_model.cpp client/game/research_skin.cpp client/game/research_outfit.cpp client/game/research_combat.cpp client/game/research_animal.cpp client/game/glb.cpp
-              client/game/skin_mesh.cpp client/game/clothing.cpp client/game/riding.cpp client/game/world_hider.cpp)
+              client/game/skin_mesh.cpp client/game/clothing.cpp client/game/riding.cpp client/game/world_hider.cpp
+              client/game/map_terrain.cpp)
   target_link_libraries(mdmp_client PRIVATE mdmp_client_core mdmp_game_display user32)
   # research only: the DLL reads hooks.cfg, which can call functions of the game
   option(MDMP_RESEARCH "The client reads hooks.cfg (never for a build that players get)" OFF)

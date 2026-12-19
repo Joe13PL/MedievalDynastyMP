@@ -32,6 +32,7 @@
 #include "research_season.h"
 #include "research_tools.h"
 #include "riding.h"
+#include "map_terrain.h"
 #include "world_hider.h"
 #include "resources.h"
 #include "unreal.h"
@@ -114,7 +115,10 @@ private:
     void Latch(const char* why);
     void CheckProtection();
     void ControlPlayer(const LocalPlayer& player, const PlayerObjects& objects);
-    void Travel(const LocalPlayer& player, const PlayerObjects& objects, ULONGLONG now);
+    void Travel(const LocalPlayer& player, const PlayerObjects& objects, ULONGLONG now, bool groundReady);
+    // The map's own terrain: its pieces stand first, then the game's world is hidden; true when the character may be put
+    // in the world (nothing of the terrain is still to come)
+    bool KeepTerrain(const LocalPlayer& player, const PlayerObjects& objects);
     void Correct(const LocalPlayer& player, const PlayerObjects& objects);
     // what the network sends next is measured after this, not the place from before a jump
     void DropMeasurement();
@@ -174,6 +178,10 @@ private:
     Entry entry_;
     CreatorPreview creator_;
     WorldHider hider_;  // a map with a terrain of its own: the game's world out of sight (client/game/world_hider.h)
+    MapTerrain mapTerrain_;  // ... and the terrain itself (client/game/map_terrain.h)
+    std::set<std::string> serverFeatures_;  // as the server said them last
+    bool terrainHides_ = false;             // the server's terrain hides the game's world
+    void ApplyFeatures();
     std::optional<Command> correction_;  // the latest the server sent, until the character is put back
     std::string failure_;
     uint32_t filesSeen_ = 0;

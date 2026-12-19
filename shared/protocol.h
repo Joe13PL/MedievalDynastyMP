@@ -54,7 +54,11 @@ constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
 //     the pitch of the aim) whose arrows the server flies and judges (Arrow, ArrowEnd).
 // 22: riding with the game's own horse: the server tells a rider it sits on a horse (Ride), and the client, which makes the
 //     game's horse and mounts it with the game's own way, says when it got off (Ride).
-constexpr uint16_t kProtocolVersion = 23;
+// 23: a bow from the saddle: Swing carries where the weapon is aimed and where the arrow is held; Armed says a bow has
+//     nothing to shoot.
+// 24: a map with a terrain of its own (Terrain): the pieces of the terrain, models among the client files, stand in the
+//     world with collision, and the game's own world may be hidden.
+constexpr uint16_t kProtocolVersion = 24;
 constexpr const char* kClientVersion = "0.20.0-alpha";  // of this client (the DLL, the launcher and the bot)
 constexpr size_t kMaxVersion = 32;
 constexpr size_t kMaxMapName = 32;
@@ -140,6 +144,11 @@ constexpr size_t kMaxNameTag = 64;
 // path "<resource>/<file>.glb"), skinned to the character's skeleton (client/game/glb.h).
 constexpr size_t kMaxWorn = 4;
 inline bool IsWornPath(std::string_view path) { return assets::IsPath(path) && path.ends_with(".glb"); }
+// A map's own terrain (Terrain): its pieces are models among the client files (.glb, without a skeleton, in the game's
+// place: a point (x, y, z) of the game is (x, z, y) / 100 in the file), each with collision or without (water).
+constexpr size_t kMaxTerrainPieces = 2048;
+constexpr uint8_t kTerrainHideGame = 1;  // Terrain's flags: the game's own world goes out of sight and out of reach
+constexpr uint8_t kPieceSolid = 1;       // a piece's flags: it has collision
 // The game's own clothes on a body: rows of the game's table of items, at most one for each place of the body the game
 // dresses (feet, legs, chest, hands, hood, head).
 constexpr size_t kMaxOutfit = 6;
@@ -339,6 +348,10 @@ enum class Msg : uint8_t {
     Ride,           // u8 on. Server -> client: the character sits on a horse (1) or does not any more (0): the client makes the
                     // game's horse and mounts it, or gets off and takes it away. Client -> server: only 0, the character got off
                     // (the game's own key, or the horse could not be made)
+    Terrain,        // u8 flags (kTerrainHideGame), u16 count (up to kMaxTerrainPieces), count * (str path (IsWornPath),
+                    // u8 flags (kPieceSolid)): the map's own terrain, models among the client files that stand in the
+                    // world as they are; none: the game's own world (from the next time it is loaded). Before the
+                    // EnterWorld it is for: the client stands the terrain up before it puts the character there
 };
 
 // Arrows (Arrow, ArrowEnd): the server flies them and the clients draw the same flight from the start and the velocity.

@@ -5,7 +5,7 @@ Wszystko, co serwer MDMP daje skryptom. Plik tworzy `python tools/lua_reference.
 [sdk](../sdk/README.md)). Jak to działa i przykłady: [lua.md](lua.md); od czego zacząć:
 [creators.md](creators.md).
 
-141 funkcji i 26 zdarzeń. Skrypty działają **tylko na serwerze**; `[x]` to argument
+142 funkcji i 26 zdarzeń. Skrypty działają **tylko na serwerze**; `[x]` to argument
 opcjonalny, `g` / `player` to gracz.
 
 ## Spis
@@ -194,6 +194,7 @@ Pola tabel:
 | `walkNpc(npc, x, y, z, [speed])` | boolean | Postać idzie prosto do punktu (140 – chód, 400 – bieg) i staje; `onNpcArrive` słyszy zasób, który ją zrobił. Z terenem mapy (`getGroundZ`) liczą się tylko x i y, a postać stoi na gruncie; bez niego wysokość jest podana, więc długą drogę tnij na krótkie. |
 | `walkNpcTo(npc, x, y, [speed])` | boolean, string? | Postać sama szuka drogi po terenie mapy (`findPath`) i idzie nią, stojąc cały czas na gruncie; `onNpcArrive` po dojściu. Wymaga terenu mapy. |
 | `getGroundZ(x, y)` | number\|false | Wysokość gruntu w tym miejscu albo `false` (serwer nie ma terenu tej mapy lub miejsce jest poza mapą). Stojąca postać jest 110 wyżej. |
+| `setMapTerrain(resource, [pieces], [hideGame])` | boolean, string? | Własny teren mapy zamiast doliny gry: zasób z plikami `.glb` z edytora map, lista kawałków `{file, solid}` i czy schować świat gry. Gracze go pobierają i stawiają przed wejściem; serwer bierze swój grunt z `data/terrain/<zasób>.bin`. `setMapTerrain(false)` wraca do doliny. Zwraca `true` albo `false` i powód. |
 | `isWalkable(x, y)` | boolean | Czy da się tam stanąć: jest grunt, nie za stromo, nic nie stoi ani nie rośnie. `false` także bez terenu mapy. |
 | `findPath(x1, y1, x2, y2)` | table[]\|false, string? | Droga z miejsca do miejsca po terenie mapy: lista `{x, y, z}` (cel ostatni), drogi są preferowane; miejsce, na którym nie da się stanąć, zostaje przesunięte do najbliższego dobrego (do 15 m). `false` i powód, gdy drogi nie ma. |
 | `setNpcPosition(npc, x, y, z, [yaw])` | boolean | Postać od razu w tym miejscu, stoi. |

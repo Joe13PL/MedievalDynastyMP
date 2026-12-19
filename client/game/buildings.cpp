@@ -541,4 +541,10 @@ std::optional<PlaceAnswer> WorldBuildings::Place(Unreal& unreal, const LocalPlay
     return answer;
 }
 
+bool WorldBuildings::Owns(uintptr_t actor) const {
+    for (const auto& [id, standing] : standing_)
+        if (standing.actor.object == actor) return true;
+    return false;
+}
+
 }  // namespace mdmp::game

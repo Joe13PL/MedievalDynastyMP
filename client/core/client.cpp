@@ -358,6 +358,22 @@ void Client::Handle(const uint8_t* data, size_t size) {
             Push(std::move(e));
         break;
     }
+    case Msg::Terrain: {
+        ClientEvent e{ClientEvent::Type::Terrain};
+        const uint8_t flags = r.U8();
+        const uint16_t count = r.U16();
+        if (flags & ~kTerrainHideGame || count > kMaxTerrainPieces) break;
+        e.hideGame = (flags & kTerrainHideGame) != 0;
+        bool good = true;
+        for (uint16_t i = 0; i < count && good; i++) {
+            std::string path = r.Str(assets::kMaxPath);
+            const uint8_t piece = r.U8();
+            good = IsWornPath(path) && !(piece & ~kPieceSolid);
+            e.pieces.emplace_back(std::move(path), (piece & kPieceSolid) != 0);
+        }
+        if (good && r.Done()) Push(std::move(e));
+        break;
+    }
     case Msg::Ride: {
         ClientEvent e{ClientEvent::Type::Ride};
         const uint8_t on = r.U8();

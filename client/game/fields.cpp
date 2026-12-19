@@ -449,4 +449,10 @@ std::optional<PlaceAnswer> WorldFields::Place(Unreal& unreal, const LocalPlayer&
     return answer;
 }
 
+bool WorldFields::Owns(uintptr_t actor) const {
+    for (const auto& [id, standing] : standing_)
+        if (standing.actor.object == actor) return true;
+    return false;
+}
+
 }  // namespace mdmp::game

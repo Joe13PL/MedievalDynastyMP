@@ -227,6 +227,7 @@ int main(int argc, char** argv) {
                 break;
             case Type::Life: std::printf(e.alive ? "alive again\n" : "died\n"); break;
             case Type::Ride: std::printf(e.mounted ? "told to ride\n" : "told to get off\n"); break;
+            case Type::Terrain: std::printf("terrain: %zu piece(s)%s\n", e.pieces.size(), e.hideGame ? ", the game's world hidden" : ""); break;
             case Type::Frozen: std::printf(e.swing ? "frozen, working\n" : e.frozen ? "frozen\n" : "free again\n"); break;
             case Type::Hand: std::printf("in the hand: %s\n", e.text.empty() ? "nothing" : e.text.c_str()); break;
             case Type::Armed:

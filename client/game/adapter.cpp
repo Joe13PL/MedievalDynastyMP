@@ -22,7 +22,13 @@ constexpr float kTagAboveCentre = 100;      // units over the middle of the char
 Adapter::Adapter(Unreal& unreal, Avatars& avatars, GameRules& rules, PlayerControl& control, FeatureSwitches& features,
                  GameUi& windows, bool canSpawn, Link& link, Log log)
     : unreal_(unreal), avatars_(avatars), rules_(rules), control_(control), features_(features), windows_(windows),
-      canSpawn_(canSpawn), link_(link), log_(std::move(log)) {}
+      canSpawn_(canSpawn), link_(link), log_(std::move(log)) {
+    // what this client stands in the world is never hidden with the game's: the terrain, the server's buildings, furniture
+    // and fields (of the game's classes; the game hangs doors and squares on them)
+    hider_.SetOurs([this](uintptr_t actor) {
+        return mapTerrain_.Owns(actor) || worldBuildings_.Owns(actor) || worldFields_.Owns(actor);
+    });
+}
 
 void Adapter::Latch(const char* why) {
     if (latched.exchange(true)) return;
@@ -58,7 +64,10 @@ void Adapter::TakeCommands() {
     for (Command& command : link_.commands.TakeAll()) {
         switch (command.kind) {
         case Command::Kind::Welcome: welcomed_ = true; break;
-        case Command::Kind::Features: features_.Apply(command.features); break;
+        case Command::Kind::Features:
+            serverFeatures_ = std::move(command.features);
+            ApplyFeatures();
+            break;
         case Command::Kind::Enter:
             correction_.reset();  // a new way into the world replaces it
             entry_.Ask(command.epoch, command.place);
@@ -70,6 +79,11 @@ void Adapter::TakeCommands() {
             control_.SetDead(!command.alive);
             break;
         case Command::Kind::Ride: riding_.Want(command.alive); break;
+        case Command::Kind::Terrain:
+            terrainHides_ = command.alive && !command.pieces.empty();
+            mapTerrain_.Want(std::move(command.pieces), command.alive);
+            ApplyFeatures();
+            break;
         case Command::Kind::Frozen: control_.Freeze(command.frozen, command.swing); break;
         case Command::Kind::Hand: control_.Hold(command.row); break;
         case Command::Kind::Carry: avatars_.CarryOwn(command.row, command.count); break;
@@ -85,6 +99,7 @@ void Adapter::TakeCommands() {
         case Command::Kind::ServerGone:
             entry_.ServerGone();
             riding_.Forget();
+            mapTerrain_.Want({}, false);
             avatars_.CarryOwn({}, 0);
             avatars_.WearOwn({}, false, {});
             control_.Freeze(false);  // nobody is there to let it go
@@ -125,6 +140,7 @@ void Adapter::Tick() {
         if (link_.filesRevision != filesSeen_) {
             filesSeen_ = link_.filesRevision;
             avatars_.SetFiles(link_.files);
+            mapTerrain_.SetFiles(link_.files);
         }
         if (link_.hooksChanged) {
             link_.hooksChanged = false;
@@ -191,7 +207,7 @@ void Adapter::Tick() {
     link_.pitch = control_.AimPitch();
     link_.aimYaw = control_.AimYaw();
     Correct(player, objects);
-    Travel(player, objects, now);
+    Travel(player, objects, now, KeepTerrain(player, objects));
     if (canSpawn_ && player.inWorld && !entry_.Left() && !entry_.Switching()) {
         avatars_.OwnBow(control_.BowDraw(), control_.RiderDraws());
         avatars_.OwnNock(control_.Nocked());
@@ -513,8 +529,23 @@ void Adapter::ControlPlayer(const LocalPlayer& player, const PlayerObjects& obje
 #endif
 }
 
+// The server's features, but on a map whose terrain hides the game's world never the game's villagers and animals: they
+// would come to their places in the valley, which is not there.
+void Adapter::ApplyFeatures() {
+    std::set<std::string> on = serverFeatures_;
+    if (terrainHides_) on.erase("npcs"), on.erase("animals");
+    features_.Apply(on);
+}
+
+bool Adapter::KeepTerrain(const LocalPlayer& player, const PlayerObjects& objects) {
+    if (!latched || !player.inWorld || entry_.Left()) return true;
+    if (!mapTerrain_.Tick(unreal_, objects, avatars_, log_)) return false;
+    if (mapTerrain_.HidesGame() && !hider_.On()) hider_.Start(unreal_, objects.world, log_);
+    return true;
+}
+
 // Into the world, to another map, back to the menu: as client/game/entry.h decides.
-void Adapter::Travel(const LocalPlayer& player, const PlayerObjects& objects, ULONGLONG now) {
+void Adapter::Travel(const LocalPlayer& player, const PlayerObjects& objects, ULONGLONG now, bool groundReady) {
     if (protectionFailed) return;  // with the protection gone, nothing of the game is set in motion
     Entry::Situation situation;
     situation.now = now;
@@ -522,6 +553,7 @@ void Adapter::Travel(const LocalPlayer& player, const PlayerObjects& objects, UL
     situation.menuFor = situation.mainMenu ? now - worldSince_ : 0;
     situation.inWorld = player.inWorld;
     situation.rulesInPlace = rules_.Complete();
+    situation.groundReady = groundReady;
     const Entry::Action action = entry_.Step(situation);
     switch (action.kind) {
     case Entry::Action::Kind::None:
