@@ -1423,11 +1423,11 @@ void TestTerrain() {
     CHECK(w.lua->Errors() == 0);
 }
 
-// a big map is a thousand pieces and more: the client asks for them in several messages, or the server takes none
+// a big map is up to 4096 files, a thousand pieces and more: the client asks for them in several messages, or the server takes none
 void TestManyFiles() {
     const fs::path resources = g_root / "wiele";
     std::string meta = "<meta type=\"gamemode\">\n<script src=\"s.lua\" type=\"server\" />\n";
-    for (int i = 0; i < 1100; i++) {
+    for (int i = 0; i < 4000; i++) {
         const std::string name = "f/p_" + std::to_string(i) + ".glb";
         meta += "<file src=\"" + name + "\" />\n";
         WriteText(resources / "duzo" / name, "piece " + std::to_string(i));
@@ -1458,7 +1458,7 @@ int main(int argc, char** argv) {  // test_join [part of a test's name]
                                                         {"a fight", TestSwing}, {"blows", TestBlows},
                                                         {"riding and a bow", TestRide},
                                                         {"a map's own terrain", TestTerrain},
-                                                        {"a thousand files", TestManyFiles}};
+                                                        {"thousands of files", TestManyFiles}};
     for (const auto& [name, test] : tests) {
         if (argc > 1 && !std::strstr(name, argv[1])) continue;
         std::printf("== %s\n", name);

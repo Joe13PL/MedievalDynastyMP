@@ -353,7 +353,7 @@ setTimer(function()
     for _, player in ipairs(getPlayers()) do
         local x, y, z = getPlayerPosition(player)
         if x and exports.rp_characters:getCharacterId(player) and not isPlayerDead(player) then
-            if z >= water + 50 then
+            if z >= water + 100 then  -- (its ground is above the water: a character stands about a metre over its ground)
                 dry[player] = { x = x, y = y, z = z, yaw = getPlayerRotation(player) or nil }
             elseif z < water - 30 and not pulled[player] then
                 local back = dry[player] or start
