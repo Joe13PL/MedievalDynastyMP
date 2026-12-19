@@ -159,35 +159,30 @@ void MapTerrain::Brush(SkinnedModel& model) const {
     for (const TerrainEdit& s : strokes_)
         if (s.x + s.radius >= x0 && s.x - s.radius <= x1 && s.y + s.radius >= y0 && s.y - s.radius <= y1) here.push_back(s);
     if (here.empty()) return;
-    std::vector<uint8_t> moved(count, 0);
-    bool any = false;
+    // The normals from the piece's own and the strokes' slope, not from its triangles: two pieces meeting at a
+    // border then shade alike.
+    constexpr float kStep = 50;
+    const auto ground = [&](float x, float y, float z) {
+        for (const TerrainEdit& stroke : here) z = Brushed(stroke, x, y, z);
+        return z;
+    };
     for (size_t v = 0; v < count; v++) {
         float* p = &model.positions[v * 3];
-        const float before = p[2];
-        for (const TerrainEdit& stroke : here) p[2] = Brushed(stroke, p[0], p[1], p[2]);
-        if (p[2] != before) moved[v] = 1, any = true;
-    }
-    if (!any) return;
-    // the normals of the vertices of every triangle that changed, from the triangles around them; up whatever their winding
-    std::vector<uint8_t> again(count, 0);
-    const auto& idx = model.indices;
-    for (size_t t = 0; t + 2 < idx.size(); t += 3)
-        if (moved[idx[t]] || moved[idx[t + 1]] || moved[idx[t + 2]]) again[idx[t]] = again[idx[t + 1]] = again[idx[t + 2]] = 1;
-    std::vector<float> sum(count * 3, 0);
-    for (size_t t = 0; t + 2 < idx.size(); t += 3) {
-        const float *a = &model.positions[idx[t] * 3], *b = &model.positions[idx[t + 1] * 3], *c = &model.positions[idx[t + 2] * 3];
-        const float u[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, w[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
-        float n[3] = {u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]};
-        if (n[2] < 0) n[0] = -n[0], n[1] = -n[1], n[2] = -n[2];
-        for (int k = 0; k < 3; k++)
-            for (int axis = 0; axis < 3; axis++) sum[idx[t + k] * 3 + axis] += n[axis];
-    }
-    for (size_t v = 0; v < count; v++) {
-        if (!again[v]) continue;
-        const float* n = &sum[v * 3];
-        const float length = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
-        if (length > 0)
-            for (int axis = 0; axis < 3; axis++) model.normals[v * 3 + axis] = n[axis] / length;
+        const float x = p[0], y = p[1], z = p[2];
+        bool near_ = false;
+        for (const TerrainEdit& s : here) {
+            const float dx = x - s.x, dy = y - s.y, reach = s.radius + kStep;
+            near_ = near_ || dx * dx + dy * dy < reach * reach;
+        }
+        if (!near_) continue;
+        p[2] = ground(x, y, z);
+        float* n = &model.normals[v * 3];
+        if (n[2] < 0.01f) continue;  // a wall or an underside
+        const float sx = -n[0] / n[2], sy = -n[1] / n[2];
+        const float newX = (ground(x + kStep, y, z + sx * kStep) - ground(x - kStep, y, z - sx * kStep)) / (2 * kStep);
+        const float newY = (ground(x, y + kStep, z + sy * kStep) - ground(x, y - kStep, z - sy * kStep)) / (2 * kStep);
+        const float length = std::sqrt(newX * newX + newY * newY + 1);
+        n[0] = -newX / length, n[1] = -newY / length, n[2] = 1 / length;
     }
 }
 

@@ -31,8 +31,9 @@ Etapy 1 i 2 są zrobione (2026-12-19, `3d676bc`, `1712c43`). Zostaje:
 Kolejność właściciela (2026-12-19): najpierw kształtowanie terenu, potem tekstury, drzewa i jeziora, stawianie modeli
 gry na końcu.
 
-1. **Pędzle terenu w grze** (`/teren`: podnoszenie, obniżanie, wyrównywanie, cofanie, zapis). Napisane i przechodzą
-   testy z botami; zostaje próba w grze ze zrzutem: kawałki przebudowane, kolizja pod nogami, brak szwów między nimi.
+1. **Pędzle terenu w grze** (`/teren`) — sprawdzone w grze 2026-12-19: górka, dół poniżej wody (zalewa się),
+   wyrównanie, cofanie, wejście na górkę (kolizja), zapis po ponownym wejściu; przebudowa kawałka do 16 ms.
+   Zostaje: na stromiznach tekstura ziemi mapy rozciąga się i widać na niej kreski; dwóch graczy naraz w grze.
 2. **Więcej pędzli**: wygładzanie, podgląd obrysu pędzla w świecie (teraz działa 2 m + promień przed postacią, bez
    znacznika). Do tego pasy przy wodzie: podnoszenie i obniżanie może zostawić grunt na wysokości tafli (wyrównywanie
    już tego pilnuje); zrobione: żaden punkt po pociągnięciu nie jest bliżej niż 15 cm od poziomu wody.
