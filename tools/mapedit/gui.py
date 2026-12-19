@@ -9,7 +9,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from . import export, render
 from .model import (GAME_MAPS, GROUNDS, RESOURCE_LIMIT, SIZED, TYPES, Catalog, MapDoc, Terrain, check_size, export_estimate,
-                    export_minutes, megabytes, new_object)
+                    duration, export_minutes, megabytes, new_object)
 
 ZOOMS = [1 / 16, 1 / 12, 1 / 8, 1 / 6, 1 / 4, 1 / 3, 1 / 2, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32]  # pixels a vertex
 MARGIN = 40
@@ -1665,8 +1665,8 @@ class NewMapDialog:
         if size > RESOURCE_LIMIT:
             text += f" To ponad {megabytes(RESOURCE_LIMIT)}: serwer tego nie przyjmie."
         elif w * h > 1_000_000:
-            text += (f" Duża mapa: eksport potrwa około {max(1, round(export_minutes(w, h)))} min, wzgórza około "
-                     f"{max(1, round(export_minutes(w, h) / 3))} min, a okno w tym czasie nie odpowiada.")
+            text += (f" Duża mapa: eksport potrwa {duration(export_minutes(w, h))}, wzgórza "
+                     f"{duration(export_minutes(w, h) / 3)}, a okno w tym czasie nie odpowiada.")
         self.estimate.set(text)
 
     def make(self):

@@ -123,6 +123,11 @@ def export_minutes(w, h):
     return w * h * 23e-6 / 60
 
 
+def duration(minutes):
+    """a time for people: około 40 s, około 7 min"""
+    return f"około {max(1, round(minutes * 60))} s" if minutes < 1 else f"około {round(minutes)} min"
+
+
 # ---------------------------------------------------------------- terrain
 class Terrain:
     """Heights on a regular grid of vertices: w x h, `cell` cm apart, vertex (0, 0) at world (x0, y0).
@@ -651,7 +656,7 @@ class MapDoc:
                 pieces, size = export_estimate(t.w, t.h)
                 lines.append(f"Eksport: {pieces} kawałków terenu, około {megabytes(size)} do pobrania przez graczy "
                              f"(najwięcej {megabytes(RESOURCE_LIMIT)} razem z innymi plikami serwera), "
-                             f"potrwa około {max(1, round(export_minutes(t.w, t.h)))} min")
+                             f"potrwa {duration(export_minutes(t.w, t.h))}")
         kinds = {}
         for o in self.objects:
             kinds[o["type"]] = kinds.get(o["type"], 0) + 1
