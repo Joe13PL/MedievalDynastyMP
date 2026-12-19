@@ -301,21 +301,46 @@ local function read()
     print(described())
 end
 
--- players in the world who do not stand on the map's terrain now (they stood in the game's valley, which their client
--- hides once the terrain stands): to the map's start. Their client puts them there after the terrain stands.
+-- whether the player, with a character, stands away from the map's own terrain (in the game's valley, which their
+-- client hides once the terrain stands: no ground under them)
+local function offTerrain(player)
+    if not terrain or not start or not exports.rp_characters:getCharacterId(player) then return false end
+    local x, y, z = getPlayerPosition(player)
+    if not x then return false end
+    local ground = getGroundZ(x, y)
+    return not ground or math.abs(z - (ground + 110)) > 500
+end
+
+local function toStart(player)
+    spawnPlayer(player, { x = start.x, y = start.y, z = start.z, yaw = start.yaw })
+end
+
+-- players in the world who do not stand on the map's terrain now: to the map's start. Their client puts them there
+-- after the terrain stands.
 local function moveOnTerrain()
-    if not start then return end
     local moved = 0
     for _, player in ipairs(getPlayers()) do
-        local x, y, z = getPlayerPosition(player)
-        local ground = x and getGroundZ(x, y)
-        if x and exports.rp_characters:getCharacterId(player) and (not ground or math.abs(z - (ground + 110)) > 500) then
-            spawnPlayer(player, { x = start.x, y = start.y, z = start.z, yaw = start.yaw })
+        if offTerrain(player) then
+            toStart(player)
             moved = moved + 1
         end
     end
     if moved > 0 then print("the map's own terrain is on: " .. moved .. " player(s) to the map's start") end
 end
+
+-- a character that comes back where it last stood: that may be in the valley, gone with a terrain of the map's own
+local justMoved = {}  -- players moved in the last 10 s: a start that is no good is not tried again and again
+addEventHandler("onPlayerSpawn", function()
+    local player = source
+    setTimer(function()
+        if not isElement(player) or justMoved[player] or not offTerrain(player) then return end
+        justMoved[player] = true
+        setTimer(function() justMoved[player] = nil end, 10000, 1)
+        print("the map's own terrain: " .. getPlayerName(player) .. " stood off it, to the map's start")
+        toStart(player)
+    end, 500, 1)
+end)
+addEventHandler("onPlayerQuit", function() justMoved[source] = nil end)
 
 -- the map file again: what stood goes, the file's things are placed; a terrain the file no longer has goes too (the same
 -- terrain again changes nothing in the players' worlds)
