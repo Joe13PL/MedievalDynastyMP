@@ -426,10 +426,14 @@ Kolejność:
    kliencie rozkazy `do world.hide 0` i `do world.status 0`):
    - Chowane są wszyscy aktorzy wczytani z poziomów (`RF_WasLoaded`), poza słońcem, światłem nieba, mgłą, niebem,
      efektami kamery i tym, co prowadzi grę (menedżery, tryb gry, postacie). Na Valley to 11 899 z 11 932.
-   - Chowane jest też to, co gra stawia w czasie gry: meble wsi, rzeczy, stosy (756 przy wejściu), oraz
-     `BP_FurnitureInstanceManager_C`, który rysuje meble.
+   - Chowane jest też to, co gra stawia w czasie gry, ale tylko jej rodzaje (`GameMade`): meble wsi, rzeczy, stosy
+     (758 przy wejściu). Chowany jest też `BP_FurnitureInstanceManager_C`, który rysuje meble. Nigdy
+     `SkeletalMeshActor` ani `StaticMeshActor`, bo tej klasy są nasze awatary i teren mapy. Sprawdzone także
+     w odwrotnej kolejności (najpierw teren, potem chowanie) i po przeglądzie minutę później: teren zostaje.
    - Krajobraz traci kolizję przez usunięcie komponentów (304), roślinność i kamienie przez wyłączenie kolizji
-     komponentów (3824). Skan 106 × 101 linii w lesie przy starcie: przed 10 706 trafień, po 0.
+     komponentów (3824). Skan 106 × 101 linii w lesie przy starcie (`do terrain.scan`):
+     - przed: krajobraz i 20 rodzajów drzew i kamieni;
+     - po: tylko nasz teren, czyli brzeg mapy (`ProceduralMeshComponent`), żadnego trafienia w krajobraz ani roślinność.
    - Dźwięki schowanych aktorów milkną (462).
    - Wejście trwa około 0,9 s. Potem cały świat jest przeglądany po kawałku (8192 obiekty na klatkę, około 4 ms przez
      24 klatki), gdy liczba obiektów zmieni się o 2000, i co minutę.

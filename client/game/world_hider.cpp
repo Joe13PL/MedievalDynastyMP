@@ -28,8 +28,9 @@ bool WorldHider::Keeps(const std::string& cls) {
 }
 
 bool WorldHider::GameMade(const std::string& cls) {
+    // not SkeletalMeshActor nor StaticMeshActor: ours are of those (other players, the map's terrain)
     for (const char* kind : {"BP_Furniture", "BP_POI", "BP_Resource", "BP_MasterItem", "BP_Building", "BP_BuildModule", "BP_Field",
-                             "BP_Navigation", "SkeletalMeshActor", "StaticMeshActor"})
+                             "BP_Navigation"})
         if (cls.rfind(kind, 0) == 0) return true;
     return false;
 }
@@ -147,7 +148,7 @@ void WorldHider::Start(Unreal& unreal, uintptr_t world, const Log& log) {
     Pass pass;
     const ULONGLONG start = GetTickCount64();
     seen_ = unreal.ObjectCount();
-    unreal.VisitObjects(0, INT_MAX, [&](uintptr_t object) { Look(unreal, object, kActors | kMade, pass); });
+    unreal.VisitObjects(0, INT_MAX, [&](uintptr_t object) { Look(unreal, object, kActors, pass); });
     unreal.VisitObjects(0, INT_MAX, [&](uintptr_t object) { Look(unreal, object, kParts, pass); });
     pass.ms = GetTickCount64() - start;
     looking_ = false;

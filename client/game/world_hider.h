@@ -4,7 +4,7 @@
 // runs the game (world settings, managers, the game mode, characters, controllers). The landscape's ground cannot be
 // switched off and is destroyed, the collision of the foliage (trees, rocks, plants) is turned off, and the sounds of
 // the hidden actors stop. The game also makes much of the valley at run time: the villages' furniture, piles, items.
-// What exists at Start is hidden too, and later only what is of the game's kinds (GameMade); what SetOurs names
+// Of it only what is of the game's kinds is hidden (GameMade), at Start and later; what SetOurs names
 // (players, the server's buildings and furniture, the map's terrain) is never touched. What the game's levels load later is hidden the same way: when the engine has more or fewer objects than at
 // the last look by 2000 (a level loaded), and every minute anyway, all objects are looked over again, a slice each frame.
 // The ground stays destroyed until the world is loaded again: Stop() only forgets, it does not bring the world back.
@@ -45,7 +45,7 @@ public:
 
 private:
     enum class Kind : uint8_t { Other, Actor, Ground, Plants, Sound };
-    enum Phase { kActors = 1, kParts = 2, kMade = 4 };  // kMade: also what was made at run time, of any kind
+    enum Phase { kActors = 1, kParts = 2, kMade = 4 };  // kMade: also what was made at run time, of any kind (research)
     struct Pass {
         size_t actors = 0, kept = 0, made = 0, madeHidden = 0, hidden = 0, ground = 0, plants = 0, sounds = 0;
         ULONGLONG ms = 0;
