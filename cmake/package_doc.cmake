@@ -7,7 +7,7 @@ if(MDMP_DOC_MARIADB)  # without it the package has neither the connector nor its
   string(REPLACE "](../third_party/mariadb-connector-NOTICE.txt)" "](../mariadb-connector-NOTICE.txt)" text "${text}")
   string(REPLACE "](../third_party/mariadb-connector-LGPL-2.1.txt)" "](../mariadb-connector-LGPL-2.1.txt)" text "${text}")
 endif()
-string(REGEX REPLACE "\\[([^][]*)\\]\\((roadmap\\.md|\\.\\./(tools|client|shared|third_party|tests|server)/)[^()]*\\)" "\\1"
+string(REGEX REPLACE "\\[([^][]*)\\]\\((roadmap\\.md|plan-v2\\.md|\\.\\./(tools|client|shared|third_party|tests|server)/)[^()]*\\)" "\\1"
        text "${text}")
 if(MDMP_DOC_KEEP)  # a document of the tools' package: only these documents are beside it, the other links become words
   set(keep "https?:|#")
