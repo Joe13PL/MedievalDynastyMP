@@ -1,650 +1,667 @@
-# Lua i interfejs
+# Lua and the interface
 
-Krótki spis wszystkich funkcji i zdarzeń: [lua-reference.md](lua-reference.md). Tu: jak działają.
+A short list of all functions and events: [lua-reference.md](lua-reference.md). Here: how they work.
 
-Cały kod Lua działa na serwerze (Lua 5.5), w piaskownicy. Nazwy funkcji są w stylu MTA:SA.
-Od czego zacząć: [przewodnik twórcy](creators.md). Podpowiedzi w edytorze: [definicje LuaLS](../sdk/README.md).
+All Lua code runs on the server (Lua 5.5), in a sandbox. The function names are in the style of MTA:SA.
+Where to start: [creator's guide](creators.md). Editor completion: [LuaLS definitions](../sdk/README.md).
 
-## Zasób
+## Resource
 
 ```
-resources/nazwa/            a-z 0-9 _ -
+resources/name/             a-z 0-9 _ -
   meta.xml
   main.lua
-  ui/okno.rml
+  ui/window.rml
 ```
 
 ```xml
 <meta>
-    <script src="main.lua" />              <!-- zostaje na serwerze -->
-    <file src="ui/okno.rml" />             <!-- pobierany przez graczy -->
-    <include resource="inny" />            <!-- potrzebny: startuje wcześniej -->
-    <export function="dajPieniadze" />     <!-- inne zasoby mogą ją wywołać -->
+    <script src="main.lua" />              <!-- stays on the server -->
+    <file src="ui/window.rml" />           <!-- downloaded by players -->
+    <include resource="other" />           <!-- needed: starts first -->
+    <export function="giveMoney" />        <!-- other resources can call it -->
     <setting name="startMoney" value="100" />
 </meta>
 ```
 
-- `<meta autostart="false">` wyłącza automatyczny start.
-- `<meta type="gamemode">` oznacza gamemode. Działa **jeden naraz**. Który, mówi `gamemode <nazwa>` w `server.cfg`;
-  bez tej linii serwer uruchomi jedyny gamemode z autostartem, a gdy jest ich kilka, żadnego.
-- Gamemode startuje po pozostałych zasobach. Nie można go dołączyć przez `<include>`.
-- Zmiana gamemode'u (`gamemode <nazwa>`) zatrzymuje też zasoby, które stary dołączał przez `<include>`, mają
-  `autostart="false"` i nikt inny ich nie potrzebuje. Przykład całego trybu: [`rp`](gamemode.md).
-- Zasób bez `<script>` może mieć same pliki klienta: tak wygląda teren mapy z edytora ([własny teren mapy](#własny-teren-mapy)).
-- Ścieżki: względne, małymi literami, bez `..`.
-- Typy plików klienta: `rml rcss png jpg jpeg webp tga ttf otf` i `glb` (modele ubrań, [opis](clothes.md)); do 16 MB
-  na plik, 1 GB i 4096 plików łącznie (klient 0.20.0-alpha przyjmuje najwyżej 256 MB).
-- Pliki są wczytywane przy starcie zasobu. Po zmianie: `restart nazwa`; gracze online pobiorą tylko zmienione pliki.
+- `<meta autostart="false">` switches automatic starting off.
+- `<meta type="gamemode">` marks a gamemode. **One at a time** runs. Which one is said by `gamemode <name>` in
+  `server.cfg`; without that line the server starts the only gamemode with autostart, and when there are several, none.
+- The gamemode starts after the other resources. It cannot be included with `<include>`.
+- Changing the gamemode (`gamemode <name>`) also stops the resources the old one included with `<include>` that have
+  `autostart="false"` and nobody else needs. An example of a whole mode: [`rp`](gamemode.md).
+- A resource without a `<script>` can have client files only: that is what a map terrain from the editor looks like
+  ([own map terrain](#własny-teren-mapy)).
+- Paths: relative, lower case, without `..`.
+- Types of client files: `rml rcss png jpg jpeg webp tga ttf otf` and `glb` (clothing models, [description](clothes.md));
+  up to 16 MB per file, 1 GB and 4096 files in total (the 0.20.0-alpha client accepts at most 256 MB).
+- Files are read when the resource starts. After a change: `restart name`; online players download only the changed
+  files.
 
-**Zależności:** zatrzymanie zasobu zatrzymuje najpierw te, które go potrzebują. `restart` uruchamia je potem ponownie.
-`<include>` zapewnia tylko kolejność i działanie; funkcje wywołuje się przez eksporty. Pętla zależności jest odrzucana.
+**Dependencies:** stopping a resource first stops those that need it. `restart` then starts them again. `<include>` only
+ensures order and running; functions are called through exports. A dependency loop is rejected.
 
-### Konsola serwera
+### Server console
 
-`resources`, `start`, `stop`, `restart <zasób>`, `refresh` (nowe, zmienione i usunięte foldery),
-`gamemode <nazwa>` (zmiana gamemode'u), `set <zasób.nazwa> <wartość>`. `status` pokazuje, czy serwer nadąża
-([ile udźwignie](capacity.md)).
+`resources`, `start`, `stop`, `restart <resource>`, `refresh` (new, changed and removed folders), `gamemode <name>`
+(change of gamemode), `set <resource.name> <value>`. `status` shows whether the server keeps up
+([how much it can take](capacity.md)).
 
-## Piaskownica
+## Sandbox
 
-| Jest | Nie ma |
+| There is | There is not |
 |---|---|
 | `assert error ipairs next pairs select tonumber tostring type pcall xpcall rawequal rawget rawlen rawset getmetatable setmetatable unpack` | `load loadstring dofile loadfile require collectgarbage` |
-| `table string math utf8 coroutine`, z `os` tylko `time date clock difftime` | `io package debug`, reszta `os`, `string.dump` |
+| `table string math utf8 coroutine`, from `os` only `time date clock difftime` | `io package debug`, the rest of `os`, `string.dump` |
 
-- Każdy zasób ma **własne** globalne zmienne i kopie bibliotek: podmiana `string.format` u jednego nie zmienia nic u innych.
-- `setmetatable` odrzuca `__gc`. Metatabele tekstów i graczy są niedostępne.
-- **Pamięć:** limit wspólny dla wszystkich skryptów (`lua_memory_mb`, domyślnie 256). Po przekroczeniu skrypt dostaje
-  błąd „not enough memory”.
-- **Czas:** kod działający bez przerwy dłużej niż `lua_watchdog_ms` (domyślnie 3000) jest przerywany. `pcall`,
-  `xpcall`, korutyny ani `<close>` nie pozwalają go kontynuować.
-- Z tego powodu: gdy strażnik przerywa skrypt, funkcja obsługi `xpcall` nie jest wywoływana, a `coroutine.close`
-  odmawia zamknięcia korutyny zakończonej błędem. `coroutine.wrap` nie zamyka takiej korutyny sam.
-- `table.insert` i `table.remove` nie działają na tabeli z własnym `__len`; `table.move` przenosi do 10 mln elementów.
-- **Czego strażnik nie przerwie:** złośliwego wzorca w `string.find`, `match` i `gsub`. **Nigdy nie używaj tekstu od
-  gracza jako wzorca** (szukaj z `string.find(s, x, 1, true)`).
+- Every resource has **its own** global variables and copies of the libraries: replacing `string.format` in one changes
+  nothing in the others.
+- `setmetatable` rejects `__gc`. The metatables of strings and players are not accessible.
+- **Memory:** one limit for all scripts together (`lua_memory_mb`, 256 by default). Past it a script gets a "not enough
+  memory" error.
+- **Time:** code running without a break longer than `lua_watchdog_ms` (3000 by default) is interrupted. Neither `pcall`,
+  `xpcall`, coroutines nor `<close>` let it continue.
+- For that reason: when the watchdog interrupts a script, the `xpcall` handler function is not called, and
+  `coroutine.close` refuses to close a coroutine that ended with an error. `coroutine.wrap` does not close such a
+  coroutine by itself.
+- `table.insert` and `table.remove` do not work on a table with its own `__len`; `table.move` moves up to 10 million
+  elements.
+- **What the watchdog cannot interrupt:** a malicious pattern in `string.find`, `match` and `gsub`. **Never use a player's
+  text as a pattern** (search with `string.find(s, x, 1, true)`).
 
-Piaskownica chroni przed błędami i przed cudzymi zasobami. Zasób nadal może wyrzucać graczy i zmieniać grę, więc
-instaluj tylko te, którym ufasz.
+The sandbox protects against mistakes and against other people's resources. A resource can still kick players and change
+the game, so install only those you trust.
 
-## Zdarzenia
+## Events
 
-`addEventHandler(nazwa, funkcja)`; słuchaczy może być wiele, wołani są w kolejności dodania.
-W zdarzeniach graczy zmienna `source` to gracz. `removeEventHandler(nazwa [, funkcja])` usuwa tylko własne.
+`addEventHandler(name, function)`; there can be many listeners, called in the order they were added. In player events the
+variable `source` is the player. `removeEventHandler(name [, function])` removes only your own.
 
-| Zdarzenie serwera | Argumenty | Uwagi |
+| Server event | Arguments | Notes |
 |---|---|---|
-| `onResourceStart` / `onResourceStop` | nazwa | tylko dla własnego zasobu |
-| `onSettingChange` | nazwa, stara, nowa | tylko dla własnego zasobu |
-| `onPlayerConnect` | nick, adres IP, wersja klienta, SHA-256 gry | zanim gracz wejdzie; `cancelEvent(powód)` go nie wpuszcza. `source` brak. Bot i program podglądu mają pusty skrót gry. [Wersje gry](game-versions.md) |
-| `onPlayerJoin` | | pliki UI jeszcze mogą się pobierać |
-| `onPlayerReady` | | w **każdym zasobie** raz dla każdego gracza, gdy ma on pliki tego zasobu; po restarcie zasobu także dla graczy, którzy już są |
-| `onPlayerSpawn` | mapa | gracz jest w świecie tam, gdzie kazał ostatni `spawnPlayer` |
-| `onPlayerQuit` | powód | gracz jeszcze istnieje |
-| `onPlayerUIEvent` | plik, akcja, wartości | tylko zasób, który pokazał dokument |
-| `onPlayerWasted` | powód | postać umarła ([statystyki i śmierć](#statystyki-i-śmierć)) |
-| `onPlayerMoveViolation` | rodzaj, ile, ile wolno, czy będzie korekta | [sprawdzanie ruchu](#sprawdzanie-ruchu); `cancelEvent()` przepuszcza ruch |
-| `onPlayerInteract` | numer obiektu | gracz użył Twojego obiektu świata i **wolno mu było** ([świat](#świat-obiekty-strefy-wymiary-i-czas)) |
-| `onPlayerUseResource` | warstwa, x, y, z | gracz prosi o drzewo, roślinę lub kamień z Twojej listy, stojąc przy nim ([zasoby świata gry](#zasoby-świata-gry)) |
-| `onPlayerPlace` | nazwa, x, y, z, obrót [, wszerz, wzdłuż] | gracz postawił duchem gry to, o co prosiłeś ([budynki](#budynki), [pola](#pola)) |
-| `onPlayerPlaceCancel` | nazwa | ... albo z tego zrezygnował (także gdy zginął) |
-| `onPlayerEnterZone`, `onPlayerLeaveZone` | numer strefy | wejście i wyjście z Twojej strefy |
+| `onResourceStart` / `onResourceStop` | name | for your own resource only |
+| `onSettingChange` | name, old, new | for your own resource only |
+| `onPlayerConnect` | nick, IP address, client version, game SHA-256 | before the player enters; `cancelEvent(reason)` keeps them out. No `source`. The bot and the preview program have an empty game hash. [Game versions](game-versions.md) |
+| `onPlayerJoin` | | UI files may still be downloading |
+| `onPlayerReady` | | in **every resource** once for every player, when they have that resource's files; after a resource restart also for players already there |
+| `onPlayerSpawn` | map | the player is in the world where the last `spawnPlayer` said |
+| `onPlayerQuit` | reason | the player still exists |
+| `onPlayerUIEvent` | file, action, values | only the resource that showed the document |
+| `onPlayerWasted` | reason | the character died ([stats and death](#statystyki-i-śmierć)) |
+| `onPlayerMoveViolation` | kind, how much, how much allowed, whether there will be a correction | [movement checking](#sprawdzanie-ruchu); `cancelEvent()` lets the move through |
+| `onPlayerInteract` | object number | the player used your world object and **was allowed to** ([world](#świat-obiekty-strefy-wymiary-i-czas)) |
+| `onPlayerUseResource` | layer, x, y, z | the player asks for a tree, plant or rock of your list, standing by it ([game world resources](#zasoby-świata-gry)) |
+| `onPlayerPlace` | name, x, y, z, yaw [, width, length] | the player placed with the game's ghost what you asked for ([buildings](#budynki), [fields](#pola)) |
+| `onPlayerPlaceCancel` | name | ... or gave up (also when they died) |
+| `onPlayerEnterZone`, `onPlayerLeaveZone` | zone number | entering and leaving your zone |
 
-Restart zasobu odtwarza jego świat: okna i włączone przez niego funkcje gry znikają razem ze starą kopią, a nowa
-dostaje `onPlayerReady` dla każdego gracza i może je przywrócić. Gracze, którzy są w świecie, w nim zostają
+Restarting a resource recreates its world: its windows and the game features it switched on disappear with the old copy,
+and the new one gets `onPlayerReady` for every player and can restore them. Players in the world stay in it
 (`isPlayerSpawned`).
 
-### Własne zdarzenia i weta
+### Your own events and vetoes
 
 ```lua
--- zasób sklepu
+-- the shop resource
 addEvent("shop:buy")
 if triggerEvent("shop:buy", player, "bread", 2) then
-    -- nikt nie zawetował
+    -- nobody vetoed
 end
 
--- dowolny inny zasób
+-- any other resource
 addEventHandler("shop:buy", function(item, count)
-    if item == "bread" and not hasPermit(source) then cancelEvent("potrzebne pozwolenie") end
+    if item == "bread" and not hasPermit(source) then cancelEvent("a permit is needed") end
 end)
 ```
 
-- `triggerEvent(nazwa, gracz|nil, ...)` zwraca `true`, a po `cancelEvent(powód)` `false, powód`.
-- Zdarzenie musi być wcześniej zgłoszone przez `addEvent`. Zdarzeń serwera nie można udawać.
-- Każdy słuchacz dostaje **własną kopię** argumentów. `wasEventCancelled()` i `getCancelReason()` mówią, czy ktoś
-  przed nim zawetował.
+- `triggerEvent(name, player|nil, ...)` returns `true`, and after `cancelEvent(reason)` `false, reason`.
+- The event must first be declared with `addEvent`. Server events cannot be faked.
+- Every listener gets **its own copy** of the arguments. `wasEventCancelled()` and `getCancelReason()` say whether someone
+  before it vetoed.
 
-## Wejście do świata i zasady klienta
+## Entering the world and client rules
 
-Serwer wpuszcza graczy tylko, gdy działa gamemode. **Pusty gamemode nic nie daje:** żadnych funkcji gry, okien,
-wejścia do świata ani czatu. Wszystko włącza skrypt ([przykład](../server/resources/welcome/main.lua)):
+The server lets players in only when a gamemode runs. **An empty gamemode gives nothing:** no game features, windows,
+entering the world or chat. A script switches everything on ([example](../server/resources/welcome/main.lua)):
 
 ```lua
 addEventHandler("onPlayerReady", function()
     setPlayerFeature(source, "sprint", true)
     if not isPlayerSpawned(source) then
-        spawnPlayer(source, { x = 39419, y = 12047, z = 6840, yaw = 180 })  -- bez miejsca: start nowej gry
+        spawnPlayer(source, { x = 39419, y = 12047, z = 6840, yaw = 180 })  -- without a place: the new game start
     end
 end)
 ```
 
-| Funkcja | Wynik |
+| Function | Result |
 |---|---|
-| `spawnPlayer(g [, { x=, y=, z=, yaw=, map= }])` | każe klientowi być w tym miejscu (gdy coś tam stoi, np. teren leży wyżej, gra próbuje do 3 m wyżej); `x y z` razem albo wcale, `map` domyślnie z `server.cfg`. `onPlayerSpawn`, gdy tam jest |
-| `isPlayerSpawned(g)` | czy jest w świecie |
-| `getServerMap()` | mapa z `server.cfg` |
-| `setPlayerFeature(g, nazwa, true\|false)` | włącza [funkcję gry](#funkcje-gry) dla gracza albo cofa to. Domyślnie **wszystko wyłączone**. Funkcja działa, dopóki trzyma ją którykolwiek zasób |
-| `getPlayerFeatures(g)` | włączone nazwy |
-| `executeCommand(g, tekst)` | uruchamia komendę tak, jakby gracz ją wpisał (`"/kick 2 bo tak"`, ukośnik niekonieczny, najwyżej 256 słów); `false`, gdy nie ma takiej komendy |
+| `spawnPlayer(p [, { x=, y=, z=, yaw=, map= }])` | tells the client to be at this place (when something stands there, e.g. the ground is higher, the game tries up to 3 m higher); `x y z` together or not at all, `map` by default from `server.cfg`. `onPlayerSpawn` when they are there |
+| `isPlayerSpawned(p)` | whether they are in the world |
+| `getServerMap()` | the map from `server.cfg` |
+| `setPlayerFeature(p, name, true\|false)` | switches a [game feature](#funkcje-gry) on for a player or takes it back. By default **everything is off**. The feature works while any resource holds it |
+| `getPlayerFeatures(p)` | the names switched on |
+| `executeCommand(p, text)` | runs a command as if the player typed it (`"/kick 2 because"`, the slash optional, at most 256 words); `false` when there is no such command |
 
-### Funkcje gry
+### Game features
 
-| Nazwa | Włącza | Uwagi |
+| Name | Switches on | Notes |
 |---|---|---|
-| `hud` | HUD gry i jego powiadomienia (np. o odkryciu miejsca) | |
-| `sprint` | bieg | |
-| `inventory` | ekwipunek i całą księgę (mapa, umiejętności, dziennik) oraz podnoszenie | wyłączony: ekwipunek gry jest opróżniany; otwartą księgę można jeszcze zamknąć |
-| `interaction` | klawisz interakcji `E`: drzwi, pojemniki, warsztaty, zbieranie | przedmiotów z ziemi nie da się wziąć bez `inventory` |
-| `building` | menu tworzenia i budowania (`Q`) | |
-| `combat` | uderzanie i blok myszą | |
-| `pause` | pauzę gry (menu pod `Esc`, księga) | bez niej pauza jest zdejmowana |
-| `npcs` | mieszkańców, bandytów i kupców gry | działa **od następnego wczytania świata** (ustaw przed `spawnPlayer`, albo przy zmianie mapy) |
-| `animals` | zwierzęta dzikie i gospodarskie | gospodarskie od następnego wczytania świata |
-| `uierrors` | nie funkcję gry, tylko [listę błędów okien](ui.md#błędy-okien) na ekranie gracza | dla autorów okien |
+| `hud` | the game's HUD and its notifications (e.g. about discovering a place) | |
+| `sprint` | running | |
+| `inventory` | the inventory and the whole book (map, skills, journal) and picking up | off: the game's inventory is emptied; an open book can still be closed |
+| `interaction` | the interaction key `E`: doors, containers, workshops, gathering | items on the ground cannot be taken without `inventory` |
+| `building` | the crafting and building menu (`Q`) | |
+| `combat` | hitting and blocking with the mouse | |
+| `pause` | the game's pause (the menu under `Esc`, the book) | without it the pause is taken off |
+| `npcs` | the game's residents, bandits and merchants | takes effect **from the next world load** (set it before `spawnPlayer`, or on a map change) |
+| `animals` | wild and farm animals | farm ones from the next world load |
+| `uierrors` | not a game feature, but the [list of window errors](ui.md#błędy-okien) on the player's screen | for window authors |
 
-To wszystko dzieje się w grze gracza, więc **nie zatrzyma oszusta**: o ekwipunku, NPC i świecie będzie decydował serwer
-(M9–M11). Zawsze zablokowane, bez nazwy na liście: zapis i wczytywanie, filmy i intro, zadania i samouczki, cheaty,
-tryb foto, ustawienia świata gry, „Odblokuj postać” i koło gestów (`B`).
+All of this happens in the player's game, so **it does not stop a cheater**: the server is to decide about inventory, NPCs
+and the world (M9–M11). Always blocked, without a name on the list: saving and loading, videos and intro, quests and
+tutorials, cheats, photo mode, the game's world settings, "Unstuck" and the gesture wheel (`B`).
 
-**Czatu nie ma w rdzeniu.** Czat to okno gamemode'u: pokazuje wiadomości (`setUIData`), a to, co gracz wpisze
-(`onPlayerUIEvent`), rozsyła albo oddaje komendom przez `executeCommand`. Taki czat powstanie w przykładowym gamemode
-`rp` (M7).
+**There is no chat in the core.** Chat is a gamemode's window: it shows messages (`setUIData`), and what the player types
+(`onPlayerUIEvent`) it sends on or gives to commands through `executeCommand`. Such a chat is in the example gamemode `rp`
+(M7).
 
-## Klawisze
+## Keys
 
 ```lua
-local function przelacz(gracz, klawisz, stan)  -- stan: "down" albo "up"
+local function toggle(player, key, state)  -- state: "down" or "up"
     ...
 end
-bindKey(gracz, "f2", "down", przelacz)          -- "down", "up" albo "both"; dalsze argumenty trafią do funkcji
-unbindKey(gracz, "f2")                          -- albo z "down" i z funkcją: tylko takie
+bindKey(player, "f2", "down", toggle)          -- "down", "up" or "both"; further arguments go to the function
+unbindKey(player, "f2")                        -- or with "down" and the function: only those
 ```
 
-| Funkcja | Wynik |
+| Function | Result |
 |---|---|
-| `bindKey(g, klawisz, "down"\|"up"\|"both", fn, ...)` | `fn(gracz, klawisz, "down"\|"up", ...)`; `true`, albo `false`, gdy gracz wyszedł |
-| `unbindKey(g, klawisz [, stan [, fn]])` | czy ten zasób miał takie przypisanie |
+| `bindKey(p, key, "down"\|"up"\|"both", fn, ...)` | `fn(player, key, "down"\|"up", ...)`; `true`, or `false` when the player left |
+| `unbindKey(p, key [, state [, fn]])` | whether this resource had such a binding |
 
-- **Klawisze:** `a`–`z`, `0`–`9`, `f1`–`f9`, `f11`, `f12`, `enter`, `tab`, `space`, `backspace`, `insert`, `delete`,
-  `home`, `end`, `pgup`, `pgdn`, `arrow_l`, `arrow_u`, `arrow_r`, `arrow_d`, `num_0`–`num_9`. `Esc` (menu gry) i `F10`
-  (wyjście awaryjne z okien) należą do gracza. Myszy i pada tu nie ma.
-- **Gra też dostaje klawisz**: `bindKey` tylko słucha. Czy gra coś nim zrobi, decydują [funkcje gry](#funkcje-gry).
-- Gdy okno modalne przyjmuje pisanie, słychać tylko `f1`–`f12`: pozostałe klawisze są wpisywane w okno. Dlatego okno
-  da się zamknąć tym samym klawiszem `F`, który je otworzył, a czat otwierany `t` nie otworzy się od litery w polu.
-- Klient mówi tylko o klawiszach, które któryś zasób przypisał. Przytrzymanie to jedno naciśnięcie.
-- Przypisania należą do zasobu: znikają, gdy zostaje zatrzymany albo gracz wychodzi. Po restarcie przypisz je znowu
-  (`onPlayerReady`). Najwyżej 10 000 na zasób.
-- Zmodyfikowany klient może przysłać dowolne naciśnięcia: sprawdzaj w funkcji, czy graczowi wolno.
+- **Keys:** `a`–`z`, `0`–`9`, `f1`–`f9`, `f11`, `f12`, `enter`, `tab`, `space`, `backspace`, `insert`, `delete`, `home`,
+  `end`, `pgup`, `pgdn`, `arrow_l`, `arrow_u`, `arrow_r`, `arrow_d`, `num_0`–`num_9`. `Esc` (the game menu) and `F10`
+  (the emergency exit from windows) belong to the player. There is no mouse or gamepad here.
+- **The game gets the key too**: `bindKey` only listens. Whether the game does something with it is decided by the
+  [game features](#funkcje-gry).
+- When a modal window takes typing, only `f1`–`f12` are heard: other keys are typed into the window. So a window can be
+  closed with the same `F` key that opened it, and a chat opened with `t` does not open from a letter in a field.
+- The client only reports keys some resource bound. Holding is one press.
+- Bindings belong to the resource: they disappear when it is stopped or the player leaves. After a restart bind them again
+  (`onPlayerReady`). At most 10 000 per resource.
+- A modified client can send any presses: check in the function whether the player is allowed.
 
-## Statystyki i śmierć
+## Stats and death
 
 ```lua
-setPlayerStat(gracz, "health", 80, 100)       -- wartość i (opcjonalnie) maksimum
-local zdrowie, max = getPlayerStat(gracz, "health")   -- false, gdy takiej nie ma
-if zdrowie <= 0 then killPlayer(gracz, "upadek") end  -- onPlayerWasted("upadek")
--- później: spawnPlayer(gracz, miejsce)        -- postać znów żyje
+setPlayerStat(player, "health", 80, 100)       -- value and (optionally) maximum
+local health, max = getPlayerStat(player, "health")   -- false when there is none
+if health <= 0 then killPlayer(player, "fall") end  -- onPlayerWasted("fall")
+-- later: spawnPlayer(player, place)           -- the character lives again
 ```
 
-| Funkcja | Wynik |
+| Function | Result |
 |---|---|
-| `setPlayerStat(g, nazwa, wartość [, max])` | wartość przycięta do 0..max (podanego, poprzedniego albo 100). Nazwa: 1–32 znaki `a-z 0-9 _`; najwyżej 64 na gracza |
-| `getPlayerStat(g, nazwa)` | `wartość, max` albo `false` |
-| `killPlayer(g [, powód])` | `false`, gdy gracz nie jest w świecie (ani w drodze do niego) albo już nie żyje |
-| `isPlayerDead(g)` | |
+| `setPlayerStat(p, name, value [, max])` | the value clamped to 0..max (given, previous or 100). Name: 1–32 characters `a-z 0-9 _`; at most 64 per player |
+| `getPlayerStat(p, name)` | `value, max` or `false` |
+| `killPlayer(p [, reason])` | `false` when the player is not in the world (nor on the way into it) or already dead |
+| `isPlayerDead(p)` | |
 
-Liczby trzyma **serwer**: zmiana w pamięci gry niczego tu nie zmienia. Znaczą tyle, ile nada im skrypt, i zostają,
-dopóki gracz jest na serwerze, także przez restarty zasobów. Na stałe zapisuje je skrypt (np. w bazie, jak
-[`rp_needs`](gamemode.md#potrzeby-i-śmierć)). Martwa postać leży, nie rusza się i inni jej nie widzą; wraca
-`spawnPlayer`.
+The numbers are held by the **server**: a change in the game's memory changes nothing here. They mean as much as a script
+gives them, and stay while the player is on the server, across resource restarts too. A script saves them permanently
+(e.g. in the database, like [`rp_needs`](gamemode.md#potrzeby-i-śmierć)). A dead character lies, does not move and others
+do not see it; `spawnPlayer` brings it back.
 
-## Trzymanie w miejscu
+## Holding in place
 
 ```lua
-setPlayerFrozen(gracz, true, true)   -- np. na czas ścinania drzewa: stoi i macha tym, co ma w ręce
-setPlayerFrozen(gracz, false)
+setPlayerFrozen(player, true, true)   -- e.g. while felling a tree: stands and swings what is in the hand
+setPlayerFrozen(player, false)
 ```
 
-| Funkcja | Wynik |
+| Function | Result |
 |---|---|
-| `setPlayerFrozen(g, trzymać [, macha])` | `false`, gdy gracz wyszedł; `macha`: postać uderza narzędziem z ręki (najpierw `setPlayerHeldItem`) |
-| `isPlayerFrozen(g)` | czy któryś zasób trzyma postać |
+| `setPlayerFrozen(p, hold [, swings])` | `false` when the player left; `swings`: the character hits with the tool in hand (first `setPlayerHeldItem`) |
+| `isPlayerFrozen(p)` | whether any resource holds the character |
 
-Postać stoi, dopóki chce tego **którykolwiek** zasób: każdy puszcza tylko swoje, a zatrzymanie zasobu puszcza je samo.
-Gracz dalej się rozgląda i obsługuje okna, ale nie chodzi i nie skacze. To zachowanie **jego gry**; serwer pozycji
-przez to nie sprawdza, więc co zależy od stania w miejscu (praca przy drzewie), skrypt sprawdza sam. Machanie to
-cios z samej gry (z dźwiękiem), powtarzany, dopóki któryś zasób go chce; nic nie niszczy i nie widzą go inni.
-Przykład: [`rp_ui`](gamemode.md) i jego pasek pracy.
+The character stands while **any** resource wants it: each releases only its own, and stopping a resource releases it by
+itself. The player still looks around and uses windows, but does not walk or jump. This is **their game's** behaviour; the
+server does not check positions because of it, so what depends on standing still (work at a tree) the script checks
+itself. The swinging is the game's own blow (with sound), repeated while any resource wants it; it destroys nothing and
+others do not see it. Example: [`rp_ui`](gamemode.md) and its work bar.
 
-## Walka
+## Combat
 
 ```lua
--- miecz w ręce: trzymany lewy przycisk myszy bierze zamach w stronę, w którą idzie mysz, puszczony zadaje cios;
--- prawy podnosi miecz do bloku po stronie, w którą poszła mysz
-setPlayerWeapon(gracz, { reach = 150, angle = 120, cooldown = 900, targets = 3, windup = 350, strike = 250 })
-addEventHandler("onPlayerSwing", function(trafieni, kierunek, zamachMs)
-    for _, t in ipairs(trafieni) do   -- najbliżsi najpierw
-        local ile = t.blocked and 2 or (kierunek == "overhead" and 36 or 30)
-        setPlayerStat(t.player, "health", getPlayerStat(t.player, "health") - ile)
-        showPlayerHurt(t.player, t.blocked, ile)
-        if not t.blocked then stopPlayerSwing(t.player) end   -- trafiony traci swój zamach
+-- a sword in hand: the held left mouse button takes a swing to the side the mouse moves to, releasing it strikes;
+-- the right one raises the sword to block on the side the mouse moved to
+setPlayerWeapon(player, { reach = 150, angle = 120, cooldown = 900, targets = 3, windup = 350, strike = 250 })
+addEventHandler("onPlayerSwing", function(hits, direction, windupMs)
+    for _, t in ipairs(hits) do   -- nearest first
+        local damage = t.blocked and 2 or (direction == "overhead" and 36 or 30)
+        setPlayerStat(t.player, "health", getPlayerStat(t.player, "health") - damage)
+        showPlayerHurt(t.player, t.blocked, damage)
+        if not t.blocked then stopPlayerSwing(t.player) end   -- the one hit loses their swing
     end
 end)
 ```
 
-| Funkcja | Wynik |
+| Function | Result |
 |---|---|
-| `setPlayerWeapon(g, { reach, angle, cooldown [, targets] [, windup] [, strike] } \| false)` | `false`, gdy gracz wyszedł; zły argument to błąd. `reach` w cm (do 500), `angle` w stopniach (1–360), `cooldown` w ms (200–10 000), `targets` 1–8 (domyślnie 1), `windup` – najkrótszy zamach w ms (0–3000, domyślnie 0), `strike` – od puszczenia do trafienia w ms (0–1000, domyślnie 0) |
-| `getPlayerWeapon(g)` | `{ reach, angle, cooldown, targets, windup, strike }` albo `false` |
-| `isPlayerGuarding(g)` | `true, strona` (`"right"`, `"left"`, `"overhead"`, `"thrust"`), gdy trzyma broń do bloku; inaczej `false` |
-| `stopPlayerSwing(g)` | przerywa zamach albo puszczony cios, który jeszcze nie doszedł; `false`, gdy nie było czego |
-| `showPlayerHurt(g [, zablokowany [, ile]])` | `false`, gdy gracz wyszedł; postać pokazuje trafienie (tylko obraz) |
+| `setPlayerWeapon(p, { reach, angle, cooldown [, targets] [, windup] [, strike] } \| false)` | `false` when the player left; a bad argument is an error. `reach` in cm (up to 500), `angle` in degrees (1–360), `cooldown` in ms (200–10 000), `targets` 1–8 (1 by default), `windup` – the shortest swing in ms (0–3000, 0 by default), `strike` – from release to hit in ms (0–1000, 0 by default) |
+| `getPlayerWeapon(p)` | `{ reach, angle, cooldown, targets, windup, strike }` or `false` |
+| `isPlayerGuarding(p)` | `true, side` (`"right"`, `"left"`, `"overhead"`, `"thrust"`) when they hold the weapon to block; otherwise `false` |
+| `stopPlayerSwing(p)` | interrupts a swing or a released blow that has not arrived yet; `false` when there was nothing |
+| `showPlayerHurt(p [, blocked [, amount]])` | `false` when the player left; the character shows the hit (the picture only) |
 
-`onPlayerSwing(trafieni, kierunek, zamachMs)`: cios `source` bronią, którą dał mu **ten** zasób, właśnie doszedł;
-`trafieni` to `{ { player =, distance = cm, blocked = true|false }, ... }`, najbliżsi najpierw (pusta tabela, gdy nikogo
-nie sięgnął); `kierunek` to `"right"`, `"left"`, `"overhead"` albo `"thrust"`, a `zamachMs` – jak długo trwał zamach.
+`onPlayerSwing(hits, direction, windupMs)`: a blow of `source` with the weapon **this** resource gave them has just
+arrived; `hits` is `{ { player =, distance = cm, blocked = true|false }, ... }`, nearest first (an empty table when it
+reached nobody); `direction` is `"right"`, `"left"`, `"overhead"` or `"thrust"`, and `windupMs` – how long the swing
+lasted.
 
-Walka idzie w czterech kierunkach. Zamach widzą wszyscy obok, więc można się przygotować: blok trzymany **po lewej**
-(tak, jak widzi to broniący się) zatrzymuje cios **z prawej** atakującego, po prawej – cios z lewej, podniesiony nad
-głowę – cios z góry, opuszczony – pchnięcie. Blok po złej stronie albo plecami do atakującego nie liczy się
-(`blocked = false`). Podniesienie bloku w trakcie zamachu to zwód: zamach przepada bez ciosu. Kogo cios sięga, ustala
-serwer z położeń, które sam przyjął, także tam, gdzie atakujący widział innych chwilę wcześniej
-([protokół](protocol.md#walka)); od klienta przychodzi tylko kierunek i chwila, w której puścił przycisk. Ile cios zabiera, pancerz, blok, zużycie
-broni i śmierć to sprawa skryptu (np. [`rp_combat`](gamemode.md#walka)). Broń znika, gdy zasób się zatrzyma; martwy
-gracz nie macha i nie jest trafiany.
+Combat goes in four directions. Everyone nearby sees the swing, so one can get ready: a block held **on the left** (as the
+defender sees it) stops a blow **from the right** of the attacker, on the right – a blow from the left, raised over the
+head – a blow from above, lowered – a thrust. A block on the wrong side or with the back to the attacker does not count
+(`blocked = false`). Raising a block during a swing is a feint: the swing is lost without a blow. Who a blow reaches is
+decided by the server from positions it accepted itself, also at where the attacker saw the others a moment before
+([protocol](protocol.md#walka)); from the client only the direction and the moment of releasing the button come. How much
+a blow takes, armour, block, weapon wear and death are the script's business (e.g. [`rp_combat`](gamemode.md#walka)). The
+weapon disappears when the resource stops; a dead player does not swing and is not hit.
 
-## Konie i strzały
+## Horses and arrows
 
 ```lua
--- łuk: trzymany lewy przycisk naciąga, puszczony wypuszcza strzałę; tor liczy serwer
-setPlayerWeapon(gracz, { ranged = 4500, draw = 1200, windup = 350, cooldown = 1200, reach = 200, angle = 25 })
-addEventHandler("onPlayerShoot", function(naciag)          -- 0..1; cancelEvent() = nie ma strzały (zabrakło ich)
-    if iloscStrzal[source] <= 0 then cancelEvent() end
+-- a bow: the held left button draws, releasing looses an arrow; the server computes the path
+setPlayerWeapon(player, { ranged = 4500, draw = 1200, windup = 350, cooldown = 1200, reach = 200, angle = 25 })
+addEventHandler("onPlayerShoot", function(draw)          -- 0..1; cancelEvent() = there is no arrow (they ran out)
+    if arrowCount[source] <= 0 then cancelEvent() end
 end)
-addEventHandler("onPlayerSwing", function(trafieni, kierunek, zamachMs, strzal, naciag, predkosc)
-    -- strzal == true: to strzała; naciag 0..1, predkosc cm/s (strzały razem z ruchem jeźdźca)
+addEventHandler("onPlayerSwing", function(hits, direction, windupMs, shot, draw, speed)
+    -- shot == true: it is an arrow; draw 0..1, speed cm/s (arrows include the rider's movement)
 end)
 
--- koń: postać serwera, którą wszyscy widzą jako konia z gry; jeździec siedzi w siodle
-local kon = createNpc("Gniady", x, y, z, yaw)
-setNpcCreature(kon, "horse")
-mountPlayer(gracz, kon)       -- koń idzie tam, gdzie jeździec
-dismountPlayer(gracz)
+-- a horse: a server character everyone sees as a horse of the game; the rider sits in the saddle
+local horse = createNpc("Bay", x, y, z, yaw)
+setNpcCreature(horse, "horse")
+mountPlayer(player, horse)       -- the horse goes where the rider does
+dismountPlayer(player)
 ```
 
-| Funkcja | Wynik |
+| Function | Result |
 |---|---|
-| `setPlayerWeapon(g, { ranged = cm/s, draw = ms, windup = ms, cooldown = ms, ... })` | uzbraja do łuku: `ranged` to prędkość strzały przy pełnym naciągu (500–12000), `draw` – po ilu ms naciąg jest pełny, `windup` – najkrótszy naciąg, który wypuszcza strzałę. Zasięg i kąt (`reach`, `angle`) służą do trafienia strzałą we wroga; strzała opada (980 cm/s²) i ginie po wbiciu się w teren lub trafieniu. `arrows` – ile strzał ma gracz: przy 0 łuku nie da się naciągnąć (bez tego pola: bez ograniczeń po stronie klienta) |
-| `mountPlayer(g, npc)` | `true` albo `false, powód`: gracz siada na żywym zwierzęciu do jazdy (`"horse"`) bez jeźdźca; wszyscy widzą go w siodle z animacjami jeźdźca z gry |
-| `dismountPlayer(g)` | `false`, gdy nie siedział na niczym |
-| `getPlayerMount(g)` | postać (NPC), na której siedzi, albo `false` |
-| `getNpcRider(npc)` | gracz na nim albo `false` |
-| `getPlayerVelocity(g)` | `vx, vy, vz` w cm/s, z jaką serwer ostatnio przyjął ruch (do ciosu z konia) |
+| `setPlayerWeapon(p, { ranged = cm/s, draw = ms, windup = ms, cooldown = ms, ... })` | arms with a bow: `ranged` is the arrow's speed at full draw (500–12000), `draw` – after how many ms the draw is full, `windup` – the shortest draw that looses an arrow. Reach and angle (`reach`, `angle`) serve for hitting an enemy with the arrow; the arrow drops (980 cm/s²) and is gone after sticking into the ground or hitting. `arrows` – how many arrows the player has: at 0 the bow cannot be drawn (without this field: no limit on the client's side) |
+| `mountPlayer(p, npc)` | `true` or `false, reason`: the player sits on a living riding animal (`"horse"`) without a rider; everyone sees them in the saddle with the game's rider animations |
+| `dismountPlayer(p)` | `false` when they were not sitting on anything |
+| `getPlayerMount(p)` | the character (NPC) they sit on, or `false` |
+| `getNpcRider(npc)` | the player on it or `false` |
+| `getPlayerVelocity(p)` | `vx, vy, vz` in cm/s with which the server last accepted movement (for a blow from a horse) |
 
-`onPlayerShoot(naciag)`: łuk **tego** zasobu został puszczony; `cancelEvent()` zabiera strzałę. Potem lecąca strzała
-przychodzi do `onPlayerSwing` z `trafieni`, a ten, kogo trafiła, jest `blocked`, jeśli broniąc się przodem do strzelca
-trzymał blok. Zwierzę i koń to NPC, więc w `trafieni` jest ich `player`: o tym, czy zabierze życie, decyduje skrypt
-(przykład: [`rp_combat`](gamemode.md#łuk) i [`rp_riding`](gamemode.md#koń)). Jeździec zsiada przy śmierci, przy
-ponownym wejściu do świata, przy wyjściu i gdy koń znika. O tym, że koń jest szybszy od człowieka, decydują limity
-ruchu (`setPlayerMovementLimits`).
+`onPlayerShoot(draw)`: **this** resource's bow was released; `cancelEvent()` takes the arrow away. Then the flying arrow
+comes to `onPlayerSwing` with `hits`, and the one it hit is `blocked` if they held a block while facing the shooter. An
+animal and a horse are NPCs, so in `hits` they are its `player`: whether it takes health is decided by the script (an
+example: [`rp_combat`](gamemode.md#łuk) and [`rp_riding`](gamemode.md#koń)). A rider dismounts on death, on entering the
+world again, on leaving and when the horse disappears. That a horse is faster than a person is decided by the movement
+limits (`setPlayerMovementLimits`).
 
-## Wygląd, nick i przedmiot w ręce
+## Appearance, name tag and the item in hand
 
-Jak gracza widzą **inni** (przedmiot w ręce widzi też on sam):
+How **others** see a player (the player sees the item in hand too):
 
 ```lua
-setPlayerAppearance(gracz, { body = "female", head = 1, hair = 2, torso = 0, legs = 0, feet = 0 })
-setPlayerNametag(gracz, "Jan Kowalski", { color = "#7ab4ff", range = 1500 })
-setPlayerHeldItem(gracz, "StoneAxe")          -- false: nic w ręce
-setPlayerCarry(gracz, "log")                  -- kłoda na barku; false: nic
-setPlayerClothing(gracz, { "models/kirys.glb" })  -- własne modele na ciele; false: nic
-setPlayerOutfit(gracz, { "Shirt_A", "Pants", "SimpleShoes" })  -- ubrania z gry na ciele; false: zwykły wygląd
+setPlayerAppearance(player, { body = "female", head = 1, hair = 2, torso = 0, legs = 0, feet = 0 })
+setPlayerNametag(player, "Jan Kowalski", { color = "#7ab4ff", range = 1500 })
+setPlayerHeldItem(player, "StoneAxe")          -- false: nothing in hand
+setPlayerCarry(player, "log")                  -- a log on the shoulder; false: nothing
+setPlayerClothing(player, { "models/kirys.glb" })  -- your own models on the body; false: nothing
+setPlayerOutfit(player, { "Shirt_A", "Pants", "SimpleShoes" })  -- the game's clothes on the body; false: the usual look
 ```
 
-| Funkcja | Wynik |
+| Function | Result |
 |---|---|
-| `setPlayerAppearance(g, wygląd \| false)` | `body` to `"male"` (domyślnie) albo `"female"`; `head`, `torso`, `legs`, `feet`, `hat`, `neck`, `hair` to numery modułów 0–63 albo `false` (nic). `creator`: twarz z [kreatora gry](#kreator-postaci), zamiast `head` i `hair` (te zostają dla gry, która jej nie pokaże). `false` zamiast tabeli: klient pokazuje swój zwykły wygląd (kopię lokalnej postaci) |
-| `getPlayerAppearance(g)` | taka tabela (bez pustych części) albo `false` |
-| `setPlayerNametag(g, tekst \| false [, { color, range }])` | napis nad głową, do 64 bajtów; `color` `"#rrggbb"`, `range` 0–10000 cm (domyślnie 1500) |
-| `getPlayerNametag(g)` | `tekst, "#rrggbb", zasięg` albo `false` |
-| `setPlayerHeldItem(g, nazwa \| false)` | nazwa wiersza z tabeli przedmiotów gry (`DT_ListOfItems`, np. `StoneAxe`, `SimpleTorch`, `RyeBread`): litery, cyfry i `_`, do 64 |
-| `getPlayerHeldItem(g)` | nazwa albo `false` |
-| `setPlayerCarry(g, nazwa \| false [, ile])` | co postać niesie na barku: `ile` to 1 (domyślnie 1; więcej nie mieści się w ręce), nazwa jak wyżej (kłoda to `log`). Inni widzą model na ramieniu i postać z ręką przytrzymującą ładunek; własny ekran nie widzi własnego ciała, więc nosi go tylko dla oka innych. To tylko obraz: ciężar i zakaz biegu oraz pracy to zasady skryptu (`setPlayerMovementLimits`, `setPlayerFeature`) |
-| `getPlayerCarry(g)` | `nazwa, ile` albo `false` |
-| `setPlayerClothing(g, { plik, ... } \| false)` | własne modele serwera na ciele (ubrania, zbroje), rysowane w tej kolejności: do 4 plików `.glb` spośród `<file>` tego zasobu, zrobionych w Blenderze na szablonie szkieletu postaci ([ubrania i zbroje](clothes.md)). Widzi je gracz (w trzeciej osobie) i każdy, kto go widzi. Schodzą, gdy zasób się zatrzyma. To tylko obraz |
-| `getPlayerClothing(g)` | tabela ścieżek `"zasób/plik.glb"` (pusta: nic) albo `false`, gdy gracza nie ma |
-| `setPlayerOutfit(g, { wiersz, ... } \| false)` | ubrania z gry na ciele, jak w singlu: do 6 wierszy tabeli przedmiotów gry (`DT_ListOfItems`, np. `Shirt_A`, `Pants`, `SimpleShoes`, `IronArmour`), każdy raz. Miejsce na ciele bierze się z przedmiotu; czego nie ma, jest gołe (pusta tabela: same majtki). Własna postać nosi je w ekwipunku gry (widać je też w pierwszej osobie), inni widzą je zamiast modułów mieszkańców. `false`: zwykły wygląd. To tylko obraz: ochrona i waga to zasady skryptu |
-| `getPlayerOutfit(g)` | tabela wierszy albo `false` (zwykły wygląd albo gracza nie ma) |
+| `setPlayerAppearance(p, appearance \| false)` | `body` is `"male"` (default) or `"female"`; `head`, `torso`, `legs`, `feet`, `hat`, `neck`, `hair` are module numbers 0–63 or `false` (nothing). `creator`: the face from the [game's creator](#kreator-postaci), instead of `head` and `hair` (those stay for a game that cannot show it). `false` instead of a table: the client shows its usual look (a copy of the local character) |
+| `getPlayerAppearance(p)` | such a table (without empty parts) or `false` |
+| `setPlayerNametag(p, text \| false [, { color, range }])` | the text above the head, up to 64 bytes; `color` `"#rrggbb"`, `range` 0–10000 cm (1500 by default) |
+| `getPlayerNametag(p)` | `text, "#rrggbb", range` or `false` |
+| `setPlayerHeldItem(p, name \| false)` | a row name from the game's item table (`DT_ListOfItems`, e.g. `StoneAxe`, `SimpleTorch`, `RyeBread`): letters, digits and `_`, up to 64 |
+| `getPlayerHeldItem(p)` | the name or `false` |
+| `setPlayerCarry(p, name \| false [, count])` | what the character carries on the shoulder: `count` is 1 (1 by default; more do not fit in a hand), the name as above (a log is `log`). Others see the model on the shoulder and the character with a hand holding the load; your own screen does not see your own body, so you carry it only for others' eyes. It is only the picture: the weight and the ban on running and working are the script's rules (`setPlayerMovementLimits`, `setPlayerFeature`) |
+| `getPlayerCarry(p)` | `name, count` or `false` |
+| `setPlayerClothing(p, { file, ... } \| false)` | the server's own models on the body (clothes, armour), drawn in this order: up to 4 `.glb` files among this resource's `<file>`, made in Blender on the character's skeleton template ([clothes and armour](clothes.md)). The player sees them (in third person) and everyone who sees them. They come off when the resource stops. The picture only |
+| `getPlayerClothing(p)` | a table of paths `"resource/file.glb"` (empty: nothing) or `false` when there is no such player |
+| `setPlayerOutfit(p, { row, ... } \| false)` | the game's clothes on the body, as in single player: up to 6 rows of the game's item table (`DT_ListOfItems`, e.g. `Shirt_A`, `Pants`, `SimpleShoes`, `IronArmour`), each once. The place on the body comes from the item; what is missing is bare (an empty table: underwear only). Your own character wears them in the game's inventory (seen in first person too), others see them instead of the residents' modules. `false`: the usual look. The picture only: protection and weight are the script's rules |
+| `getPlayerOutfit(p)` | a table of rows or `false` (the usual look, or there is no such player) |
 
-Numery modułów to pozycje w wierszach `Male` i `Female` tabeli mieszkańców gry (`DT_NPCMeshesGen`; eksport:
-[`tools/export_data.py`](../tools/export_data.py)). Numer spoza tabeli albo pusty wpis nic nie pokazuje. Serwer nie
-zna tych tabel: nazwy i numery sprawdza dopiero gra widza, a czego nie ma, tego nie pokazuje (wpis w jego
-`client.log`). Przedmiot w ręce to **tylko obraz**: nie ma go w żadnym pojemniku i nic nim nie można zrobić.
-**Własna postać** dostaje go tak, jak wyjmuje się go w grze: klient kładzie jedną sztukę do pustego ekwipunku gry,
-przypina do pierwszego szybkiego slotu i wyciąga animacją gry, a przy zmianie chowa i zabiera. Lewy przycisk
-(uderzenie) i klawisze slotów gry są zablokowane. Przy włączonej funkcji `inventory` klient własnej ręki nie rusza.
-Wygląd zostaje, dopóki gracz jest na serwerze, także przez restarty zasobów; na stałe zapisuje go skrypt.
-Przykład: [`rp_characters`](gamemode.md#wygląd-i-nick).
+The module numbers are positions in the `Male` and `Female` rows of the game's resident table (`DT_NPCMeshesGen`; export:
+[`tools/export_data.py`](../tools/export_data.py)). A number outside the table or an empty entry shows nothing. The server
+does not know these tables: names and numbers are checked only by the viewer's game, and what is not there it does not
+show (an entry in their `client.log`). The item in hand is **only the picture**: it is in no container and nothing can be
+done with it. **Your own character** gets it the way it is taken out in the game: the client puts one piece into the
+game's empty inventory, pins it to the first quick slot and takes it out with the game's animation, and on a change puts
+it away and takes it back. The left button (hitting) and the game's slot keys are blocked. With the `inventory` feature on,
+the client does not touch your own hand. The appearance stays while the player is on the server, across resource restarts
+too; a script saves it permanently. Example: [`rp_characters`](gamemode.md#wygląd-i-nick).
 
-## Kreator postaci
+## Character creator
 
 ```lua
-setPlayerCreator(gracz, { body = "female", age = 30, hair = 4, hairColor = 9 }, "head")
-setPlayerCreator(gracz, false)
+setPlayerCreator(player, { body = "female", age = 30, hair = 4, hairColor = 9 }, "head")
+setPlayerCreator(player, false)
 ```
 
-| Funkcja | Wynik |
+| Function | Result |
 |---|---|
-| `setPlayerCreator(g, wybory \| false [, kamera])` | na ekranie gracza podgląd z **kreatora samej gry**: postać na ciemnym tle po lewej, a okna serwera nad nim. `kamera`: `"body"` (domyślnie), `"head"`, `"hair"`, `"eyes"`, `"nose"`, `"mouth"`, `"ears"`. `false` zdejmuje podgląd; znika też, gdy zasób staje. `false` jako wynik: gracz wyszedł |
+| `setPlayerCreator(p, choices \| false [, camera])` | on the player's screen a preview from **the game's own creator**: the character on a dark background on the left, the server's windows above it. `camera`: `"body"` (default), `"head"`, `"hair"`, `"eyes"`, `"nose"`, `"mouth"`, `"ears"`. `false` takes the preview off; it also disappears when the resource stops. `false` as the result: the player left |
 
-`wybory` to `body` i dowolne z liczb: `age` (18–100; gra pokazuje 18–60), `skinColor`, `skinType`, `face`, `eyes`,
-`nose`, `mouth`, `ears`, `iris`, `secondIris`, `eyebrows`, `eyebrowsColor`, `hair`, `hairColor`, `beard`,
+`choices` is `body` and any of the numbers: `age` (18–100; the game shows 18–60), `skinColor`, `skinType`, `face`,
+`eyes`, `nose`, `mouth`, `ears`, `iris`, `secondIris`, `eyebrows`, `eyebrowsColor`, `hair`, `hairColor`, `beard`,
 `beardColor`, `scars`, `moles`, `freckles`, `eyeMakeup`, `eyeMakeupColor`, `lipsMakeup`, `lipsMakeupColor` (0–63),
-`scarsIntensity`, `molesIntensity`, `frecklesIntensity`, `eyeMakeupIntensity`, `lipsMakeupIntensity` (dziesiąte,
-0–10), `scarsFlipped` (0–1) i `voice` (0–15; gra ma trzy głosy na ciało). Brak liczby to 0, a wieku 18.
+`scarsIntensity`, `molesIntensity`, `frecklesIntensity`, `eyeMakeupIntensity`, `lipsMakeupIntensity` (tenths, 0–10),
+`scarsFlipped` (0–1) and `voice` (0–15; the game has three voices per body). A missing number is 0, and for age 18.
 
-Ile wyborów naprawdę ma każde ciało, serwer nie wie: to dane gry. Zakresy zmierzone w grze 2.7.0.5, bez fryzur
-i brody z płatnych dodatków, są w [`looks.lua`](../server/resources/rp_characters/looks.lua). **Wygląd postaci
-należy do serwera**: w kreatorze gry wybiera się nic, klient dostaje tylko to, co pokazać, a jego przycisk
-„Akceptuj” jest zablokowany. Postać obraca się po przeciągnięciu myszą tam, gdzie nie ma okna.
+How many choices each body really has the server does not know: it is the game's data. The ranges measured in game
+2.7.0.5, without the hairstyles and beards of paid add-ons, are in
+[`looks.lua`](../server/resources/rp_characters/looks.lua). **The character's appearance belongs to the server**: nothing
+is chosen in the game's creator, the client gets only what to show, and its "Accept" button is blocked. The character turns
+when dragged with the mouse where there is no window.
 
-**U innych graczy** (`setPlayerAppearance` z `creator`) klient na chwilę tworzy ukryty renderer kreatora daleko pod
-światem, daje mu te wybory, kopiuje z niego głowę, fryzurę i zarost razem z materiałami na postać z modułów
-mieszkańców, a renderer usuwa. Gdyby się nie udało, zostają `head` i `hair`. Nie przenoszą się **kształty oczu,
-nosa, ust i uszu** (gra robi je animacją, której cudza postać nie ma). Ręce i ciało są z mieszkańców, więc ich odcień
-może być inny niż twarzy, a włosy mogą wystawać spod czapki.
+**On other players** (`setPlayerAppearance` with `creator`) the client briefly creates a hidden creator renderer far below
+the world, gives it these choices, copies the head, hairstyle and facial hair with their materials from it onto a character
+made of the residents' modules, and removes the renderer. If that fails, `head` and `hair` remain. The **shapes of eyes,
+nose, mouth and ears** do not carry over (the game makes them with an animation another's character does not have). The
+hands and body are from the residents, so their tone may differ from the face, and hair may stick out from under a cap.
 
-## Świat: obiekty, strefy, wymiary i czas
+## World: objects, zones, dimensions and time
 
 ```lua
-local studnia = createWorldObject(39700, 11560, 6760,
-    { label = "Studnia", prompt = "Nabierz wody", useRange = 250, showRange = 5000 })
-addEventHandler("onPlayerInteract", function(obiekt)
-    if obiekt == studnia then outputServerLog(getPlayerName(source) .. " nabiera wody") end
+local well = createWorldObject(39700, 11560, 6760,
+    { label = "Well", prompt = "Draw water", useRange = 250, showRange = 5000 })
+addEventHandler("onPlayerInteract", function(object)
+    if object == well then outputServerLog(getPlayerName(source) .. " draws water") end
 end)
 
-local rynek = createZone(39419, 12047, 6796, 2500)
-addEventHandler("onPlayerEnterZone", function(strefa) --[[ ... ]] end)
+local square = createZone(39419, 12047, 6796, 2500)
+addEventHandler("onPlayerEnterZone", function(zone) --[[ ... ]] end)
 
-setWorldTime(8, 0, 48)          -- 8:00, doba trwa 48 prawdziwych minut (0 = czas stoi)
-setPlayerDimension(gracz, 3)    -- widzi i dosięga tylko tego, co w wymiarze 3
+setWorldTime(8, 0, 48)          -- 8:00, a day lasts 48 real minutes (0 = time stands)
+setPlayerDimension(player, 3)    -- sees and reaches only what is in dimension 3
 ```
 
-| Funkcja | Wynik |
+| Function | Result |
 |---|---|
-| `createWorldObject(x, y, z [, { label, prompt, useRange, showRange, dimension, fallback }])` | numer (nigdy nie dany drugi raz) albo `false`, gdy obiektów jest za dużo (20 000). `showRange` 0–20000 (domyślnie 3000), `useRange` 0–1000 (domyślnie 250, 0 = nie do użycia), `label` i `prompt` do 64 bajtów, `dimension` domyślnie 0; `fallback = true`: `E` wybiera to miejsce tylko, gdy w zasięgu nie ma innego |
-| `destroyWorldObject(numer)` | tylko obiekt tego zasobu |
-| `createZone(x, y, z, promień [, { dimension }])` | numer; kula; bez `dimension` we wszystkich wymiarach |
-| `destroyZone(numer)`, `isPlayerInZone(gracz, numer)` | |
-| `setPlayerDimension(gracz, 0–65535)`, `getPlayerDimension(gracz)` | |
-| `setWorldTime(godzina, minuta [, minuty_na_dobę])` | 0 = czas stoi, od 0,4; bez trzeciego: tempo zostaje (na początku stoi) |
-| `getWorldTime()` | `godzina, minuta, minuty_na_dobę` albo `false`, gdy nikt nie ustawił czasu |
-| `setWorldSeason(pora [, pogoda [, dzień [, rok]]])` | `"spring"`, `"summer"`, `"autumn"` albo `"winter"`; pogoda to numer rodzaju dnia tej pory w grze (0–15, domyślnie 0, bez deszczu); dzień pory 1–1000 i rok 1–10000 (domyślnie 1). `setWorldSeason(false)` oddaje grze jej własny kalendarz |
-| `getWorldSeason()` | `pora, pogoda, dzień, rok` albo `false`, gdy nikt jej nie ustawił |
+| `createWorldObject(x, y, z [, { label, prompt, useRange, showRange, dimension, fallback }])` | a number (never given twice) or `false` when there are too many objects (20 000). `showRange` 0–20000 (3000 by default), `useRange` 0–1000 (250 by default, 0 = not usable), `label` and `prompt` up to 64 bytes, `dimension` 0 by default; `fallback = true`: `E` picks this place only when there is no other in reach |
+| `destroyWorldObject(number)` | only this resource's object |
+| `createZone(x, y, z, radius [, { dimension }])` | a number; a sphere; without `dimension` in all dimensions |
+| `destroyZone(number)`, `isPlayerInZone(player, number)` | |
+| `setPlayerDimension(player, 0–65535)`, `getPlayerDimension(player)` | |
+| `setWorldTime(hour, minute [, minutes_per_day])` | 0 = time stands, from 0.4; without the third: the pace stays (at first it stands) |
+| `getWorldTime()` | `hour, minute, minutes_per_day` or `false` when nobody has set the time |
+| `setWorldSeason(season [, weather [, day [, year]]])` | `"spring"`, `"summer"`, `"autumn"` or `"winter"`; weather is the number of the kind of day of that season in the game (0–15, 0 by default, without rain); day of the season 1–1000 and year 1–10000 (1 by default). `setWorldSeason(false)` gives the game its own calendar back |
+| `getWorldSeason()` | `season, weather, day, year` or `false` when nobody has set it |
 
-**Kalendarz.** Serwer sam go nie liczy: dni, pory i pogoda to zasady gamemode'u (w Roleplay robi to `rp_world`). Gra
-każdego gracza pokazuje podaną porę i rodzaj dnia (śnieg, liście, chmury, deszcz). Kalendarz znika razem z zasobem,
-który go ustawił.
+**Calendar.** The server does not count it by itself: days, seasons and weather are the gamemode's rules (in Roleplay
+`rp_world` does it). Every player's game shows the given season and kind of day (snow, leaves, clouds, rain). The calendar
+disappears with the resource that set it.
 
-**Obiekty.** Gracz dowiaduje się o obiektach swojego wymiaru w zasięgu `showRange` (do 64 najbliższych) i widzi nad
-nimi znacznik z `label`. Przy obiekcie z `prompt`, w zasięgu `useRange`, widzi „[E] *prompt*”. Po `E` klient tylko
-**prosi**. Skrypt dostaje `onPlayerInteract` dopiero, gdy serwer sprawdzi:
+**Objects.** A player learns about the objects of their dimension within `showRange` (up to the 64 nearest) and sees a
+marker with the `label` above them. At an object with a `prompt`, within `useRange`, they see „[E] *prompt*”. After `E`
+the client only **asks**. The script gets `onPlayerInteract` only once the server has checked:
 
-- postać jest w świecie, żyje i jej ruch nie jest właśnie korygowany;
-- serwer sam wcześniej powiedział graczowi o tym obiekcie i jest on w jego wymiarze;
-- odległość od **ostatniego przyjętego przez serwer** położenia to najwyżej `useRange` + 1 m (gra gracza może być
-  o ułamek sekundy z przodu);
-- najwyżej 5 próśb na sekundę (10 naraz), a ten sam obiekt najwyżej raz na pół sekundy.
+- the character is in the world, alive and its movement is not just being corrected;
+- the server itself told the player about this object before, and it is in their dimension;
+- the distance from the **last position the server accepted** is at most `useRange` + 1 m (the player's game may be a
+  fraction of a second ahead);
+- at most 5 requests per second (10 at once), and the same object at most once per half second.
 
-Odrzucone prośby serwer zapisuje w logu (najwyżej raz na minutę dla gracza). Czy temu graczowi wolno, sprawdza skrypt.
+Rejected requests are logged by the server (at most once a minute per player). Whether this player is allowed is checked
+by the script.
 
-**Strefy** liczą się pięć razy na sekundę z przyjętych położeń żywych postaci w świecie. Wyjście z gry i usunięcie
-strefy nie wywołują `onPlayerLeaveZone`.
+**Zones** are counted five times a second from the accepted positions of living characters in the world. Leaving the game
+and removing a zone do not call `onPlayerLeaveZone`.
 
-**Wymiar** dzieli graczy (nie widzą się), obiekty i strefy. Czat i przekazywanie rzeczy w `rp` też go sprawdzają.
+A **dimension** separates players (they do not see each other), objects and zones. The chat and handing things over in
+`rp` check it too.
 
-**Czas** jest jeden dla wszystkich: klient trzyma zegar gry na czasie serwera (godzina i minuta; dzień i pora roku
-zostają z gry każdego gracza). Dopóki żaden skrypt nie ustawi czasu, każda gra ma swój.
+**Time** is one for everyone: the client keeps the game's clock on the server's time (hour and minute; the day and season
+stay from each player's game). As long as no script sets the time, every game has its own.
 
-Obiekty, strefy i czas należą do zasobu i znikają razem z nim.
+Objects, zones and time belong to a resource and disappear with it.
 
-## Postacie serwera (NPC)
+## Server characters (NPCs)
 
-Serwer nie ma gry, więc nie liczy ich sztucznej inteligencji; za to może **prowadzić postać jak gracza**: stoi w świecie,
-ma imię nad głową, wygląd, przedmiot w ręce i na barku, a inni widzą ją tak samo jak gracza (płynny ruch, ubranie
-z kreatora). Co robi, mówi skrypt.
+The server has no game, so it does not compute their artificial intelligence; instead it can **drive a character like a
+player**: it stands in the world, has a name above its head, an appearance, an item in hand and on the shoulder, and others
+see it just like a player (smooth movement, clothes from the creator). What it does is said by a script.
 
 ```lua
-local kowal = createNpc("Kowal Jan", 39500, 12100, 6796, 90)   -- imię jak gracza; zajęte imię (też gracza) = false, powód
-exports.rp_characters:dress(kowal, { body = "male", creator = { age = 45 } })
-setPlayerNametag(kowal, "Kowal Jan", { color = "#c9b27c", range = 1500 })
-walkNpc(kowal, 39560, 12100, 6796, 120)   -- prosto, 140 cm/s to chód, 400 bieg; potem stoi
-addEventHandler("onNpcArrive", function() print(getPlayerName(source) .. " doszedł") end)
+local smith = createNpc("Smith John", 39500, 12100, 6796, 90)   -- a name like a player's; a taken name (a player's too) = false, reason
+exports.rp_characters:dress(smith, { body = "male", creator = { age = 45 } })
+setPlayerNametag(smith, "Smith John", { color = "#c9b27c", range = 1500 })
+walkNpc(smith, 39560, 12100, 6796, 120)   -- straight, 140 cm/s is a walk, 400 a run; then it stands
+addEventHandler("onNpcArrive", function() print(getPlayerName(source) .. " arrived") end)
 ```
 
-- `createNpc`, `destroyNpc`, `walkNpc`, `setNpcPosition`, `stopNpc`, `isNpc`, `getNpcs`; do wyglądu, nicku, ręki,
-  barku i pozycji służą te same funkcje co dla graczy (`setPlayerAppearance`, `setPlayerNametag`, `setPlayerHeldItem`,
-  `setPlayerCarry`, `getPlayerPosition`, `getPlayerName`).
-- Nie ma ich w `getPlayers()`, nie dostają zdarzeń graczy i niczego nie słyszą; najwyżej 200. Znikają razem
-  z zasobem, który je zrobił.
-- `onNpcArrive` (źródło: postać) słyszy tylko zasób, który ją zrobił.
-- **Teren:** bez [terenu mapy](#teren-mapy) postać idzie **po prostej przez podane wysokości** (długą drogę tnij na
-  krótkie odcinki). Z terenem: `walkNpcTo` sama szuka drogi, a `walkNpc` zna tylko x i y; stoi zawsze na gruncie.
-- Wzór: zasób `rp_npc` gamemode `rp` (trzech mieszkańców Rozstajów chodzących po trasach z przerwami).
-- **Zwierzę:** `setNpcCreature(postać, "doe")` (`"buck"`, `"boar"`, `"hare"`, `"wolf"`) pokazuje postać wszystkim
-  jako zwierzę z gry: idzie, kłusuje albo biegnie zależnie od tego, jak szybko ją prowadzisz; z trzecim argumentem
-  `true` leży martwe na boku. Ciosy bronią ([walka](#walka)) trafiają żywe zwierzę w miarę jego wielkości: hity
-  dostaje zasób, który uzbroił gracza, z postacią w `player` (`isNpc`). Klient bierze model i animacje z własnej kopii
-  gry; samej istoty gry (jej sztucznej inteligencji) nie robi. Wzór: `rp_hunting`.
+- `createNpc`, `destroyNpc`, `walkNpc`, `setNpcPosition`, `stopNpc`, `isNpc`, `getNpcs`; for appearance, name tag, hand,
+  shoulder and position the same functions as for players serve (`setPlayerAppearance`, `setPlayerNametag`,
+  `setPlayerHeldItem`, `setPlayerCarry`, `getPlayerPosition`, `getPlayerName`).
+- They are not in `getPlayers()`, get no player events and hear nothing; at most 200. They disappear with the resource
+  that made them.
+- `onNpcArrive` (source: the character) is heard only by the resource that made it.
+- **Terrain:** without [map terrain](#teren-mapy) a character walks **in a straight line through the given heights** (cut a
+  long way into short sections). With terrain: `walkNpcTo` finds the path by itself, and `walkNpc` knows only x and y; it
+  always stands on the ground.
+- A model: the `rp_npc` resource of the `rp` gamemode (three residents of Rozstaje walking routes with breaks).
+- **An animal:** `setNpcCreature(character, "doe")` (`"buck"`, `"boar"`, `"hare"`, `"wolf"`) shows the character to
+  everyone as the game's animal: it walks, trots or runs depending on how fast you drive it; with a third argument `true`
+  it lies dead on its side. Weapon blows ([combat](#walka)) hit a living animal according to its size: the hits go to the
+  resource that armed the player, with the character in `player` (`isNpc`). The client takes the model and animations from
+  its own copy of the game; it does not make the game's creature itself (its AI). A model: `rp_hunting`.
 
-## Teren mapy
+## Map terrain
 
-Serwer nie ma gry, więc nie zna terenu. Właściciel może mu go dać jako **siatkę** zrobioną ze swojej kopii gry: wysokość
-gruntu co 2,5 m i flagi „zajęte” (budynek, drzewo, skała), „stromo” (ponad 40°), „droga lub rzeka” i „brzeg mapy”. Plik
-`<data>/terrain/<mapa>.bin` (np. `data/terrain/valley.bin`) serwer wczytuje przy starcie zasobów; w logu: `the ground of
-map valley: 1033 x 833 cells`. To dane gry, więc nigdy nie idą do repozytorium ani do paczek.
+The server has no game, so it does not know the terrain. The owner can give it one as a **grid** made from their copy of the
+game: the ground's height every 2.5 m and flags "occupied" (building, tree, rock), "steep" (over 40°), "road or river" and
+"map edge". The server loads the file `<data>/terrain/<map>.bin` (e.g. `data/terrain/valley.bin`) when resources start; in
+the log: `the ground of map valley: 1033 x 833 cells`. It is the game's data, so it never goes into the repository or
+packages.
 
 ```
-python -I tools/make_items.py GAMEDATA SERVER      # kopiuje GAMEDATA/grid_<mapa>.bin do SERVER/data/terrain/<mapa>.bin
+python -I tools/make_items.py GAMEDATA SERVER      # copies GAMEDATA/grid_<map>.bin to SERVER/data/terrain/<map>.bin
 ```
 
-Siatkę robi się z zrzutu wersji badawczej klienta (`tools/make_terrain_grid.py`, opis w `docs/plan-v2.md`). Dla `valley` i `oxbow` właściciel gry może ją zrobić sam; `backwood` wymaga gry z tym DLC.
+The grid is made from a dump of the research build of the client (`tools/make_terrain_grid.py`, described in
+`docs/plan-v2.md`). For `valley` and `oxbow` the game's owner can make it themselves; `backwood` needs the game with that
+DLC.
 
-| Funkcja | Wynik |
+| Function | Result |
 |---|---|
-| `getGroundZ(x, y)` | wysokość gruntu, albo `false` (bez terenu mapy lub poza mapą); stojąca postać jest **110 wyżej** |
-| `isWalkable(x, y)` | czy da się tam stanąć |
-| `findPath(x1, y1, x2, y2)` | lista `{x, y, z}` punktów drogi (cel ostatni), drogi (spline) są łatwiejsze; `false` i powód, gdy jej nie ma |
-| `walkNpcTo(npc, x, y [, prędkość])` | postać sama szuka drogi i idzie nią, `onNpcArrive` na końcu |
+| `getGroundZ(x, y)` | the ground's height, or `false` (without map terrain or outside the map); a standing character is **110 higher** |
+| `isWalkable(x, y)` | whether one can stand there |
+| `findPath(x1, y1, x2, y2)` | a list of `{x, y, z}` points of the path (the goal last), roads (splines) are easier; `false` and a reason when there is none |
+| `walkNpcTo(npc, x, y [, speed])` | the character finds the path itself and walks it, `onNpcArrive` at the end |
 
-Miejsce, na którym nie da się stanąć, jest przesuwane do najbliższego dobrego (do 15 m). Szukanie drogi ma limit
-(300 tys. sprawdzonych komórek): bardzo długa droga lub taka, której nie ma, kończy się `false`. Bez pliku te funkcje
-zwracają `false`, a postacie chodzą po prostej, więc zasób powinien sobie z tym radzić (jak `rp_npc`).
+A spot where one cannot stand is moved to the nearest good one (up to 15 m). Path finding has a limit (300 thousand checked
+cells): a very long path, or one that does not exist, ends with `false`. Without the file these functions return `false`,
+and characters walk straight, so a resource should cope with that (like `rp_npc`).
 
-### Własny teren mapy
+### Own map terrain
 
-`setMapTerrain(zasób, kawałki [, chowajGrę])` pokazuje u każdego gracza teren zrobiony w [edytorze map](mapy.md).
-`kawałki` to lista `{ file = "terrain/c_0_0.glb", solid = true }`: pliki `.glb` zasobu `zasób` (najwyżej 2048),
-z kolizją, gdy `solid` (woda jej nie ma). Przy `chowajGrę` dolina gry znika razem z kolizją, dźwiękami i rzeczami,
-a postacie i zwierzęta gry się nie pojawiają (nowa mapa). Bez tego teren stoi obok doliny.
+`setMapTerrain(resource, pieces [, hideGame])` shows every player a terrain made in the [map editor](mapy.md). `pieces` is a
+list of `{ file = "terrain/c_0_0.glb", solid = true }`: `.glb` files of the resource `resource` (at most 2048), with
+collision when `solid` (water has none). With `hideGame` the game's valley disappears with its collision, sounds and
+things, and the game's characters and animals do not appear (a new map). Without it the terrain stands beside the valley.
 
-- Zasób z samymi plikami (bez skryptów) jest uruchamiany, jeśli nie działa. Taki robi edytor (`resources/mapa_<nazwa>/`).
-- Grunt serwera to od tej chwili `data/terrain/<zasób>.bin` (`getGroundZ`, `isWalkable`, `findPath`); bez tego pliku
-  serwer nie zna gruntu, dopóki teren jest włączony.
-- Gracz dostaje teren przed wejściem do świata. Jego klient najpierw stawia cały teren, potem chowa dolinę, a dopiero
-  potem stawia postać.
-- `setMapTerrain(false)` wraca do doliny gry od następnego wczytania świata u gracza (w świecie, który ją schował,
-  jej grunt nie wraca), a grunt serwera to znów siatka mapy gry.
-- Teren znika, gdy zatrzyma się zasób, który go włączył, albo zasób z jego plikami.
-- Gracz, który już jest w świecie, dostaje go od razu: jego klient stawia teren i chowa dolinę razem z gruntem pod
-  postacią, więc przenieś ją wtedy na nowy teren (`spawnPlayer`; klient stawia ją tam dopiero, gdy teren stoi).
-  `rp_mapa` tak robi.
-- Wymaga klienta z protokołem 24. `rp_mapa` robi to sam dla pliku mapy z własnym terenem.
+- A resource with files only (no scripts) is started if it is not running. The editor makes such a one
+  (`resources/mapa_<name>/`).
+- From then on the server's ground is `data/terrain/<resource>.bin` (`getGroundZ`, `isWalkable`, `findPath`); without that
+  file the server knows no ground while the terrain is on.
+- A player gets the terrain before entering the world. Their client first places the whole terrain, then hides the valley,
+  and only then places the character.
+- `setMapTerrain(false)` goes back to the game's valley from the next world load on the player's side (in the world that
+  hid it, its ground does not come back), and the server's ground is the game map's grid again.
+- The terrain disappears when the resource that switched it on, or the resource with its files, stops.
+- A player already in the world gets it at once: their client places the terrain and hides the valley along with the ground
+  under the character, so move them to the new terrain then (`spawnPlayer`; the client places them there only once the
+  terrain stands). `rp_mapa` does this.
+- It needs a client with protocol 24. `rp_mapa` does this by itself for a map file with its own terrain.
 
-## Zasoby świata gry
+## Game world resources
 
-Drzewa, krzaki, kamienie i grzyby, które gra ma w świecie, to **warstwy** (klasy gry, np.
-`BP_ResourceFoliage_Pine_c_C`); obiekt to warstwa i X, Y w centymetrach. Serwer nie zna ich położeń: to wiedza
-skryptu (gamemode `rp` ma [katalog ze świata gry](gamemode.md#zbieranie)).
+The trees, bushes, stones and mushrooms the game has in the world are **layers** (the game's classes, e.g.
+`BP_ResourceFoliage_Pine_c_C`); an object is a layer and X, Y in centimetres. The server does not know their positions:
+that is the script's knowledge (the `rp` gamemode has a [catalog from the game's world](gamemode.md#zbieranie)).
 
 ```lua
-setResourceKinds({ BP_ResourceFoliage_Pine_c_C = { prompt = "Zetnij: Świerk", reach = 300 } })
+setResourceKinds({ BP_ResourceFoliage_Pine_c_C = { prompt = "Fell: Spruce", reach = 300 } })
 
-addEventHandler("onPlayerUseResource", function(warstwa, x, y, z)
-    -- czy coś tam naprawdę stoi, i czy mu wolno: sprawdza skrypt
-    setResourceTaken(warstwa, math.floor(x + 0.5), math.floor(y + 0.5))
-end)
-```
-
-| Funkcja | Wynik |
-|---|---|
-| `setResourceKinds({ warstwa = { prompt, reach } })` | warstwy, o które gracze mogą prosić, z tym, co mówi podpowiedź (`[E] …`), i zasięgiem w cm (domyślnie 300, do 1000); zastępuje poprzednią listę tego zasobu. Do 128 warstw razem. `false`: za dużo |
-| `setResourceTaken(warstwa, x, y [, zabrany [, ścięte]])` | `true` (domyślnie): znika u wszystkich graczy, także tych, którzy wejdą później; `false`: wraca. `ścięte`: drzewo, które właśnie znika, najpierw przewraca się przed tymi, którzy są obok. Cofnąć może tylko zasób, który zabrał. Do 100 000 naraz |
-
-Gra klienta pokazuje podpowiedź przy obiekcie, na który patrzy kamera, a po `E` tylko **prosi**. Zdarzenie przychodzi
-dopiero, gdy serwer sprawdzi: postać jest w świecie, żyje, jej ruch nie jest korygowany, jest w wymiarze 0, warstwa
-jest na liście, obiekt nie jest już zabrany, **w poziomie** nie dalej niż `reach` + 1 m od przyjętego położenia i nie
-więcej niż 7 m wyżej lub niżej, nie za często. Lista i zabrane obiekty należą do zasobu i znikają razem z nim.
-
-## Budynki
-
-Budynki to **budynki samej gry**: nazwa to wiersz jej tabeli budynków (`House1`, `Smithy1`, `Well` ...). Serwer
-pokazuje je wszystkim graczom z tym, co z nich zbudowano; co który kosztuje i kto może go stawiać, to sprawa skryptu
-(gamemode `rp` ma [budowanie](gamemode.md#budowanie)).
-
-```lua
-local numer = createBuilding("House1", x, y, z, obrot)     -- sam fundament; szósty argument: co już stoi
-setBuildingBuilt(numer, 1 | (2 << 0))                      -- szkielet i moduł w gnieździe 0
-setPlayerPlacing(gracz, "House1")                          -- gracz wybiera miejsce duchem gry
-
-addEventHandler("onPlayerPlace", function(nazwa, x, y, z, obrot)
-    -- duch gry pozwolił (teren, woda, przeszkody); resztę sprawdza skrypt: miejsce, inne budynki, materiały
-    createBuilding(nazwa, x, y, z, obrot)
+addEventHandler("onPlayerUseResource", function(layer, x, y, z)
+    -- whether something really stands there, and whether they may: the script checks
+    setResourceTaken(layer, math.floor(x + 0.5), math.floor(y + 0.5))
 end)
 ```
 
-| Funkcja | Wynik |
+| Function | Result |
 |---|---|
-| `createBuilding(nazwa, x, y, z, obrót [, zbudowane])` | numer budynku w świecie albo `false` (do 2000 na serwerze). Numer żyje, dopóki działa zasób |
-| `setBuildingBuilt(numer, zbudowane)` | maska: bit 0 szkielet, bit `1 + s` moduł w gnieździe `s` (0–61). `false`: nie Twój |
-| `destroyBuilding(numer)` | usuwa Twój budynek |
-| `createFurniture(nazwa, x, y, z, obrót)` | **mebel z gry** (wiersz tabeli mebli, np. `SimpleChest`) u wszystkich albo `false`; budynki i meble razem do 4000 |
-| `destroyFurniture(numer)` | usuwa Twój mebel |
-| `setPlayerPlacing(gracz, nazwa\|false [, opcje])` | duch budynku u gracza (z `{ furniture = true }` duch mebla, z `{ field = true }` i nazwą `"Field"` wytyczanie [pola](#pola)): **R** obraca, **Enter** stawia (gdy duch jest zielony), **Backspace** anuluje; `false` kończy. `terrainOnly`: mebel tylko na ziemi. Odpowiedź przychodzi raz, tylko do zasobu, który poprosił |
+| `setResourceKinds({ layer = { prompt, reach } })` | the layers players can ask about, with what the hint says (`[E] …`), and the reach in cm (300 by default, up to 1000); replaces this resource's previous list. Up to 128 layers in total. `false`: too many |
+| `setResourceTaken(layer, x, y [, taken [, felled]])` | `true` (default): disappears for all players, also those who join later; `false`: comes back. `felled`: a tree that is disappearing now first falls over in front of those nearby. Only the resource that took it can give it back. Up to 100 000 at once |
 
-`onPlayerPlace` przychodzi tylko na Twoją prośbę i tylko z miejsca blisko postaci
-([co sprawdza serwer](protocol.md#budynki)). Teren i przeszkody ocenił klient, więc nie traktuj tego jak dowodu:
-chronione miejsca i inne budynki sprawdź sam.
+The client's game shows a hint at the object the camera looks at, and after `E` only **asks**. The event comes only once
+the server has checked: the character is in the world, alive, its movement not being corrected, in dimension 0, the layer
+is on the list, the object is not taken yet, **horizontally** no farther than `reach` + 1 m from the accepted position and
+no more than 7 m higher or lower, not too often. The list and taken objects belong to the resource and disappear with it.
 
-## Pola
+## Buildings
 
-Pola to **pola samej gry**: kwadraty 2 × 2 m wzdłuż osi świata. Serwer trzyma, co jest w każdym z nich, i pokazuje to
-wszystkim; kto może na nich pracować, czym i co z nich wychodzi, to sprawa skryptu (gamemode `rp` ma
-[rolnictwo](gamemode.md#rolnictwo)).
+Buildings are **the game's own buildings**: the name is a row of its building table (`House1`, `Smithy1`, `Well` ...). The
+server shows them to all players with what has been built of them; what costs how much and who may place it is the script's
+business (the `rp` gamemode has [building](gamemode.md#budowanie)).
 
 ```lua
-setPlayerPlacing(gracz, "Field", { field = true })           -- gracz wytycza pole duchem gry: Enter, Enter
-addEventHandler("onPlayerPlace", function(nazwa, x, y, z, obrot, wszerz, wzdluz)
-    if nazwa ~= "Field" then return end
-    local pole = createField(x, y, z, wszerz, wzdluz)         -- wszystkie kwadraty niezaorane
-    setFieldSquare(pole, 1, "growing", 1, 1)                  -- kwadrat 1: pszenica, pierwszy etap
-end)
-setFieldPrompts({ unploughed = "Zaorz", ready = "Zbierz plon" })  -- tylko o te stany da się prosić klawiszem E
-addEventHandler("onPlayerUseField", function(pole, kwadrat) end)
-```
+local number = createBuilding("House1", x, y, z, yaw)     -- the foundation only; sixth argument: what already stands
+setBuildingBuilt(number, 1 | (2 << 0))                      -- the frame and the module in slot 0
+setPlayerPlacing(player, "House1")                          -- the player chooses the spot with the game's ghost
 
-| Funkcja | Wynik |
-|---|---|
-| `createField(x, y, z, wszerz, wzdłuż)` | numer pola albo `false` (do 500 pól i 20 000 kwadratów na serwerze). `x`, `y`: róg o najmniejszych współrzędnych (do najbliższych 50 cm), `z`: grunt; boki po 2–16 kwadratów |
-| `setFieldSquare(numer, kwadrat, stan [, nasiono, etap])` | kwadrat od 1: `i * wzdłuż + j + 1` (`i` wzdłuż x, `j` wzdłuż y). Stany: `"uncleared"`, `"unploughed"`, `"fertilized"`, `"ploughed"`, `"growing"`, `"ready"`; nasiono: `ESeeds` gry (0–14), etap: `EPlantStage` (0–127) |
-| `destroyField(numer)` | usuwa Twoje pole |
-| `setFieldPrompts({ stan = napis } \| false)` | napis klawisza `E` na kwadracie w danym stanie (do 64 bajtów); jeden zestaw dla wszystkich pól (ostatni ustawiający) |
-
-`onPlayerUseField(pole, kwadrat)` przychodzi tylko do właściciela pola, gdy serwer sprawdził, że postać żyje, jest
-w świecie przy tym kwadracie i stan ma napis ([co sprawdza serwer](protocol.md#pola)). Wytyczone miejsce ocenił klient
-(teren, przeszkody), jak przy budynkach: chronione miejsca, inne pola i budynki sprawdź sam.
-
-## Sprawdzanie ruchu
-
-Serwer cofa postać, która porusza się szybciej, niż pozwalają limity gracza ([jak](protocol.md#sprawdzanie-ruchu)).
-Limity i to, co dalej, należą do skryptów:
-
-```lua
-setPlayerMovementLimits(gracz, { speed = 800, rise = 1000, fall = 6000, check = "enforce" })  -- tylko podane pola
-local l = getPlayerMovementLimits(gracz)   -- { speed, rise, fall, check }
-
-addEventHandler("onPlayerMoveViolation", function(rodzaj, ile, wolno, korekta)
-    -- rodzaj: "speed", "rise", "fall", "place" (nie tam, gdzie postawił go spawnPlayer), "ignored" (nie wykonał korekty)
-    if getPlayerName(source) == "Kurier" then cancelEvent() end   -- ten ruch zostaje
+addEventHandler("onPlayerPlace", function(name, x, y, z, yaw)
+    -- the game's ghost allowed it (ground, water, obstacles); the rest the script checks: place, other buildings, materials
+    createBuilding(name, x, y, z, yaw)
 end)
 ```
 
-- Prędkości w cm/s, od 0 do 1 000 000. Chód w grze to ok. 150–380, sprint ok. 650. `check`: `"enforce"`, `"log"` albo
-  `"off"`, ale nie ostrzej niż `movement_check` w `server.cfg`.
-- Limity należą do zasobu, który ustawił je ostatni; gdy zostanie zatrzymany, wracają domyślne.
-- Zdarzenie przy korekcie przychodzi za każdym razem (korekty są co najmniej co pół sekundy), a przy samym
-  zapisywaniu najwyżej raz na sekundę. Przy `"ignored"` anulowanie nic nie zmienia.
-- Własne teleporty rób przez `spawnPlayer`: serwer wie wtedy, gdzie gracz ma być.
+| Function | Result |
+|---|---|
+| `createBuilding(name, x, y, z, yaw [, built])` | the number of the building in the world or `false` (up to 2000 on a server). The number lives while the resource runs |
+| `setBuildingBuilt(number, built)` | a mask: bit 0 the frame, bit `1 + s` the module in slot `s` (0–61). `false`: not yours |
+| `destroyBuilding(number)` | removes your building |
+| `createFurniture(name, x, y, z, yaw)` | **the game's furniture** (a row of the furniture table, e.g. `SimpleChest`) for everyone, or `false`; buildings and furniture together up to 4000 |
+| `destroyFurniture(number)` | removes your furniture |
+| `setPlayerPlacing(player, name\|false [, options])` | a building ghost for the player (with `{ furniture = true }` a furniture ghost, with `{ field = true }` and the name `"Field"` marking out a [field](#pola)): **R** turns, **Enter** places (when the ghost is green), **Backspace** cancels; `false` ends it. `terrainOnly`: furniture on the ground only. The answer comes once, only to the resource that asked |
 
-## Eksporty
+`onPlayerPlace` comes only for your request and only from a spot close to the character
+([what the server checks](protocol.md#budynki)). The ground and obstacles were judged by the client, so do not treat it as
+proof: check protected places and other buildings yourself.
+
+## Fields
+
+Fields are **the game's own fields**: 2 × 2 m squares along the world's axes. The server holds what is in each of them and
+shows it to everyone; who may work on them, with what, and what comes out of them is the script's business (the `rp`
+gamemode has [farming](gamemode.md#rolnictwo)).
 
 ```lua
--- zasób "bank" ma <export function="saldo" />
-local ile = exports.bank:saldo(accountId)   -- to samo: exports.bank.saldo(id), call("bank", "saldo", id)
+setPlayerPlacing(player, "Field", { field = true })           -- the player marks out a field with the game's ghost: Enter, Enter
+addEventHandler("onPlayerPlace", function(name, x, y, z, yaw, width, length)
+    if name ~= "Field" then return end
+    local field = createField(x, y, z, width, length)         -- all squares unploughed
+    setFieldSquare(field, 1, "growing", 1, 1)                  -- square 1: wheat, first stage
+end)
+setFieldPrompts({ unploughed = "Plough", ready = "Harvest" })  -- only these states can be asked about with the E key
+addEventHandler("onPlayerUseField", function(field, square) end)
 ```
 
-Argumenty i wyniki są **kopiowane**. Przechodzą: `nil`, wartości logiczne, liczby, teksty, gracze i zwykłe tabele
-z takich wartości. Funkcje, tabele z metatabelą i tabele zawierające siebie są odrzucane. Błąd w eksporcie jest błędem
-u wywołującego. Zdarzenia i eksporty mogą się zagnieżdżać do 16 poziomów.
+| Function | Result |
+|---|---|
+| `createField(x, y, z, width, length)` | the field's number or `false` (up to 500 fields and 20 000 squares on a server). `x`, `y`: the corner with the smallest coordinates (to the nearest 50 cm), `z`: ground; sides of 2–16 squares |
+| `setFieldSquare(number, square, state [, seed, stage])` | square from 1: `i * length + j + 1` (`i` along x, `j` along y). States: `"uncleared"`, `"unploughed"`, `"fertilized"`, `"ploughed"`, `"growing"`, `"ready"`; seed: the game's `ESeeds` (0–14), stage: `EPlantStage` (0–127) |
+| `destroyField(number)` | removes your field |
+| `setFieldPrompts({ state = text } \| false)` | the text of the `E` key on a square in the given state (up to 64 bytes); one set for all fields (the last one to set it) |
 
-## Ustawienia
+`onPlayerUseField(field, square)` comes only to the field's owner, once the server has checked that the character is alive,
+in the world at that square and the state has a text ([what the server checks](protocol.md#pola)). The marked out spot was
+judged by the client (ground, obstacles), as with buildings: check protected places, other fields and buildings yourself.
 
-`get("startMoney")` (albo `get("zasób.nazwa")`) zwraca liczbę, `true`/`false` albo tekst. Wartość z `meta.xml`
-nadpisują: `setting zasób.nazwa wartość` w `server.cfg`, komenda `set` w konsoli i `set(nazwa, wartość)` w skrypcie
-(tylko własne). Zmiany z konsoli i skryptów trwają do wyłączenia serwera.
+## Movement checking
 
-## Czekanie: async i await
+The server moves back a character that goes faster than the player's limits allow ([how](protocol.md#sprawdzanie-ruchu)).
+The limits and what happens next belong to scripts:
 
 ```lua
-addCommandHandler("odlicz", function(player)
+setPlayerMovementLimits(player, { speed = 800, rise = 1000, fall = 6000, check = "enforce" })  -- only the given fields
+local l = getPlayerMovementLimits(player)   -- { speed, rise, fall, check }
+
+addEventHandler("onPlayerMoveViolation", function(kind, amount, allowed, correction)
+    -- kind: "speed", "rise", "fall", "place" (not where spawnPlayer put them), "ignored" (did not apply the correction)
+    if getPlayerName(source) == "Courier" then cancelEvent() end   -- this move stays
+end)
+```
+
+- Speeds in cm/s, from 0 to 1 000 000. Walking in the game is about 150–380, sprint about 650. `check`: `"enforce"`,
+  `"log"` or `"off"`, but no stricter than `movement_check` in `server.cfg`.
+- The limits belong to the resource that set them last; when it is stopped, the defaults come back.
+- The event comes every time with a correction (corrections are at least half a second apart), and with logging only, at
+  most once a second. With `"ignored"` cancelling changes nothing.
+- Do your own teleports through `spawnPlayer`: the server then knows where the player is supposed to be.
+
+## Exports
+
+```lua
+-- the "bank" resource has <export function="balance" />
+local amount = exports.bank:balance(accountId)   -- the same: exports.bank.balance(id), call("bank", "balance", id)
+```
+
+Arguments and results are **copied**. These pass: `nil`, booleans, numbers, strings, players and plain tables of such
+values. Functions, tables with a metatable and tables containing themselves are rejected. An error in an export is an error
+for the caller. Events and exports can nest up to 16 levels.
+
+## Settings
+
+`get("startMoney")` (or `get("resource.name")`) returns a number, `true`/`false` or a string. The value from `meta.xml` is
+overridden by: `setting resource.name value` in `server.cfg`, the `set` command in the console and `set(name, value)` in a
+script (your own only). Changes from the console and scripts last until the server is turned off.
+
+## Waiting: async and await
+
+```lua
+addCommandHandler("countdown", function(player)
     async(function()
         for i = 3, 1, -1 do
             print(i .. "...")
-            sleep(1000)                      -- serwer w tym czasie działa dalej
+            sleep(1000)                      -- the server keeps running meanwhile
         end
-        if isElement(player) then print("start dla " .. getPlayerName(player)) end
+        if isElement(player) then print("start for " .. getPlayerName(player)) end
     end)
 end)
 ```
 
-- `createPromise()` zwraca `obietnica, spełnij(...), odrzuć(powód)`; `await(obietnica)` czeka na wynik.
-- `sleep` i `await` działają tylko wewnątrz `async`. Po czekaniu sprawdź, czy gracz nadal jest (`isElement`).
-- Zatrzymany zasób nie jest już budzony. Nie można czekać wewnątrz funkcji wywołanej przez eksport.
+- `createPromise()` returns `promise, resolve(...), reject(reason)`; `await(promise)` waits for the result.
+- `sleep` and `await` work only inside `async`. After waiting check whether the player is still there (`isElement`).
+- A stopped resource is no longer woken. You cannot wait inside a function called through an export.
 
-## JSON i pliki
+## JSON and files
 
-- `toJSON(wartość)` → tekst. Tabela z kluczami 1..n staje się tablicą, pusta tabela `{}`.
-- `fromJSON(tekst)` → wartość albo `nil, błąd`. Czytnik jest ścisły. Limit 4 MB.
-- `fileExists(ścieżka)`, `fileRead(ścieżka)` (treść albo `false, powód`), `fileWrite(ścieżka, treść)`,
-  `fileDelete(ścieżka)`.
-- Pliki leżą w `data/<zasób>/` (`data` w `server.cfg`). Nowa wersja zasobu ich nie rusza; inne zasoby ich nie widzą.
-- Ścieżki: małe litery, cyfry, `_ - . /`, bez `..` i nazw zastrzeżonych w Windows. Do 4 MB na plik i 64 MB na zasób.
-- `fileWrite` podmienia plik w jednym kroku. To nie jest baza danych: do postaci i pieniędzy służy baza poniżej.
+- `toJSON(value)` → a string. A table with keys 1..n becomes an array, an empty table `{}`.
+- `fromJSON(text)` → a value or `nil, error`. The reader is strict. Limit 4 MB.
+- `fileExists(path)`, `fileRead(path)` (the content or `false, reason`), `fileWrite(path, content)`, `fileDelete(path)`.
+- Files lie in `data/<resource>/` (`data` in `server.cfg`). A new version of the resource does not touch them; other
+  resources do not see them.
+- Paths: lower case letters, digits, `_ - . /`, without `..` and names reserved in Windows. Up to 4 MB per file and 64 MB
+  per resource.
+- `fileWrite` replaces the file in one step. It is not a database: for characters and money use the database below.
 
-## Baza danych
+## Database
 
-Jedna baza dla skryptów (SQLite w `data/game.db`, `database` w `server.cfg`, albo [MariaDB](database.md)), wspólna dla
-wszystkich zasobów, żeby jedna transakcja mogła objąć np. bank i gotówkę. Żeby skrypt działał w obu, trzymaj się
-[wspólnego SQL](database.md#wspólny-sql). Zapytania idą na osobnym wątku **po kolei**; serwer na nie nie czeka.
+One database for scripts (SQLite in `data/game.db`, `database` in `server.cfg`, or [MariaDB](database.md)), shared by all
+resources, so that one transaction can cover e.g. the bank and cash. For a script to work in both, keep to the
+[common SQL](database.md#wspólny-sql). Queries go on a separate thread **one after another**; the server does not wait for
+them.
 
 ```lua
 dbMigrate({ "CREATE TABLE bank(owner VARCHAR(64) PRIMARY KEY, money INTEGER NOT NULL CHECK(money >= 0))" })
@@ -654,7 +671,7 @@ dbQuery("SELECT money FROM bank WHERE owner = ?", { account }, function(ok, rows
 end)
 
 async(function()
-    -- wszystko albo nic: gdy któraś instrukcja zawiedzie, żadna nie zostaje
+    -- all or nothing: when any statement fails, none stays
     dbBatchAwait({
         { "UPDATE bank SET money = money - ? WHERE owner = ?", { 10, from } },
         { "UPDATE bank SET money = money + ? WHERE owner = ?", { 10, to } },
@@ -662,33 +679,35 @@ async(function()
 end)
 ```
 
-| Funkcja | Opis |
+| Function | Description |
 |---|---|
-| `dbQuery(sql [, parametry] [, fn(ok, wiersze\|błąd, info)])` | jedna instrukcja; `info` = `{ changes, lastId }` |
-| `dbBatch({ {sql, parametry}, ... } [, fn])` | jedna transakcja |
-| `dbMigrate({ krok1, krok2, ... } [, fn])` | tabele zasobu; krok *n* wykonuje się raz w życiu bazy. Nowe zmiany **dopisuj na końcu** |
-| `dbAwait`, `dbBatchAwait`, `dbMigrateAwait` | wewnątrz `async`: zwracają `wiersze, info`; błąd staje się błędem Lua |
+| `dbQuery(sql [, params] [, fn(ok, rows\|error, info)])` | one statement; `info` = `{ changes, lastId }` |
+| `dbBatch({ {sql, params}, ... } [, fn])` | one transaction |
+| `dbMigrate({ step1, step2, ... } [, fn])` | the resource's tables; step *n* runs once in the database's life. **Add new changes at the end** |
+| `dbAwait`, `dbBatchAwait`, `dbMigrateAwait` | inside `async`: return `rows, info`; an error becomes a Lua error |
 
-- **Wartości od graczy zawsze przez parametry `?`**, nigdy przez sklejanie tekstu SQL.
-- Parametry to lista. Gdy ostatnie są `nil`, podaj ich liczbę: `table.pack(a, nil)` albo `{ n = 2, a }`.
-- Wiersz to tabela `{ kolumna = wartość }`; pustej wartości (`NULL`) w niej nie ma.
-- Zapytanie bez funkcji zwrotnej, które się nie powiodło, trafia do logu jako błąd skryptu.
-- Zatrzymany zasób nie dostaje już odpowiedzi, ale zlecone zapisy (także z `onResourceStop`) są wykonywane.
-- **Piaskownica SQL:** nie działają `ATTACH`, `VACUUM INTO`, `PRAGMA`, `BEGIN`/`COMMIT`, tabele `mdmp_*` ani tabele
-  wirtualne (na MariaDB [tak](database.md#piaskownica-sql-na-serwerze)). Zapytanie dłuższe niż 5 s jest przerywane; wynik może mieć do 100 000 wierszy i 16 MB.
-- Zasoby widzą nawzajem swoje tabele. Kont w tej bazie nie ma.
+- **Values from players always through `?` parameters**, never by gluing SQL text together.
+- The parameters are a list. When the last ones are `nil`, give their count: `table.pack(a, nil)` or `{ n = 2, a }`.
+- A row is a table `{ column = value }`; an empty value (`NULL`) is not in it.
+- A query without a callback that failed goes to the log as a script error.
+- A stopped resource gets no more replies, but the writes it ordered (also from `onResourceStop`) are carried out.
+- **SQL sandbox:** `ATTACH`, `VACUUM INTO`, `PRAGMA`, `BEGIN`/`COMMIT`, the `mdmp_*` tables and virtual tables do not work
+  (on MariaDB [like this](database.md#piaskownica-sql-na-serwerze)). A query longer than 5 s is interrupted; a result can
+  have up to 100 000 rows and 16 MB.
+- Resources see each other's tables. There are no accounts in this database.
 
-## Przedmioty i pojemniki
+## Items and containers
 
-Przedmioty trzyma **serwer**, w tabelach `mdmp_*` tej samej bazy (SQL skryptów ich nie dosięga). Przedmiot to **stos**:
-numer (nigdy nie dany drugi raz), typ, liczba i pojemnik. Wszystko zmienia się tylko **transakcjami**: dzieją się
-wszystkie operacje razem z Twoimi instrukcjami SQL albo nic, także gdy dwie prośby chcą tego samego stosu naraz albo
-serwer zostanie zabity w trakcie. Transakcje idą jedna po drugiej, a każda sprawdza w sobie, co jest w pojemniku.
+Items are held by the **server**, in the `mdmp_*` tables of the same database (scripts' SQL does not reach them). An item is
+a **stack**: a number (never given twice), type, count and container. Everything changes only through **transactions**: all
+the operations happen together with your SQL statements or none does, also when two requests want the same stack at once or
+the server is killed in the middle. Transactions go one after another, and each checks within itself what is in the
+container.
 
 ```lua
-defineItem("bread", { stack = 10, weight = 400, stamped = true })  -- w stosie najwyżej 10, jeden waży 400 g
-defineItem("waterskinwithwater", { weight = 500, uses = 4 })       -- cztery porcje
-createContainer("rp:character:12", { slots = 20, capacity = 30000 })  -- 20 stosów, 30 kg
+defineItem("bread", { stack = 10, weight = 400, stamped = true })  -- at most 10 in a stack, one weighs 400 g
+defineItem("waterskinwithwater", { weight = 500, uses = 4 })       -- four portions
+createContainer("rp:character:12", { slots = 20, capacity = 30000 })  -- 20 stacks, 30 kg
 
 inventoryTransaction({ { "add", "rp:character:12", "bread", 3 } })
 
@@ -696,130 +715,130 @@ getContainerItems("rp:character:12", function(ok, stacks, info)
     -- stacks = { { id = 7, item = "bread", amount = 3 } }, info = { slots, capacity, weight }
 end)
 
--- zakup: towar i pieniądze w jednej transakcji bazy
+-- a purchase: goods and money in one database transaction
 inventoryTransaction(
     { { "move", "shop:1", 41, "rp:character:12", 2 } },
     { { "UPDATE bank SET money = money - ? WHERE owner = ?", { 10, account } } },
-    function(ok, done) --[[ done[1] = { item = "bread", amount = 2 } albo ok == false i done == "not-enough" ]] end)
+    function(ok, done) --[[ done[1] = { item = "bread", amount = 2 } or ok == false and done == "not-enough" ]] end)
 ```
 
-| Funkcja | Opis |
+| Function | Description |
 |---|---|
-| `defineItem(nazwa [, { stack, weight, uses, stamped }])` | typ przedmiotu: ile w stosie (domyślnie 1, do 10⁹), waga sztuki w gramach (domyślnie 0, do 10⁶), ile **zostało w nowej** (`uses`, domyślnie 0: nie zużywa się) i czy nowe dostają znacznik chwili (`stamped`). Nazwa: 1–48 znaków `a-z 0-9 _ . -`. Należy do zasobu, który go zdefiniował |
-| `setItemStamp(liczba)` / `getItemStamp()` | znacznik, który od teraz dostają nowe sztuki typów `stamped` (np. dzień świata); zostaje do następnej zmiany |
-| `createContainer(klucz, { slots, capacity } [, fn(ok, błąd)])` | nowy pojemnik albo nowe limity dla istniejącego: `slots` 1–1000 stosów, `capacity` w gramach (0 = bez limitu). Klucz: 1–96 znaków ASCII bez spacji; zawartość zostaje |
-| `getContainerItems(klucz, fn(ok, stosy\|błąd, info))` | stosy w kolejności numerów |
-| `countItems(przedmiot, fn(ok, ile\|błąd))` | ile sztuk jest we **wszystkich** pojemnikach razem. Pytania do bazy idą po kolei, więc `countItems` i zaraz po nim `dbQuery` widzą ten sam stan (tak [`rp`](gamemode.md#pieniądze) sprawdza pieniądze) |
-| `inventoryTransaction(operacje [, instrukcje] [, fn(ok, wykonane\|błąd)])` | 1–64 operacje i do 32 instrukcji SQL (jak w `dbBatch`) |
+| `defineItem(name [, { stack, weight, uses, stamped }])` | an item type: how many in a stack (1 by default, up to 10⁹), weight of one in grams (0 by default, up to 10⁶), how much **is left in a new one** (`uses`, 0 by default: does not wear out) and whether new ones get a stamp of the moment (`stamped`). Name: 1–48 characters `a-z 0-9 _ . -`. It belongs to the resource that defined it |
+| `setItemStamp(number)` / `getItemStamp()` | the stamp that new pieces of `stamped` types get from now on (e.g. the day of the world); it stays until the next change |
+| `createContainer(key, { slots, capacity } [, fn(ok, error)])` | a new container or new limits for an existing one: `slots` 1–1000 stacks, `capacity` in grams (0 = no limit). Key: 1–96 ASCII characters without spaces; the contents stay |
+| `getContainerItems(key, fn(ok, stacks\|error, info))` | the stacks in the order of their numbers |
+| `countItems(item, fn(ok, count\|error))` | how many pieces are in **all** containers together. Questions to the database go one after another, so `countItems` and a `dbQuery` right after it see the same state (that is how [`rp`](gamemode.md#pieniądze) checks its money) |
+| `inventoryTransaction(operations [, statements] [, fn(ok, done\|error)])` | 1–64 operations and up to 32 SQL statements (as in `dbBatch`) |
 
-| Operacja | Znaczenie |
+| Operation | Meaning |
 |---|---|
-| `{ "add", pojemnik, przedmiot, ile [, { uses, stamp }] }` | nowe sztuki (domyślnie z `uses` typu i bieżącym znacznikiem); dopełniają stosy z miejscem, reszta to nowe stosy |
-| `{ "remove", pojemnik, przedmiot, ile }` | znika tyle sztuk, z dowolnych stosów (od najnowszych) |
-| `{ "take", pojemnik, numer, ile }` | znika tyle ze stosu, który **musi być w tym pojemniku** |
-| `{ "move", z, numer, do [, ile] }` | cały stos albo jego część do innego pojemnika; cały przenoszony zachowuje numer (chyba że w całości dopełnił inne) |
-| `{ "spend", pojemnik, numer, o_ile [, { { przedmiot, ile }, ... }] }` | **jedna** sztuka ze stosu traci `o_ile` z `uses`; gdy nic nie zostaje, znika, a w jej miejsce wchodzi to z listy (do 4). Wynik ma `uses` (0 = zużyta). Bez `uses`: `no-uses` |
-| `{ "destroy", pojemnik }` | usuwa pusty pojemnik (np. stertę po podniesieniu rzeczy); niepusty: `not-empty`. Wynik tej operacji to pusta tabela |
+| `{ "add", container, item, count [, { uses, stamp }] }` | new pieces (by default with the type's `uses` and the current stamp); they top up stacks with room, the rest are new stacks |
+| `{ "remove", container, item, count }` | that many pieces disappear, from any stacks (from the newest) |
+| `{ "take", container, number, count }` | that many disappear from a stack that **must be in this container** |
+| `{ "move", from, number, to [, count] }` | the whole stack or part of it to another container; a whole moved one keeps its number (unless it was used up entirely topping up others) |
+| `{ "spend", container, number, by [, { { item, count }, ... }] }` | **one** piece of the stack loses `by` of its `uses`; when nothing is left, it disappears and what is in the list takes its place (up to 4). The result has `uses` (0 = used up). Without `uses`: `no-uses` |
+| `{ "destroy", container }` | removes an empty container (e.g. a pile after the things are picked up); not empty: `not-empty`. The result of this operation is an empty table |
 
-- **`uses` i `stamp`** to liczby stosu, takie same dla wszystkich jego sztuk (`getContainerItems` podaje je, gdy nie
-  są zerem). Co znaczą, mówi skrypt: trwałość narzędzia, porcje w bukłaku, dzień zerwania jabłka. Łączą się tylko
-  stosy równe w obu. Zużywana jedna sztuka z większego stosu staje się osobnym stosem. Stos sprzed zdefiniowania
-  `uses` liczy się jak nowy.
-- **Numer od gracza sprawdza operacja:** `take` i `move` działają tylko na stos z podanego pojemnika. Który pojemnik
-  należy do kogo, wie Twój skrypt: nigdy nie bierz klucza z okna gracza.
-- Błędy: `no-container`, `no-item` (nie ma takiego stosu w tym pojemniku), `not-enough`, `full`, `too-heavy`,
-  `unknown-item`, `same-container`, `not-empty`, `no-uses`, `bad-operation`, a od Twoich instrukcji `statement: ...` (np.
-  `statement: UNIQUE constraint failed: ...`). Błąd bez funkcji zwrotnej trafia do logu.
-- Limity liczą się **po wszystkich operacjach** (dwie rzeczy mogą zamienić się miejscami). Pojemnik ponad limitem
-  (np. po jego zmniejszeniu) zachowuje, co ma, ale nic nie może do niego dojść; wyjmować wolno.
-- **Rzecz tylko raz** (zestaw startowy, nagroda): dodaj do transakcji `INSERT` do tabeli z `PRIMARY KEY`. Druga
-  próba się nie uda, a z nią przedmioty.
-- Typy żyją tyle co zasób. Dopóki typu nie ma, jego stosów nie można dodawać (`add`), przy przenoszeniu nie łączą
-  się i nic nie ważą.
-- Instrukcje w transakcji nie widzą tabel przedmiotów i nie mogą kończyć transakcji. Instrukcja, która zmieniła 0
-  wierszy, **nie** jest błędem: pilnuj tego warunkami w tabeli (`CHECK`, `UNIQUE`). **Uwaga przy pieniądzach:**
-  `UPDATE` wiersza, którego nie ma, nic nie zmienia i się udaje; przed `UPDATE salda - ?` dopisz w tej samej
-  transakcji `INSERT OR IGNORE` tego wiersza, inaczej wypłata stworzy monety z niczego.
-- Przedmiotów nie ma w pamięci gry: gra ma pusty ekwipunek, a okno pokazuje to, co przyśle serwer.
+- **`uses` and `stamp`** are numbers of a stack, the same for all its pieces (`getContainerItems` gives them when they are
+  not zero). What they mean is said by the script: a tool's durability, portions in a waterskin, the day an apple was
+  picked. Only stacks equal in both merge. One piece used from a bigger stack becomes a separate stack. A stack from before
+  `uses` was defined counts as new.
+- **A number from a player is checked by the operation:** `take` and `move` work only on a stack of the given container.
+  Which container belongs to whom your script knows: never take the key from a player's window.
+- Errors: `no-container`, `no-item` (there is no such stack in this container), `not-enough`, `full`, `too-heavy`,
+  `unknown-item`, `same-container`, `not-empty`, `no-uses`, `bad-operation`, and from your statements `statement: ...` (e.g.
+  `statement: UNIQUE constraint failed: ...`). An error without a callback goes to the log.
+- The limits are counted **after all operations** (two things can swap places). A container over its limit (e.g. after the
+  limit was lowered) keeps what it has, but nothing can be added to it; taking out is allowed.
+- **A thing only once** (a starter kit, a reward): add to the transaction an `INSERT` into a table with a `PRIMARY KEY`. A
+  second attempt fails, and the items with it.
+- Types live as long as the resource. While a type does not exist, its stacks cannot be added to (`add`), do not merge when
+  moved and weigh nothing.
+- Statements in a transaction do not see the item tables and cannot end transactions. A statement that changed 0 rows is
+  **not** an error: guard it with conditions in the table (`CHECK`, `UNIQUE`). **Careful with money:** an `UPDATE` of a row
+  that does not exist changes nothing and succeeds; before `UPDATE balance - ?` add an `INSERT OR IGNORE` of that row in the
+  same transaction, or a payout creates coins out of nothing.
+- Items are not in the game's memory: the game has an empty inventory, and the window shows what the server sends.
 
-## Konta, uprawnienia, bany
+## Accounts, permissions, bans
 
-Konta prowadzi rdzeń serwera w osobnym pliku (`accounts` w `server.cfg`), do którego skrypty nie mają dostępu.
-Hasła są tam tylko jako skróty Argon2id. Przykład: zasób [`login`](../server/resources/login/main.lua), działa obok
-dowolnego gamemode'u (`start login` w konsoli; z `set welcome.requireLogin true` przykładowy gamemode wpuszcza do
-świata po zalogowaniu).
+Accounts are kept by the server's core in a separate file (`accounts` in `server.cfg`) scripts have no access to. Passwords
+are there only as Argon2id hashes. Example: the [`login`](../server/resources/login/main.lua) resource, which works beside
+any gamemode (`start login` in the console; with `set welcome.requireLogin true` the example gamemode lets players into the
+world after logging in).
 
-**Okno logowania** to zwykłe okno pokazane z `auth = true`:
+**The login window** is an ordinary window shown with `auth = true`:
 
 ```lua
 showUI(player, "ui/login.rml", { auth = true })
 ```
 
-Akcje `login` i `register` z takiego okna, z polami `name` i `password`, **nie trafiają do `onPlayerUIEvent`**:
-obsługuje je rdzeń. Z żadnego okna i pod żadną akcją skrypt nie dostanie pola, którego nazwa zaczyna się od
-`password`. Pole o innej nazwie dostanie, więc haseł nie zbieraj pod innymi nazwami. Wartość pola `name` skrypt widzi.
+The `login` and `register` actions of such a window, with the fields `name` and `password`, **do not reach
+`onPlayerUIEvent`**: the core handles them. From no window and under no action will a script get a field whose name starts
+with `password`. It will get a field with another name, so do not collect passwords under other names. The script sees the
+value of the `name` field.
 
-| Zdarzenie | Argumenty | Uwagi |
+| Event | Arguments | Notes |
 |---|---|---|
-| `onPlayerAuthRequest` | `"login"`/`"register"`, nazwa | `cancelEvent(powód)` odmawia (np. zamknięta rejestracja) |
-| `onPlayerRegister`, `onPlayerLogin` | nazwa | po rejestracji gracz jest od razu zalogowany |
-| `onPlayerAuthFailed` | akcja, kod, nazwa, powód | kody: `wrong-credentials name-taken bad-name bad-password banned already-logged-in already-signed-in too-many-attempts busy refused unavailable failed` |
-| `onPlayerLogout` | nazwa | po `logoutPlayer` (nie przy wyjściu z serwera) |
+| `onPlayerAuthRequest` | `"login"`/`"register"`, name | `cancelEvent(reason)` refuses (e.g. registration closed) |
+| `onPlayerRegister`, `onPlayerLogin` | name | after registering the player is logged in at once |
+| `onPlayerAuthFailed` | action, code, name, reason | codes: `wrong-credentials name-taken bad-name bad-password banned already-logged-in already-signed-in too-many-attempts busy refused unavailable failed` |
+| `onPlayerLogout` | name | after `logoutPlayer` (not on leaving the server) |
 
-| Funkcja | Wynik |
+| Function | Result |
 |---|---|
-| `getPlayerAccount(g)`, `getAccountPlayer(nazwa)` | nazwa konta / gracz albo `false` |
-| `logoutPlayer(g)` | |
-| `hasPermission(g, "admin.kick")` | czy któraś grupa konta (albo `everyone`) ma uprawnienie; gość: zawsze `false` |
-| `getPlayerGroups(g)` | grupy zalogowanego |
-| `addAccountGroup(konto, grupa [, fn])`, `removeAccountGroup(...)` | `fn(ok, grupy\|błąd)`; gracz online dostaje je od razu |
-| `setGroupPermission(grupa, uprawnienie, true\|false)`, `getGroupPermissions(grupa)` | `admin.*` obejmuje `admin.kick`; `*` wszystko |
-| `banPlayer(g, minuty, powód [, { address = true }])` | konto, a z `address` także adres IP; 0 minut = na zawsze |
-| `banAccount(konto, minuty, powód)`, `unban(konto\|adres)` | |
-| `getBans()` | `{ account, address, reason, author, until_ }`; zawiera adresy IP |
+| `getPlayerAccount(p)`, `getAccountPlayer(name)` | the account name / the player, or `false` |
+| `logoutPlayer(p)` | |
+| `hasPermission(p, "admin.kick")` | whether any group of the account (or `everyone`) has the permission; a guest: always `false` |
+| `getPlayerGroups(p)` | the logged in player's groups |
+| `addAccountGroup(account, group [, fn])`, `removeAccountGroup(...)` | `fn(ok, groups\|error)`; an online player gets them at once |
+| `setGroupPermission(group, permission, true\|false)`, `getGroupPermissions(group)` | `admin.*` covers `admin.kick`; `*` everything |
+| `banPlayer(p, minutes, reason [, { address = true }])` | the account, and with `address` also the IP address; 0 minutes = forever |
+| `banAccount(account, minutes, reason)`, `unban(account\|address)` | |
+| `getBans()` | `{ account, address, reason, author, until_ }`; contains IP addresses |
 
-Każdy uruchomiony zasób może banować i zmieniać grupy. Instaluj tylko zasoby, którym ufasz.
+Every running resource can ban and change groups. Install only resources you trust.
 
-## Pozostałe funkcje
+## Other functions
 
-| Funkcja | Wynik |
+| Function | Result |
 |---|---|
-| `addCommandHandler(nazwa, fn)`, `removeCommandHandler(nazwa [, fn])` | `fn(gracz, komenda, arg1, ...)`; uruchamia ją `executeCommand` |
-| `setTimer(fn, ms, razy, ...)` | id; `razy` 0 = bez końca, domyślnie 1; minimum 10 ms |
+| `addCommandHandler(name, fn)`, `removeCommandHandler(name [, fn])` | `fn(player, command, arg1, ...)`; `executeCommand` runs it |
+| `setTimer(fn, ms, times, ...)` | an id; `times` 0 = endless, 1 by default; minimum 10 ms |
 | `killTimer(id)` | |
-| `outputServerLog(tekst)`, `print(...)` | |
-| `getPlayers()` | tablica graczy |
-| `isElement(x)` | czy to gracz, który nadal jest na serwerze |
-| `getPlayerName(g)`, `getPlayerID(g)` | `false`, gdy gracz wyszedł |
-| `getPlayerPosition(g)` | `x, y, z` albo `false`, gdy klient nie przysłał pozycji; to ostatnie przyjęte miejsce |
-| `getPlayerRotation(g)` | kierunek postaci w stopniach (jak `yaw` w `spawnPlayer`) albo `false` |
-| `isPlayerReady(g)` | czy ma aktualne pliki |
-| `kickPlayer(g [, powód])` | |
-| `showUI(g, plik [, {modal=, data=}])` | `modal` domyślnie `true` |
-| `bindKey`, `unbindKey` | [klawisze](#klawisze) |
-| `setPlayerMovementLimits`, `getPlayerMovementLimits` | [sprawdzanie ruchu](#sprawdzanie-ruchu) |
-| `setPlayerStat`, `getPlayerStat`, `killPlayer`, `isPlayerDead` | [statystyki i śmierć](#statystyki-i-śmierć) |
-| `defineItem`, `setItemStamp`, `getItemStamp`, `createContainer`, `getContainerItems`, `countItems`, `inventoryTransaction` | [przedmioty](#przedmioty-i-pojemniki) |
-| `createWorldObject`, `destroyWorldObject`, `createZone`, `destroyZone`, `isPlayerInZone`, `setPlayerDimension`, `getPlayerDimension`, `setWorldTime`, `getWorldTime`, `setWorldSeason`, `getWorldSeason` | [świat](#świat-obiekty-strefy-wymiary-i-czas) |
-| `hideUI(g, plik)` | |
-| `setUIData(g, plik, tabela)` | tylko dla pokazanego dokumentu |
+| `outputServerLog(text)`, `print(...)` | |
+| `getPlayers()` | an array of players |
+| `isElement(x)` | whether it is a player still on the server |
+| `getPlayerName(p)`, `getPlayerID(p)` | `false` when the player left |
+| `getPlayerPosition(p)` | `x, y, z` or `false` when the client has not sent a position; this is the last accepted place |
+| `getPlayerRotation(p)` | the character's direction in degrees (like `yaw` in `spawnPlayer`) or `false` |
+| `isPlayerReady(p)` | whether they have the current files |
+| `kickPlayer(p [, reason])` | |
+| `showUI(p, file [, {modal=, data=}])` | `modal` is `true` by default |
+| `bindKey`, `unbindKey` | [keys](#klawisze) |
+| `setPlayerMovementLimits`, `getPlayerMovementLimits` | [movement checking](#sprawdzanie-ruchu) |
+| `setPlayerStat`, `getPlayerStat`, `killPlayer`, `isPlayerDead` | [stats and death](#statystyki-i-śmierć) |
+| `defineItem`, `setItemStamp`, `getItemStamp`, `createContainer`, `getContainerItems`, `countItems`, `inventoryTransaction` | [items](#przedmioty-i-pojemniki) |
+| `createWorldObject`, `destroyWorldObject`, `createZone`, `destroyZone`, `isPlayerInZone`, `setPlayerDimension`, `getPlayerDimension`, `setWorldTime`, `getWorldTime`, `setWorldSeason`, `getWorldSeason` | [world](#świat-obiekty-strefy-wymiary-i-czas) |
+| `hideUI(p, file)` | |
+| `setUIData(p, file, table)` | only for a shown document |
 | `getResourceName()` | |
 
-**Jeszcze nie ma** (kolejne etapy planu): zapytań HTTP, danych przedmiotu (np. zużycie narzędzia), pogody i pory
-roku, wyglądu obiektów w świecie (są znaczniki).
+**Not there yet** (later stages of the plan): HTTP requests and the appearance of world objects (there are markers).
 
-## Interfejs
+## Interface
 
-Zasób pokazuje tylko własne pliki. Dokument ma identyfikator `nazwa_zasobu:ścieżka`.
+A resource shows only its own files. A document has the identifier `resource_name:path`.
 
-`data` i `setUIData` są wysyłane jako JSON (limit 256 KB). `setUIData` zastępuje tylko podane nazwy.
+`data` and `setUIData` are sent as JSON (limit 256 KB). `setUIData` replaces only the given names.
 
-JSON zasila model danych okna (`data-model="server"`, `{{ pole }}`, `data-for`), a kliknięcie elementu
-z `data-action="x"` (albo Enter w polu pod `data-submit="x"`, albo Esc pod `data-cancel="x"`) wywołuje `onPlayerUIEvent(plik, "x", wartości_pól)`.
-Jak pisać okna i oglądać je bez gry:
-[okna serwera](ui.md).
+The JSON feeds the window's data model (`data-model="server"`, `{{ field }}`, `data-for`), and clicking an element with
+`data-action="x"` (or Enter in a field under `data-submit="x"`, or Esc under `data-cancel="x"`) calls
+`onPlayerUIEvent(file, "x", field_values)`. How to write windows and look at them without the game:
+[server windows](ui.md).
 
-Serwer przyjmuje zdarzenia tylko z dokumentów, które sam pokazał temu graczowi. Wartości od gracza
-są zawsze niezaufane: skrypt musi je sprawdzać. Hasła zbiera tylko okno logowania (`auth = true`, patrz wyżej).
+The server accepts events only from documents it showed to that player itself. Values from a player are always untrusted: a
+script must check them. Passwords are collected only by the login window (`auth = true`, see above).
 
-Przykład: [`server/resources/welcome`](../server/resources/welcome/main.lua).
+Example: [`server/resources/welcome`](../server/resources/welcome/main.lua).
