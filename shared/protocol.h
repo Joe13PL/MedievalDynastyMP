@@ -61,7 +61,7 @@ constexpr uint32_t kMagic = 0x504D444D;  // "MDMP"
 // 24: a map with a terrain of its own (Terrain): the pieces of the terrain, models among the client files, stand in the
 //     world with collision, and the game's own world may be hidden.
 constexpr uint16_t kProtocolVersion = 24;
-constexpr const char* kClientVersion = "0.20.0-alpha";  // of this client (the DLL, the launcher and the bot)
+constexpr const char* kClientVersion = "0.21.0-alpha";  // of this client (the DLL, the launcher and the bot)
 constexpr size_t kMaxVersion = 32;
 constexpr size_t kMaxMapName = 32;
 // The maps a server can choose, and their number in the game's own list (E_Map).
