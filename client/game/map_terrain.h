@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "../../shared/protocol.h"
+#include "game_data.h"
 #include "glb.h"
 #include "unreal.h"
 
@@ -52,6 +53,7 @@ private:
         bool solid = false;
         float x0 = 0, y0 = 0, x1 = 0, y1 = 0;  // where it lies
         bool stale = false;                    // strokes under it are not in its shape yet
+        uint32_t dressed = 0;                  // the sections whose material is set: bit 0 the picture, 1 + a ground's number
     };
     bool Prepare(Unreal& unreal, const Log& log);
     // the piece made (its actor empty when it could not be; told in the log); counts its triangles
@@ -59,8 +61,13 @@ private:
                bool solid, const Log& log);
     bool Read(const std::filesystem::path& file, SkinnedModel* model, const Log& log);
     void Brush(SkinnedModel& model) const;  // the strokes on its vertices, and its normals again where they changed
-    bool Shape(Unreal& unreal, uintptr_t mesh, const SkinnedModel& model, bool solid);
-    void Reshape(Unreal& unreal, const Log& log);  // stale pieces, a few milliseconds' worth
+    // the mesh's sections: the triangles of the piece's picture and of each ground painted on it
+    bool Shape(Unreal& unreal, uintptr_t mesh, const SkinnedModel& model, bool solid, uint32_t* sections);
+    void Dress(Unreal& unreal, const PlayerObjects& objects, Avatars& avatars, Piece& piece, const SkinnedModel& model,
+               uint32_t sections, const Log& log);
+    void Reshape(Unreal& unreal, const PlayerObjects& objects, Avatars& avatars, const Log& log);  // stale pieces, a few milliseconds' worth
+    GameData ground_;                              // loads the grounds' textures
+    bool groundReady_ = false;
     void Stale(const TerrainEdit& stroke);
     std::vector<TerrainEdit> strokes_;
     void Remove(Unreal& unreal, std::vector<Piece>& pieces);
@@ -82,7 +89,7 @@ private:
 
     bool prepared_ = false, preparable_ = true;
     uintptr_t statics_ = 0, actorClass_ = 0, meshClass_ = 0, rendering_ = 0;
-    Function begin_, finish_, addComponent_, section_, collide_, destroy_, import_, dynamic_, setTexture_, setScalar_;
+    Function begin_, finish_, addComponent_, section_, collide_, destroy_, import_, dynamic_, setTexture_, setScalar_, clear_;
 };
 
 }  // namespace mdmp::game

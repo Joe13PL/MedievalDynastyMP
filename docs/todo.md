@@ -37,8 +37,10 @@ gry na końcu.
 2. **Więcej pędzli**: wygładzanie, podgląd obrysu pędzla w świecie (teraz działa 2 m + promień przed postacią, bez
    znacznika). Do tego pasy przy wodzie: podnoszenie i obniżanie może zostawić grunt na wysokości tafli (wyrównywanie
    już tego pilnuje); zrobione: żaden punkt po pociągnięciu nie jest bliżej niż 15 cm od poziomu wody.
-3. **Tekstury ziemi gry na terenie mapy i malowanie nimi** (wczytywane w grze, nic nie trafia do paczek; może zamknąć
-   „ziemię z bliska”). Najpierw badanie w grze: ścieżki tekstur ziemi i jak je nałożyć.
+3. **Tekstury ziemi gry** (Insert / Delete / `/teren wszystko`): napisane, testy z botami przechodzą (23/23), ale
+   **NIESPRAWDZONE W GRZE** (jeszcze nigdy nie widziane na ekranie); czeka na próbę w grze (wygląd, powtarzanie co 4 m, czas przebudowy z kolizją). Potem: płynne przejścia między gruntami (badanie:
+   czy gra ma materiał mieszający po kolorach wierzchołków), tekstura „pack” gruntu (chropowatość), grunt domyślny
+   mapy wybierany w programie na komputerze.
 4. **Jeziora**: teraz jezioro powstaje tylko przez wykopanie dołu poniżej jednego poziomu wody mapy (mapa bez wody
    nie ma jezior). Zrobione: ustawianie tafli w grze w wybranym miejscu i na wybranej wysokości.
 5. **Drzewa i rośliny gry** pędzlem na terenie mapy. Najpierw badanie w grze: modele drzew i jak je stawiać tak, żeby

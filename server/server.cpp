@@ -517,7 +517,8 @@ bool Server::EditTerrain(const std::vector<TerrainEdit>& edits, bool all, std::s
     if ((all ? 0 : terrainEdits_.size()) + edits.size() > kMaxTerrainEdits) return fail("too many strokes");
     for (const TerrainEdit& edit : edits) {
         if (!Valid(edit)) return fail("not a stroke");
-        if (terrainBase_.Ready() && !terrainBase_.Holds(edit.x, edit.y, edit.radius)) return fail("off the terrain");
+        if (edit.op != kBrushCover && terrainBase_.Ready() && !terrainBase_.Holds(edit.x, edit.y, edit.radius))
+            return fail("off the terrain");
     }
     if (all) {
         terrainEdits_.clear();

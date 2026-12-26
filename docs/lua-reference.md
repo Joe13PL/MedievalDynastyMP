@@ -195,7 +195,7 @@ Pola tabel:
 | `walkNpcTo(npc, x, y, [speed])` | boolean, string? | Postać sama szuka drogi po terenie mapy (`findPath`) i idzie nią, stojąc cały czas na gruncie; `onNpcArrive` po dojściu. Wymaga terenu mapy. |
 | `getGroundZ(x, y)` | number\|false | Wysokość gruntu w tym miejscu albo `false` (serwer nie ma terenu tej mapy lub miejsce jest poza mapą). Stojąca postać jest 110 wyżej. |
 | `setMapTerrain(resource, [pieces], [hideGame])` | boolean, string? | Własny teren mapy zamiast doliny gry: zasób z plikami `.glb` z edytora map, lista kawałków `{file, solid}` i czy schować świat gry. Gracze go pobierają i stawiają przed wejściem; serwer bierze swój grunt z `data/terrain/<zasób>.bin`. `setMapTerrain(false)` wraca do doliny. Zwraca `true` albo `false` i powód. |
-| `editTerrain(stroke)` | boolean, string? | Jedno pociągnięcie pędzla po własnym terenie mapy, u wszystkich graczy i w gruncie serwera: `raise` podnosi (ujemne `amount` obniża), `flatten` wyrównuje do wysokości `amount`; promień 1–50 m. Zwraca `true` albo `false` i powód. |
+| `editTerrain(stroke)` | boolean, string? | Jedno pociągnięcie pędzla po własnym terenie mapy, u wszystkich graczy i w gruncie serwera: `raise` podnosi (ujemne `amount` obniża), `flatten` wyrównuje do wysokości `amount`, `paint` maluje koło gruntem gry `ground`, `cover` pokrywa nim cały teren (`BirchGrass`, `BirchForest`, `MapleGrass`, `MapleForest`, `PineGrass`, `PineForest`, `Mud`, `Soil`, `PlowedSand`, `Sand`, `Snow_A`, `Snow_B`); promień 1–50 m. Zwraca `true` albo `false` i powód. |
 | `setTerrainEdits(strokes)` | boolean, string? | Zastępuje wszystkie pociągnięcia podaną listą (cofanie, wczytanie z pliku); `{}` zostawia teren jak z kawałków. |
 | `isWalkable(x, y)` | boolean | Czy da się tam stanąć: jest grunt, nie za stromo, nic nie stoi ani nie rośnie. `false` także bez terenu mapy. |
 | `findPath(x1, y1, x2, y2)` | table[]\|false, string? | Droga z miejsca do miejsca po terenie mapy: lista `{x, y, z}` (cel ostatni), drogi są preferowane; miejsce, na którym nie da się stanąć, zostaje przesunięte do najbliższego dobrego (do 15 m). `false` i powód, gdy drogi nie ma. |
@@ -210,8 +210,8 @@ Pola tabel:
 
 Pola tabel:
 
-- `editTerrain`, `stroke`: `{ op: "raise"|"flatten", x: number, y: number, radius: number, amount: number }`
-- `setTerrainEdits`, `strokes`: `{ op: "raise"|"flatten", x: number, y: number, radius: number, amount: number }[]`
+- `editTerrain`, `stroke`: `{ op: "raise"|"flatten"|"paint"|"cover", x: number?, y: number?, radius: number?, amount: number?, ground: string? }`
+- `setTerrainEdits`, `strokes`: `{ op: "raise"|"flatten"|"paint"|"cover", x: number?, y: number?, radius: number?, amount: number?, ground: string? }[]`
 
 ## Świat: obiekty, strefy, budynki, zasoby świata, wymiary, czas
 

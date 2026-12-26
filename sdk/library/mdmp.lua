@@ -530,13 +530,15 @@ function setMapTerrain(resource, pieces, hideGame) end
 
 ---editTerrain(stroke): one brush stroke on the map's own terrain (setMapTerrain), for every player, with the server's
 ---ground. Raise by `amount` cm in the middle (negative lowers), or flatten towards the height `amount`; radius 1..50 m.
----@param stroke { op: "raise"|"flatten", x: number, y: number, radius: number, amount: number }
+---`paint` gives the circle one of the game's grounds, `cover` the whole terrain: BirchGrass, BirchForest, MapleGrass,
+---MapleForest, PineGrass, PineForest, Mud, Soil, PlowedSand, Sand, Snow_A, Snow_B.
+---@param stroke { op: "raise"|"flatten"|"paint"|"cover", x: number?, y: number?, radius: number?, amount: number?, ground: string? }
 ---@return boolean done
 ---@return string? why
 function editTerrain(stroke) end
 
 ---setTerrainEdits(strokes): these strokes, in order, instead of all before; {} leaves the terrain as its pieces are.
----@param strokes { op: "raise"|"flatten", x: number, y: number, radius: number, amount: number }[]
+---@param strokes { op: "raise"|"flatten"|"paint"|"cover", x: number?, y: number?, radius: number?, amount: number?, ground: string? }[]
 ---@return boolean done
 ---@return string? why
 function setTerrainEdits(strokes) end

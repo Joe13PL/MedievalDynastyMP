@@ -1467,7 +1467,9 @@ addEventHandler("onPlayerReady", function()
     spawnPlayer(source, { x = 1000, y = 1000, z = 610, yaw = 0 })
     bindKey(source, "f2", "down", function(player) executeCommand(player, "teren") end)
     bindKey(source, "f3", "down", function() print(("ground there %.0f"):format(getGroundZ(2000, 1000))) end)
+    bindKey(source, "f4", "down", function(player) executeCommand(player, "teren wszystko") end)
 end)
+assert(not editTerrain({ op = "paint", x = 1000, y = 1000, radius = 200, ground = "Lava" }))
 )LUA");
     WriteText(resources / "teren2" / "meta.xml", "<meta autostart=\"false\">\n<file src=\"terrain/c_0_0.glb\" />\n</meta>\n");
     WriteText(resources / "teren2" / "terrain" / "c_0_0.glb", "a piece");
@@ -1508,10 +1510,23 @@ end)
         const size_t before = g_log.size();
         press("f3");
         CHECK(w.Until([&] { return g_log.size() > before && g_log.back().find("ground there 500") != std::string::npos; }));
+        // painting: the second of the game's grounds under the brush, then over everything; the heights stay
+        const auto last = [&](uint8_t op) {
+            const ClientEvent* e = a.Last(Type::TerrainEdits);
+            return e && e->strokes.size() == 1 && e->strokes[0].op == op && e->strokes[0].amount == 1;
+        };
+        press("delete");
+        press("insert");
+        CHECK(w.Until([&] { return last(mdmp::kBrushPaint); }));
+        press("f4");
+        CHECK(w.Until([&] { return last(mdmp::kBrushCover); }));
+        const size_t painted = g_log.size();
+        press("f3");
+        CHECK(w.Until([&] { return g_log.size() > painted && g_log.back().find("ground there 500") != std::string::npos; }));
         CHECK(w.lua->Errors() == 0);
     }
     World again(resources);  // the server started again: the strokes are on the terrain
-    CHECK(Logged("2 stroke(s) on its terrain"));
+    CHECK(Logged("4 stroke(s) on its terrain"));
     CHECK(again.lua->Errors() == 0);
 }
 

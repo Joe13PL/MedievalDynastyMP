@@ -55,8 +55,9 @@ void MapTerrain::Want(Pieces pieces, bool hideGame) {
 void MapTerrain::Stale(const TerrainEdit& stroke) {
     for (auto* list : {&standing_, &making_})
         for (Piece& piece : *list)
-            if (piece.solid && stroke.x + stroke.radius >= piece.x0 && stroke.x - stroke.radius <= piece.x1 &&
-                stroke.y + stroke.radius >= piece.y0 && stroke.y - stroke.radius <= piece.y1)
+            if (piece.solid && (stroke.op == kBrushCover ||
+                                (stroke.x + stroke.radius >= piece.x0 && stroke.x - stroke.radius <= piece.x1 &&
+                                 stroke.y + stroke.radius >= piece.y0 && stroke.y - stroke.radius <= piece.y1)))
                 piece.stale = true;
 }
 
@@ -116,9 +117,10 @@ bool MapTerrain::Prepare(Unreal& unreal, const Log& log) {
         {"ImportBufferAsTexture2D", "KismetRenderingLibrary"},
         {"CreateDynamicMaterialInstance", "PrimitiveComponent"},
         {"SetTextureParameterValue", "MaterialInstanceDynamic"},
-        {"SetScalarParameterValue", "MaterialInstanceDynamic"}};
+        {"SetScalarParameterValue", "MaterialInstanceDynamic"},
+        {"ClearAllMeshSections", "ProceduralMeshComponent"}};  // without it no ground is painted
     const auto found = unreal.FindObjects(wanted);
-    for (size_t i = 0; i < 10; i++)  // the last four only paint it
+    for (size_t i = 0; i < 10; i++)  // the rest only paint it
         if (!found[i]) {
             log("terrain: the game has no " + wanted[i].second + "." + wanted[i].first + ": the map's terrain is not shown");
             return false;
@@ -127,7 +129,7 @@ bool MapTerrain::Prepare(Unreal& unreal, const Log& log) {
     actorClass_ = found[1];
     meshClass_ = found[2];
     rendering_ = found[3];
-    Function* functions[] = {&begin_, &finish_, &addComponent_, &section_, &collide_, &destroy_, &import_, &dynamic_, &setTexture_, &setScalar_};
+    Function* functions[] = {&begin_, &finish_, &addComponent_, &section_, &collide_, &destroy_, &import_, &dynamic_, &setTexture_, &setScalar_, &clear_};
     for (size_t i = 0; i < std::size(functions); i++) *functions[i] = unreal.Describe(found[i + 4]);
     if (!begin_.object || !finish_.object || !addComponent_.object || !section_.object || !collide_.object || !destroy_.object) {
         log("terrain: a function of the game cannot be described: the map's terrain is not shown");
@@ -157,7 +159,9 @@ void MapTerrain::Brush(SkinnedModel& model) const {
     }
     std::vector<TerrainEdit> here;
     for (const TerrainEdit& s : strokes_)
-        if (s.x + s.radius >= x0 && s.x - s.radius <= x1 && s.y + s.radius >= y0 && s.y - s.radius <= y1) here.push_back(s);
+        if (s.op < kBrushPaint && s.x + s.radius >= x0 && s.x - s.radius <= x1 && s.y + s.radius >= y0 &&
+            s.y - s.radius <= y1)
+            here.push_back(s);
     if (here.empty()) return;
     // The normals from the piece's own and the strokes' slope, not from its triangles: two pieces meeting at a
     // border then shade alike.
@@ -186,27 +190,124 @@ void MapTerrain::Brush(SkinnedModel& model) const {
     }
 }
 
-bool MapTerrain::Shape(Unreal& unreal, uintptr_t mesh, const SkinnedModel& model, bool solid) {
-    std::vector<V3> vertices, normals;
-    std::vector<V2> uv;
-    const std::vector<int32_t> indices(model.indices.begin(), model.indices.end());
-    const size_t count = model.positions.size() / 3;
-    vertices.reserve(count), normals.reserve(count), uv.reserve(count);
-    for (size_t v = 0; v < count; v++) {
-        vertices.push_back({model.positions[v * 3], model.positions[v * 3 + 1], model.positions[v * 3 + 2]});
-        normals.push_back({model.normals[v * 3], model.normals[v * 3 + 1], model.normals[v * 3 + 2]});
-        uv.push_back({model.uv[v * 2], model.uv[v * 2 + 1]});
+bool MapTerrain::Shape(Unreal& unreal, uintptr_t mesh, const SkinnedModel& model, bool solid, uint32_t* sections) {
+    constexpr float kGroundTile = 400;  // cm one picture of a ground covers
+    // each triangle's ground: the last stroke that paints where its middle is (0: the piece's own picture)
+    std::vector<TerrainEdit> painted;
+    if (solid && clear_.object)
+        for (const TerrainEdit& s : strokes_)
+            if (s.op >= kBrushPaint) painted.push_back(s);
+    std::vector<std::vector<uint32_t>> parts(1 + kGroundCount);
+    for (size_t t = 0; t + 2 < model.indices.size(); t += 3) {
+        size_t part = 0;
+        if (!painted.empty()) {
+            float x = 0, y = 0;
+            for (int k = 0; k < 3; k++) x += model.positions[model.indices[t + k] * 3] / 3, y += model.positions[model.indices[t + k] * 3 + 1] / 3;
+            for (size_t p = painted.size(); p-- > 0;) {
+                const TerrainEdit& s = painted[p];
+                const float dx = x - s.x, dy = y - s.y;
+                if (s.op == kBrushCover || dx * dx + dy * dy < s.radius * s.radius) {
+                    part = 1 + static_cast<size_t>(s.amount);
+                    break;
+                }
+            }
+        }
+        for (int k = 0; k < 3; k++) parts[part].push_back(model.indices[t + k]);
     }
-    const std::vector<uint32_t> colors;
-    const std::vector<uint8_t> tangents;
-    Call section(section_);
-    section.Set("SectionIndex", int32_t{0}).Set("Vertices", ArrayOf(vertices)).Set("Triangles", ArrayOf(indices))
-        .Set("Normals", ArrayOf(normals)).Set("UV0", ArrayOf(uv)).Set("VertexColors", ArrayOf(colors))
-        .Set("Tangents", ArrayOf(tangents)).Set("bCreateCollision", solid);
-    return unreal.Invoke(mesh, section);
+    if (clear_.object) {
+        Call clear(clear_);
+        unreal.Invoke(mesh, clear);
+    }
+    *sections = 0;
+    const size_t count = model.positions.size() / 3;
+    std::vector<int32_t> as(count);
+    for (size_t part = 0; part < parts.size(); part++) {
+        if (parts[part].empty()) continue;
+        std::vector<V3> vertices, normals;
+        std::vector<V2> uv;
+        std::vector<int32_t> indices;
+        indices.reserve(parts[part].size());
+        std::fill(as.begin(), as.end(), -1);
+        for (const uint32_t v : parts[part]) {
+            if (as[v] < 0) {
+                as[v] = static_cast<int32_t>(vertices.size());
+                const float* p = &model.positions[v * 3];
+                vertices.push_back({p[0], p[1], p[2]});
+                normals.push_back({model.normals[v * 3], model.normals[v * 3 + 1], model.normals[v * 3 + 2]});
+                uv.push_back(part ? V2{p[0] / kGroundTile, p[1] / kGroundTile} : V2{model.uv[v * 2], model.uv[v * 2 + 1]});
+            }
+            indices.push_back(as[v]);
+        }
+        const std::vector<uint32_t> colors;
+        const std::vector<uint8_t> tangents;
+        Call section(section_);
+        section.Set("SectionIndex", static_cast<int32_t>(part)).Set("Vertices", ArrayOf(vertices))
+            .Set("Triangles", ArrayOf(indices)).Set("Normals", ArrayOf(normals)).Set("UV0", ArrayOf(uv))
+            .Set("VertexColors", ArrayOf(colors)).Set("Tangents", ArrayOf(tangents)).Set("bCreateCollision", solid);
+        if (!unreal.Invoke(mesh, section)) return false;
+        *sections |= 1u << part;
+    }
+    return true;
 }
 
-void MapTerrain::Reshape(Unreal& unreal, const Log& log) {
+// The pictures on a material of the game's clothes; without one the sections keep the engine's.
+void MapTerrain::Dress(Unreal& unreal, const PlayerObjects& objects, Avatars& avatars, Piece& piece,
+                       const SkinnedModel& model, uint32_t sections, const Log& log) {
+    if (!(sections & ~piece.dressed)) return;
+    uintptr_t material = 0;
+    uint64_t parameter = 0;
+    if (!import_.object || !dynamic_.object || !setTexture_.object || !avatars.Fabric(unreal, objects, &material, &parameter, log))
+        return;
+    const uint64_t normal = avatars.FabricName(unreal, "TextureParameterValues", 40, "Normal");
+    const auto imported = [&](const std::vector<uint8_t>& bytes) {
+        Call load(import_);
+        load.Set("WorldContextObject", objects.world).Set("Buffer", ArrayOf(bytes));
+        return unreal.Invoke(rendering_, load) ? load.Get<uintptr_t>("ReturnValue") : uintptr_t{0};
+    };
+    const auto put = [&](uintptr_t instance, uint64_t name, uintptr_t texture) {
+        if (!name || !texture) return;
+        Call set(setTexture_);
+        set.Set("ParameterName", name).Set("Value", texture);
+        unreal.Invoke(instance, set);
+    };
+    for (uint32_t part = 0; part <= kGroundCount; part++) {
+        if (!(sections >> part & 1) || piece.dressed >> part & 1) continue;
+        uintptr_t texture = 0, relief = 0;
+        if (part) {
+            std::string why;
+            if (!groundReady_) groundReady_ = ground_.Prepare(unreal, &why);
+            if (groundReady_) {
+                const Ground& g = kGrounds[part - 1];
+                const std::string stem = std::string("/Game/GFX/Textures/Landscape/") + g.folder + "/T_" + g.name;
+                texture = ground_.Load(unreal, stem + "_diff");
+                relief = ground_.Load(unreal, stem + "_nrm");
+            }
+            if (!texture) log(std::string("terrain: the game has no ground ") + kGrounds[part - 1].name + " to paint with");
+        } else if (!model.picture.empty()) {
+            texture = imported(model.picture);
+        }
+        piece.dressed |= 1u << part;
+        if (!texture) continue;
+        Call dynamic(dynamic_);
+        dynamic.Set("ElementIndex", static_cast<int32_t>(part)).Set("SourceMaterial", material).Set("OptionalName", uint64_t{0});
+        const uintptr_t instance = unreal.Invoke(piece.mesh.object, dynamic) ? dynamic.Get<uintptr_t>("ReturnValue") : 0;
+        if (!instance) continue;
+        put(instance, parameter, texture);
+        // The clothes' own relief (a shoe's normal map, a weave repeated by the detail tiling) stretched over hundreds of
+        // metres makes ripples on the ground: the ground's own or a flat normal map, and no tiling.
+        put(instance, normal, relief ? relief : imported({std::begin(kFlatNormal), std::end(kFlatNormal)}));
+        if (setScalar_.object)
+            for (const char* tiling : {"Detail U tilling", "Detail V Tilling"}) {
+                const uint64_t name = avatars.FabricName(unreal, "ScalarParameterValues", 36, tiling);
+                if (!name) continue;
+                Call none(setScalar_);
+                none.Set("ParameterName", name).Set("Value", 0.0f);
+                unreal.Invoke(instance, none);
+            }
+    }
+}
+
+void MapTerrain::Reshape(Unreal& unreal, const PlayerObjects& objects, Avatars& avatars, const Log& log) {
     const ULONGLONG start = GetTickCount64();
     size_t made = 0;
     ULONGLONG longest = 0;
@@ -222,7 +323,9 @@ void MapTerrain::Reshape(Unreal& unreal, const Log& log) {
         if (file == files_.end() || !unreal.Alive(piece.mesh) || !Read(file->second, &model, log)) continue;
         const ULONGLONG before = GetTickCount64();
         Brush(model);
-        Shape(unreal, piece.mesh.object, model, piece.solid);
+        uint32_t sections = 0;
+        if (Shape(unreal, piece.mesh.object, model, piece.solid, &sections))
+            Dress(unreal, objects, avatars, piece, model, sections, log);
         longest = std::max(longest, GetTickCount64() - before);
         made++;
     }
@@ -262,7 +365,8 @@ MapTerrain::Piece MapTerrain::Make(Unreal& unreal, const PlayerObjects& objects,
         return piece;
     }
     piece.mesh = unreal.Reference(mesh);
-    if (!Shape(unreal, mesh, model, solid)) {
+    uint32_t sections = 0;
+    if (!Shape(unreal, mesh, model, solid, &sections)) {
         log("terrain: CreateMeshSection failed for " + file.filename().string());
         return piece;
     }
@@ -270,45 +374,7 @@ MapTerrain::Piece MapTerrain::Make(Unreal& unreal, const PlayerObjects& objects,
     collide.Set("bNewActorEnableCollision", solid);
     unreal.Invoke(actor, collide);
     triangles_ += model.indices.size() / 3;
-
-    // its picture on a material of the game's clothes; without one it keeps the engine's
-    uintptr_t material = 0;
-    uint64_t parameter = 0;
-    if (model.picture.empty() || !import_.object || !dynamic_.object || !setTexture_.object ||
-        !avatars.Fabric(unreal, objects, &material, &parameter, log))
-        return piece;
-    Call import(import_);
-    import.Set("WorldContextObject", objects.world).Set("Buffer", ArrayOf(model.picture));
-    const uintptr_t texture = unreal.Invoke(rendering_, import) ? import.Get<uintptr_t>("ReturnValue") : 0;
-    Call dynamic(dynamic_);
-    dynamic.Set("ElementIndex", int32_t{0}).Set("SourceMaterial", material).Set("OptionalName", uint64_t{0});
-    const uintptr_t instance = texture && unreal.Invoke(mesh, dynamic) ? dynamic.Get<uintptr_t>("ReturnValue") : 0;
-    if (!instance) return piece;
-    Call set(setTexture_);
-    set.Set("ParameterName", parameter).Set("Value", texture);
-    unreal.Invoke(instance, set);
-    // The clothes' own relief (a shoe's normal map, a weave repeated by the detail tiling) stretched over hundreds of metres
-    // makes ripples on the ground: a flat normal map and no tiling instead.
-    const uint64_t normal = avatars.FabricName(unreal, "TextureParameterValues", 40, "Normal");
-    if (normal) {
-        const std::vector<uint8_t> flat(std::begin(kFlatNormal), std::end(kFlatNormal));
-        Call load(import_);
-        load.Set("WorldContextObject", objects.world).Set("Buffer", ArrayOf(flat));
-        const uintptr_t relief = unreal.Invoke(rendering_, load) ? load.Get<uintptr_t>("ReturnValue") : 0;
-        if (relief) {
-            Call put(setTexture_);
-            put.Set("ParameterName", normal).Set("Value", relief);
-            unreal.Invoke(instance, put);
-        }
-    }
-    if (setScalar_.object)
-        for (const char* tiling : {"Detail U tilling", "Detail V Tilling"}) {
-            const uint64_t name = avatars.FabricName(unreal, "ScalarParameterValues", 36, tiling);
-            if (!name) continue;
-            Call none(setScalar_);
-            none.Set("ParameterName", name).Set("Value", 0.0f);
-            unreal.Invoke(instance, none);
-        }
+    Dress(unreal, objects, avatars, piece, model, sections, log);
     return piece;
 }
 
@@ -323,7 +389,7 @@ bool MapTerrain::Tick(Unreal& unreal, const PlayerObjects& objects, Avatars& ava
         next_ = 0;
     }
     if (done_) {
-        Reshape(unreal, log);
+        Reshape(unreal, objects, avatars, log);
         return true;
     }
     if (wanted_.empty()) {

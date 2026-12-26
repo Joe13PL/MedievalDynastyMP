@@ -6,6 +6,11 @@ local FILE = MAP .. ".teren.json"
 local MOST = 4000                      -- strokes (the server's most)
 local RADII = { 200, 400, 800, 1600, 3200 }
 local STRENGTHS = { 25, 50, 100, 200, 400 }
+local GROUNDS = {   -- the game's grounds: { name for editTerrain, how it is called }
+    { "BirchGrass", "trawa brzozowa" }, { "BirchForest", "las brzozowy" }, { "MapleGrass", "trawa klonowa" },
+    { "MapleForest", "las klonowy" }, { "PineGrass", "trawa sosnowa" }, { "PineForest", "las sosnowy" },
+    { "Mud", "błoto" }, { "Soil", "ziemia" }, { "PlowedSand", "zaorany piach" },
+    { "Sand", "piach" }, { "Snow_A", "śnieg" }, { "Snow_B", "śnieg ubity" } }
 
 local strokes = {}     -- what was done, in order: { op, x, y, radius, amount }
 local hands = {}       -- player -> { radius = index, strength = index, ahead = cm, level = height to flatten to }
@@ -44,7 +49,8 @@ end
 local function said(player)
     local hand = hands[player]
     exports.rp_ui:setTask(player, "Teren: ↑ podnieś, ↓ obniż, → wyrównaj, ← cofnij, PgUp/PgDn promień " ..
-        math.floor(RADII[hand.radius] / 100) .. " m, Home/End siła " .. STRENGTHS[hand.strength] .. " cm, /teren kończy")
+        math.floor(RADII[hand.radius] / 100) .. " m, Home/End siła " .. STRENGTHS[hand.strength] ..
+        " cm, Insert maluj: " .. GROUNDS[hand.ground][2] .. " (Delete inny), /teren wszystko, /teren kończy")
 end
 
 -- where the brush is: `ahead` in front of the character, far enough that it stands beside it
@@ -73,14 +79,17 @@ local function stroke(player, op, sign)
     if not hand or not own or isPlayerDead(player) then return end
     if not getPlayerPosition(player) then return end   -- not in the world yet
     local x, y, z = aim(player, hand)
-    local amount
-    if op == "raise" then
+    local amount, ground
+    if op == "paint" or op == "cover" then
+        ground = GROUNDS[hand.ground][1]
+    elseif op == "raise" then
         amount = sign * STRENGTHS[hand.strength]
     else
         amount = z - 110   -- flat at the height the character stands on
         if water and math.abs(amount - water) < SHORE then amount = water + (amount >= water and SHORE or -SHORE) end
     end
-    local one = { op = op, x = math.floor(x), y = math.floor(y), radius = RADII[hand.radius], amount = math.floor(amount) }
+    local one = { op = op, x = math.floor(x), y = math.floor(y), radius = RADII[hand.radius],
+                  amount = amount and math.floor(amount), ground = ground }
     if #strokes >= MOST then return exports.rp_chat:notice(player, "Za dużo pociągnięć pędzla.") end
     local fine, why = editTerrain(one)
     if not fine then return exports.rp_chat:notice(player, "Tu się nie da: " .. tostring(why) .. ".") end
@@ -113,6 +122,13 @@ local KEYS = {
     arrow_d = function(player) stroke(player, "raise", -1) end,
     arrow_r = function(player) stroke(player, "flatten") end,
     arrow_l = undo,
+    insert = function(player) stroke(player, "paint") end,
+    delete = function(player)
+        local hand = hands[player]
+        if not hand then return end
+        hand.ground = hand.ground % #GROUNDS + 1
+        said(player)
+    end,
     pgup = function(player) step(player, "radius", RADII, 1) end,
     pgdn = function(player) step(player, "radius", RADII, -1) end,
     home = function(player) step(player, "strength", STRENGTHS, 1) end,
@@ -126,14 +142,18 @@ function put(player, on)
         for key, fn in pairs(KEYS) do unbindKey(player, key, "down", fn) end
         return exports.rp_ui:setTask(player, "")
     end
-    hands[player] = { radius = 3, strength = 3 }
+    hands[player] = { radius = 3, strength = 3, ground = 1 }
     for key, fn in pairs(KEYS) do bindKey(player, key, "down", fn) end
     said(player)
 end
 
-addCommandHandler("teren", function(player)
+addCommandHandler("teren", function(player, _, what)
     if not exports.rp_characters:getCharacterId(player) then return end
     if not hasPermission(player, "rp.map") then return exports.rp_chat:notice(player, "Nie masz do tego uprawnień.") end
+    if what == "wszystko" then   -- the chosen ground on the whole terrain (← takes it back)
+        if not hands[player] then return exports.rp_chat:notice(player, "Najpierw /teren.") end
+        return stroke(player, "cover")
+    end
     if hands[player] then return put(player, false) end
     if not own then
         return exports.rp_chat:notice(player, "Ta mapa nie ma własnego terenu: doliny gry nie da się kształtować.")

@@ -863,10 +863,12 @@ bool ReadStroke(lua_State* L, int index, TerrainEdit* out) {
     if (!lua_istable(L, index)) return false;
     index = lua_absindex(L, index);
     lua_getfield(L, index, "op");
-    const char* op = lua_tostring(L, -1);
-    const bool known = op && (std::string(op) == "raise" || std::string(op) == "flatten");
-    if (known) out->op = std::string(op) == "raise" ? kBrushRaise : kBrushFlatten;
+    const std::string op = lua_tostring(L, -1) ? lua_tostring(L, -1) : "";
     lua_pop(L, 1);
+    const char* const ops[] = {"raise", "flatten", "paint", "cover"};  // as kBrushRaise ... kBrushCover
+    bool known = false;
+    for (uint8_t i = 0; i < kBrushes; i++)
+        if (op == ops[i]) out->op = i, known = true;
     const auto number = [&](const char* name, float* value) {
         lua_getfield(L, index, name);
         const bool fine = lua_type(L, -1) == LUA_TNUMBER;
@@ -874,13 +876,28 @@ bool ReadStroke(lua_State* L, int index, TerrainEdit* out) {
         lua_pop(L, 1);
         return fine;
     };
-    return known && number("x", &out->x) && number("y", &out->y) && number("radius", &out->radius) &&
-           number("amount", &out->amount);
+    if (!known) return false;
+    if (out->op >= kBrushPaint) {  // painting says its ground by name; covering needs no place
+        lua_getfield(L, index, "ground");
+        const std::string ground = lua_tostring(L, -1) ? lua_tostring(L, -1) : "";
+        lua_pop(L, 1);
+        bool found = false;
+        for (uint8_t i = 0; i < kGroundCount; i++)
+            if (ground == kGrounds[i].name) out->amount = i, found = true;
+        if (!found) return false;
+        if (out->op == kBrushCover) {
+            out->x = out->y = 0, out->radius = kMinBrush;
+            return true;
+        }
+        return number("x", &out->x) && number("y", &out->y) && number("radius", &out->radius);
+    }
+    return number("x", &out->x) && number("y", &out->y) && number("radius", &out->radius) && number("amount", &out->amount);
 }
 
 // editTerrain(stroke) -> true, or false and why: one brush stroke on the map's own terrain (setMapTerrain), for every
 // player, with the server's ground. stroke: { op = "raise" | "flatten", x, y, radius (1..50 m), amount }: raise by
-// amount cm in the middle (negative lowers), or flatten towards the height amount.
+// amount cm in the middle (negative lowers), or flatten towards the height amount. { op = "paint", x, y, radius,
+// ground } gives the circle one of the game's grounds (kGrounds' names); { op = "cover", ground } the whole terrain.
 int editTerrain(lua_State* L) {
     TerrainEdit edit;
     if (!ReadStroke(L, 1, &edit)) return Failed(L, "not a stroke");

@@ -154,7 +154,14 @@ metrów przed postacią, a każde pociągnięcie widzą od razu wszyscy.
 | ← | cofa ostatnie pociągnięcie |
 | PgUp / PgDn | promień 2, 4, 8, 16, 32 m |
 | Home / End | siła 25–400 cm |
+| Insert | maluje koło pod pędzlem wybranym gruntem gry |
+| Delete | następny grunt: trawy i lasy (brzozowy, klonowy, sosnowy), błoto, ziemia, zaorany piach, piach, śnieg |
+| `/teren wszystko` | wybrany grunt na całym terenie (← cofa) |
 | `/teren` | kończy |
+
+Grunty to tekstury samej gry, wczytywane na komputerze gracza; nic z nich nie trafia do plików serwera ani paczek.
+Granica malowania idzie po trójkątach siatki (przy oczku 2 m z dokładnością do około 2 m), bez płynnego przejścia.
+Miejsca niemalowane mają obraz z eksportu.
 
 Pociągnięcia zapisują się na serwerze w `data/rp_mapa/<mapa>.teren.json`. Plik dotyczy tego jednego terenu; program na
 komputerze go nie wczytuje, więc po nowym eksporcie terenu o tej samej nazwie pociągnięcia nakładają się na nowy.
