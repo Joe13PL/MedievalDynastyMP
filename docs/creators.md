@@ -40,13 +40,10 @@ Domyślnie działa gamemode [`rp`](gamemode.md) (Roleplay). Ustawienia są w `se
 | `setting zasób.nazwa wartość` | ustawienie zasobu zamiast tego z jego `meta.xml` |
 | `public 1` | serwer widać na publicznej liście w launcherach (niżej); tak jest domyślnie, `public 0` go ukrywa |
 
-**Publiczna lista serwerów.** Domyślnie (`public 1`) serwer co minutę mówi liście (linia `list adres:port`, w paczce wydawcy już
-wpisana), że działa. Lista sama pyta go wtedy przez internet o nazwę i graczy i dopiero potem pokazuje go w zakładce
-„Serwery” każdego launchera tej wersji. Widać więc Twój publiczny adres IP, port, nazwę i liczbę graczy. Port UDP
-musi być otwarty z internetu, inaczej konsola pisze `[list] NOT listed: the list could not reach this server…`; gdy
-się uda: `[list] on the public list as '…'`. Serwer, który przestanie się zgłaszać, znika z listy po ok. 3 minutach.
-Adresy z sieci domowej (192.168…, 10…) nie trafiają na listę, a serwer z `bind 127.0.0.1` w ogóle się nie zgłasza.
-Kto nie chce być na liście, wpisuje `public 0`: wtedy serwer znajdą tylko ci, którzy znają jego adres.
+**Publiczna lista serwerów.** Oryginalny projekt nie jest już rozwijany i listy nie prowadzi. Lista działa tylko wtedy,
+gdy ktoś postawi własne `mdmp_list` i wpisze jego adres w linii `list adres:port` (serwer i launcher):
+[jak postawić własną](https://github.com/Joe13PL/MedievalDynastyMP/blob/main/docs/releasing.md). Z `public 1` i linią `list` widać Twój publiczny adres IP, port, nazwę i liczbę graczy;
+`public 0` albo brak linii `list` i serwer znają tylko ci, którym podasz adres.
 
 Pierwszy administrator w `rp`: po zarejestrowaniu konta w grze wpisz w konsoli serwera `grant admin admin.*`, a potem
 `group <konto> add admin`.

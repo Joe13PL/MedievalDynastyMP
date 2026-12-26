@@ -1,0 +1,46 @@
+MDMP - multiplayer platform for Medieval Dynasty (unofficial)
+Copyright (C) 2026 Konrad (Joe13PL) and contributors
+Original repository: https://github.com/Joe13PL/MedievalDynastyMP
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General
+Public License, version 3 or (at your option) any later version, as published by the Free Software Foundation, with
+the additional term and the additional permissions below. The licence's text is in the file LICENSE. It comes without
+any warranty.
+
+ADDITIONAL TERM (section 7(b) of the licence): attribution
+
+Every copy and every modified version must keep this notice, including the line with the original repository's address,
+in its source code and beside its binaries, and must show that address,
+https://github.com/Joe13PL/MedievalDynastyMP, in its README or documentation and on the page where it is offered for
+download.
+
+ADDITIONAL PERMISSION 1 (section 7): gamemodes
+
+Server resources, that is gamemodes and other scripts and files which a server loads from its resources folder and
+which work with it through its Lua scripting interface and its interface documents (Lua, RML, RCSS, XML, images,
+models, fonts, data), are not required to be published under this licence, and their source need not be given to
+anyone. This covers your own resources and your changed copies of the ones that come with MDMP. It does not cover
+changes to the platform itself (the server, client, launcher and tools, shared code and the scripting interface):
+those stay under this licence, and their source must be given as it says, also to the players of a server you run
+modified (section 13).
+
+ADDITIONAL PERMISSION 2 (section 7): the game
+
+You may run the client inside Medieval Dynasty, loading it into the game's process, and combine it with the game, its
+engine and Steam's libraries as that needs, without giving their source or placing them under this licence. Nothing
+here gives any right to the game or its content, which belong to their owners.
+
+Parts by others keep their own licences: the libraries in third_party/ (ENet, Lua, Mbed TLS, SQLite, Argon2, RmlUi,
+FreeType, MariaDB Connector/C), the fonts Cinzel and Alegreya (SIL OFL 1.1) and the backpack model
+(server/resources/rp_inventory/models/plecak-CREDITS.txt, CC BY 4.0). Their notices are beside them.
+
+------------------------------------------------------------------------------------------------------------------
+
+PO POLSKU (skrót; wiążący jest tekst powyżej i plik LICENSE)
+
+- Każdy może używać MDMP, zmieniać je i wydawać własne wersje.
+- Zmiany w samym multiplayerze (serwer, klient, launcher, narzędzia, nowe funkcje) trzeba udostępniać z kodem
+  źródłowym na tej samej licencji (AGPL-3.0), także gdy tylko prowadzi się zmieniony serwer dla graczy.
+- Gamemode'ów i zasobów serwera (folder resources) udostępniać nie trzeba.
+- W każdej wersji musi zostać link do oryginalnego repozytorium:
+  https://github.com/Joe13PL/MedievalDynastyMP (w kodzie, przy programach, w README i na stronie pobierania).

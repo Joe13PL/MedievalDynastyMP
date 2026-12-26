@@ -1,5 +1,7 @@
 # TODO
 
+**Projekt nie jest już rozwijany** (od 2026-12-26): to lista tego, co zostało dla chętnych.
+
 Każdy brak znaleziony w pracy trafia tu od razu, razem z tym, co znaczy „zrobione”. Punkt znika z listy dopiero wtedy,
 gdy jest zrobiony i sprawdzony; to, co dzieje się w grze, sprawdza zrzut ekranu albo log z gry, nie sam test. Decyzje
 właściciela projektu (wydanie, VPS, podniesienie wersji) są tak oznaczone i czekają na niego.
@@ -23,10 +25,6 @@ Etapy 1 i 2 są zrobione (2026-12-19, `3d676bc`, `1712c43`). Zostaje:
 5. **Etap 3: poszerzanie doliny.** Dolina zostaje, a nowa ziemia dochodzi do jej krawędzi bez uskoku
    ([plan-v2.md](plan-v2.md)).
 6. **Etap 4: edytor w grze** (wolna kamera, pędzle na żywo, stawianie obiektów gry, zapis na serwer).
-7. **VPS i kanał aktualizacji na 0.21.0-alpha.** Protokół 24 jest wydany na GitHubie (`v0.21.0-alpha`, 2026-12-26), ale
-   serwer na VPS i kanał aktualizacji mają nadal starszą wersję, więc klient z wydania nie połączy się z serwerem z listy.
-   Zrobione: VPS i kanał mają 0.21.0-alpha, a klient z wydania wchodzi na serwer z listy. *Decyzja właściciela.*
-
 ## Edytor w grze (etap 4, wybrany przez właściciela: modele i tekstury z silnika)
 
 Kolejność właściciela (2026-12-19): najpierw kształtowanie terenu, potem tekstury, drzewa i jeziora, stawianie modeli

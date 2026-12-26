@@ -46,14 +46,14 @@ TEXTS = (".lua", ".xml", ".rml", ".rcss", ".cfg", ".md", ".sh", ".py", ".txt", "
 NEVER_NAMES = {"identity", "data", "known_servers.txt", "session.cfg", "hooks.cfg", "launcher.cfg", "launcher.ini",
                "database.cfg", "server.key", "server.crt", "cache"}
 NEVER_ENDINGS = (".db", ".db-wal", ".db-shm", ".log", ".pem", ".key", ".crt", ".local.cfg", ".local.sql", ".sav")
-SERVER_FILES = ["server.cfg", "resources/rp/meta.xml", "resources/rp_crafting/meta.xml", "resources/welcome/main.lua",
+SERVER_FILES = ["LICENSE", "NOTICE", "server.cfg", "resources/rp/meta.xml", "resources/rp_crafting/meta.xml", "resources/welcome/main.lua",
                 "docs/creators.md", "docs/lua.md", "docs/capacity.md", "docs/linux.md", "sdk/library/mdmp.lua",
                 "sdk/README.md", "argon2-LICENSE.txt", "enet-LICENSE.txt", "mbedtls-LICENSE.txt",
                 "lua-LICENSE.txt", "resources/rp_theme/meta.xml", "resources/rp_theme/fonts/cinzel-OFL.txt",
                 "resources/rp_theme/fonts/alegreya-OFL.txt"]
 NEEDED = {
     "server": ["mdmp_server.exe", "mdmp_list.exe", "start_server.bat", *SERVER_FILES],
-    "client": ["mdmp_launcher_gui.exe", "mdmp_launcher.exe", "mdmp_client.dll", "servers.txt", "CZYTAJ.md",
+    "client": ["LICENSE", "NOTICE", "mdmp_launcher_gui.exe", "mdmp_launcher.exe", "mdmp_client.dll", "servers.txt", "CZYTAJ.md",
                "launcher_ui/launcher/ui/launcher.rml", "launcher_ui/launcher/ui/logo.png",
                "launcher_ui/rp_theme/theme.rcss", "launcher_ui/rp_theme/kit/rcss/kuznia-ui.rcss",
                "launcher_ui/rp_theme/kit/atlas/ui-atlas-2x.png", "launcher_ui/rp_theme/fonts/cinzel.ttf",
@@ -61,7 +61,7 @@ NEEDED = {
                "launcher_ui/rp_theme/fonts/alegreya-OFL.txt", "enet-LICENSE.txt", "mbedtls-LICENSE.txt",
                "rmlui-LICENSE.txt", "rmlui-containers-LICENSE.txt", "rmlui-directx-LICENSE.txt", "freetype-LICENSE.txt",
                "freetype-FTL.txt", "freetype-NOTICE.txt"],
-    "tools": ["mdmp_bot.exe", "mdmp_ui_preview.exe", "map_editor.py", "edytor_map.bat", "mapedit/gui.py", "mapedit/view3d.py", "docs/mapy.md",
+    "tools": ["LICENSE", "NOTICE", "mdmp_bot.exe", "mdmp_ui_preview.exe", "map_editor.py", "edytor_map.bat", "mapedit/gui.py", "mapedit/view3d.py", "docs/mapy.md",
               "docs/mapy-duze.md", "enet-LICENSE.txt", "mbedtls-LICENSE.txt", "rmlui-LICENSE.txt",
               "rmlui-containers-LICENSE.txt", "rmlui-directx-LICENSE.txt", "freetype-LICENSE.txt", "freetype-FTL.txt",
               "freetype-NOTICE.txt"],
@@ -162,7 +162,7 @@ def linux_archive(archive, folder):
                 continue
             relative = path.relative_to(folder).as_posix()
             data = path.read_bytes()
-            if path.suffix.lower() in TEXTS or path.name.endswith("LICENSE"):
+            if path.suffix.lower() in TEXTS or path.name.endswith(("LICENSE", "NOTICE")):
                 data = data.replace(b"\r\n", b"\n")
             entry = tarfile.TarInfo(f"MDMP-server-linux/{relative}")
             entry.size = len(data)

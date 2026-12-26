@@ -19,14 +19,12 @@ pominąć loga firm, i potem je usuwa.
 
 Zamknij grę, jeśli działa, a potem uruchom **`mdmp_launcher_gui.exe`**:
 
-**Aktualizacje są automatyczne.** Przy starcie launcher sprawdza, czy jest nowa wersja, pobiera tylko zmienione pliki
-i uruchamia się ponownie. Przyjmuje wyłącznie wydania **podpisane przez wydawcę** (klucz wbudowany w launcher), nigdy
-starsze niż masz. Bez internetu albo gdy serwer aktualizacji nie odpowiada, możesz grać na tym, co masz. Twojego
-`launcher.ini` aktualizacja nie rusza. Rozpakuj paczkę do zwykłego folderu (nie do `Program Files`), żeby launcher
-mógł podmieniać pliki.
+**Aktualizacje:** launcher aktualizuje się sam tylko wtedy, gdy wydawca Twojej wersji prowadzi kanał (obok launchera
+jest wtedy `aktualizacje.txt`). Oryginalny projekt nie jest już rozwijany i kanału nie prowadzi: nowsze wersje, jeśli
+powstaną, pobiera się od ich wydawców. Rozpakuj paczkę do zwykłego folderu (nie do `Program Files`).
 
-1. Wybierz serwer. Zakładka **Serwery** pokazuje serwery z paczki (`servers.txt`), te z publicznej listy (w tej
-   samej wersji; launcher odświeża ją co 5 minut), ulubione i ostatnio grane,
+1. Wybierz serwer. Zakładka **Serwery** pokazuje serwery z paczki (`servers.txt`), te z publicznej listy (gdy wydawca
+   ją prowadzi), ulubione i ostatnio grane,
    z liczbą graczy i pingiem. Zielony znacznik: działa; czerwony: nie odpowiada; żółty: inna wersja albo
    inny klucz. Nowy adres wpisuje się w zakładce **Po adresie**.
 2. Wpisz **nick** i naciśnij **Graj**. Gra uruchomi się przez Steam, a w ramce na dole widać, co robi launcher.
@@ -107,3 +105,8 @@ w ścieżkach jest zamaskowana. Dołącz go do zgłoszenia i napisz, co się sta
 
 Klient jest sprawdzony tylko w wybranych wersjach gry. W innej launcher go nie załaduje i wypisze sumę pliku gry.
 Zwykle trzeba poczekać na nową wersję MDMP. Można spróbować mimo to (`--any-game`), ale gra może się wysypać.
+
+## Kod źródłowy i licencja
+
+MDMP jest otwarty (AGPL-3.0 z dopiskami z pliku `NOTICE` obok programów). Kod źródłowy i oryginalny projekt:
+https://github.com/Joe13PL/MedievalDynastyMP

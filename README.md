@@ -10,7 +10,13 @@ Wbudowany co-op gry **nie jest używany**.
   co i kiedy pokazać, i jakie dane dostaje dokument.
 - Transport: ENet, zawsze szyfrowany (DTLS 1.2, [opis](docs/security.md)).
 
-**Wersja 0.21.0-alpha** (protokół 24). Projekt jest w fazie alpha i nie jest związany z twórcami ani wydawcą gry.
+> **Projekt nie jest już rozwijany i jest otwarty (open source).** Każdy może go używać, zmieniać i wydawać własne
+> wersje na zasadach [AGPL-3.0](LICENSE) z dopiskami z [NOTICE](NOTICE): zmiany w kodzie multiplayera trzeba
+> udostępniać, gamemode'ów nie, a w każdej wersji musi zostać link do tego repozytorium:
+> https://github.com/Joe13PL/MedievalDynastyMP. Kanału aktualizacji i listy serwerów nikt tu nie prowadzi: kto chce
+> je mieć, stawia własne i przerabia launcher ([jak](docs/releasing.md)).
+
+**Wersja 0.21.1-alpha** (protokół 24). Projekt jest w fazie alpha i nie jest związany z twórcami ani wydawcą gry.
 Do grania potrzebna jest własna kopia Medieval Dynasty na Steamie w [sprawdzonej wersji](docs/game-versions.md);
 repozytorium i paczki nie zawierają plików gry.
 
@@ -28,7 +34,7 @@ Instalacja: [gracz](docs/players.md), [serwer](docs/creators.md), [Linux](docs/l
 - gamemode Roleplay: postacie, potrzeby, walka (także z konia), ekwipunek, gospodarka, frakcje, prace,
   zbieranie, rzemiosło, budowanie, rolnictwo, polowanie, administracja;
 - edytor map (obiekty na mapie gry albo własny teren) i kształtowanie własnego terenu w grze;
-- launcher z listą serwerów i aktualizacjami podpisanymi przez wydawcę.
+- launcher z listą serwerów; obsługuje podpisane aktualizacje i publiczną listę, gdy wydawca je postawi.
 
 ## Stan (2026-12-26)
 

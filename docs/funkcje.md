@@ -1,5 +1,7 @@
 # MDMP: funkcje i jak z nich korzystać
 
+**Projekt nie jest już rozwijany; kod jest otwarty** ([NOTICE](../NOTICE), [własne wydanie](releasing.md)).
+
 Przegląd całości: od instalacji po pisanie własnych gamemode'ów. Szczegóły są w dokumentach, do których prowadzą linki.
 
 ## Co pobrać
@@ -9,7 +11,7 @@ Paczki są na stronie **Releases** repozytorium. Przy pobieraniu porównaj sumę
 | Paczka | Dla kogo | Co w środku |
 |---|---|---|
 | `…-client-windows.zip` | gracz | launcher z oknem i konsolowy, klient (`mdmp_client.dll`) |
-| `…-server-windows.zip` | właściciel serwera | serwer, gamemode Roleplay, publiczna lista, dokumentacja |
+| `…-server-windows.zip` | właściciel serwera | serwer, gamemode Roleplay, program listy serwerów, dokumentacja |
 | `…-server-linux.tar.gz` | właściciel serwera | to samo dla Linuksa x86-64 (glibc 2.29 lub nowszy) |
 | `…-tools-windows.zip` | twórca | edytor map, bot bez gry, podgląd okien |
 
@@ -98,8 +100,8 @@ Usługa systemd i szczegóły: [linux.md](linux.md).
 
 - Pierwszy start tworzy `identity/` (klucz serwera) i `data/` (konta i świat). Zachowaj je przy aktualizacji.
 - Ustawienia są w `server.cfg`: nazwa, port (**UDP**, domyślnie 7777), mapa, gamemode, liczba graczy.
-- `public 1` (domyślnie) pokazuje serwer na publicznej liście w launcherach: adres, port, nazwę i liczbę graczy.
-  `public 0` go ukrywa.
+- Publicznej listy serwerów oryginalny projekt nie prowadzi; własną stawia się według [releasing.md](releasing.md).
+  Gracze mogą zawsze wpisać adres w launcherze.
 - Pierwszy administrator: po rejestracji konta w grze wpisz w konsoli serwera `grant admin admin.*`, a potem
   `group <konto> add admin`.
 
