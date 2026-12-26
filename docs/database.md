@@ -11,8 +11,8 @@ There is no tool moving data from SQLite to MariaDB: after switching, the server
 
 The server connects through [MariaDB Connector/C](https://mariadb.com/kb/en/mariadb-connector-c/) (LGPL 2.1). The library
 is not in the repository: CMake looks for it in `C:\Program Files\MariaDB 13.0` (another place:
-`-DMDMP_MARIADB_DIR=...`). Without it the server is built with SQLite only and refuses to start with `database_server`. The
-`dist\server` package then gets `libmariadb.dll`, the login plugins (`mariadb-plugins\`) and the
+`-DMDMP_MARIADB_DIR=...`). Without it the server is built with SQLite only and refuses to start with `database_server`. When
+the library is found, the `dist\server` package gets `libmariadb.dll`, the login plugins (`mariadb-plugins\`) and the
 [notice about the library](../third_party/mariadb-connector-NOTICE.txt). The package also gets the
 [text of the LGPL 2.1 licence](../third_party/mariadb-connector-LGPL-2.1.txt) (the MariaDB installation does not contain it,
 so it lies in the repository); without it [`tools\package.bat`](../tools/package.bat) refuses to make a package.

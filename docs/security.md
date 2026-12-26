@@ -124,7 +124,7 @@ This concerns the game and the `mdmp_ui_preview` preview.
 - **Guessing:** from one address 20 attempts at once, then 6 a minute. For one account: 5 errors from one address, then 1 a
   minute; from all addresses together 50, then 10 a minute. Whoever has many addresses can still block logging in to
   someone's account for a while. The counters reset after a server restart.
-- One player can be logged in to one account.
+- Only one player can be logged in to an account at a time.
 - The account database (`data/core.db`) is separate; scripts' SQL cannot open it, and resources' files do not leave their
   folders. Committed writes are on disk (`synchronous=FULL`). **Back it up** and protect it: password hashes can be guessed
   at after the file leaks.

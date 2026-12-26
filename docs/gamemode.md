@@ -548,7 +548,8 @@ With the [game's building catalog](#all-the-items-from-the-game); without it the
   in the whole building and up to `buildReach` from it.
 
 **Unlike single player:** there is no animation of hammering or carrying logs; there are no upgrades (higher levels),
-wall changes, repairs or destruction yet (buildings do not wear), and ownership means the owner and members,not the game's residents. The anvil, oven or loom are not seen inside until you
+wall changes, repairs or destruction yet (buildings do not wear), and ownership means the owner and members,
+not the game's residents. The anvil, oven or loom are not seen inside until you
 place them as [furniture](#furniture).
 
 ## Furniture

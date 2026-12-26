@@ -1,5 +1,5 @@
 -- Villagers of the crossroads (Rozstaje): each has a route of points and a pause at each. With the ground of the map
--- (docs/lua.md, "Teren mapy") they find their own way between the points and stand on the ground; without it they walk
+-- (docs/lua.md, "Map terrain") they find their own way between the points and stand on the ground; without it they walk
 -- in straight lines at the heights written here, so then the routes are short and flat (to add one, walk it and write
 -- down the points with getPlayerPosition). A villager with `wander` has no route: it goes to places near its first point.
 local ROUTES = {

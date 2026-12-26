@@ -1,4 +1,4 @@
-// The server's check of what a client says about where its character is (docs/protocol.md, "Ruch").
+// The server's check of what a client says about where its character is (docs/protocol.md, "Movement").
 //
 // Only the server's clock counts: since the last position that was accepted, the character can have gone as far as the
 // limits allow in the time that passed. The network holds packets back and delivers them together, so a part of the

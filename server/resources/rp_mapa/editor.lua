@@ -1,4 +1,4 @@
--- Shaping a map's own terrain in the game (docs/mapy.md, "Kształtowanie terenu w grze"): /teren gives a brush to the
+-- Shaping a map's own terrain in the game (docs/mapy.md, "Shaping the terrain in the game"): /teren gives a brush to the
 -- staff (rp.map). It works on the ground some metres in front of the character; every stroke shows at once in everybody's
 -- world and is kept in data/rp_mapa/<map>.teren.json. The valley itself cannot be shaped, only a terrain of the map's own.
 local MAP = getServerMap()

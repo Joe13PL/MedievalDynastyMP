@@ -693,7 +693,7 @@ def write(server, resource, name, value):
 
 
 def write_terrain(source, server):
-    """The ground of every scanned map, for the server's figures (docs/lua.md, "Teren mapy"): the file is copied as it is."""
+    """The ground of every scanned map, for the server's figures (docs/lua.md, "Map terrain"): the file is copied as it is."""
     for name in ("valley", "oxbow", "backwood"):
         path = os.path.join(source, f"grid_{name}.bin")
         if not os.path.isfile(path):
