@@ -23,8 +23,9 @@ Etapy 1 i 2 są zrobione (2026-12-19, `3d676bc`, `1712c43`). Zostaje:
 5. **Etap 3: poszerzanie doliny.** Dolina zostaje, a nowa ziemia dochodzi do jej krawędzi bez uskoku
    ([plan-v2.md](plan-v2.md)).
 6. **Etap 4: edytor w grze** (wolna kamera, pędzle na żywo, stawianie obiektów gry, zapis na serwer).
-7. **Wydanie protokołu 24** (klient i serwer nowsze niż 0.20.0-alpha). *Decyzja właściciela*: bez niej nic nie jest
-   wydawane ani wgrywane na VPS.
+7. **VPS i kanał aktualizacji na 0.21.0-alpha.** Protokół 24 jest wydany na GitHubie (`v0.21.0-alpha`, 2026-12-26), ale
+   serwer na VPS i kanał aktualizacji mają nadal starszą wersję, więc klient z wydania nie połączy się z serwerem z listy.
+   Zrobione: VPS i kanał mają 0.21.0-alpha, a klient z wydania wchodzi na serwer z listy. *Decyzja właściciela.*
 
 ## Edytor w grze (etap 4, wybrany przez właściciela: modele i tekstury z silnika)
 
