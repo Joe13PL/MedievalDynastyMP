@@ -1,188 +1,188 @@
-# Okna serwera (RmlUi)
+# Server windows (RmlUi)
 
-**Stan:** okna rysują się **w grze** i reagują na mysz i klawiaturę, działają też w programie podglądu
-`mdmp_ui_preview` i w testach. W grze sprawdzone na jednym komputerze
-([okna](roadmap.md#s3b-okna-w-grze-2026-11-26), [klawisze, Enter, blokada i błędy](roadmap.md#m6-okna-w-grze-klawisze-i-błędy-2026-11-26)).
+**State:** windows are drawn **in the game** and react to mouse and keyboard; they also work in the preview program
+`mdmp_ui_preview` and in tests. Checked in the game on one computer
+([windows](roadmap.md#s3b-okna-w-grze-2026-11-26), [keys, Enter, blocking and errors](roadmap.md#m6-okna-w-grze-klawisze-i-błędy-2026-11-26);
+the roadmap is in Polish).
 
-Okna to dokumenty [RmlUi 6.3](https://mikke89.github.io/RmlUiDoc/) (`.rml` z arkuszami `.rcss`, podobne do HTML i CSS).
-Nie ma w nich skryptów: o tym, co i kiedy widać, decyduje Lua na serwerze.
+Windows are [RmlUi 6.3](https://mikke89.github.io/RmlUiDoc/) documents (`.rml` with `.rcss` sheets, similar to HTML and
+CSS). There are no scripts in them: what is seen and when is decided by Lua on the server.
 
-## W grze
+## In the game
 
-- Gdy serwer pokazuje okno **modalne**, mysz i klawiatura należą do okien: gra nie dostaje naciśnięć, ruchu myszy ani
-  obrotu kamery. **Puszczenia** klawiszy i przycisków dostaje zawsze, żeby nic nie zostało w niej wciśnięte.
-  Alt+Tab, Alt+F4 i inne skróty systemowe działają jak zwykle.
-- Na czas okna modalnego postać w świecie **nie chodzi, a kamera się nie obraca** także wtedy, gdy ruch przyszedłby
-  inną drogą niż okno (np. z pada): klient włącza w grze `SetIgnoreMoveInput` i `SetIgnoreLookInput`, a po zniknięciu
-  okna (także po `F10`) je oddaje.
-- **F10** to wyjście awaryjne gracza: chowa okna i oddaje sterowanie grze; drugie F10 przywraca. Działa niezależnie od
-  skryptów serwera.
-- Gra ukrywa kursor Windows, więc przy oknach modalnych klient **rysuje własny**.
-- Po utracie serwera klient pokazuje **własne** okno (`client/game/own_windows.h`), którego serwer nie wysyła i nie
-  może zastąpić; pojawia się także po wcześniejszym ukryciu okien `F10`.
-- Rozmiar okien zależy od wysokości obrazu: `1dp` to 1 piksel przy 1080 liniach, 2 piksele przy 2160 (podgląd bez gry
-  bierze skalowanie z ustawień Windows).
-- Ctrl+C, Ctrl+X i Ctrl+V w polach używają schowka Windows.
-- **Pad:** okien nim nie obsłużysz. Przy oknie modalnym zablokowane są ruch i kamera, ale **przyciski pada** (np.
-  skok czy menu gry) gra może nadal dostawać. Z padem **niesprawdzone**.
-- Skrypty mogą [słuchać klawiszy](lua.md#klawisze) (`bindKey`), np. żeby otworzyć okno.
+- When the server shows a **modal** window, mouse and keyboard belong to the windows: the game gets no presses, mouse
+  movement or camera turning. It always gets **releases** of keys and buttons, so that nothing stays pressed in it.
+  Alt+Tab, Alt+F4 and other system shortcuts work as usual.
+- For the time of a modal window the character in the world **does not walk and the camera does not turn** also when the
+  movement would come another way than the window (e.g. from a gamepad): the client switches on `SetIgnoreMoveInput` and
+  `SetIgnoreLookInput` in the game, and gives them back once the window is gone (also after `F10`).
+- **F10** is the player's emergency exit: it hides the windows and gives control to the game; a second F10 brings them
+  back. It works regardless of the server's scripts.
+- The game hides the Windows cursor, so with modal windows the client **draws its own**.
+- After losing the server the client shows **its own** window (`client/game/own_windows.h`), which the server does not send
+  and cannot replace; it appears also after the windows were hidden with `F10`.
+- The size of windows depends on the height of the picture: `1dp` is 1 pixel at 1080 lines, 2 pixels at 2160 (the preview
+  without the game takes the scaling from the Windows settings).
+- Ctrl+C, Ctrl+X and Ctrl+V in fields use the Windows clipboard.
+- **Gamepad:** windows cannot be used with it. With a modal window movement and camera are blocked, but the game may still
+  get **gamepad buttons** (e.g. jump or the game menu). **Not checked** with a gamepad.
+- Scripts can [listen to keys](lua.md#klawisze) (`bindKey`), e.g. to open a window.
 
-## Pliki
+## Files
 
-- Okno i wszystko, czego używa, trzeba wymienić w `meta.xml` jako `<file>`. Gracz pobiera tylko te pliki.
-- Typy: `.rml .rcss .png .jpg .jpeg .webp .tga .ttf .otf`, a dla modeli ubrań `.glb` ([ubrania](clothes.md)). Nazwy: małe litery, cyfry, `_ - .`.
-- Ścieżki w oknie są względne (`style.rcss`, `../img/ikona.png`). Okno nie dosięgnie dysku gracza ani internetu: poza
-  plikami z listy serwera nic nie istnieje.
-- Obrazki: PNG i JPEG; WebP tylko, gdy Windows ma jego dekoder; TGA tylko nieskompresowane 24 lub 32 bity. Najwyżej
-  4096 × 4096.
-- Czcionka domyślna to `Segoe UI` z Windows. Własne `.ttf`/`.otf` z `<file>` są dostępne w stylu pod nazwą swojej
-  rodziny.
+- A window and everything it uses has to be listed in `meta.xml` as `<file>`. A player downloads only these files.
+- Types: `.rml .rcss .png .jpg .jpeg .webp .tga .ttf .otf`, and `.glb` for clothing models ([clothes](clothes.md)). Names:
+  lower case letters, digits, `_ - .`.
+- Paths in a window are relative (`style.rcss`, `../img/icon.png`). A window cannot reach the player's disk or the
+  internet: nothing exists outside the files of the server's list.
+- Pictures: PNG and JPEG; WebP only when Windows has its decoder; TGA only uncompressed 24 or 32 bit. At most 4096 × 4096.
+- The default font is Windows' `Segoe UI`. Your own `.ttf`/`.otf` from a `<file>` are available in the style under their
+  family name.
 
-## Pokazywanie
+## Showing
 
 ```lua
-showUI(gracz, "ui/sklep.rml", { modal = true, data = { tytul = "Sklep", towary = {} } })
-setUIData(gracz, "ui/sklep.rml", { towary = lista })
-hideUI(gracz, "ui/sklep.rml")
+showUI(player, "ui/shop.rml", { modal = true, data = { title = "Shop", goods = {} } })
+setUIData(player, "ui/shop.rml", { goods = list })
+hideUI(player, "ui/shop.rml")
 ```
 
-- **`modal = true`** (domyślnie): okno dostaje mysz i klawiaturę. Gdy okien modalnych jest kilka, tylko najnowsze.
-- **`modal = false`** (np. pasek stanu): leży pod oknami modalnymi i **nie dostaje myszy ani klawiatury**.
-- Ponowne `showUI` tego samego pliku zastępuje okno i kładzie je na wierzch. Najwyżej 32 okna naraz.
+- **`modal = true`** (default): the window gets mouse and keyboard. When there are several modal windows, only the newest
+  one.
+- **`modal = false`** (e.g. a status bar): lies under the modal windows and **gets no mouse or keyboard**.
+- A repeated `showUI` of the same file replaces the window and puts it on top. At most 32 windows at once.
 
-## Dane
+## Data
 
-`<body data-model="server">` podłącza okno do danych serwera:
+`<body data-model="server">` connects a window to the server's data:
 
 ```html
-<h1>{{ tytul }}</h1>
-<div data-for="towar : towary">{{ towar.nazwa }}: {{ towar.cena }}</div>
-<p data-if="towary.size == 0">Pusto.</p>
+<h1>{{ title }}</h1>
+<div data-for="item : goods">{{ item.name }}: {{ item.price }}</div>
+<p data-if="goods.size == 0">Empty.</p>
 ```
 
-- Dane to tabela Lua z nazwami (JSON, limit 256 KB). Nazwy na najwyższym poziomie powinny być zwykłymi
-  identyfikatorami.
-- **`setUIData` zastępuje tylko podane nazwy**, reszta zostaje. `nil` nie da się przesłać: żeby coś wyczyścić, wyślij
-  `""`, `false` albo pustą tabelę.
-- **Podaj w `showUI` wszystkie nazwy, których używa okno.** Nazwa, która pojawi się dopiero później, powoduje
-  ponowne załadowanie okna (wpisany tekst zostaje, przewinięcie i zaznaczenie nie).
-- Dane są zawsze tekstem: nick `<button ...>` zostanie tylko wyświetlony.
+- The data is a Lua table with names (JSON, limit 256 KB). Top level names should be ordinary identifiers.
+- **`setUIData` replaces only the given names**, the rest stays. `nil` cannot be sent: to clear something send `""`,
+  `false` or an empty table.
+- **Give in `showUI` all the names the window uses.** A name that appears only later causes the window to be loaded again
+  (typed text stays, scrolling and selection do not).
+- Data is always text: a nick `<button ...>` is only displayed.
 
-> **Nie używaj `data-rml` z tekstem pochodzącym od graczy** (nicki, czat, opisy). Ten atrybut RmlUi traktuje wartość jak
-> kod okna. Inny gracz mógłby wstawić Ci przycisk, który po kliknięciu wyśle akcję **jako Ty**.
+> **Do not use `data-rml` with text that comes from players** (nicks, chat, descriptions). This attribute makes RmlUi treat
+> the value as window code. Another player could put in a button that, when clicked, sends an action **as you**.
 
-## Kliknięcia i formularze
+## Clicks and forms
 
-Kliknięcie elementu z `data-action="x"` (albo czegokolwiek w jego środku) wywołuje na serwerze
-`onPlayerUIEvent(plik, "x", wartości)`. `wartości` to pola `input`, `select` i `textarea` **tego okna**, które mają
-`name`:
+Clicking an element with `data-action="x"` (or anything inside it) calls `onPlayerUIEvent(file, "x", values)` on the
+server. `values` are the `input`, `select` and `textarea` fields **of this window** that have a `name`:
 
-- pola wyboru i opcje tylko zaznaczone (`value` albo `on`), pola `disabled` wcale;
-- element z `disabled` nie działa;
-- limity: 64 pola, nazwa 64 bajty, wartość 2048 bajtów (dłuższa jest obcinana), nazwa akcji 64 bajty;
-- pól o nazwie zaczynającej się od `password` skrypt nigdy nie dostaje ([okno logowania](lua.md#konta-uprawnienia-bany)).
+- checkboxes and radio buttons only when checked (`value` or `on`), `disabled` fields not at all;
+- an element with `disabled` does nothing;
+- limits: 64 fields, name 64 bytes, value 2048 bytes (a longer one is cut), action name 64 bytes;
+- a script never gets fields whose name starts with `password` ([login window](lua.md#konta-uprawnienia-bany)).
 
-**Enter** w jednoliniowym polu (`text`, `password`) wysyła akcję z najbliższego `data-submit`: z samego pola albo
-z elementu, w którym leży (np. `<div data-submit="login">`). W `textarea` Enter to nowa linia. Bez `data-submit`
-Enter nic nie wysyła, a przytrzymany wysyła raz.
+**Enter** in a single-line field (`text`, `password`) sends the action of the nearest `data-submit`: from the field itself
+or from the element it lies in (e.g. `<div data-submit="sign_in">`). In a `textarea` Enter is a new line. Without
+`data-submit` Enter sends nothing, and held down it sends once.
 
-**Esc** w oknie modalnym wysyła akcję z `data-cancel` (z elementu z fokusem albo z któregoś nad nim). Żeby działał
-także po kliknięciu poza polem, daj go na `<body>`. Menu gry wtedy się nie otwiera: okno ma klawiaturę.
-**`autofocus`** na polu daje mu fokus od razu po pokazaniu okna.
+**Esc** in a modal window sends the action of `data-cancel` (from the focused element or one above it). For it to work also
+after a click outside a field, put it on `<body>`. The game menu does not open then: the window has the keyboard.
+**`autofocus`** on a field gives it focus as soon as the window is shown.
 
 ```html
-<div data-submit="zaloguj">
+<div data-submit="sign_in">
   <input type="text" name="name" /> <input type="password" name="password" />
-  <button data-action="zaloguj">Wejdź</button>
+  <button data-action="sign_in">Enter</button>
 </div>
 ```
 
-**Przycisk w wierszu listy** niesie numer w nazwie akcji: `data-attr-data-action="'wybierz_' + rzecz.id"` (numery
-wysyłaj z Lua jako tekst), a skrypt czyta go przez `action:match("^wybierz_(%d+)$")`. Przykład:
-[ekwipunek `rp`](../server/resources/rp_inventory/ui/inventory.rml).
+**A button in a list row** carries the number in the action's name: `data-attr-data-action="'pick_' + thing.id"` (send the
+numbers from Lua as text), and the script reads it with `action:match("^pick_(%d+)$")`. Example:
+[the `rp` inventory](../server/resources/rp_inventory/ui/inventory.rml).
 
-`data-attr-...` i `data-class-...` zależne od wiersza dawaj na element **w środku** tego z `data-for`: inaczej przy
-skracaniu listy RmlUi potrafi zapytać o usuniętą pozycję i zapisać ostrzeżenie w błędach okien.
+Put row-dependent `data-attr-...` and `data-class-...` on an element **inside** the one with `data-for`: otherwise, when
+the list gets shorter, RmlUi may ask about a removed position and write a warning into the window errors.
 
-Od jednego gracza serwer przyjmuje najwyżej **20 zdarzeń z okien na sekundę** (40 naraz); nadmiar pomija.
+From one player the server accepts at most **20 window events per second** (40 at once); the excess is ignored.
 
-Serwer przyjmuje zdarzenia tylko z okien, które sam pokazał. **Wartości są niezaufane**: zmodyfikowany klient może
-przysłać dowolne, także z przycisku, którego w oknie nie ma. Sprawdzaj w Lua, czy graczowi wolno.
+The server accepts events only from windows it showed itself. **The values are untrusted**: a modified client can send
+anything, also from a button that is not in the window. Check in Lua whether the player is allowed.
 
-## Wygląd
+## Looks
 
-RmlUi nie ma wbudowanego stylu, więc klient dokłada pod Twój arkusz mały podstawowy: `div`, `p`, nagłówki, listy
-i tabele układają się jak w HTML, a pola, przyciski, listy wyboru i paski przewijania są widoczne. Twoje reguły
-wygrywają, jeśli są co najmniej tak szczegółowe (dla pól tekstowych `input.text`, nie samo `input`).
+RmlUi has no built-in style, so the client adds a small basic one under your sheet: `div`, `p`, headings, lists and tables
+are laid out as in HTML, and fields, buttons, drop-down lists and scroll bars are visible. Your rules win if they are at
+least as specific (for text fields `input.text`, not just `input`).
 
-- Rozmiary podawaj w `dp`, żeby okno skalowało się z ekranem.
-- To nie przeglądarka: nie wszystkie właściwości CSS istnieją. Opis RCSS jest w dokumentacji RmlUi.
+- Give sizes in `dp`, so that the window scales with the screen.
+- This is not a browser: not all CSS properties exist. RCSS is described in the RmlUi documentation.
 
-## Błędy okien
+## Window errors
 
-Błędy okien (czego RmlUi nie umie przeczytać w `.rml` i `.rcss`, brakujące zmienne w danych, odmowa pokazania okna
-albo przyjęcia danych, zła lista plików) klient zawsze zapisuje w `client.log`. Autor serwera może je też zobaczyć na
-ekranie: `setPlayerFeature(gracz, "uierrors", true)` (w przykładzie `welcome` ustawienie `uiErrors`, np.
-`setting welcome.uiErrors true` w `server.cfg`).
+Window errors (what RmlUi cannot read in `.rml` and `.rcss`, missing variables in the data, a refusal to show a window or
+accept data, a bad file list) are always written by the client into `client.log`. A server's author can also see them on
+the screen: `setPlayerFeature(player, "uierrors", true)` (in the `welcome` example the setting `uiErrors`, e.g.
+`setting welcome.uiErrors true` in `server.cfg`).
 
-- Lista leży w lewym górnym rogu, nad wszystkimi oknami, i **nie dostaje myszy ani klawiatury**.
-- Pokazuje ostatnie 8 różnych błędów (powtórzone z liczbą) i ich liczbę. Linie z miejscem w wyrażeniu (`^`) są tylko
-  w `client.log`.
-- Nowa lista plików (np. po restarcie zasobu ze zmienionym oknem) czyści błędy.
-- Błędów Lua z serwera tu nie ma: są w konsoli serwera.
+- The list lies in the top left corner, above all windows, and **gets no mouse or keyboard**.
+- It shows the last 8 different errors (repeated ones with a count) and their number. Lines with a place in an expression
+  (`^`) are only in `client.log`.
+- A new file list (e.g. after restarting a resource with a changed window) clears the errors.
+- There are no server Lua errors here: they are in the server's console.
 
-## Podgląd bez gry
+## Preview without the game
 
-`mdmp_ui_preview` (w paczce `tools`; po zbudowaniu ze źródeł w `dist\tools\`) pokazuje okna w DirectX 12. Zmiana
-rozmiaru, mysz i klawiatura działają.
+`mdmp_ui_preview` (in the `tools` package; after building from source in `dist\tools\`) shows windows in DirectX 12.
+Resizing, mouse and keyboard work.
 
-Sam zasób, z Twoimi danymi (nic nie idzie na serwer; akcje są wypisywane w konsoli):
+A resource by itself, with your data (nothing goes to a server; actions are printed in the console):
 
-W folderze z paczką `tools` obok paczki serwera (ze źródeł: `dist\tools\` i `dist\server\`):
+In the folder with the `tools` package beside the server package (from source: `dist\tools\` and `dist\server\`):
 
 ```powershell
-.\mdmp_ui_preview.exe --resource ..\MDMP-server\resources\welcome --data-file dane.json
+.\mdmp_ui_preview.exe --resource ..\MDMP-server\resources\welcome --data-file data.json
 ```
 
-Gdy zasób ma kilka okien, wskaż jedno: `--window ui/sklep.rml`. `dane.json` to to, co dałbyś w `data`, np.
+When the resource has several windows, pick one: `--window ui/shop.rml`. `data.json` is what you would give in `data`, e.g.
 `{"name":"Jagna","online":3,"clicks":0}`.
 
-Z działającym serwerem, jako gracz, który ma tylko interfejs (dane i akcje są prawdziwe, skrypty reagują):
+With a running server, as a player who has only the interface (data and actions are real, scripts react):
 
 ```powershell
-.\mdmp_ui_preview.exe --server 127.0.0.1:7777 --name Podglad
+.\mdmp_ui_preview.exe --server 127.0.0.1:7777 --name Preview
 ```
 
-Podgląd pamięta klucze serwerów osobno (`%TEMP%\mdmp_ui_preview\known_servers.txt`).
+The preview remembers server keys separately (`%TEMP%\mdmp_ui_preview\known_servers.txt`).
 
-| Opcja | Znaczenie |
+| Option | Meaning |
 |---|---|
-| `--size 1280x720` | rozmiar wnętrza okna w pikselach |
-| `--scale 1.5` | ile pikseli ma `1dp` (domyślnie to, co Windows mówi o ekranie) |
-| `--script "..."` | wykonuje po kolei polecenia i kończy, do sprawdzania bez rąk. Rozdzielone `;`: `wait:MS`, `size:SZERxWYS`, `minimize`, `maximize`, `restore`, `click:SELEKTOR`, `type:TEKST`, `key:enter\|tab\|backspace\|delete\|end`, `text:SELEKTOR`, `window:ZASÓB:PLIK` (czeka, aż okno się pokaże), `shot:PLIK.png`, `quit` |
+| `--size 1280x720` | size of the window's inside in pixels |
+| `--scale 1.5` | how many pixels `1dp` has (by default what Windows says about the screen) |
+| `--script "..."` | runs commands one after another and ends, for checking without hands. Separated by `;`: `wait:MS`, `size:WIDTHxHEIGHT`, `minimize`, `maximize`, `restore`, `click:SELECTOR`, `type:TEXT`, `key:enter\|tab\|backspace\|delete\|end`, `text:SELECTOR`, `window:RESOURCE:FILE` (waits until the window shows), `shot:FILE.png`, `quit` |
 
-Wartość pola o nazwie zaczynającej się od `password` jest wypisywana jako `***`. Kod wyjścia: 0, 1 (złe argumenty
-albo brak startu), 2 (serwer zakończył połączenie), 3 (polecenie skryptu się nie udało).
+The value of a field whose name starts with `password` is printed as `***`. Exit code: 0, 1 (bad arguments or no start), 2
+(the server ended the connection), 3 (a script command failed).
 
-Czego podgląd nie pokaże: gry pod spodem ani tego, jak mysz i klawiatura będą dzielone z grą.
+What the preview will not show: the game underneath, or how mouse and keyboard will be shared with the game.
 
-## Dla autorów klienta
+## For client authors
 
-[`client/ui/ui_runtime.h`](../client/ui/ui_runtime.h) nie zależy od grafiki (dostaje renderer RmlUi z zewnątrz),
-[`ui_dx12.h`](../client/ui/ui_dx12.h) to renderer DirectX 12 z RmlUi plus obrazki przez Windows (WIC). Testy:
-[`test_ui.cpp`](../tests/test_ui.cpp).
+[`client/ui/ui_runtime.h`](../client/ui/ui_runtime.h) does not depend on graphics (it gets an RmlUi renderer from
+outside), [`ui_dx12.h`](../client/ui/ui_dx12.h) is the DirectX 12 renderer from RmlUi plus pictures through Windows (WIC).
+Tests: [`test_ui.cpp`](../tests/test_ui.cpp).
 
-**Jak okna trafiają na obraz gry:**
+**How windows get onto the game's picture:**
 
-1. [`present_hook`](../client/game/present_hook.h) podmienia wpisy w tablicach metod DXGI i Direct3D (`Present`,
-   `ResizeBuffers`, `ExecuteCommandLists`). Kodu nie zmienia. Kolejkę poleceń swapchaina odczytuje z jego pamięci, w tym
-   miejscu, w którym trzyma ją własny swapchain próbny, i wierzy jej tylko wtedy, gdy widział ją przy pracy. DXGI nie
-   daje innego sposobu, a pisać po buforze swapchaina wolno tylko z tej kolejki.
-2. [`overlay`](../client/game/overlay.h) dla każdej klatki okna gry nagrywa własną listę poleceń i nie trzyma
-   między klatkami niczego z gry.
-3. [`game_ui`](../client/game/game_ui.h): RmlUi działa wyłącznie na wątku, który wyświetla klatki. Renderer RmlUi
-   w „trybie gospodarza” (nasza zmiana, [`third_party/rmlui`](../third_party/rmlui/MDMP.md)) rysuje okna do własnej
-   tekstury, a mały kompozytor nakłada ją na klatkę w jej formacie i dorysowuje kursor.
+1. [`present_hook`](../client/game/present_hook.h) replaces entries in the method tables of DXGI and Direct3D (`Present`,
+   `ResizeBuffers`, `ExecuteCommandLists`). It does not change code. It reads the swapchain's command queue from its
+   memory, at the place where its own trial swapchain keeps it, and trusts it only when it has seen it at work. DXGI gives
+   no other way, and the swapchain's buffer may be written only from that queue.
+2. [`overlay`](../client/game/overlay.h) records its own command list for every frame of the game's window and keeps
+   nothing of the game between frames.
+3. [`game_ui`](../client/game/game_ui.h): RmlUi runs only on the thread that presents the frames. The RmlUi renderer in
+   "host mode" (our change, [`third_party/rmlui`](../third_party/rmlui/MDMP.md)) draws the windows into its own texture,
+   and a small compositor puts it onto the frame in its format and draws the cursor.
 
-Testy bez gry: [`test_present_hook.cpp`](../tests/test_present_hook.cpp) i
-[`test_game_ui.cpp`](../tests/test_game_ui.cpp) (udawana gra z własnym swapchainem, odczyt pikseli klatki).
+Tests without the game: [`test_present_hook.cpp`](../tests/test_present_hook.cpp) and
+[`test_game_ui.cpp`](../tests/test_game_ui.cpp) (a fake game with its own swapchain, reading the frame's pixels).

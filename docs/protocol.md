@@ -1,274 +1,285 @@
-# Protokół (wersja 22)
+# Protocol (version 24)
 
-Jedna paczka ENet = jedna wiadomość: `u8` typ i treść, little-endian. Definicje: [`shared/protocol.h`](../shared/protocol.h).
-Pod ENet wszystko idzie w DTLS 1.2 ([bezpieczeństwo](security.md)); największy datagram ENet ma 1200 bajtów.
+One ENet packet = one message: a `u8` type and the content, little-endian. Definitions:
+[`shared/protocol.h`](../shared/protocol.h). Under ENet everything goes in DTLS 1.2 ([security](security.md)); the largest
+ENet datagram is 1200 bytes.
 
-| Kanał | Rodzaj | Zawartość |
+| Channel | Kind | Content |
 |---|---|---|
-| 0 | niezawodny, w kolejności | wejście, zasady, lista plików, komendy i zdarzenia UI |
-| 1 | zawodny, bez kolejności | ruch gracza i migawki pozostałych |
-| 2 | niezawodny, w kolejności | dane plików, żeby pobieranie nie wstrzymywało zdarzeń |
+| 0 | reliable, ordered | entry, rules, file list, commands and UI events |
+| 1 | unreliable, unordered | player movement and snapshots of the others |
+| 2 | reliable, ordered | file data, so that downloading does not hold events up |
 
-## Wejście
+## Entry
 
-O tym, czy, kiedy i gdzie gracz wchodzi do świata, decyduje gamemode. Serwer bez działającego gamemode'u nikogo nie
-wpuszcza, a gdy gamemode zostanie zatrzymany (restart to nie zatrzymanie), wyrzuca wszystkich.
+Whether, when and where a player enters the world is decided by the gamemode. A server without a running gamemode lets
+nobody in, and when the gamemode is stopped (a restart is not a stop), it kicks everyone.
 
-| Krok | Wiadomość | Uwagi |
+| Step | Message | Notes |
 |---|---|---|
-| 1 | klient: `Hello` (magia, wersja protokołu, nick, wersja klienta, SHA-256 pliku gry albo pusty tekst) | 10 s na wysłanie |
-| 2 | serwer: `Reject` albo `Welcome` (identyfikator, limit graczy, nazwa serwera) | po sprawdzeniu nicku i banów skrypty mogą odmówić (`onPlayerConnect`) |
-| 3 | serwer: `Policy` (numer, **włączone** funkcje gry), klient: `PolicyAck` (numer, funkcje, których nie umie przełączyć) | przy wejściu i po każdej zmianie |
-| 4 | serwer: `Manifest`, klient: pliki, `AssetsReady` | skryptom: `onPlayerReady` |
-| 5 | okna gamemode'u (`UiShow`), np. logowanie, jeszcze w menu głównym gry | |
-| 6 | serwer: `EnterWorld` (numer wejścia, mapa z listy, opcjonalnie miejsce i kierunek) | `spawnPlayer` w Lua |
-| 7 | klient: `Spawned` (numer wejścia), gdy postać jest w świecie we wskazanym miejscu | skryptom: `onPlayerSpawn` |
+| 1 | client: `Hello` (magic, protocol version, nick, client version, SHA-256 of the game file or an empty text) | 10 s to send it |
+| 2 | server: `Reject` or `Welcome` (identifier, player limit, server name) | after checking the nick and bans, scripts can refuse (`onPlayerConnect`) |
+| 3 | server: `Policy` (number, game features **switched on**), client: `PolicyAck` (number, features it cannot switch) | on entry and after every change |
+| 4 | server: `Manifest`, client: files, `AssetsReady` | to scripts: `onPlayerReady` |
+| 5 | the gamemode's windows (`UiShow`), e.g. login, still in the game's main menu | |
+| 6 | server: `EnterWorld` (entry number, map from the list, optionally place and direction) | `spawnPlayer` in Lua |
+| 7 | client: `Spawned` (entry number), when the character is in the world at the given place | to scripts: `onPlayerSpawn` |
 
-`EnterWorld` i komendy UI klient oddaje programowi dopiero, gdy ma pliki. Mapa to tylko nazwa z listy
-(`valley`, `oxbow`, `backwood`); numer, pod którym zna ją gra, ma klient. `Policy` wymienia funkcje z listy w
-[`shared/protocol.h`](../shared/protocol.h) ([opis](lua.md#funkcje-gry)); wszystko, czego tam nie ma, jest w grze
-zablokowane na stałe. Klient, który nie umie przełączyć włączonej funkcji, sam nie wchodzi do świata, a po jego
-`PolicyAck` serwer go wyrzuca. Potwierdzenie od klienta **nie jest dowodem** (klient oszusta napisze, co zechce).
+The client hands `EnterWorld` and UI commands to the program only once it has the files. A map is only a name from the list
+(`valley`, `oxbow`, `backwood`); the number the game knows it by is the client's. `Policy` lists features from the list in
+[`shared/protocol.h`](../shared/protocol.h) ([description](lua.md#funkcje-gry)); everything not there is blocked in the
+game for good. A client that cannot switch a feature that is on does not enter the world itself, and after its `PolicyAck`
+the server kicks it. The client's acknowledgement **is not proof** (a cheater's client writes what it likes).
 
-`Query` zwraca `Info` bez wchodzenia na serwer (launcher).
+`Query` returns `Info` without joining the server (the launcher).
 
-## Ruch
+## Movement
 
-Każdy `Move` niesie **numer wejścia**, do którego należy. Pozycja w świecie liczy się tylko od gracza, który potwierdził
-(`Spawned`) **ostatnie** `EnterWorld`; wcześniejsze i spóźnione stany serwer pomija, więc po `spawnPlayer` stare pakiety
-niczego nie cofną. Dopóki gracz nie jest w świecie, inni go nie widzą i on nie dostaje ich pozycji. Inną mapę klient
-w grze wczytuje przez menu główne (to nie jest wyjście z serwera).
+Every `Move` carries the **entry number** it belongs to. A position counts in the world only from a player who confirmed
+(`Spawned`) the **latest** `EnterWorld`; the server ignores earlier and late states, so after `spawnPlayer` old packets undo
+nothing. While a player is not in the world, others do not see them and they get no positions of others. Another map the
+client loads in the game through the main menu (this is not leaving the server).
 
-Klient wysyła stan najwyżej co 30 ms (około 30 razy na sekundę, w grze: co którąś klatkę). `Move` i każdy wpis
-w `Snapshot` niosą **czas pomiaru według zegara nadawcy**; serwer pilnuje tylko, żeby nie wyprzedzał jego zegara o
-więcej niż 2 s i nie cofał się. Migawki wysyła 30 razy na sekundę (`tick_rate`).
+The client sends a state at most every 30 ms (about 30 times a second, in the game: every few frames). `Move` and every
+entry in `Snapshot` carry the **time of measurement by the sender's clock**; the server only makes sure it is not more than
+2 s ahead of its clock and does not go back. It sends snapshots 30 times a second (`tick_rate`).
 
-### Sprawdzanie ruchu
+### Movement checking
 
-Serwer przyjmuje tylko ruch, na który pozwalają limity gracza ([`movement.h`](../server/core/movement.h)): poziomo
-`speed`, w górę `rise`, w dół `fall` (jednostki gry, cm/s; domyślnie 800, 1000, 6000). Liczy się **wyłącznie zegar
-serwera**: od ostatniego przyjętego miejsca postać mogła przejść tyle, ile pozwala limit w tym czasie.
+The server accepts only movement the player's limits allow ([`movement.h`](../server/core/movement.h)): horizontally
+`speed`, up `rise`, down `fall` (game units, cm/s; by default 800, 1000, 6000). **Only the server's clock** counts: from the
+last accepted place the character could have gone as far as the limit allows in that time.
 
-- Odłożyć można najwyżej sekundę ruchu, a po ciszy (nic nie przychodziło) sekundę i tyle, ile trwała cisza, najwyżej
-  5 s; ten dodatek działa przez 750 ms, czyli tyle, ile potrzeba na dostarczenie zaległych pakietów. Dlatego lag nie
-  powoduje korekty, a średnia prędkość i tak nie przekroczy limitu, jakkolwiek klient dobiera chwile wysłania.
-- Luz 60 cm (np. na schodek) jest dawany raz: wchodzi w dług, który trzeba odrobić.
-- Po `spawnPlayer` z miejscem pierwsza pozycja musi być przy nim (300 cm i sekunda drogi); bez miejsca pierwsza
-  pozycja jest przyjmowana, jaka jest. Ruch po wyjściu do menu liczy się od ostatniego miejsca w świecie.
-- **Ruch poza limitem** nie jest przyjmowany: inni go nie widzą. Serwer wysyła `Correct` (nowy numer, ostatnie
-  przyjęte miejsce i kierunek), klient stawia tam postać i dalej wysyła ruch z tym numerem. Stare pakiety przepadają.
-  Kolejna korekta najwcześniej po 500 ms, dopóki klient na poprzednią nie odpowiedział. Korekta **niczego nie
-  daruje**: dalej liczy się od tego samego miejsca.
-- Klient, który przez 10 s nie wykona korekty, jest zgłaszany gamemode'owi (`ignored`), a korekta idzie ponownie.
-- O tym, co dalej, decyduje Lua ([`onPlayerMoveViolation`](lua.md#sprawdzanie-ruchu)): może ruch przepuścić albo
-  gracza usunąć. `movement_check log` w `server.cfg` tylko zapisuje, `off` nie sprawdza.
-- W `Snapshot` prędkość podana przez klienta jest przycinana do limitów.
+- At most a second of movement can be saved up, and after silence (nothing came) a second plus as long as the silence
+  lasted, at most 5 s; this extra works for 750 ms, that is as long as it takes to deliver the delayed packets. So lag
+  causes no correction, and the average speed still does not exceed the limit, however the client picks the moments of
+  sending.
+- A 60 cm slack (e.g. for a step) is given once: it goes into a debt that has to be worked off.
+- After `spawnPlayer` with a place the first position has to be by it (300 cm and a second of travel); without a place the
+  first position is accepted as it is. Movement after leaving to the menu counts from the last place in the world.
+- **Movement past the limit** is not accepted: others do not see it. The server sends `Correct` (a new number, the last
+  accepted place and direction), the client places the character there and goes on sending movement with that number. Old
+  packets are lost. The next correction comes no sooner than after 500 ms while the client has not answered the previous
+  one. A correction **forgives nothing**: counting goes on from the same place.
+- A client that does not apply a correction for 10 s is reported to the gamemode (`ignored`), and the correction is sent
+  again.
+- What happens next is decided by Lua ([`onPlayerMoveViolation`](lua.md#sprawdzanie-ruchu)): it can let the movement
+  through or remove the player. `movement_check log` in `server.cfg` only writes it down, `off` does not check.
+- In `Snapshot` the speed given by a client is cut to the limits.
 
-**Czego to nie wykryje:** przechodzenia przez ściany i latania mieszczącego się w limitach (serwer nie zna geometrii
-świata), ani szybkiego ruchu na raz w granicach odłożonego zapasu (np. skok o ok. 8 m po staniu w miejscu). Klawisz
-„jestem na wierzchowcu” (flaga `0x01`) nie zmienia limitów.
+**What this will not detect:** walking through walls and flying within the limits (the server does not know the world's
+geometry), or fast movement all at once within the saved up reserve (e.g. a jump of about 8 m after standing still). The
+key "I am on a mount" (flag `0x01`) does not change the limits.
 
-Odtwarzanie ([`interpolation.h`](../client/core/interpolation.h)):
+Playback ([`interpolation.h`](../client/core/interpolation.h)):
 
-- gracz jest rysowany na osi czasu **nadawcy**, trochę w przeszłości, więc nierówne przychodzenie pakietów nie zmienia tempa;
-- powtórzony lub starszy stan jest pomijany (jest tylko znakiem życia);
-- różnicę zegarów wyznacza najszybszy z ostatnich pakietów, a zapas to 95. percentyl przerw między stanami i wahań sieci
-  plus 12 ms (od 60 do 300 ms);
-- zapas zmienia się powoli (odtwarzanie najwyżej o 4% szybsze lub wolniejsze);
-- gdy brakuje danych, ruch jest przedłużany najwyżej o 100 ms, potem postać stoi.
+- a player is drawn on the **sender's** time line, a little in the past, so uneven arrival of packets does not change the
+  pace;
+- a repeated or older state is skipped (it is only a sign of life);
+- the clock difference is set by the fastest of the recent packets, and the reserve is the 95th percentile of gaps between
+  states and network swings plus 12 ms (from 60 to 300 ms);
+- the reserve changes slowly (playback at most 4% faster or slower);
+- when data is missing, movement is extended by at most 100 ms, then the character stands.
 
-Pomiar w grze (`python -I tools\measure_motion.py`, bot z `--follow 1`, gracz stoi nieruchomo; bot chodzi wokół
-gracza, więc serwer na próbę ma `movement_check off`).
+Measurement in the game (`python -I tools\measure_motion.py`, a bot with `--follow 1`, the player stands still; the bot
+walks around the player, so the trial server has `movement_check off`).
 
-Flagi stanu: `0x80` gracz nie ma teraz postaci w świecie (menu, ładowanie; inni przestają go widzieć), `0x01` postać
-jest przyczepiona do wierzchowca lub innego nośnika.
+State flags: `0x80` the player has no character in the world now (menu, loading; others stop seeing them), `0x01` the
+character is attached to a mount or another carrier.
 
-## Życie
+## Life
 
-`Life` (serwer) mówi, czy postać żyje. Serwer wysyła „nie żyje” po `killPlayer`, a „żyje” przed `EnterWorld`, które
-ją przywraca. Od śmierci do następnego `spawnPlayer` serwer **nie słucha ruchu** tego gracza i nie pokazuje go innym.
-Klient kładzie postać (bezwładny upadek z gry), trzyma ją tak i ignoruje jej chodzenie, a po „żyje” stawia ją na nogi.
-Statystyk (zdrowie, głód ...) serwer klientowi nie wysyła: pokazują je okna gamemode'u. Klient nie ma wiadomości,
-którą mógłby je zmienić.
+`Life` (server) says whether the character is alive. The server sends "dead" after `killPlayer`, and "alive" before the
+`EnterWorld` that brings it back. From death to the next `spawnPlayer` the server **does not listen to the movement** of
+that player and does not show them to others. The client lays the character down (the game's ragdoll fall), keeps it so and
+ignores its walking, and after "alive" stands it up. The server sends no stats (health, hunger ...) to the client: the
+gamemode's windows show them. The client has no message that could change them.
 
-## Własna postać
+## Own character
 
-| Wiadomość | Treść | Uwagi |
+| Message | Content | Notes |
 |---|---|---|
-| serwer: `Frozen` | włączone, macha (`u8`; macha tylko, gdy włączone) | `setPlayerFrozen`: postać stoi (nie chodzi i nie skacze, rozgląda się), a z „macha” uderza przy tym narzędziem z ręki, ciosem z gry; po każdej zmianie |
-| serwer: `Carry` | wiersz z tabeli przedmiotów gry (do 64 bajtów; pusty: nic) i ilość (`u8`, 1) | `setPlayerCarry`: co własna postać niesie na barku (kłody); po każdej zmianie |
-| serwer: `Hand` | wiersz z tabeli przedmiotów gry (do 64 bajtów; pusty: nic) | `setPlayerHeldItem`: co własna postać ma wyjąć do ręki; po każdej zmianie |
-| serwer: `Wear` | liczba (`u8`, 0–4) i tyle ścieżek plików `.glb` z listy plików (`zasób/plik.glb`), potem ubrania z gry (`u8` czy są, `u8` liczba, 0–6, i tyle nazw wierszy) | `setPlayerClothing` i `setPlayerOutfit`: co własna postać nosi na ciele; po każdej zmianie |
+| server: `Frozen` | on, swings (`u8`; swings only when on) | `setPlayerFrozen`: the character stands (does not walk or jump, looks around), and with "swings" hits with the tool in hand, a blow of the game; after every change |
+| server: `Carry` | a row of the game's item table (up to 64 bytes; empty: nothing) and a count (`u8`, 1) | `setPlayerCarry`: what your own character carries on the shoulder (logs); after every change |
+| server: `Hand` | a row of the game's item table (up to 64 bytes; empty: nothing) | `setPlayerHeldItem`: what your own character is to take into its hand; after every change |
+| server: `Wear` | a count (`u8`, 0–4) and that many paths of `.glb` files from the file list (`resource/file.glb`), then the game's clothes (`u8` whether there are any, `u8` count, 0–6, and that many row names) | `setPlayerClothing` and `setPlayerOutfit`: what your own character wears on the body; after every change |
 
-Obie są poleceniami dla gry klienta, nie dowodem: zamrożenie nie zastępuje sprawdzania po stronie serwera, a przedmiot
-w ręce nie istnieje w żadnym pojemniku.
+These are commands to the client's game, not proof: freezing does not replace checking on the server's side, and the item in
+hand exists in no container.
 
-## Walka
+## Combat
 
-| Wiadomość | Treść | Uwagi |
+| Message | Content | Notes |
 |---|---|---|
-| serwer: `Armed` | uzbrojony (`u8`: 0 nie, 1 broń biała, 2 łuk, 3 łuk bez strzał – nie da się go naciągnąć), najkrótszy odstęp między ciosami (`u16`, ms, 200–10 000; 0, gdy nie), najkrótszy zamach (`u16`, ms, 0–3000) | `setPlayerWeapon`: lewy przycisk myszy bierze zamach i zadaje cios, prawy podnosi broń do bloku (łuk: lewy napina i puszcza strzałę, bloku nie ma); po każdej zmianie |
-| klient: `Swing` | faza (`u8`: 0 zamach, 1 cios, 2 zwód), kierunek (`u8`: 0 z prawej, 1 z lewej, 2 z góry, 3 pchnięcie), wysokość celowania (`i16`, dziesiąte części stopnia, w górę dodatnie, do ±900), kierunek celowania (`i16`, dziesiąte części stopnia, ±1800; 32767: tam, gdzie patrzy postać), skąd leci strzała (3 × `i16`, cm od środka postaci; pierwsza 32767: nie podano) | serwer nie bierze od klienta celu; cios idzie nie wcześniej niż po najkrótszym zamachu; wysokość, kierunek i początek służą tylko łukowi (zwolnienie fazy 1 wypuszcza strzałę); początek liczy się tylko blisko postaci (do 2 m w bok, od 1 m niżej do 2,5 m wyżej), inaczej strzała leci sprzed twarzy |
-| klient: `Guard` | podniesiona (`u8`, 0–1), strona (`u8`, jak kierunek, tak jak widzi to broniący się) | trzyma broń do bloku po tej stronie albo ją opuścił; blok w trakcie zamachu przerywa zamach |
-| serwer: `PlayerSwing` | numer gracza (`u16`), faza (`u8`: 0 zamach, 1 cios, 2 zamach przerwany), kierunek (`u8`) | jego postać gra zamach, cios albo opuszcza broń (trzecia osoba) |
-| serwer: `PlayerGuard` | numer gracza (`u16`), podniesiona (`u8`), strona (`u8`) | jego postać trzyma blok albo go opuszcza |
-| serwer: `Arrow` | numer strzały (`u32`), strzelec (`u16`, numer gracza), początek (3 × `f32`), prędkość (3 × `f32`, cm/s) | strzała wyleciała; klient rysuje ją na krzywej serwera (prędkość, grawitacja `kArrowGravity` = 980 cm/s²) |
-| serwer: `ArrowEnd` | numer strzały (`u32`), jak (`u8`: 0 zgubiona, 1 wbita, 2 trafiła), miejsce (3 × `f32`) | koniec lotu; wbita zostaje 10 s |
-| serwer: `Ride` | siedzi (`u8`, 0–1) | `mountPlayer` / `dismountPlayer`: postać siedzi na koniu (1) albo już nie (0); klient robi wtedy konia z gry i dosiada go jego własnym torem, albo zsiada i konia zabiera |
-| klient: `Ride` | tylko 0 (`u8`) | postać zsiadła (klawisz zsiadania z gry albo konia nie udało się zrobić); serwer zdejmuje jeźdźca (`dismountPlayer`) i odpowiada `Ride` 0 |
-| serwer: `Terrain` | flagi (`u8`: 1 schowaj świat gry), liczba kawałków (`u16`, do 2048), tyle razy: ścieżka `.glb` (tekst) i flagi kawałka (`u8`: 1 z kolizją) | `setMapTerrain`: własny teren mapy z plików serwera (od protokołu 24). Przychodzi przed wejściem do świata; klient stawia kawałki, chowa świat gry, a dopiero potem wpuszcza postać. Pusta lista: z powrotem dolina gry (świat już schowany wraca dopiero przy ponownym wejściu do gry) |
-| serwer: `Hurt` | zablokowany (`u8`), ile (`f32`, 0–1 000 000) | `showPlayerHurt`: własna postać pokazuje trafienie (drgnięcie z gry albo cios przyjęty na broń); tylko obraz |
+| server: `Armed` | armed (`u8`: 0 no, 1 melee weapon, 2 bow, 3 bow without arrows – it cannot be drawn), shortest gap between blows (`u16`, ms, 200–10 000; 0 when not armed), shortest swing (`u16`, ms, 0–3000) | `setPlayerWeapon`: the left mouse button takes a swing and strikes, the right one raises the weapon to block (bow: the left one draws and looses an arrow, there is no block); after every change |
+| client: `Swing` | phase (`u8`: 0 swing, 1 blow, 2 feint), direction (`u8`: 0 from the right, 1 from the left, 2 from above, 3 thrust), aiming height (`i16`, tenths of a degree, up positive, to ±900), aiming direction (`i16`, tenths of a degree, ±1800; 32767: where the character looks), where the arrow flies from (3 × `i16`, cm from the character's centre; first 32767: not given) | the server takes no target from the client; a blow goes no sooner than after the shortest swing; height, direction and origin serve only the bow (release of phase 1 looses the arrow); the origin counts only close to the character (up to 2 m sideways, from 1 m lower to 2.5 m higher), otherwise the arrow flies from in front of the face |
+| client: `Guard` | raised (`u8`, 0–1), side (`u8`, as direction, as the defender sees it) | holds the weapon to block on this side or lowered it; a block during a swing interrupts the swing |
+| server: `PlayerSwing` | player number (`u16`), phase (`u8`: 0 swing, 1 blow, 2 swing interrupted), direction (`u8`) | their character plays the swing or the blow, or lowers the weapon (third person) |
+| server: `PlayerGuard` | player number (`u16`), raised (`u8`), side (`u8`) | their character holds the block or lowers it |
+| server: `Arrow` | arrow number (`u32`), shooter (`u16`, player number), start (3 × `f32`), velocity (3 × `f32`, cm/s) | an arrow flew off; the client draws it on the server's curve (velocity, gravity `kArrowGravity` = 980 cm/s²) |
+| server: `ArrowEnd` | arrow number (`u32`), how (`u8`: 0 lost, 1 stuck, 2 hit), place (3 × `f32`) | end of flight; a stuck one stays 10 s |
+| server: `Ride` | sitting (`u8`, 0–1) | `mountPlayer` / `dismountPlayer`: the character sits on a horse (1) or no longer (0); the client then makes a horse of the game and mounts it by the game's own path, or dismounts and takes the horse away |
+| client: `Ride` | only 0 (`u8`) | the character dismounted (the game's dismount key, or the horse could not be made); the server takes the rider off (`dismountPlayer`) and answers `Ride` 0 |
+| server: `Terrain` | flags (`u8`: 1 hide the game's world), number of pieces (`u16`, up to 2048), that many times: a `.glb` path (text) and the piece's flags (`u8`: 1 with collision) | `setMapTerrain`: your own map terrain from the server's files (from protocol 24). It comes before entering the world; the client places the pieces, hides the game's world, and only then lets the character in. An empty list: the game's valley again (a world already hidden comes back only on entering the game again) |
+| server: `Hurt` | blocked (`u8`), how much (`f32`, 0–1 000 000) | `showPlayerHurt`: your own character shows a hit (a flinch of the game or a blow taken on the weapon); the picture only |
 
-Łuk (`setPlayerWeapon { ranged, draw }`): zamach napina łuk, puszczenie wypuszcza strzałę, jeśli napięcie trwało
-co najmniej `windup`; moc to napięcie / `draw` (0,15–1), prędkość strzały to `ranged` × moc (cm/s). Zasób może wstrzymać
-strzał (`onPlayerShoot`, np. brak strzał w kołczanie). Strzałę lecącą po paraboli (grawitacja, początek tuż przed twarzą
-strzelca, w kierunku jego spojrzenia i wysokości celowania z `Swing`) liczy serwer co krok, aż trafi gracza, zwierzę,
-teren albo przeleci 7 s / 120 m; trafienie idzie do `onPlayerSwing` (`ranged`, `power`, `speed`). Blok po stronie
-strzału wstrzymuje strzałę. Jeździec: `look.mount` (`PlayerLook`, klucz zwierzęcia) mówi, że gracz siedzi na figurze
-serwera (`mountPlayer`), która kopiuje jego ruch. Sam jeździec dostaje `Ride`: jego klient jedzie koniem z gry
-(przypięty do niego, więc pozycja, którą wysyła, jest pozycją konia), a figura serwera dla niego nie jest rysowana.
+A bow (`setPlayerWeapon { ranged, draw }`): the swing draws the bow, releasing looses an arrow if the draw lasted at least
+`windup`; the power is draw time / `draw` (0.15–1), the arrow's speed is `ranged` × power (cm/s). A resource can hold back a
+shot (`onPlayerShoot`, e.g. no arrows in the quiver). An arrow flying on a parabola (gravity, start just in front of the
+shooter's face, in the direction of their look and the aiming height of `Swing`) is computed by the server every tick until
+it hits a player, an animal or the ground, or flies 7 s / 120 m; a hit goes to `onPlayerSwing` (`ranged`, `power`,
+`speed`). A block on the side of the shot stops the arrow. A rider: `look.mount` (`PlayerLook`, the animal's key) says that
+the player sits on a server figure (`mountPlayer`) that copies their movement. The rider themself gets `Ride`: their client
+rides a horse of the game (attached to it, so the position it sends is the horse's), and the server figure is not drawn for
+them.
 
-Kogo cios sięga, liczy **serwer**. Zamach (`Swing` w fazie 0) przyjmuje, gdy: postać jest w świecie i żyje, ma przyjęte
-położenie, jej ruch nie jest korygowany, ma broń, nie trzyma bloku, żaden zasób jej nie trzyma w miejscu, nie trwa inny
-zamach ani cios, a od poprzedniego ciosu minęło co najmniej 85% odstępu broni (najwyżej 10 wiadomości `Swing` na sekundę
-w zapasie 20). Cios (faza 1) idzie w chwili puszczenia przycisku, ale nie wcześniej niż po najkrótszym zamachu broni,
-i dochodzi `strike` ms później: dopiero wtedy serwer liczy, kogo sięga. Zwód (faza 2) albo blok przerywa zamach,
-a skrypt może przerwać zamach i lecący cios (`stopPlayerSwing`). Atakujący stoi tam, gdzie serwer go ostatnio przyjął,
-i patrzy w tamtą stronę. Trafiony jest każdy żywy gracz w świecie i tym samym wymiarze, którego środek był w zasięgu
-broni + 35 cm (pół ciała) + 15 cm zapasu, w łuku broni (poszerzonym o szerokość ciała i 10° z każdej strony) i najwyżej
-160 cm wyżej lub niżej, **tam, gdzie atakujący go widział**: serwer pamięta położenia z ostatniej sekundy i patrzy wstecz
-o opóźnienie atakującego + 300 ms (tyle klient rysuje innych z tyłu), najwyżej 600 ms. Kto teraz stoi dalej niż zasięg
-+ 3 m, nie jest trafiony nigdy. Blok liczy się, gdy trafiony trzyma broń podniesioną **po stronie ciosu** (blok po lewej na cios z prawej, po prawej
-na cios z lewej, w górze na cios z góry, w dole na pchnięcie) i stoi przodem do atakującego (do 70° w bok). Najbliżsi trafieni, tylu, ile pozwala broń, idą do zasobu, który dał broń (`onPlayerSwing`); co cios
-zabiera, decyduje skrypt. Inni gracze w zasięgu widoczności dostają `PlayerSwing` (zamach, cios, przerwanie) i `PlayerGuard`.
+Who a blow reaches is computed by the **server**. A swing (`Swing` in phase 0) is accepted when: the character is in the
+world and alive, has an accepted position, its movement is not being corrected, has a weapon, holds no block, no resource
+holds it in place, no other swing or blow is going on, and at least 85% of the weapon's gap has passed since the previous
+blow (at most 10 `Swing` messages per second with a reserve of 20). The blow (phase 1) goes at the moment of releasing the
+button, but no sooner than after the weapon's shortest swing, and arrives `strike` ms later: only then does the server
+compute who it reaches. A feint (phase 2) or a block interrupts the swing, and a script can interrupt a swing and a flying
+blow (`stopPlayerSwing`). The attacker stands where the server last accepted them and looks that way. Hit is every living
+player in the world and the same dimension whose centre was within the weapon's reach + 35 cm (half a body) + 15 cm of
+slack, within the weapon's arc (widened by the body's width and 10° on each side) and at most 160 cm higher or lower,
+**where the attacker saw them**: the server remembers positions of the last second and looks back by the attacker's latency
++ 300 ms (that is how far behind the client draws others), at most 600 ms. Whoever now stands farther than the reach + 3 m
+is never hit. A block counts when the one hit holds the weapon raised **on the side of the blow** (a block on the left
+against a blow from the right, on the right against a blow from the left, up against a blow from above, down against a
+thrust) and faces the attacker (up to 70° sideways). The nearest hit, as many as the weapon allows, go to the resource that
+gave the weapon (`onPlayerSwing`); how much a blow takes is decided by the script. Other players within view get
+`PlayerSwing` (swing, blow, interruption) and `PlayerGuard`.
 
-## Świat
+## World
 
-| Wiadomość | Treść | Uwagi |
+| Message | Content | Notes |
 |---|---|---|
-| serwer: `ObjectAdd` | numer, położenie, zasięg użycia, czy „w ostateczności”, napis, podpowiedź | gdy obiekt wchodzi w zasięg pokazywania; pusta podpowiedź = nie do użycia |
-| serwer: `ObjectRemove` | numer | wyszedł z zasięgu, zniknął, zmienił się wymiar, postać umarła albo nie ma jej w świecie |
-| klient: `Interact` | numer | prośba o użycie; serwer sprawdza ją [tak](lua.md#świat-obiekty-strefy-wymiary-i-czas) i dopiero wtedy mówi skryptowi |
-| serwer: `Clock` | czy czas należy do serwera, sekunda doby, sekundy gry na sekundę; pora roku (`u8`: 0–3 od wiosny, 255 = kalendarz gry), rodzaj dnia (`u8`, 0–15), dzień pory (`u16`) i rok (`u16`) | po zmianie i co 30 s |
-| serwer: `ResourceKinds` | warstwy zasobów świata gry: nazwa, podpowiedź, zasięg | po wejściu i po zmianie; zawsze cała lista |
-| serwer: `Resources` | `0` od nowa, `1` zabierz, `2` przywróć, `3` zabierz ścięte; do 400 razy (warstwa, x, y) | cała lista zabranych po wejściu (zawsze `0`), potem zmiany |
-| klient: `UseResource` | warstwa, x, y, z | prośba o obiekt świata gry; serwer sprawdza ją [tak](lua.md#zasoby-świata-gry) |
+| server: `ObjectAdd` | number, position, use range, whether "as a last resort", label, prompt | when an object comes into the showing range; an empty prompt = not usable |
+| server: `ObjectRemove` | number | went out of range, disappeared, the dimension changed, the character died or is not in the world |
+| client: `Interact` | number | a request to use it; the server checks it [like this](lua.md#świat-obiekty-strefy-wymiary-i-czas) and only then tells the script |
+| server: `Clock` | whether time belongs to the server, second of the day, game seconds per second; season (`u8`: 0–3 from spring, 255 = the game's calendar), kind of day (`u8`, 0–15), day of the season (`u16`) and year (`u16`) | after a change and every 30 s |
+| server: `ResourceKinds` | the layers of the game world's resources: name, prompt, range | on entry and after a change; always the whole list |
+| server: `Resources` | `0` from scratch, `1` take, `2` give back, `3` take felled; up to 400 times (layer, x, y) | the whole list of taken ones on entry (always `0`), then changes |
+| client: `UseResource` | layer, x, y, z | a request for an object of the game's world; the server checks it [like this](lua.md#zasoby-świata-gry) |
 
-Serwer patrzy na obiekty i strefy co 200 ms. Gracz dostaje najwyżej 64 obiekty naraz (najbliższe); raz pokazany
-znika dopiero 10% za zasięgiem, żeby nie migał na granicy.
+The server looks at objects and zones every 200 ms. A player gets at most 64 objects at once (the nearest); once shown, one
+disappears only 10% past the range, so that it does not blink at the border.
 
-Zabrane obiekty klient przesuwa 10 km pod świat (tak robi też gra; znika obraz i kolizja), a przywrócone stawia z
-powrotem. Którego obiektu dotyczy `E`, wybiera sam: patrzy po miejscach obiektów wymienionych warstw, wczytanych
-raz do siatki, i bierze ten przed kamerą. Miejsce serwera (obiekt z `ObjectAdd`) ma pierwszeństwo.
+The client moves taken objects 10 km under the world (the game does so too; picture and collision disappear), and puts given
+back ones back. Which object `E` concerns it chooses itself: it looks at the positions of objects of the listed layers,
+loaded once into a grid, and takes the one in front of the camera. A server's place (an object from `ObjectAdd`) has
+priority.
 
-Przy `3` klient, który ma to drzewo do 150 m od kamery, najpierw każe grze utworzyć w jego miejscu **padające drzewo**
-(to samo, co w singlu), po 9 s je usuwa, a stojące zabiera jak przy `1`. Ciosy machającej postaci nie niszczą drzew
-w grze klienta: funkcja, którą narzędzie je uszkadza, jest zablokowana razem z walką.
+On `3` a client that has this tree within 150 m of the camera first tells the game to make a **falling tree** in its place
+(the same as in single player), removes it after 9 s, and takes the standing one as with `1`. Blows of a swinging character
+do not destroy trees in the client's game: the function by which a tool damages them is blocked along with combat.
 
-Klient rysuje znaczniki nad miejscami (własne okno pod oknami serwera, położenie z rzutu kamery gry, o klatkę
-spóźnione przy szybkim obracaniu) i sam wybiera, którego miejsca dotyczy `E`: najbliższego w zasięgu. Klawisz `E`
-słyszy tylko, gdy coś jest do użycia i żadne okno serwera nie przyjmuje pisania. Czas, porę roku i pogodę klient
-ustawia funkcjami zegara gry (`StopTimer`, `SetTimeAndWeather`: sama zmienia też śnieg i liście). `Clock` z porą spoza
-zakresu klient odrzuca w całości.
+The client draws markers above places (its own window under the server's windows, the position from the game camera's
+projection, a frame late on fast turning) and chooses itself which place `E` concerns: the nearest in range. It listens to
+the `E` key only when something is usable and no server window takes typing. The client sets time, season and weather with
+the game's clock functions (`StopTimer`, `SetTimeAndWeather`: it also changes snow and leaves by itself). A `Clock` with a
+season outside the range is rejected by the client as a whole.
 
-## Budynki i meble
+## Buildings and furniture
 
-| Wiadomość | Treść | Uwagi |
+| Message | Content | Notes |
 |---|---|---|
-| serwer: `Buildings` | `0` od nowa, `1` nowe lub zmienione, `2` usunięte; do 100 pozycji: numer i (poza usuniętymi) czy to mebel, nazwa z tabeli budynków albo mebli gry, położenie, obrót, maska zbudowanego (mebel: 0) | cała lista po wejściu, potem zmiany; budynki i meble razem do 4000 na serwerze |
-| serwer: `Placing` | włączone, flagi (1 mebel, 2 tylko na ziemi, 4 pole), nazwa (pusta przy wyłączeniu) | `setPlayerPlacing`; wyłącza też śmierć, nowe wejście do świata i odmowa serwera |
-| klient: `Placed` | potwierdzone, nazwa, x, y, z, obrót, wszerz, wzdłuż | koniec stawiania: duch gry pozwolił postawić albo gracz zrezygnował (same zera). Pole: x, y to róg, obrót 0, rozmiar w kwadratach (po 2–16; serwer bierze róg do najbliższych 50 cm); poza polem rozmiar 0 |
+| server: `Buildings` | `0` from scratch, `1` new or changed, `2` removed; up to 100 items: a number and (except removed) whether it is furniture, a name from the game's building or furniture table, position, rotation, mask of what is built (furniture: 0) | the whole list on entry, then changes; buildings and furniture together up to 4000 on a server |
+| server: `Placing` | on, flags (1 furniture, 2 on the ground only, 4 field), name (empty when switching off) | `setPlayerPlacing`; also switched off by death, a new entry into the world and a refusal of the server |
+| client: `Placed` | confirmed, name, x, y, z, rotation, width, length | end of placing: the game's ghost allowed placing or the player gave up (all zeros). A field: x, y is the corner, rotation 0, size in squares (2–16 each; the server takes the corner to the nearest 50 cm); outside fields the size is 0 |
 
-Maska: bit 0 to szkielet (belki na fundamencie), bit `1 + s` to moduł w gnieździe `s` (ściany, dach; do 61). Fundament
-stoi od początku. Klient stawia budynek klasą gry z jej wiersza i ukrywa (razem z kolizją i tym, co gra na modułach
-zawiesza, np. drzwiami) to, czego maska jeszcze nie ma.
+The mask: bit 0 is the frame (beams on the foundation), bit `1 + s` is the module in slot `s` (walls, roof; up to 61). The
+foundation stands from the start. The client places a building with the game's class from its row and hides (together with
+collision and what the game hangs on the modules, e.g. doors) what the mask does not have yet.
 
-`Placed` serwer przyjmuje tylko na swoją prośbę `Placing` o tę samą nazwę. Potwierdzone sprawdza: postać jest
-w świecie, żyje, w wymiarze 0, jej ruch nie jest korygowany, miejsce jest do 30 m w poziomie i 15 m w pionie od niej,
-nie za często. Odmowa kończy stawianie jak rezygnacja. **Teren, wodę i przeszkody świata gry ocenia gra klienta**
-(serwer nie ma mapy), więc oszust mógłby postawić budynek w powietrzu, skale czy wodzie, ale tylko blisko swojej
-postaci. To jedyny wyjątek od zasady, że o wszystkim, co się liczy, decyduje serwer; resztę (technologia, limit, inne
-budynki, chronione miejsca, materiały) sprawdza gamemode po stronie serwera.
+The server accepts `Placed` only for its own `Placing` request for the same name. A confirmed one it checks: the character is
+in the world, alive, in dimension 0, its movement not being corrected, the spot is within 30 m horizontally and 15 m
+vertically of it, not too often. A refusal ends placing like giving up. **The ground, water and obstacles of the game's world
+are judged by the client's game** (the server has no map), so a cheater could place a building in the air, in rock or in
+water, but only near their character. This is the only exception to the rule that the server decides about everything that
+counts; the rest (technology, limit, other buildings, protected places, materials) the gamemode checks on the server's side.
 
-**Mebel** klient tworzy klasą gry z wiersza tabeli mebli, jako zbudowany, i wywołuje `DisableGhost` (bez tego wygląda
-jak biały model). Stawianie mebla to duch mebla gry z dwiema poprawkami na czas ducha: części budynków w pobliżu
-blokują kanał śledzenia `Landscape`, po którym gra prowadzi ducha (inaczej zapadałby się pod podłogę), a w duchu
-zapisane są zasady z wiersza serwera (bez kosztu materiałów, wymóg terenu według flagi). Wszystko wraca po
-zakończeniu.
+The client creates a **piece of furniture** with the game's class from the furniture table row, as built, and calls
+`DisableGhost` (without this it looks like a white model). Placing furniture is the game's furniture ghost with two fixes for
+the time of the ghost: parts of buildings nearby block the `Landscape` trace channel along which the game leads the ghost
+(otherwise it would sink under the floor), and the rules from the server's row are written into the ghost (no material cost,
+ground requirement by the flag). Everything is restored afterwards.
 
-## Pola
+## Fields
 
-| Wiadomość | Treść | Uwagi |
+| Message | Content | Notes |
 |---|---|---|
-| serwer: `Fields` | `0` od nowa, `1` nowe lub zmienione, `2` usunięte; do 16 pól: numer i (poza usuniętymi) róg x, y, z, wszerz, wzdłuż i po 3 bajty na kwadrat: stan (0–5), nasiono (0–14), etap rośliny (0–127) | cała lista po wejściu, potem zmiany; do 500 pól i 20 000 kwadratów na serwerze |
-| serwer: `FieldPrompts` | 6 napisów klawisza `E`, po stanach kwadratu (do 64 bajtów; pusty: nic) | po wejściu i po zmianie |
-| klient: `UseField` | numer pola, numer kwadratu (`u16`, od 0) | prośba o pracę na kwadracie |
+| server: `Fields` | `0` from scratch, `1` new or changed, `2` removed; up to 16 fields: a number and (except removed) corner x, y, z, width, length and 3 bytes per square: state (0–5), seed (0–14), plant stage (0–127) | the whole list on entry, then changes; up to 500 fields and 20 000 squares on a server |
+| server: `FieldPrompts` | 6 texts of the `E` key, by square state (up to 64 bytes; empty: nothing) | on entry and after a change |
+| client: `UseField` | field number, square number (`u16`, from 0) | a request to work on a square |
 
-Kwadrat ma 2 × 2 m, pole leży wzdłuż osi świata: kwadrat `i * wzdłuż + j`, `i` wzdłuż x. Boki pola mają od 2 do 16
-kwadratów, a róg leży na siatce 50 cm: polu węższemu niż 2 kwadraty i polu z rogiem poza siatką gra nie daje
-kwadratów. Klient stawia polem gry
-(`BP_Field`), wpisuje w jej dane kwadratów to, co mówi serwer, i każe grze narysować ziemię i rośliny; którego kwadratu
-dotyczy `E`, wybiera sam (tuż przed postacią, inaczej ten pod nią; miejsce serwera ma pierwszeństwo, pole przed
-zasobem świata).
+A square is 2 × 2 m, a field lies along the world's axes: square `i * length + j`, `i` along x. A field's sides are 2 to 16
+squares, and the corner lies on a 50 cm grid: the game gives no squares to a field narrower than 2 squares or with a corner
+off the grid. The client places the game's field (`BP_Field`), writes into its square data what the server says and tells
+the game to draw the soil and plants; which square `E` concerns it chooses itself (just in front of the character, otherwise
+the one under it; a server's place has priority, a field over a world resource).
 
-`UseField` serwer przyjmuje, gdy: postać żyje, jest w świecie, w wymiarze 0, jej ruch nie jest korygowany, kwadrat
-istnieje, jego stan ma napis, środek kwadratu jest do 2,5 m + 1 m w poziomie od przyjętego położenia i do 15 m
-w pionie, nie za często (ten sam kwadrat co 0,5 s). Dopiero wtedy pyta skrypt (`onPlayerUseField`), który sprawdza
-właściciela, narzędzia, nasiona i porę roku. Wytyczone miejsce (teren, przeszkody) ocenił klient, jak przy budynkach.
+The server accepts `UseField` when: the character is alive, in the world, in dimension 0, its movement not being corrected,
+the square exists, its state has a text, the square's centre is within 2.5 m + 1 m horizontally of the accepted position and
+within 15 m vertically, not too often (the same square every 0.5 s). Only then does it ask the script (`onPlayerUseField`),
+which checks the owner, tools, seeds and season. The marked out spot (ground, obstacles) was judged by the client, as with
+buildings.
 
-## Wygląd innych graczy
+## Other players' appearance
 
-| Wiadomość | Treść | Uwagi |
+| Message | Content | Notes |
 |---|---|---|
-| serwer: `PlayerLook` | numer gracza, flagi (ma wygląd, kobieta, twarz z kreatora, martwe zwierzę), 7 numerów części (255 = brak), przy twarzy z kreatora jej wybory, przedmiot w ręce, przedmiot na barku z ilością (`u8`, 0–1), czynność (klucz z [`shared/activities.h`](../shared/activities.h), do 24 bajtów; pusty: nic), zwierzę (klucz z [`shared/creatures.h`](../shared/creatures.h), do 16 bajtów; pusty: człowiek; flaga „martwe” tylko przy zwierzęciu), zwierzę, na którym siedzi (klucz jak wyżej, do 16 bajtów; pusty: pieszo), noszone modele (`u8` liczba, 0–4, i tyle ścieżek `.glb`), ubrania z gry (`u8` czy są, `u8` liczba, 0–6, i tyle nazw wierszy), napis nad głową, jego kolor i zasięg | patrz niżej |
+| server: `PlayerLook` | player number, flags (has an appearance, female, face from the creator, dead animal), 7 part numbers (255 = none), with a face from the creator its choices, item in hand, item on the shoulder with count (`u8`, 0–1), activity (a key from [`shared/activities.h`](../shared/activities.h), up to 24 bytes; empty: nothing), animal (a key from [`shared/creatures.h`](../shared/creatures.h), up to 16 bytes; empty: a human; the "dead" flag only with an animal), the animal they sit on (a key as above, up to 16 bytes; empty: on foot), worn models (`u8` count, 0–4, and that many `.glb` paths), the game's clothes (`u8` whether there are any, `u8` count, 0–6, and that many row names), the text above the head, its colour and range | see below |
 
-Serwer wysyła ją dopiero temu, komu pokazuje tego gracza w `Snapshot`: gdy zobaczy go pierwszy raz, a potem po każdej
-zmianie, dopóki go widzi. Zmiana poza zasięgiem dociera, gdy znów się zobaczą. Gracz, o którego wyglądzie żaden
-skrypt nic nie powiedział, nie ma tej wiadomości. Czynność spoza listy klienta odrzuca całą wiadomość. Limity (część do 63, nazwa i napis do 64 bajtów, zasięg do
-10000) sprawdzają obie strony; zła wiadomość jest odrzucana w całości. Nazw plików ani funkcji gry w niej nie ma.
+The server sends it only to someone it shows this player in `Snapshot`: when they see them for the first time, and then after
+every change, while they see them. A change out of range arrives when they see each other again. A player about whose
+appearance no script has said anything has no such message. A client rejects the whole message for an activity outside the
+list. Limits (part up to 63, name and text up to 64 bytes, range up to 10000) are checked by both sides; a bad message is
+rejected as a whole. There are no file names or game functions in it.
 
-Klient rysuje napis w oknie znaczników nad głową postaci, gdy stoi ona w jego zasięgu i kamera widzi to miejsce
-(promień gry, pytany co 150 ms). Gdy okno serwera zabiera sterowanie, napisów nie ma.
+The client draws the text in the marker window above the character's head when it stands within its range and the camera
+sees that spot (a ray of the game, asked every 150 ms). When a server window takes control, there are no texts.
 
-## Kreator postaci
+## Character creator
 
-| Wiadomość | Treść | Uwagi |
+| Message | Content | Notes |
 |---|---|---|
-| serwer: `Creator` | czy podgląd ma być, a jeśli tak: kamera (numer z `kCreatorCameras`), ciało i 30 liczb wyborów (`kCreatorFields`) | `setPlayerCreator`; znika też, gdy zasób, który go pokazał, staje |
+| server: `Creator` | whether there is to be a preview, and if so: camera (a number from `kCreatorCameras`), body and 30 choice numbers (`kCreatorFields`) | `setPlayerCreator`; also disappears when the resource that showed it stops |
 
-Wybory to liczby ze stałymi granicami (wiek 18–100, siły w dziesiątych 0–10, odbicie 0–1, głos do 15, reszta do 63),
-sprawdzane przez obie strony. Klient pokazuje je kreatorem samej gry ([opis](lua.md#kreator-postaci)). **To tylko
-obraz** na ekranie tego gracza; klient niczego z niego nie odsyła.
+The choices are numbers with fixed bounds (age 18–100, strengths in tenths 0–10, flip 0–1, voice up to 15, the rest up to
+63), checked by both sides. The client shows them with the game's own creator
+([description](lua.md#kreator-postaci)). **This is only the picture** on that player's screen; the client sends nothing of it
+back.
 
-## Klawisze
+## Keys
 
-| Wiadomość | Treść | Uwagi |
+| Message | Content | Notes |
 |---|---|---|
-| serwer: `Keys` | wszystkie klawisze, o których serwer chce teraz wiedzieć (`bindKey`) | po każdej zmianie; nazwy z listy w [`shared/protocol.h`](../shared/protocol.h), bez `Esc` i `F10` |
-| klient: `Key` | nazwa, wciśnięty czy puszczony | tylko klawisze z ostatniego `Keys` |
+| server: `Keys` | all keys the server now wants to know about (`bindKey`) | after every change; names from the list in [`shared/protocol.h`](../shared/protocol.h), without `Esc` and `F10` |
+| client: `Key` | name, pressed or released | only keys from the latest `Keys` |
 
-Serwer pomija klawisz, o który nie prosił. Skryptom oddaje naciśnięcie tylko wtedy, gdy klawisz nie był już wciśnięty,
-a puszczenie tylko po naciśnięciu; limit dotyczy naciśnięć (30 na sekundę, zapas 60), więc żaden klawisz nie zostaje
-„wciśnięty” przez limit. Klient nie wysyła powtórzeń przytrzymanego klawisza, a gdy okno gry traci klawiaturę, wysyła
-puszczenia. Gdy okno serwera przyjmuje pisanie, wysyła tylko `F1`–`F12`. Jak zawsze: **to, co mówi klient, nie jest
-dowodem**.
+The server ignores a key it did not ask for. It gives a press to scripts only when the key was not already pressed, and a
+release only after a press; the limit concerns presses (30 per second, reserve 60), so no key stays "pressed" because of the
+limit. The client sends no repeats of a held key, and when the game window loses the keyboard, it sends releases. When a
+server window takes typing, it sends only `F1`–`F12`. As always: **what the client says is not proof**.
 
-## Pliki interfejsu
+## Interface files
 
-1. `Manifest`: numer wersji i lista (ścieżka wirtualna, SHA-256, rozmiar).
-2. Klient porównuje listę z cache i prosi (`FileRequest`) tylko o brakujące treści.
-3. Serwer wysyła `FileData` w kawałkach po 16 KB; limit prędkości `download_kbps`, najwyżej 256 KB niepotwierdzonych danych na gracza.
-4. Klient sprawdza SHA-256 i wysyła `AssetsReady(wersja)`.
-5. Komendy UI, które przyszły wcześniej, klient wstrzymuje do skompletowania plików.
+1. `Manifest`: a version number and a list (virtual path, SHA-256, size).
+2. The client compares the list with its cache and asks (`FileRequest`) only for the missing contents.
+3. The server sends `FileData` in 16 KB pieces; speed limit `download_kbps`, at most 256 KB of unacknowledged data per
+   player.
+4. The client checks the SHA-256 and sends `AssetsReady(version)`.
+5. The client holds UI commands that came earlier until the files are complete.
 
-Na dysku gracza plik nazywa się jak jego suma SHA-256, więc serwer nie wybiera tam żadnej ścieżki.
-Uszkodzony plik w cache jest pobierany ponownie.
+On the player's disk a file is named by its SHA-256, so the server chooses no path there. A damaged file in the cache is
+downloaded again.
 
-## Bezpieczeństwo: stan
+## Security: state
 
-Jest: szyfrowanie i rozpoznawanie serwera po kluczu, limity połączeń ([szczegóły](security.md)), sprawdzanie długości
-każdego pola, limit wielkości wiadomości od klienta (64 KB), limity częstości (wiadomości, zdarzenia UI; kto stale
-przekracza limit wiadomości, jest rozłączany), 10 s na `Hello`, unikalne nicki.
+There is: encryption and recognising a server by its key, connection limits ([details](security.md)), checking the length of
+every field, a limit on the size of a message from a client (64 KB), rate limits (messages, UI events; whoever constantly
+exceeds the message limit is disconnected), 10 s for `Hello`, unique nicks.
 
-Ruch sprawdzają limity ([wyżej](#sprawdzanie-ruchu)), nie geometria świata. Pozostałe rzeczy od klienta (np. to,
-co umie przełączyć) nie są dowodem.
+Movement is checked by limits ([above](#sprawdzanie-ruchu)), not by the world's geometry. Other things from a client (e.g.
+what it can switch) are not proof.

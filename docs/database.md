@@ -1,42 +1,44 @@
-# Bazy danych: SQLite albo MariaDB
+# Databases: SQLite or MariaDB
 
-Serwer ma dwie bazy: **kont** (konta, skróty haseł, bany, grupy; skrypty jej nie widzą) i **gry**, do której piszą
-skrypty (postacie, pieniądze, przedmioty). Domyślnie to dwa pliki SQLite: `data/core.db` i `data/game.db`. Można
-zamiast nich użyć serwera **MariaDB** (sprawdzone z MariaDB 13.0.2 na Windows i 11.8.6 na Ubuntu 26.04, za każdym
-razem na tym samym komputerze). **MySQL od Oracle nie był sprawdzany.**
+The server has two databases: the **account** one (accounts, password hashes, bans, groups; scripts do not see it) and the
+**game** one, which scripts write to (characters, money, items). By default these are two SQLite files: `data/core.db` and
+`data/game.db`. A **MariaDB** server can be used instead (checked with MariaDB 13.0.2 on Windows and 11.8.6 on Ubuntu
+26.04, each time on the same computer). **Oracle's MySQL was not checked.**
 
-Nie ma narzędzia przenoszącego dane z SQLite do MariaDB: po przełączeniu serwer zaczyna z pustymi bazami.
+There is no tool moving data from SQLite to MariaDB: after switching, the server starts with empty databases.
 
-## Budowanie
+## Building
 
-Serwer łączy się przez [MariaDB Connector/C](https://mariadb.com/kb/en/mariadb-connector-c/) (LGPL 2.1). Biblioteki
-nie ma w repozytorium: CMake szuka jej w `C:\Program Files\MariaDB 13.0` (inne miejsce: `-DMDMP_MARIADB_DIR=...`).
-Bez niej serwer buduje się tylko z SQLite i odmawia startu z `database_server`. Paczka `dist\server` dostaje wtedy
-`libmariadb.dll`, wtyczki logowania (`mariadb-plugins\`) i [informację o bibliotece](../third_party/mariadb-connector-NOTICE.txt).
-Paczka dostaje też [tekst licencji LGPL 2.1](../third_party/mariadb-connector-LGPL-2.1.txt) (instalacja MariaDB go nie
-zawiera, więc leży w repozytorium); bez niego [`tools\package.bat`](../tools/package.bat) odmawia złożenia paczki.
+The server connects through [MariaDB Connector/C](https://mariadb.com/kb/en/mariadb-connector-c/) (LGPL 2.1). The library
+is not in the repository: CMake looks for it in `C:\Program Files\MariaDB 13.0` (another place:
+`-DMDMP_MARIADB_DIR=...`). Without it the server is built with SQLite only and refuses to start with `database_server`. The
+`dist\server` package then gets `libmariadb.dll`, the login plugins (`mariadb-plugins\`) and the
+[notice about the library](../third_party/mariadb-connector-NOTICE.txt). The package also gets the
+[text of the LGPL 2.1 licence](../third_party/mariadb-connector-LGPL-2.1.txt) (the MariaDB installation does not contain it,
+so it lies in the repository); without it [`tools\package.bat`](../tools/package.bat) refuses to make a package.
 
-**Linux** (`tools\build_linux.bat`): do budowy wystarczą nagłówki z tej samej instalacji (`include\mysql`, inne
-miejsce: `-DMDMP_MARIADB_HEADERS=...`; przy budowie na Linuksie domyślnie `/usr/include/mariadb`). Biblioteki program
-nie dołącza i paczka jej nie zawiera: serwer wczytuje systemową `libmariadb.so.3` (pakiet `libmariadb3`) dopiero przy
-`database_server`, więc z SQLite działa także bez niej. Gdy jej brak, nie startuje i mówi, co doinstalować.
+**Linux** (`tools\build_linux.bat`): for building the headers from the same installation are enough (`include\mysql`,
+another place: `-DMDMP_MARIADB_HEADERS=...`; when building on Linux `/usr/include/mariadb` by default). The program does not
+link the library and the package does not contain it: the server loads the system `libmariadb.so.3` (package
+`libmariadb3`) only with `database_server`, so with SQLite it works without it too. When it is missing, it does not start
+and says what to install.
 
-## Włączanie
+## Switching it on
 
-1. Na serwerze MariaDB (jako administrator) dwie bazy i **dwóch różnych użytkowników**, każdy tylko ze swoją:
+1. On the MariaDB server (as administrator) two databases and **two different users**, each with its own only:
 
    ```sql
    CREATE DATABASE mdmp_game CHARACTER SET utf8mb4 COLLATE utf8mb4_nopad_bin;
    CREATE DATABASE mdmp_accounts CHARACTER SET utf8mb4 COLLATE utf8mb4_nopad_bin;
-   CREATE USER 'mdmp_game'@'localhost' IDENTIFIED BY '...długie losowe hasło...';
-   CREATE USER 'mdmp_accounts'@'localhost' IDENTIFIED BY '...inne...';
+   CREATE USER 'mdmp_game'@'localhost' IDENTIFIED BY '...a long random password...';
+   CREATE USER 'mdmp_accounts'@'localhost' IDENTIFIED BY '...another one...';
    GRANT ALL PRIVILEGES ON `mdmp\_game`.* TO 'mdmp_game'@'localhost';
    GRANT ALL PRIVILEGES ON `mdmp\_accounts`.* TO 'mdmp_accounts'@'localhost';
    ```
 
-   Porównywanie tekstu **musi** być binarne (`..._bin`), żeby działało jak w SQLite: inaczej np. „Łęcka” i „lecka”
-   byłyby tym samym nazwiskiem.
-2. Plik z ustawieniami, np. `database.cfg` (chroń go, są w nim hasła):
+   Text comparison **must** be binary (`..._bin`) to work as in SQLite: otherwise e.g. „Łęcka” and „lecka” would be the same
+   surname.
+2. A settings file, e.g. `database.cfg` (protect it, it has passwords):
 
    ```
    host 127.0.0.1
@@ -49,81 +51,81 @@ nie dołącza i paczka jej nie zawiera: serwer wczytuje systemową `libmariadb.s
    accounts_password ...
    ```
 
-   Do tego `tls verify` (domyślnie) albo `off` (tylko dla serwera na tym samym komputerze) i opcjonalnie `ca plik`
-   (certyfikat, którym podpisany jest certyfikat serwera).
-3. W `server.cfg`: `database_server database.cfg`. `data` nadal trzyma pliki zasobów, a `database` nie jest używane;
-   `accounts off` dalej wyłącza konta.
+   Also `tls verify` (default) or `off` (only for a server on the same computer) and optionally `ca file` (the certificate
+   the server's certificate is signed with).
+3. In `server.cfg`: `database_server database.cfg`. `data` still holds the resources' files, and `database` is not used;
+   `accounts off` still switches accounts off.
 
-**Serwer nie startuje**, gdy czegoś brakuje; nigdy nie przechodzi po cichu na SQLite. Sprawdza:
+**The server does not start** when something is missing; it never quietly falls back to SQLite. It checks:
 
-- połączenie z TLS i zweryfikowanym certyfikatem (przy `verify`);
-- binarne porównywanie tekstu;
-- że użytkownik gry nie ma praw globalnych (`... ON *.*` poza `USAGE`);
-- że użytkownik gry **nie widzi bazy kont**. To jedyne, co chroni skróty haseł przed SQL-em skryptów. W SQLite
-  robi to osobny plik.
+- a connection with TLS and a verified certificate (with `verify`);
+- binary text comparison;
+- that the game user has no global rights (`... ON *.*` besides `USAGE`);
+- that the game user **cannot see the account database**. It is the only thing that protects the password hashes from
+  scripts' SQL. In SQLite a separate file does that.
 
-## Wspólny SQL
+## Common SQL
 
-Skrypty i platforma piszą SQL tak, jak przyjmuje go SQLite, w części wspólnej obu baz. Przed MariaDB serwer go
-[tłumaczy](../server/db/dialect.cpp), a SQLite dostaje go bez zmian.
+Scripts and the platform write SQL the way SQLite accepts it, in the part common to both databases. Before MariaDB the server
+[translates it](../server/db/dialect.cpp), and SQLite gets it unchanged.
 
-**Zasady, żeby ten sam skrypt działał w obu:**
+**Rules for the same script to work in both:**
 
-- kolumna tekstowa będąca kluczem (`PRIMARY KEY`, `UNIQUE`, indeks) to `VARCHAR(n)`, nie `TEXT`;
-- `INTEGER PRIMARY KEY` to numer nadawany przez bazę. Tabela z jednym wierszem (`CHECK(id = 1)`) ma
-  `id BIGINT NOT NULL PRIMARY KEY` (MariaDB nie pozwala na `CHECK` na numerowanej kolumnie);
-- nazwy zajęte przez MariaDB lub MySQL piszemy w odwrotnych apostrofach: `` `key` ``, `` `character` ``,
-  `` `change` ``, `` `rank` ``, `` `until` ``;
-- `INSERT OR IGNORE` musi mieć listę kolumn: `INSERT OR IGNORE INTO bank(owner, balance) VALUES(?, 0)`;
-- klucz obcy zapisujemy osobno (`FOREIGN KEY(x) REFERENCES t(id)`): ten dopisany przy kolumnie MariaDB pomija;
-- bez rzeczy tylko z SQLite (`PRAGMA`, `rowid`, `DEFAULT VALUES`, `strftime` itp.);
-- kolejność wierszy bez `ORDER BY` może być inna;
-- po liczbie stawiaj spację: MariaDB czyta `1e` albo `2abc` jako nazwę, więc liczbę sklejoną z literami serwer
-  odrzuca. Punkt tuż po nazwie należy do niej (`t.5` to kolumna `5`, a nie liczba).
+- a text column that is a key (`PRIMARY KEY`, `UNIQUE`, index) is `VARCHAR(n)`, not `TEXT`;
+- `INTEGER PRIMARY KEY` is a number given by the database. A table with one row (`CHECK(id = 1)`) has
+  `id BIGINT NOT NULL PRIMARY KEY` (MariaDB does not allow a `CHECK` on a numbered column);
+- names taken by MariaDB or MySQL are written in backquotes: `` `key` ``, `` `character` ``, `` `change` ``, `` `rank` ``,
+  `` `until` ``;
+- `INSERT OR IGNORE` must have a column list: `INSERT OR IGNORE INTO bank(owner, balance) VALUES(?, 0)`;
+- a foreign key is written separately (`FOREIGN KEY(x) REFERENCES t(id)`): MariaDB skips the one added on the column;
+- without things only SQLite has (`PRAGMA`, `rowid`, `DEFAULT VALUES`, `strftime` etc.);
+- the order of rows without `ORDER BY` may differ;
+- put a space after a number: MariaDB reads `1e` or `2abc` as a name, so the server rejects a number glued to letters. A dot
+  right after a name belongs to it (`t.5` is column `5`, not a number).
 
-**Co serwer tłumaczy:** `INTEGER` w tabelach na `BIGINT` (z `AUTO_INCREMENT` przy kluczu), `INSERT OR IGNORE`
-i `ON CONFLICT ... DO UPDATE SET x = excluded.x` / `DO NOTHING` na `ON DUPLICATE KEY UPDATE`, `INSERT OR REPLACE`
-na `REPLACE`, `MIN`/`MAX` z kilkoma wartościami na `LEAST`/`GREATEST`, `==` na `=`, `SELECT` z `WHERE` bez `FROM`
-na `FROM DUAL`. `||` łączy teksty, `"..."` to nazwa, a `\` to zwykły znak, jak w SQLite. Błędy ograniczeń mają te
-same słowa (`UNIQUE constraint failed: tabela`, `CHECK constraint failed: tabela`), a liczba zmienionych wierszy to
-liczba pasujących, jak w SQLite.
+**What the server translates:** `INTEGER` in tables to `BIGINT` (with `AUTO_INCREMENT` on a key), `INSERT OR IGNORE` and
+`ON CONFLICT ... DO UPDATE SET x = excluded.x` / `DO NOTHING` to `ON DUPLICATE KEY UPDATE`, `INSERT OR REPLACE` to
+`REPLACE`, `MIN`/`MAX` with several values to `LEAST`/`GREATEST`, `==` to `=`, a `SELECT` with `WHERE` without `FROM` to
+`FROM DUAL`. `||` joins strings, `"..."` is a name, and `\` is an ordinary character, as in SQLite. Constraint errors have
+the same words (`UNIQUE constraint failed: table`, `CHECK constraint failed: table`), and the number of changed rows is the
+number of matched ones, as in SQLite.
 
-**Różnice, o których trzeba pamiętać:**
+**Differences to remember:**
 
-- `ON DUPLICATE KEY UPDATE` działa przy **każdym** kluczu unikalnym tabeli, nie tylko wskazanym w `ON CONFLICT`;
-  `DO UPDATE ... WHERE` nie jest obsługiwane;
-- **zmian tabel nie ma w transakcji:** `CREATE`/`ALTER`/`DROP` w `dbBatch` i w transakcji przedmiotów serwer
-  odrzuca. Tabele twórz przez `dbMigrate`. Krok migracji ze zmianami tabel MariaDB zapisuje po jednej instrukcji:
-  po awarii serwer zaczyna od tej, na której skończył. Zabicie procesu dokładnie między instrukcją a zapisaniem
-  postępu zostawi krok do poprawienia ręcznie (druga próba zobaczy, że tabela już jest);
-- **zerwane połączenie:** serwer niczego nie wysyła drugi raz. Następna instrukcja łączy się od nowa. Gdy
-  połączenie padnie w trakcie `COMMIT`, skrypt dostaje błąd, choć zmiana **mogła** wejść. Pieniądze i przedmioty
-  zostają spójne, bo są w jednej transakcji z księgą.
+- `ON DUPLICATE KEY UPDATE` acts on **every** unique key of the table, not only the one named in `ON CONFLICT`;
+  `DO UPDATE ... WHERE` is not supported;
+- **there are no table changes in a transaction:** the server rejects `CREATE`/`ALTER`/`DROP` in `dbBatch` and in an item
+  transaction. Create tables through `dbMigrate`. A migration step with table changes MariaDB records statement by statement:
+  after a failure the server starts from the one it stopped at. Killing the process exactly between a statement and recording
+  the progress leaves a step to fix by hand (the second attempt will see that the table already exists);
+- **a broken connection:** the server sends nothing a second time. The next statement connects anew. When the connection
+  drops during `COMMIT`, the script gets an error although the change **may** have gone in. Money and items stay consistent,
+  because they are in one transaction with the ledger.
 
-## Piaskownica SQL na serwerze
+## SQL sandbox on the server
 
-SQLite ma własną kontrolę dostępu, MariaDB nie. Dlatego SQL skryptów serwer najpierw dzieli na tokeny i sprawdza, a
-do MariaDB wysyła **tylko tekst złożony ze sprawdzonych tokenów**, bez komentarzy (także tych, które MariaDB
-wykonałaby, `/*! ... */`). Skrypt może tylko `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `REPLACE`, `WITH` oraz
-`CREATE`/`ALTER`/`DROP` tabel, indeksów i widoków. Nie dosięgnie tabel `mdmp_*` ani schematów serwera, nie użyje
-`@zmiennych`, plików (`LOAD_FILE`, `INTO OUTFILE`, `LOAD DATA`), blokad i czekania (`SLEEP`, `GET_LOCK`,
-`BENCHMARK`), innych silników tabel ani nie wyśle dwóch instrukcji naraz. Nazwy tabel i kolumn pisze zwykłymi
-literami. Drugą linią obrony są **uprawnienia użytkownika bazy**: daj mu prawa tylko do jego bazy.
+SQLite has its own access control, MariaDB does not. So the server first splits scripts' SQL into tokens and checks them,
+and sends MariaDB **only text put together from checked tokens**, without comments (also those MariaDB would execute,
+`/*! ... */`). A script can only `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `REPLACE`, `WITH` and `CREATE`/`ALTER`/`DROP`
+tables, indexes and views. It cannot reach the `mdmp_*` tables or the server's schemas, use `@variables`, files
+(`LOAD_FILE`, `INTO OUTFILE`, `LOAD DATA`), locks and waiting (`SLEEP`, `GET_LOCK`, `BENCHMARK`), other table engines, or
+send two statements at once. It writes table and column names in ordinary letters. The second line of defence is the
+**database user's permissions**: give it rights to its own database only.
 
-## Testy na MariaDB
+## Tests on MariaDB
 
-`tools\build.bat` testuje SQLite (`test_database` sprawdza wtedy tylko tłumaczenie, piaskownicę i plik ustawień).
-Serię na prawdziwym serwerze uruchamia po nim:
+`tools\build.bat` tests SQLite (`test_database` then checks only the translation, the sandbox and the settings file). The
+series on a real server is run after it by:
 
 ```powershell
 tools\test_mariadb.bat
 ```
 
-Domyślnie czyta `tests\mariadb\test.local.cfg` (plik z hasłami, **poza gitem**) w formacie jak wyżej. Testy
-**opróżniają** obie bazy i odmawiają, gdy nazwa bazy nie zaczyna się od `mdmp_test`. Seria to `test_database`,
-`test_accounts`, `test_items`, `test_rp` i `test_economy`.
+By default it reads `tests\mariadb\test.local.cfg` (a file with passwords, **outside git**) in the format above. The tests
+**empty** both databases and refuse when a database name does not start with `mdmp_test`. The series is `test_database`,
+`test_accounts`, `test_items`, `test_rp` and `test_economy`.
 
-Na Linuksie buduje się tylko `test_database` (`cmake --build build-linux --target test_database` po
-`tools\build_linux.bat`); uruchamia się go tak samo, ze zmienną `MDMP_TEST_DB`. 2026-12-08 na VPS (Ubuntu 26.04,
-MariaDB 11.8.6, osobna instancja tylko na 127.0.0.1): 284 sprawdzenia bez błędu, a serwer z gamemode'em `rp` na tej
-bazie przyjął 20 botów (konta i postacie zapisane w MariaDB).
+On Linux only `test_database` is built (`cmake --build build-linux --target test_database` after `tools\build_linux.bat`);
+it is run the same way, with the `MDMP_TEST_DB` variable. On 2026-12-08 on a VPS (Ubuntu 26.04, MariaDB 11.8.6, a separate
+instance on 127.0.0.1 only): 284 checks without error, and a server with the `rp` gamemode on that database accepted 20 bots
+(accounts and characters saved in MariaDB).
