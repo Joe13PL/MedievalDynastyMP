@@ -38,7 +38,7 @@ z kolizją (`ProceduralMeshComponent`) i teksturę z pliku PNG. Na tym stoi wła
 3. Mapa bez startu daje start na środku terenu.
 
 Sprawdzone 2026-12-19 w grze, jako nowy gracz, na mapie 512 × 512 m: kawałki w 2,2 s, schowanie doliny w 1 s,
-z doliny nie zostaje nic widocznego, ławka mapy stoi. Klient i serwer 0.20.0-alpha (protokół 23) tego nie potrafią:
+z doliny nie zostaje nic widocznego, ławka mapy stoi. Klient i serwer 0.20.0-alpha tego nie potrafią:
 taką mapę wgrywaj tylko na serwer nowszy niż 0.20.0-alpha.
 
 ## Uruchomienie
