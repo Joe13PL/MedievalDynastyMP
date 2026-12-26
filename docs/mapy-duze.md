@@ -1,249 +1,255 @@
-# Duża mapa: jak ją zrobić krok po kroku
+# A large map: how to make it step by step
 
-Ta instrukcja prowadzi od pustego folderu do dużej mapy wgranej na serwer. Edytor, jego okno, skróty i formaty plików
-opisuje [mapy.md](mapy.md). Tu jest to, co dotyczy dużych map: ile można, czym to zrobić i w jakiej kolejności.
+This guide leads from an empty folder to a large map uploaded to a server. The editor, its window, shortcuts and file
+formats are described in [mapy.md](mapy.md). Here is what concerns large maps: how much is possible, what to use and in
+what order. The editor's interface is in Polish; the labels are given with their meaning.
 
-## Najpierw: co dziś widać w grze
+## First: what is seen in the game today
 
-| Co | Widać w grze dziś? |
+| What | Seen in the game today? |
 |---|---|
-| Obiekty na mapie gry (Valley, Oxbow, Backwood): budynki, meble, wycinka, start, miejsca, zakazy budowy, znaczniki | **tak**, zasobem `rp_mapa` |
-| **Własny teren**, czyli nowa, większa mapa z wysokościami, podłożem i wodą | **tak, od wersji nowszej niż 0.20.0-alpha** (protokół 24) |
+| Objects on the game's map (Valley, Oxbow, Backwood): buildings, furniture, clearing, spawn, places, building bans, markers | **yes**, through the `rp_mapa` resource |
+| **Your own terrain**, that is a new, bigger map with heights, ground and water | **yes, from versions newer than 0.20.0-alpha** (protocol 24) |
 
-Klient pobiera teren z serwera, stawia go z kolizją, chowa całą dolinę gry i dopiero wtedy wpuszcza postać. Serwer
-bierze swój grunt z eksportu, więc obiekty mapy, start i zwierzęta stoją na nowym terenie. Klient i serwer
-0.20.0-alpha tego nie potrafią: mapę z własnym terenem wgrywaj tylko na serwer nowszy, a gracze muszą mieć nowy
-klient.
+The client downloads the terrain from the server, places it with collision, hides the whole valley of the game and only
+then lets the character in. The server takes its ground from the export, so the map's objects, spawn and animals stand on
+the new terrain. The 0.20.0-alpha client and server cannot do this: upload a map with its own terrain only to a newer
+server, and the players must have the new client.
 
-Jeśli „większa mapa” ma działać od razu, trzeba ją zbudować na mapie gry. Dolina (Valley) ma około 2,6 × 2,1 km. Można
-na niej stawiać wioski i zakazy budowy, wycinać lasy i nazywać miejsca (zob. [mapy.md](mapy.md)).
+If a "bigger map" is to work at once, it has to be built on the game's map. The valley (Valley) is about 2.6 × 2.1 km. You
+can put villages and building bans on it, clear forests and name places (see [mapy.md](mapy.md)).
 
-## Co jest potrzebne
+## What is needed
 
-| Co | Skąd | Po co |
+| What | From where | What for |
 |---|---|---|
-| Narzędzia MDMP: `edytor_map.bat`, `map_editor.py`, folder `mapedit/` | paczka `MDMP-mapy` (sama do map) albo `MDMP-tools` (od wersji nowszej niż 0.20.0-alpha) | edytor map (okno i polecenia bez okna) |
-| Python 3.9 lub nowszy z `tkinter` | <https://www.python.org/downloads/>; w instalatorze zostaw zaznaczone „tcl/tk and IDLE” | edytor jest w Pythonie i innych bibliotek nie potrzebuje |
-| Paczka serwera `MDMP-server` rozpakowana obok narzędzi | paczka serwera | edytor bierze z niej katalogi budynków i mebli oraz teren map gry, a eksport zapisuje do niej |
-| Program graficzny, który zapisuje szary PNG 16-bitowy (na przykład GIMP albo Krita) | dowolny | gdy teren ma powstać poza edytorem albo z powiększonego terenu doliny |
-| Blender (niekonieczny) | <https://www.blender.org/> | własne modele `.glb` (domy, skały, mosty) |
+| MDMP tools: `edytor_map.bat`, `map_editor.py`, the `mapedit/` folder | the `MDMP-mapy` package (maps only) or `MDMP-tools` (from versions newer than 0.20.0-alpha) | the map editor (window and commands without a window) |
+| Python 3.9 or newer with `tkinter` | <https://www.python.org/downloads/>; leave "tcl/tk and IDLE" ticked in the installer | the editor is in Python and needs no other libraries |
+| The `MDMP-server` server package unpacked beside the tools | the server package | the editor takes the building and furniture catalogs and the game maps' terrain from it, and the export writes into it |
+| An image program that saves a 16-bit grey PNG (for example GIMP or Krita) | any | when the terrain is to be made outside the editor or from an enlarged valley terrain |
+| Blender (optional) | <https://www.blender.org/> | your own `.glb` models (houses, rocks, bridges) |
 
-Układ folderów po rozpakowaniu:
+The folder layout after unpacking:
 
 ```
 MDMP\
   MDMP-server\      mdmp_server.exe, resources\, data\ ...
-  MDMP-mapy\        edytor_map.bat, map_editor.py, mapedit\, docs\ (albo MDMP-tools\ z tymi samymi plikami)
+  MDMP-mapy\        edytor_map.bat, map_editor.py, mapedit\, docs\ (or MDMP-tools\ with the same files)
 ```
 
-Edytor sam znajduje serwer w folderze obok (`MDMP-server`, `server` albo innym, w którym jest `mdmp_server.exe` i
-`resources\`). Inny serwer wybierzesz w menu **Plik → Folder serwera…**.
+The editor finds the server in a folder beside it (`MDMP-server`, `server` or another that has `mdmp_server.exe` and
+`resources\`) by itself. Another server is chosen in the menu **Plik → Folder serwera…** (File → Server folder).
 
-## Jak duża może być mapa
+## How large a map can be
 
-Teren to siatka punktów co tyle metrów, ile ustawisz w polu „Co ile wierzchołek”. Większy odstęp pozwala zrobić większą
-mapę z tej samej liczby punktów, ale teren jest wtedy mniej dokładny: na przykład drogi i brzegi wychodzą grubsze.
+The terrain is a grid of points every so many metres as you set in the field „Co ile wierzchołek” (vertex spacing). A
+larger spacing allows a bigger map from the same number of points, but the terrain is then less exact: for example roads
+and shores come out coarser.
 
-| Granica | Ile | Co z niej wynika |
+| Limit | How much | What follows |
 |---|---|---|
-| Punkty siatki | około 16,8 mln (4097 × 4097) | 8 × 8 km co 2 m albo 16 × 16 km co 4 m |
-| Pliki graczy wszystkich zasobów serwera razem | 1 GB | mapa 8 × 8 km co 2 m to około 822 MB; reszta zostaje na interfejs, ubrania i modele |
-| Jeden plik zasobu | 16 MB | kawałek terenu ma 0,2–0,85 MB, więc ta granica nie przeszkadza |
-| Liczba plików graczy | 4096 | mapa ponad 4 km co 2 m dzieli się na kawałki po 128 oczek zamiast 64, więc ma najwyżej 1024 kawałki |
-| Wysokości w siatce serwera | od -327 do 327 m | wyższe góry gracz zobaczy, ale serwer (NPC, zwierzęta) będzie je widział ucięte |
+| Grid points | about 16.8 million (4097 × 4097) | 8 × 8 km at 2 m or 16 × 16 km at 4 m |
+| Players' files of all the server's resources together | 1 GB | an 8 × 8 km map at 2 m is about 822 MB; the rest stays for the interface, clothes and models |
+| One resource file | 16 MB | a terrain piece is 0.2–0.85 MB, so this limit does not matter |
+| Number of players' files | 4096 | a map over 4 km at 2 m is split into pieces of 128 meshes instead of 64, so it has at most 1024 pieces |
+| Heights in the server's grid | from -327 to 327 m | higher mountains are seen by the player, but the server (NPCs, animals) sees them cut off |
 
-Wymiary i czasy zmierzone na zwykłym komputerze:
+Sizes and times measured on an ordinary computer:
 
-| Mapa | Siatka | Kawałki | Pobierają gracze | Wzgórza | Eksport |
+| Map | Grid | Pieces | Players download | Hills | Export |
 |---|---|---|---|---|---|
-| 512 × 512 m co 2 m | 257 × 257 | 16 | około 3,5 MB | 0,5 s | 2,5 s |
-| 1 × 1 km co 2 m | 513 × 513 | 64 | około 14 MB | 2 s | 7 s |
-| 2 × 2 km co 2 m | 1025 × 1025 | 256 | około 56 MB | 7 s | 24 s |
-| 4 × 4 km co 2 m | 2049 × 2049 | 1024 | około 222 MB | 31 s | 98 s |
-| 8 × 8 km co 4 m | 2049 × 2049 | 1024 | około 222 MB | 31 s | 98 s |
-| **8 × 8 km co 2 m** (największa) | 4097 × 4097 | 1024 (po 128 oczek) | około 822 MB | 2 min | 6,5 min |
-| 16 × 16 km co 4 m (największa) | 4097 × 4097 | 1024 (po 128 oczek) | około 822 MB | 2 min | 6,5 min |
-| dla porównania: dolina gry | 1033 × 833 co 2,5 m | | | | |
+| 512 × 512 m at 2 m | 257 × 257 | 16 | about 3.5 MB | 0.5 s | 2.5 s |
+| 1 × 1 km at 2 m | 513 × 513 | 64 | about 14 MB | 2 s | 7 s |
+| 2 × 2 km at 2 m | 1025 × 1025 | 256 | about 56 MB | 7 s | 24 s |
+| 4 × 4 km at 2 m | 2049 × 2049 | 1024 | about 222 MB | 31 s | 98 s |
+| 8 × 8 km at 4 m | 2049 × 2049 | 1024 | about 222 MB | 31 s | 98 s |
+| **8 × 8 km at 2 m** (the largest) | 4097 × 4097 | 1024 (of 128 meshes) | about 822 MB | 2 min | 6.5 min |
+| 16 × 16 km at 4 m (the largest) | 4097 × 4097 | 1024 (of 128 meshes) | about 822 MB | 2 min | 6.5 min |
+| for comparison: the game's valley | 1033 × 833 at 2.5 m | | | | |
 
-Zmierzone w grze na mapie 8 × 8 km co 2 m (klient i serwer na jednym komputerze, 2026-12-19):
+Measured in the game on an 8 × 8 km map at 2 m (client and server on one computer, 2026-12-19):
 
-| Co | Ile |
+| What | How much |
 |---|---|
-| Pierwsze pobranie 865 MB przy domyślnym limicie 4 MB/s na gracza (`download_kbps` w `server.cfg`) | 3 min 26 s |
-| Postawienie 1026 kawałków z kolizją (ekran logowania widać w tym czasie) | 76–77 s |
-| Ukrycie doliny gry | około 3 s |
-| Wejście z plikami już pobranymi (drugi i następny raz) | około 1 min 30 s |
+| First download of 865 MB at the default limit of 4 MB/s per player (`download_kbps` in `server.cfg`) | 3 min 26 s |
+| Placing 1026 pieces with collision (the login screen is seen meanwhile) | 76–77 s |
+| Hiding the game's valley | about 3 s |
+| Entering with the files already downloaded (the second and later times) | about 1 min 30 s |
 
-Na mapie tej wielkości pojedyncze klatki zatrzymują się w czasie wejścia na najwyżej 140 ms (kawałek terenu) i 190 ms
-(ukrywanie doliny). W świecie gra ma potem około 55 klatek na sekundę.
+On a map of this size single frames stall on entry for at most 140 ms (a terrain piece) and 190 ms (hiding the valley). In
+the world the game then has about 55 frames per second.
 
-Rada: mapa do 2 × 2 km co 2 m wygodnie się edytuje i szybko pobiera. Największa mapa, 8 × 8 km co 2 m, ma około
-822 MB. Tyle pobierze każdy gracz przed pierwszym wejściem na serwer, a serwer trzyma te pliki w pamięci, więc
-potrzebuje na nie około 1 GB RAM więcej. Na VPS-ie z 2 GB pamięci lepiej zostać przy mapie do 4 × 4 km.
+Advice: a map up to 2 × 2 km at 2 m is comfortable to edit and downloads fast. The largest map, 8 × 8 km at 2 m, is about
+822 MB. Every player downloads that before first entering the server, and the server keeps these files in memory, so it
+needs about 1 GB of RAM more for them. On a VPS with 2 GB of memory it is better to stay with a map up to 4 × 4 km.
 
-Klient 0.20.0-alpha przyjmuje najwyżej 256 MB plików z serwera i nie pokazuje własnego terenu. Każda mapa z własnym
-terenem wymaga więc nowego klienta.
+The 0.20.0-alpha client accepts at most 256 MB of files from a server and does not show its own terrain. So every map with
+its own terrain needs a new client.
 
-Okno **Nowa mapa** pokazuje te liczby, zanim mapa powstanie, a **Mapa → Informacje o mapie** pokazuje je dla mapy
-już otwartej. Z wiersza poleceń zrobi to `.\edytor_map.bat --info mapa.mdmap`. Za dużej siatki edytor nie zrobi, a od
-razu podpowie, jaki odstęp ustawić.
+The **Nowa mapa** (New map) window shows these numbers before the map is made, and **Mapa → Informacje o mapie** (Map →
+Map information) shows them for an open map. From the command line `.\edytor_map.bat --info mapa.mdmap` does it. The
+editor does not make a grid that is too big, and suggests at once which spacing to set.
 
-Na dużej mapie wzgórza i eksport trwają długo: na mapie 8 × 8 km co 2 m wzgórza 2 minuty, eksport 6,5 minuty, a samo
-otwarcie mapy 20 sekund. Okno w tym czasie nie odpowiada, więc trzeba zaczekać. Potem pędzle i przesuwanie widoku
-działają bez opóźnień. Edytor zajmuje wtedy do 0,8 GB pamięci. Cofanie zmian terenu (Ctrl+Z) pamięta na mapie
-4 × 4 km 15 kroków, a na 8 × 8 km 3 kroki zamiast 30, żeby kopie terenu nie zajęły więcej niż około 0,5 GB.
+On a large map hills and export take long: on an 8 × 8 km map at 2 m hills 2 minutes, export 6.5 minutes, and just opening
+the map 20 seconds. The window does not respond meanwhile, so you have to wait. Then brushes and panning work without
+delay. The editor then takes up to 0.8 GB of memory. Undo of terrain changes (Ctrl+Z) remembers 15 steps on a 4 × 4 km
+map and 3 steps instead of 30 on 8 × 8 km, so that terrain copies take no more than about 0.5 GB.
 
-## Krok 1: teren
+## Step 1: the terrain
 
-Wybierz jedną z trzech dróg.
+Choose one of three ways.
 
-### a) Wzgórza z edytora
+### a) Hills from the editor
 
-Uruchom `edytor_map.bat` (dwa razy kliknij go w folderze narzędzi), potem **Plik → Nowa mapa…**. Wybierz „wzgórza losowe” i ustaw:
+Start `edytor_map.bat` (double click it in the tools folder), then **Plik → Nowa mapa…** (File → New map). Choose „wzgórza
+losowe” (random hills) and set:
 
-- rozmiar, na przykład 2048 × 2048 m;
-- odstęp siatki: 2 m;
-- wysokość wzgórz w metrach;
-- wielkość wzgórz: większa daje łagodniejsze, szersze wzgórza;
-- ziarno losowania: inna liczba daje inny teren.
+- the size, for example 2048 × 2048 m;
+- grid spacing: 2 m;
+- height of the hills in metres;
+- size of the hills: bigger gives gentler, wider hills;
+- random seed: another number gives another terrain.
 
-To samo bez okna (okno nie zawiesza się wtedy na czas losowania):
+The same without a window (the window then does not freeze during generation):
 
 ```powershell
 .\edytor_map.bat --new wielka.mdmap --size 2048x2048 --cell 2 --hills 60 --feature 400 --seed 7 --water 0 --name "Wielka dolina"
 ```
 
-Polecenie zapisuje projekt `wielka.mdmap`. Stawia start nowych postaci na suchym lądzie najbliżej środka i wypisuje,
-co powstało. Projekt otworzysz potem w oknie: `.\edytor_map.bat wielka.mdmap`.
+The command saves the project `wielka.mdmap`. It puts the spawn of new characters on the dry land nearest the middle and
+prints what was made. You can then open the project in the window: `.\edytor_map.bat wielka.mdmap`.
 
-### b) Mapa wysokości z innego programu (PNG)
+### b) A height map from another program (PNG)
 
-Programy do terenu i programy graficzne zapisują teren jako szary obrazek: im jaśniej, tym wyżej.
+Terrain and image programs save terrain as a grey picture: the lighter, the higher.
 
-1. Zrób szary PNG, najlepiej 16-bitowy (8 bitów daje tylko 256 stopni wysokości, a na dużej mapie widać schodki).
-2. Jeden piksel to jeden punkt siatki. Obrazek 4097 × 4097 przy odstępie 2 m daje mapę 8 × 8 km, 2049 × 2049 daje
-   4 × 4 km, a 1025 × 1025 daje 2 × 2 km. Większego niż 4097 × 4097 pikseli edytor nie przyjmie.
-3. Zapamiętaj, jakiej wysokości w metrach ma odpowiadać czerń, a jakiej biel.
-4. W edytorze wybierz **Plik → Nowa mapa… → z obrazka PNG**, podaj plik, odstęp siatki oraz wysokość czerni i bieli.
-   Bez okna:
+1. Make a grey PNG, preferably 16-bit (8 bits give only 256 height steps, and on a large map you see stairs).
+2. One pixel is one grid point. A 4097 × 4097 picture at a 2 m spacing gives an 8 × 8 km map, 2049 × 2049 gives 4 × 4 km,
+   and 1025 × 1025 gives 2 × 2 km. The editor does not accept more than 4097 × 4097 pixels.
+3. Remember what height in metres black and white should correspond to.
+4. In the editor choose **Plik → Nowa mapa… → z obrazka PNG** (from a PNG picture), give the file, the grid spacing and
+   the height of black and white. Without a window:
 
 ```powershell
 .\edytor_map.bat --new wyspy.mdmap --png wyspy.png --cell 2 --low -20 --high 140 --water 0
 ```
 
-Góra obrazka to północ mapy (największe `y`).
+The top of the picture is the north of the map (largest `y`).
 
-### c) Powiększona dolina gry
+### c) The game's valley enlarged
 
-1. **Plik → Nowa mapa… → kopia terenu mapy gry**, mapa `valley`. Potrzebny jest teren doliny z paczki serwera z danymi
-   gry (`data/terrain/valley.bin`).
-2. **Plik → Zapisz mapę wysokości (PNG 16 bit)…**. Edytor powie, jakim wysokościom odpowiadają czerń i biel. Zapisz
-   te liczby.
-3. W programie graficznym powiększ płótno obrazka (na przykład z 1033 × 833 do 1633 × 1433 pikseli, czyli z około
-   2,6 × 2,1 km do 4,1 × 3,6 km) i dorysuj nowe ziemie dookoła. Obrazek musi zostać szary i 16-bitowy (w GIMP-ie: **Obraz → Precyzja → 16 bitów**).
-4. **Plik → Nowa mapa… → z obrazka PNG**. Odstęp siatki ustaw na 2,5 m (tyle ma dolina), a czerń i biel na liczby
-   z punktu 2.
+1. **Plik → Nowa mapa… → kopia terenu mapy gry** (a copy of the game map's terrain), map `valley`. The valley's terrain
+   from a server package with game data is needed (`data/terrain/valley.bin`).
+2. **Plik → Zapisz mapę wysokości (PNG 16 bit)…** (Save height map). The editor says which heights black and white
+   correspond to. Write these numbers down.
+3. In an image program enlarge the picture's canvas (for example from 1033 × 833 to 1633 × 1433 pixels, that is from about
+   2.6 × 2.1 km to 4.1 × 3.6 km) and paint the new land around it. The picture must stay grey and 16-bit (in GIMP:
+   **Image → Precision → 16 bit**).
+4. **Plik → Nowa mapa… → z obrazka PNG**. Set the grid spacing to 2.5 m (the valley's), and black and white to the numbers
+   from point 2.
 
-Środek nowej mapy leży w punkcie 0, 0, a nie tam, gdzie środek doliny w grze. Dlatego obiekty stawia się dopiero po
-powiększeniu terenu. Podłoże też maluje się po powiększeniu, bo PNG niesie tylko wysokości.
+The middle of the new map is at 0, 0, not where the valley's middle is in the game. That is why objects are placed only
+after enlarging the terrain. The ground is also painted after enlarging, because a PNG carries heights only.
 
-## Krok 2: dopracowanie terenu
+## Step 2: refining the terrain
 
-W oknie edytora:
+In the editor's window:
 
-- pędzle 1–5 podnoszą, obniżają, wygładzają i spłaszczają teren albo dodają nierówności; promień zmienisz klawiszami
-  +/- albo Shift+kółkiem;
-- pędzel 6 maluje podłoże: trawę, ziemię, skałę i piasek. Ziemia (drogi) jest dla NPC drogą w siatce serwera;
-- **Mapa → Poziom wody…** ustawia jedną wodę na całą mapę. Dno ponad 60 cm pod wodą jest w siatce serwera zablokowane;
-- **F3** pokazuje podgląd 3D.
+- brushes 1–5 raise, lower, smooth and flatten the terrain or add roughness; the radius is changed with +/- or
+  Shift+wheel;
+- brush 6 paints the ground: grass, earth, rock and sand. Earth (roads) is a road for NPCs in the server's grid;
+- **Mapa → Poziom wody…** (Map → Water level) sets one water for the whole map. The bottom more than 60 cm under water is
+  blocked in the server's grid;
+- **F3** shows the 3D preview.
 
-Na dużej mapie pracuj w przybliżeniu: kółkiem przybliżysz widok, Home pokaże całą mapę.
+On a large map work zoomed in: the wheel zooms the view, Home shows the whole map.
 
-## Krok 3: obiekty
+## Step 3: objects
 
-Paleta po lewej ma budynki i meble gry, a także start, miejsca, zakazy budowy, znaczniki i własne modele `.glb`.
-Szkice trzymaj na osobnej warstwie z wyłączonym „dla serwera”: zapisują się w projekcie, ale serwer ich nie stawia.
-Plik serwera może mieć najwyżej 4000 obiektów.
+The palette on the left has the game's buildings and furniture, and the spawn, places, building bans, markers and your
+own `.glb` models. Keep sketches on a separate layer with "for the server" off: they are saved in the project, but the
+server does not place them. The server file can have at most 4000 objects.
 
-## Krok 4: sprawdzenie i zapis
+## Step 4: checking and saving
 
-1. **F7** (Mapa → Sprawdź mapę) wypisuje obiekty poza mapą, pod wodą albo na stromym stoku, brak startu, teren poza
-   zakresem siatki serwera i eksport większy niż 1 GB. Kliknięcie w uwagę pokazuje obiekt.
-2. **Mapa → Informacje o mapie** pokazuje rozmiar, wysokości i to, ile pobiorą gracze.
-3. **Ctrl+S** zapisuje projekt `.mdmap`. Mapa 4 × 4 km zajmuje około 15 MB, a 8 × 8 km około 60 MB. Projekt jest jedynym plikiem, z którego
-   da się dalej edytować, więc trzymaj jego kopię.
+1. **F7** (Mapa → Sprawdź mapę, Check map) lists objects outside the map, under water or on a steep slope, a missing spawn,
+   terrain outside the range of the server's grid and an export larger than 1 GB. Clicking a remark shows the object.
+2. **Mapa → Informacje o mapie** shows the size, heights and how much players download.
+3. **Ctrl+S** saves the `.mdmap` project. A 4 × 4 km map takes about 15 MB, and 8 × 8 km about 60 MB. The project is the
+   only file from which you can edit further, so keep a copy of it.
 
-## Krok 5: eksport na serwer
+## Step 5: export to the server
 
-**F5** (Mapa → Eksportuj na serwer) zapisuje do folderu serwera:
+**F5** (Mapa → Eksportuj na serwer, Export to server) writes into the server's folder:
 
-| Plik | Co to jest |
+| File | What it is |
 |---|---|
-| `resources/mapa_<nazwa>/` | zasób z terenem dla graczy: kawałki `.glb`, brzeg wokół mapy, woda, `terrain.json`, własne modele |
-| `data/rp_mapa/<mapa gry>.json` | obiekty mapy dla `rp_mapa` |
-| `data/terrain/mapa_<nazwa>.bin` | wysokości terenu dla serwera |
+| `resources/mapa_<name>/` | the resource with the terrain for players: `.glb` pieces, the edge around the map, water, `terrain.json`, your models |
+| `data/rp_mapa/<game map>.json` | the map's objects for `rp_mapa` |
+| `data/terrain/mapa_<name>.bin` | the terrain heights for the server |
 
-To samo bez okna:
+The same without a window:
 
 ```powershell
 .\edytor_map.bat --export wielka.mdmap ..\MDMP-server-kopia
 ```
 
-Na końcu eksport pisze, ile MB pobiorą gracze. Najpierw eksportuj do kopii folderu serwera (tu `MDMP-server-kopia`)
-i obejrzyj mapę w grze: dlaczego, mówi krok 6.
+At the end the export writes how many MB players will download. First export into a copy of the server's folder (here
+`MDMP-server-kopia`) and look at the map in the game: step 6 says why.
 
-## Krok 6: wgranie na prawdziwy serwer
+## Step 6: uploading to the real server
 
-**Mapa na terenie gry** (tryb „mapa gry”) działa od razu. Jeśli serwer stoi gdzie indziej, na przykład na VPS-ie
-z Linuksem, skopiuj na niego plik `data/rp_mapa/<mapa gry>.json` w to samo miejsce względem folderu serwera. Potem w grze
-wpisz `/mapa wczytaj` (potrzebne jest uprawnienie `rp.map`) albo uruchom serwer ponownie.
+**A map on the game's terrain** ("game map" mode) works at once. If the server is elsewhere, for example on a Linux VPS,
+copy the file `data/rp_mapa/<game map>.json` to the same place relative to its server folder. Then type `/mapa wczytaj` in
+the game (the `rp.map` permission is needed) or restart the server.
 
-**Mapa z własnym terenem** potrzebuje serwera i klienta nowszych niż 0.20.0-alpha (protokół 24). Skopiuj na serwer
-trzy rzeczy z eksportu: folder `resources/mapa_<nazwa>`, plik `data/terrain/mapa_<nazwa>.bin` i plik
-`data/rp_mapa/<mapa gry>.json`. Potem uruchom serwer ponownie albo wpisz w grze `/mapa wczytaj` (uprawnienie
-`rp.map`). Serwer pisze wtedy `[terrain] N piece(s) of mapa_<nazwa>, the game's world hidden`. Gracze, którzy wchodzą,
-pobierają teren przed wejściem; ci, którzy już są w świecie, dostają go od razu i trafiają na start mapy
-(`the map's own terrain is on: N player(s) to the map's start`). Uważaj na te rzeczy:
+**A map with its own terrain** needs a server and client newer than 0.20.0-alpha (protocol 24). Copy three things from the
+export to the server: the folder `resources/mapa_<name>`, the file `data/terrain/mapa_<name>.bin` and the file
+`data/rp_mapa/<game map>.json`. Then restart the server or type `/mapa wczytaj` in the game (permission `rp.map`). The
+server then writes `[terrain] N piece(s) of mapa_<name>, the game's world hidden`. Players who join download the terrain
+before entering; those already in the world get it at once and are moved to the map's spawn (`the map's own terrain is
+on: N player(s) to the map's start`). Watch out for these:
 
-- wyłączenie własnego terenu (plik mapy bez niego i `/mapa wczytaj`) zostawia graczy w świecie na starym terenie:
-  ich klient ma dolinę schowaną aż do ponownego uruchomienia gry, więc dolinę zobaczą dopiero po nim;
-- w wodzie mapy z własnym terenem nie da się pływać: postać, która wejdzie po pierś, wraca na ostatnie suche
-  miejsce;
-- eksport zastępuje plik `data/rp_mapa/<mapa gry>.json`, czyli obiekty, które już stoją na mapie gry;
-- start nowych postaci z mapy własnej `rp_mapa` zapomina, gdy wrócisz do mapy bez własnego terenu (wtedy znów
-  obowiązuje start gry albo ten z pliku mapy);
-- serwer 0.20.0-alpha takiej mapy nie pokaże: `/mapa` mówi wtedy „Mapa niewczytana: …”, a obiekty mapy nie stają.
+- switching your own terrain off (a map file without it and `/mapa wczytaj`) leaves players in the world on the old
+  terrain: their client keeps the valley hidden until the game is restarted, so they see the valley only after that;
+- one cannot swim in the water of a map with its own terrain: a character that walks in up to the chest returns to the
+  last dry place;
+- the export replaces the file `data/rp_mapa/<game map>.json`, that is the objects already standing on the game's map;
+- the spawn of new characters from an own map is forgotten by `rp_mapa` when you go back to a map without its own terrain
+  (then the game's spawn or the map file's applies again);
+- a 0.20.0-alpha server does not show such a map: `/mapa` then says „Mapa niewczytana: …” (Map not loaded), and the map's
+  objects are not placed.
 
-## Gdy coś nie działa
+## When something does not work
 
-| Objaw | Co zrobić |
+| Symptom | What to do |
 |---|---|
-| `.\edytor_map.bat` pisze, że nie ma Pythona albo tkinter | zainstaluj Pythona z python.org; jeśli już jest, uruchom jego instalator, wybierz **Modify** i zaznacz „tcl/tk and IDLE” |
-| „Za duża siatka” | zwiększ odstęp siatki (edytor podaje, do ilu) albo zmniejsz mapę |
-| „Eksport będzie miał około …” ponad 1 GB | to samo: większy odstęp albo mniejsza mapa |
-| „Teren sięga od … do … m” | obniż góry albo przesuń cały teren w dół: wczytaj PNG jeszcze raz z mniejszymi wysokościami czerni i bieli |
-| Okno nie odpowiada | na dużej mapie wzgórza trwają do 2 minut, a eksport do 7 minut; teren wylosujesz też bez okna (`--new`) |
-| Paleta nie ma budynków gry | edytor nie znalazł serwera: **Plik → Folder serwera…** i wskaż folder z `mdmp_server.exe` |
-| Nie ma „kopii terenu mapy gry” | potrzebna jest paczka serwera z danymi gry (`data/terrain/valley.bin`) |
+| `.\edytor_map.bat` says there is no Python or tkinter | install Python from python.org; if it is there already, run its installer, choose **Modify** and tick "tcl/tk and IDLE" |
+| „Za duża siatka” (grid too big) | increase the grid spacing (the editor says to what) or make the map smaller |
+| „Eksport będzie miał około …” (export will be about …) over 1 GB | the same: a larger spacing or a smaller map |
+| „Teren sięga od … do … m” (terrain reaches from … to … m) | lower the mountains or move the whole terrain down: load the PNG again with smaller black and white heights |
+| The window does not respond | on a large map hills take up to 2 minutes and export up to 7; you can also generate the terrain without the window (`--new`) |
+| The palette has no game buildings | the editor did not find the server: **Plik → Folder serwera…** and point at the folder with `mdmp_server.exe` |
+| There is no „kopia terenu mapy gry” (copy of the game map's terrain) | a server package with game data is needed (`data/terrain/valley.bin`) |
 
-## Wszystkie polecenia bez okna
+## All commands without a window
 
-Polecenia wpisuje się w PowerShellu albo w wierszu poleceń, w folderze narzędzi.
+The commands are typed in PowerShell or the command prompt, in the tools folder.
 
-| Polecenie | Robi |
+| Command | Does |
 |---|---|
-| `.\edytor_map.bat` | okno edytora |
-| `.\edytor_map.bat mapa.mdmap` | okno z tym projektem |
-| `.\edytor_map.bat --new mapa.mdmap --size 2048x2048 --cell 2 --hills 60` | nowy projekt z wzgórzami |
-| `.\edytor_map.bat --new mapa.mdmap --png teren.png --cell 2 --low -20 --high 140` | nowy projekt z mapy wysokości |
-| `.\edytor_map.bat --info mapa.mdmap` | rozmiar, wysokości, wielkość eksportu, uwagi |
-| `.\edytor_map.bat --render mapa.mdmap obraz.png` | obraz mapy z góry, z obiektami |
-| `.\edytor_map.bat --export mapa.mdmap FOLDER_SERWERA` | eksport na serwer |
-| `.\edytor_map.bat --selftest` | sprawdza, czy edytor działa |
+| `.\edytor_map.bat` | the editor window |
+| `.\edytor_map.bat mapa.mdmap` | the window with this project |
+| `.\edytor_map.bat --new mapa.mdmap --size 2048x2048 --cell 2 --hills 60` | a new project with hills |
+| `.\edytor_map.bat --new mapa.mdmap --png teren.png --cell 2 --low -20 --high 140` | a new project from a height map |
+| `.\edytor_map.bat --info mapa.mdmap` | size, heights, export size, remarks |
+| `.\edytor_map.bat --render mapa.mdmap obraz.png` | a picture of the map from above, with objects |
+| `.\edytor_map.bat --export mapa.mdmap SERVER_FOLDER` | export to the server |
+| `.\edytor_map.bat --selftest` | checks that the editor works |
 
-Opcje `--new`: `--size SZERxWYS` (w metrach, domyślnie 1024x1024), `--cell` (odstęp siatki w m, domyślnie 2),
-`--hills` (wysokość wzgórz w m), `--feature` (wielkość wzgórz w m, 300), `--seed` (1), `--png`, `--low` i `--high`
-(wysokość czerni i bieli w m), `--water` (poziom wody w m), `--name`, `--map` (`valley`, `oxbow` albo `backwood`:
-mapa gry, na której stoi serwer).
+Options of `--new`: `--size WIDTHxHEIGHT` (in metres, default 1024x1024), `--cell` (grid spacing in m, default 2),
+`--hills` (hill height in m), `--feature` (hill size in m, 300), `--seed` (1), `--png`, `--low` and `--high` (height of
+black and white in m), `--water` (water level in m), `--name`, `--map` (`valley`, `oxbow` or `backwood`: the game map the
+server stands on).
 
-Na Linuksie i bez pliku `.bat` każde z tych poleceń działa także jako `python3 map_editor.py …`.
+On Linux and without the `.bat` file each of these commands also works as `python3 map_editor.py …`.

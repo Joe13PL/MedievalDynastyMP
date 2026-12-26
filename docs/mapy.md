@@ -1,50 +1,53 @@
-# Mapy: edytor i zasób `rp_mapa`
+# Maps: the editor and the `rp_mapa` resource
 
-Edytor map [`tools/map_editor.py`](../tools/map_editor.py) robi mapy dla serwera MDMP. Ma dwa tryby:
+The map editor [`tools/map_editor.py`](../tools/map_editor.py) makes maps for an MDMP server. Its interface is in
+Polish; this document gives the labels with their meaning. It has two modes:
 
-- **mapa własna**: nowy teren (siatka wysokości, malowane podłoże, woda) i obiekty na nim. Teren wychodzi z edytora
-  jako modele `.glb` w kawałkach, które serwer ma wysyłać graczom, oraz jako siatka wysokości dla serwera (`getGroundZ`,
-  wyszukiwanie drogi). Jedno i drugie zadziała razem z klientem map;
-- **mapa gry**: obiekty na Valley, Oxbow albo Backwood, czyli na terenie samej gry, którego zmienić się nie da.
+- **your own map**: a new terrain (height grid, painted ground, water) and objects on it. The terrain leaves the editor
+  as `.glb` models in pieces, which the server is to send to players, and as a height grid for the server (`getGroundZ`,
+  path finding). Both work together with a map client;
+- **the game's map**: objects on Valley, Oxbow or Backwood, that is on the game's own terrain, which cannot be changed.
 
-Obiekty to budynki i meble gry, własne modele `.glb`, wycinka rzeczy gry (drzew, kamieni, roślin), start nowych postaci,
-nazwane miejsca, zakazy budowy i znaczniki z `[E]`. Serwer czyta je zasobem [`rp_mapa`](../server/resources/rp_mapa/main.lua).
+The objects are the game's buildings and furniture, your own `.glb` models, clearing of the game's things (trees, stones,
+plants), the spawn of new characters, named places, building bans and `[E]` markers. The server reads them with the
+[`rp_mapa`](../server/resources/rp_mapa/main.lua) resource.
 
-Jak zrobić dużą mapę (granice rozmiaru, teren z PNG, powiększona dolina, polecenia bez okna, wgranie na serwer), opisuje
-krok po kroku [mapy-duze.md](mapy-duze.md).
+How to make a large map (size limits, terrain from PNG, an enlarged valley, commands without a window, uploading to the
+server) is described step by step in [mapy-duze.md](mapy-duze.md).
 
-## Co działa z jakim klientem
+## What works with which client
 
-| Część mapy | Z obecnym klientem | Uwagi |
+| Part of a map | With the current client | Notes |
 |---|---|---|
-| Budynki i meble gry, obrót wokół pionu | tak | budynek gotowy (`all`), sam szkielet (`frame`) albo fundament (`none`) |
-| Wycinka (prostokąt) i usunięcie jednej rzeczy gry | tak | rzeczy znikają u wszystkich i nie da się ich zebrać |
-| Start nowych postaci | tak | zapisuje się w bazie jak `setStart` |
-| Nazwane miejsce („Okolica: …” na HUD) | tak | |
-| Zakaz budowy (koło albo prostokąt) | tak | ziemia pod budynkami mapy też jest chroniona |
-| Znacznik `[E]` z napisem i tekstem | tak | tekst pokazuje się na czacie po `E` |
-| **Własny teren** (`.glb`) i ukrycie świata gry | tak, od wersji nowszej niż 0.20.0-alpha | klient i serwer z protokołem 24; 0.20.0-alpha go nie pokazuje |
-| **Własne modele `.glb`**, pochylenie, przechylenie i skala | **nie** | wymaga nowego klienta; w edytorze można je już stawiać |
+| The game's buildings and furniture, rotation around the vertical | yes | a finished building (`all`), the frame only (`frame`) or the foundation (`none`) |
+| Clearing (rectangle) and removing one thing of the game | yes | the things disappear for everyone and cannot be gathered |
+| Spawn of new characters | yes | saved in the database like `setStart` |
+| Named place („Okolica: …” (Surroundings) on the HUD) | yes | |
+| Building ban (circle or rectangle) | yes | the ground under the map's buildings is protected too |
+| `[E]` marker with a label and text | yes | the text shows in the chat after `E` |
+| **Your own terrain** (`.glb`) and hiding the game's world | yes, from versions newer than 0.20.0-alpha | client and server with protocol 24; 0.20.0-alpha does not show it |
+| **Your own `.glb` models**, pitch, roll and scale | **no** | needs a new client; they can already be placed in the editor |
 
-Gra jest zbudowana w Unreal Engine 4. Jej pliki `.pak` są podpisane, więc nowych poziomów do niej dodać się nie da.
-Badanie (`client/game/research_model.cpp`, `docs/plan-v2.md`) pokazało, że klient umie w trakcie gry zrobić siatkę
-z kolizją (`ProceduralMeshComponent`) i teksturę z pliku PNG. Na tym stoi własny teren:
+The game is built on Unreal Engine 4. Its `.pak` files are signed, so new levels cannot be added to it. Research
+(`client/game/research_model.cpp`, `docs/plan-v2.md`) showed that the client can, while the game runs, make a mesh with
+collision (`ProceduralMeshComponent`) and a texture from a PNG file. Your own terrain rests on this:
 
-1. `rp_mapa` czyta plik mapy, uruchamia zasób terenu z eksportu (`mapa_<nazwa>`, same pliki `.glb`) i woła
-   `setMapTerrain`. Serwer bierze od tej chwili swój grunt z `data/terrain/mapa_<nazwa>.bin`, więc obiekty mapy,
-   start i zwierzęta stoją na nowym terenie.
-2. Gracz pobiera kawałki razem z innymi plikami serwera. Klient stawia je z kolizją, potem chowa całą dolinę gry
-   (krajobraz, rośliny, skały, wodę, budynki, dźwięki) i dopiero wtedy wpuszcza postać.
-3. Mapa bez startu daje start na środku terenu.
+1. `rp_mapa` reads the map file, starts the terrain resource from the export (`mapa_<name>`, `.glb` files only) and calls
+   `setMapTerrain`. From then on the server takes its ground from `data/terrain/mapa_<name>.bin`, so the map's objects,
+   spawn and animals stand on the new terrain.
+2. The player downloads the pieces along with the server's other files. The client places them with collision, then
+   hides the whole valley of the game (landscape, plants, rocks, water, buildings, sounds) and only then lets the
+   character in.
+3. A map without a spawn gives a spawn in the middle of the terrain.
 
-Sprawdzone 2026-12-19 w grze, jako nowy gracz, na mapie 512 × 512 m: kawałki w 2,2 s, schowanie doliny w 1 s,
-z doliny nie zostaje nic widocznego, ławka mapy stoi. Klient i serwer 0.20.0-alpha tego nie potrafią:
-taką mapę wgrywaj tylko na serwer nowszy niż 0.20.0-alpha.
+Checked 2026-12-19 in the game, as a new player, on a 512 × 512 m map: pieces in 2.2 s, hiding the valley in 1 s, nothing
+of the valley stays visible, the map's bench stands. The 0.20.0-alpha client and server cannot do this: upload such a map
+only to a server newer than 0.20.0-alpha.
 
-## Uruchomienie
+## Running
 
-Potrzebny jest Python 3.9 lub nowszy z `tkinter`, który instalator dla Windows ma w zestawie. Innych bibliotek nie
-trzeba. W paczce narzędzi edytor uruchamia `edytor_map.bat`: sprawdza Pythona i mówi, czego brakuje.
+Python 3.9 or newer is needed with `tkinter`, which the Windows installer includes. No other libraries are needed. In the
+tools package the editor is started by `edytor_map.bat`: it checks Python and says what is missing.
 
 ```powershell
 python tools\map_editor.py
@@ -54,191 +57,195 @@ python tools\map_editor.py
 python tools\map_editor.py moja.mdmap
 ```
 
-Bez okna:
+Without a window:
 
-| Polecenie | Robi |
+| Command | Does |
 |---|---|
-| `python tools\map_editor.py --render mapa.mdmap obraz.png` | obraz mapy z góry, z obiektami |
-| `python tools\map_editor.py --export mapa.mdmap FOLDER_SERWERA` | to samo co „Eksportuj na serwer” w oknie |
-| `python tools\map_editor.py --new mapa.mdmap --size 2048x2048 --hills 60` | nowa mapa z terenem własnym (opcje w [mapy-duze.md](mapy-duze.md#wszystkie-polecenia-bez-okna)) |
-| `python tools\map_editor.py --info mapa.mdmap` | rozmiar, wysokości, wielkość eksportu i uwagi |
-| `python tools\map_editor.py --selftest` | sprawdza pliki edytora bez okna (uruchamia go też `ctest`) |
+| `python tools\map_editor.py --render map.mdmap picture.png` | a picture of the map from above, with objects |
+| `python tools\map_editor.py --export map.mdmap SERVER_FOLDER` | the same as „Eksportuj na serwer” (Export to server) in the window |
+| `python tools\map_editor.py --new map.mdmap --size 2048x2048 --hills 60` | a new map with its own terrain (options in [mapy-duze.md](mapy-duze.md#wszystkie-polecenia-bez-okna)) |
+| `python tools\map_editor.py --info map.mdmap` | size, heights, export size and remarks |
+| `python tools\map_editor.py --selftest` | checks the editor's files without a window (`ctest` runs it too) |
 
-Katalogi budynków i mebli edytor czyta z `gamedata/` w repozytorium (jeśli są), z folderu serwera
-(`data/rp_building/buildings.json`, `data/rp_furniture/furniture.json`) i z polskich nazw w
-`server/resources/rp_building/names.lua`. Edytor sam znajduje serwer w folderze obok `tools\` (`server\`,
-`MDMP-server\` albo innym z `mdmp_server.exe` i `resources\`), a inny wybiera się w menu
-**Plik → Folder serwera…**. Wybór zapamiętuje plik `%USERPROFILE%\.mdmp\map_editor.json`. Rzeczy gry (drzewa, kamienie, rośliny) na mapie gry pochodzą z
-`data/rp_gathering/<mapa>/`, a teren mapy gry z siatki `data/terrain/<mapa>.bin` albo `gamedata/grid_<mapa>.bin`.
-Tak zapisuje je [`tools/make_terrain_grid.py`](../tools/make_terrain_grid.py).
+The editor reads the building and furniture catalogs from `gamedata/` in the repository (if present), from the server's
+folder (`data/rp_building/buildings.json`, `data/rp_furniture/furniture.json`) and the Polish names from
+`server/resources/rp_building/names.lua`. The editor finds the server in a folder beside `tools\` (`server\`,
+`MDMP-server\` or another with `mdmp_server.exe` and `resources\`) by itself, and another one is chosen in the menu
+**Plik → Folder serwera…** (File → Server folder). The choice is remembered in
+`%USERPROFILE%\.mdmp\map_editor.json`. The game's things (trees, stones, plants) on a game map come from
+`data/rp_gathering/<map>/`, and the game map's terrain from the grid `data/terrain/<map>.bin` or
+`gamedata/grid_<map>.bin`. That is how [`tools/make_terrain_grid.py`](../tools/make_terrain_grid.py) writes them.
 
-## Nowa mapa
+## A new map
 
-**Plik → Nowa mapa…** (Ctrl+N) pyta o nazwę, o mapę gry, na której stoi serwer, i o teren:
+**Plik → Nowa mapa…** (File → New map, Ctrl+N) asks for a name, the game map the server stands on, and the terrain:
 
-- **mapa gry**: teren gry tylko do odczytu, na nim obiekty;
-- **kopia terenu mapy gry**: teren gry jako punkt wyjścia do własnego;
-- **płaski** albo **wzgórza**: wymiary w metrach, odstęp siatki (2 m), wysokość i wielkość wzgórz, ziarno losowania;
-- **z PNG**: szara mapa wysokości (8 albo 16 bitów) z najniższą i najwyższą wysokością w metrach.
+- **the game's map**: the game's terrain read only, objects on it;
+- **a copy of the game map's terrain**: the game's terrain as a starting point for your own;
+- **flat** or **hills**: dimensions in metres, grid spacing (2 m), height and size of hills, random seed;
+- **from PNG**: a grey height map (8 or 16 bits) with the lowest and highest height in metres.
 
-Okno pokazuje od razu, ile punktów będzie miała siatka i ile pobiorą gracze. Mapa 1 km z siatką co 2 m to około 14 MB,
-2 km około 56 MB, 4 km około 222 MB, a 8 km (największa przy odstępie 2 m) około 822 MB. Teren gry można później zamienić na własny:
-**Mapa → Zrób z terenu mapy gry teren własny**.
+The window shows at once how many points the grid will have and how much players will download. A 1 km map with a 2 m
+grid is about 14 MB, 2 km about 56 MB, 4 km about 222 MB, and 8 km (the largest at a 2 m spacing) about 822 MB. The
+game's terrain can later be turned into your own: **Mapa → Zrób z terenu mapy gry teren własny** (Map → Make own terrain
+from the game map's terrain).
 
-## Okno
+## The window
 
-Po lewej są trzy karty:
+On the left are three tabs:
 
-- **Narzędzia**: narzędzie, pędzel (promień, siła, twardość), wysokość spłaszczania, podłoże do malowania,
-  przyciąganie położenia i kąta, odstęp siatki;
-- **Paleta**: budynki, meble i rodzaje obiektów z wyszukiwaniem, a także przycisk dodający własny model `.glb`;
-- **Warstwy**: każda warstwa może być widoczna, zablokowana i „dla serwera”. Warstwa, która nie jest dla serwera,
-  to szkic: zapisuje się w projekcie, ale serwer jej nie stawia. Pod spodem jest filtr rodzajów obiektów.
+- **Narzędzia** (Tools): the tool, brush (radius, strength, hardness), flattening height, ground to paint, snapping of
+  position and angle, grid spacing;
+- **Paleta** (Palette): buildings, furniture and kinds of objects with a search, and a button adding your own `.glb`
+  model;
+- **Warstwy** (Layers): each layer can be visible, locked and "for the server". A layer not for the server is a sketch: it
+  is saved in the project, but the server does not place it. Below is a filter of object kinds.
 
-Na środku jest widok mapy z góry: cieniowanie terenu, podłoże, woda, poziomice, siatka, rzeczy gry i obiekty. Po prawej
-są właściwości zaznaczonego obiektu: liczby w centymetrach i stopniach, zatwierdzane Enterem. Pod nimi lista
-problemów (F7); kliknięcie w problem pokazuje obiekt.
+In the middle is the view of the map from above: terrain shading, ground, water, contour lines, grid, the game's things
+and objects. On the right are the properties of the selected object: numbers in centimetres and degrees, confirmed with
+Enter. Below them the list of problems (F7); clicking a problem shows the object.
 
-### Skróty
+### Shortcuts
 
-| Klawisz | Robi |
+| Key | Does |
 |---|---|
-| kółko myszy | przybliża i oddala |
-| prawy albo środkowy przycisk, spacja + lewy | przesuwa widok |
-| Home / F / F3 | cała mapa / do zaznaczenia / widok 3D |
-| V, P | zaznacz i przesuń / wstaw z palety |
-| 1–5 | teren: podnieś, obniż, wygładź, spłaszcz, nierówności |
-| 6, L | maluj podłoże (trawa, ziemia, skała, piasek) / pomiar odległości i spadku |
-| Esc | wraca do zaznaczania |
-| Shift+klik, przeciągnięcie po pustym | dodaje do zaznaczenia / zaznacza prostokątem |
-| strzałki (Shift: ×10) | przesuwa zaznaczone o krok siatki |
-| Q/E albo Ctrl+kółko (Shift: o 1°) | obraca |
-| +/- albo Shift+kółko | rozmiar stref, skala modeli; przy pędzlu: promień |
-| Ctrl+klik przy „spłaszcz” | bierze wysokość spod kursora |
-| Del, Ctrl+D, Ctrl+C / Ctrl+V | usuwa / powiela / kopiuje i wkleja w miejscu kursora |
-| Ctrl+Z / Ctrl+Y | cofa / ponawia (obiekty i teren, 30 kroków; teren dużej mapy mniej, na 4 km 15) |
-| Ctrl+N, Ctrl+O, Ctrl+S | nowa / otwórz / zapisz |
-| F7 / F5 | sprawdza mapę / eksportuje na serwer |
+| mouse wheel | zooms in and out |
+| right or middle button, space + left | pans the view |
+| Home / F / F3 | whole map / to selection / 3D view |
+| V, P | select and move / insert from the palette |
+| 1–5 | terrain: raise, lower, smooth, flatten, roughness |
+| 6, L | paint the ground (grass, earth, rock, sand) / measure distance and slope |
+| Esc | back to selecting |
+| Shift+click, drag over empty space | adds to the selection / selects with a rectangle |
+| arrows (Shift: ×10) | moves the selection by a grid step |
+| Q/E or Ctrl+wheel (Shift: by 1°) | rotates |
+| +/- or Shift+wheel | size of zones, scale of models; with a brush: radius |
+| Ctrl+click with "flatten" | takes the height under the cursor |
+| Del, Ctrl+D, Ctrl+C / Ctrl+V | deletes / duplicates / copies and pastes at the cursor |
+| Ctrl+Z / Ctrl+Y | undo / redo (objects and terrain, 30 steps; a large map's terrain fewer, 15 at 4 km) |
+| Ctrl+N, Ctrl+O, Ctrl+S | new / open / save |
+| F7 / F5 | checks the map / exports to the server |
 
-**Edycja → Postaw na terenie** ustawia `z` zaznaczonych obiektów na grunt. **Edycja → Spłaszcz teren pod
-zaznaczonymi budynkami** wyrównuje ziemię pod ich prostokątami.
+**Edycja → Postaw na terenie** (Edit → Put on terrain) sets the `z` of the selected objects to the ground. **Edycja →
+Spłaszcz teren pod zaznaczonymi budynkami** (Edit → Flatten terrain under selected buildings) levels the ground under
+their rectangles.
 
-### Widok 3D (F3)
+### The 3D view (F3)
 
-Drugie okno na tę samą mapę: teren z cieniowaniem i podłożem, woda, obiekty jako bryły w kolorach rodzaju i obrys
-pędzla. Narzędzie, pędzel, warstwy i cofanie są wspólne z oknem głównym, a zmiany widać od razu w obu.
+A second window onto the same map: the terrain with shading and ground, water, objects as solids in their kinds' colours
+and the brush outline. The tool, brush, layers and undo are shared with the main window, and changes show at once in both.
 
-| Mysz i klawisze w widoku 3D | Robi |
+| Mouse and keys in the 3D view | Do |
 |---|---|
-| lewy przycisk | pędzel terenu lub podłoża, wstawianie z palety, zaznaczanie i przesuwanie obiektów |
-| prawy przycisk (przeciągnij) | obraca kamerę |
-| środkowy przycisk albo W A S D | przesuwa kamerę |
-| kółko / Home | bliżej, dalej / cała mapa |
-| 1–6, V, P; Q/E; Del; Ctrl+Z, Ctrl+Y | jak w oknie głównym |
+| left button | terrain or ground brush, inserting from the palette, selecting and moving objects |
+| right button (drag) | turns the camera |
+| middle button or W A S D | moves the camera |
+| wheel / Home | closer, farther / whole map |
+| 1–6, V, P; Q/E; Del; Ctrl+Z, Ctrl+Y | as in the main window |
 
-Strefę czyszczenia rysuje się i mierzy odległość w widoku z góry. Drzewa i kamienie mapy gry pokazują się dopiero po
-przybliżeniu (poniżej 600 m). Bardzo duża mapa jest rysowana z co kilku punktów siatki (8 km: z co piątego), więc
-drobne nierówności lepiej oglądać w widoku z góry. Widok korzysta z OpenGL Windows i niczego nie trzeba doinstalować;
-gdy OpenGL nie działa, F3 pokazuje prosty nieruchomy podgląd. `python tools\map_editor.py --render3d mapa.mdmap obraz.png`
-zapisuje taki widok bez otwierania okna.
+A clearing zone is drawn and a distance measured in the view from above. The game map's trees and stones appear only when
+zoomed in (below 600 m). A very large map is drawn from every few grid points (8 km: every fifth), so small bumps are
+better looked at from above. The view uses Windows OpenGL and nothing needs installing; when OpenGL does not work, F3
+shows a simple still preview. `python tools\map_editor.py --render3d map.mdmap picture.png` writes such a view without
+opening the window.
 
-### Kształtowanie terenu w grze
+### Shaping the terrain in the game
 
-Na mapie z własnym terenem administrator (uprawnienie `rp.map`) pisze w grze `/teren`. Pędzel działa na ziemi kilka
-metrów przed postacią, a każde pociągnięcie widzą od razu wszyscy.
+On a map with its own terrain an administrator (permission `rp.map`) types `/teren` in the game. The brush acts on the
+ground a few metres in front of the character, and everyone sees each stroke at once.
 
-| Klawisz | Robi |
+| Key | Does |
 |---|---|
-| ↑ / ↓ | podnosi / obniża (dół poniżej poziomu wody staje się jeziorem) |
-| → | wyrównuje do wysokości, na której stoi postać |
-| ← | cofa ostatnie pociągnięcie |
-| PgUp / PgDn | promień 2, 4, 8, 16, 32 m |
-| Home / End | siła 25–400 cm |
-| Insert | maluje koło pod pędzlem wybranym gruntem gry |
-| Delete | następny grunt: trawy i lasy (brzozowy, klonowy, sosnowy), błoto, ziemia, zaorany piach, piach, śnieg |
-| `/teren wszystko` | wybrany grunt na całym terenie (← cofa) |
-| `/teren` | kończy |
+| ↑ / ↓ | raises / lowers (a hollow below the water level becomes a lake) |
+| → | levels to the height the character stands at |
+| ← | undoes the last stroke |
+| PgUp / PgDn | radius 2, 4, 8, 16, 32 m |
+| Home / End | strength 25–400 cm |
+| Insert | paints a circle under the brush with the chosen game ground |
+| Delete | next ground: grasses and forests (birch, maple, pine), mud, earth, ploughed sand, sand, snow |
+| `/teren wszystko` | the chosen ground on the whole terrain (← undoes) |
+| `/teren` | finishes |
 
-Grunty to tekstury samej gry, wczytywane na komputerze gracza; nic z nich nie trafia do plików serwera ani paczek.
-Granica malowania idzie po trójkątach siatki (przy oczku 2 m z dokładnością do około 2 m), bez płynnego przejścia.
-Miejsca niemalowane mają obraz z eksportu.
+The grounds are the game's own textures, loaded on the player's computer; nothing of them goes into the server's files or
+packages. The border of the paint follows the grid's triangles (at a 2 m mesh to within about 2 m), without a smooth
+transition. Unpainted places keep the export's picture.
 
-Pociągnięcia zapisują się na serwerze w `data/rp_mapa/<mapa>.teren.json`. Plik dotyczy tego jednego terenu; program na
-komputerze go nie wczytuje, więc po nowym eksporcie terenu o tej samej nazwie pociągnięcia nakładają się na nowy.
+The strokes are saved on the server in `data/rp_mapa/<map>.teren.json`. The file belongs to that one terrain; the program
+on the computer does not load it, so after a new export of a terrain with the same name the strokes are applied to the
+new one.
 
-### Sprawdzanie (F7)
+### Checking (F7)
 
-Edytor znajduje między innymi:
+Among others the editor finds:
 
-- obiekty poza mapą, bez gruntu, pod wodą albo budynek i start na stoku ponad 30°;
-- budynki i meble spoza katalogu gry, model bez pliku;
-- drugi start (liczy się pierwszy);
-- mapę własną bez startu;
-- teren wyższy albo niższy niż 327 m (siatka serwera tyle nie mieści) i eksport większy niż 1 GB.
+- objects outside the map, without ground, under water, or a building and spawn on a slope over 30°;
+- buildings and furniture not in the game's catalog, a model without a file;
+- a second spawn (the first counts);
+- your own map without a spawn;
+- terrain higher or lower than 327 m (the server's grid cannot hold that) and an export larger than 1 GB.
 
-## Plik projektu `.mdmap`
+## The `.mdmap` project file
 
-Projekt to archiwum zip, które edytor zapisuje i otwiera. Zawiera:
+A project is a zip archive the editor writes and opens. It holds:
 
-- `map.json` (format 2): nazwę, mapę gry, tryb (`custom` albo `game`), wymiary terenu, wodę, warstwy i obiekty;
-- `heights.bin`: wysokości w centymetrach (float32, wiersz po wierszu, od `x0, y0`);
-- `paint.bin`: cztery wagi podłoża na każdy wierzchołek;
-- `models/`: własne modele `.glb`.
+- `map.json` (format 2): name, game map, mode (`custom` or `game`), terrain dimensions, water, layers and objects;
+- `heights.bin`: heights in centimetres (float32, row by row, from `x0, y0`);
+- `paint.bin`: four ground weights per vertex;
+- `models/`: your own `.glb` models.
 
-Do repozytorium nie wkładaj map zrobionych z danych gry (eksportów z `gamedata/`).
+Do not put maps made from the game's data (exports from `gamedata/`) into the repository.
 
-## Eksport na serwer (F5)
+## Export to the server (F5)
 
-Eksport zapisuje do folderu serwera:
+The export writes into the server's folder:
 
-| Plik | Co to jest |
+| File | What it is |
 |---|---|
-| `data/rp_mapa/<mapa gry>.json` | obiekty mapy dla `rp_mapa` (format 1, opisany niżej) |
-| `resources/mapa_<nazwa>/` | tylko mapa własna: zasób z terenem dla klientów (`terrain/c_X_Y.glb`, `terrain/border.glb`: brzeg z kolizją (dno morza albo wzgórza z urwiskiem), `terrain/water.glb`: woda po horyzont, `terrain.json`, `models/`, `meta.xml`) |
-| `data/terrain/mapa_<nazwa>.bin` | tylko mapa własna: siatka wysokości dla serwera, w formacie `make_terrain_grid.py`; obecny serwer czyta tylko siatkę mapy gry (`data/terrain/<mapa>.bin`), tę przeczyta razem z klientem map |
+| `data/rp_mapa/<game map>.json` | the map's objects for `rp_mapa` (format 1, described below) |
+| `resources/mapa_<name>/` | own map only: the resource with the terrain for clients (`terrain/c_X_Y.glb`, `terrain/border.glb`: the edge with collision (sea floor or hills with a cliff), `terrain/water.glb`: water to the horizon, `terrain.json`, `models/`, `meta.xml`) |
+| `data/terrain/mapa_<name>.bin` | own map only: the height grid for the server, in the format of `make_terrain_grid.py`; the current server reads only the game map's grid (`data/terrain/<map>.bin`), it will read this one together with a map client |
 
-Nazwa zasobu powstaje z nazwy mapy: małe litery, bez polskich znaków, z przedrostkiem `mapa_`. Teren jest pocięty na
-kawałki po 64 × 64 oczka siatki, a mapa większa niż 1024 takie kawałki (ponad 4 km co 2 m) po 128 × 128. Każdy kawałek
-ma własny obraz podłoża (256 × 256, przy 128 oczkach 512 × 512) i kolizję. Pojedynczy plik może mieć najwyżej 16 MB,
-a pliki graczy wszystkich zasobów serwera razem 1 GB (najwyżej 4096 plików).
+The resource's name comes from the map's name: lower case, without Polish characters, with the prefix `mapa_`. The terrain
+is cut into pieces of 64 × 64 grid meshes, and a map larger than 1024 such pieces (over 4 km at 2 m) into 128 × 128. Each
+piece has its own ground picture (256 × 256, at 128 meshes 512 × 512) and collision. A single file can be at most 16 MB,
+and the players' files of all the server's resources together 1 GB (at most 4096 files).
 
-Osie: punkt `(x, y, z)` w `.glb` to `(x, z, y) / 100` w grze. glTF ma oś Y w górę i metry, a gra ma oś Z w górę i
-centymetry (tak samo jak w [`client/game/glb.h`](../client/game/glb.h)).
+Axes: the point `(x, y, z)` in `.glb` is `(x, z, y) / 100` in the game. glTF has the Y axis up and metres, the game has Z
+up and centimetres (as in [`client/game/glb.h`](../client/game/glb.h)).
 
-Po eksporcie wpisz `/mapa wczytaj` w grze albo uruchom serwer ponownie.
+After exporting type `/mapa wczytaj` (load) in the game or restart the server.
 
-## Zasób `rp_mapa`
+## The `rp_mapa` resource
 
-Gamemode `rp` włącza go sam. Czyta `data/rp_mapa/<mapa serwera>.json` przy starcie i po `/mapa wczytaj`. Gdy zasób
-się zatrzymuje, wszystko, co postawił, znika, a rzeczy gry wracają.
+The `rp` gamemode switches it on by itself. It reads `data/rp_mapa/<server map>.json` at start and after `/mapa wczytaj`.
+When the resource stops, everything it placed disappears and the game's things come back.
 
-| Ustawienie | Domyślnie | Robi |
+| Setting | Default | Does |
 |---|---|---|
-| `file` | pusty, czyli `<mapa>.json` | inna nazwa pliku w `data/rp_mapa/` |
-| `setStart` | `true` | start z mapy zmienia start nowych postaci (`exports.rp_characters:setStart`) |
+| `file` | empty, that is `<map>.json` | another file name in `data/rp_mapa/` |
+| `setStart` | `true` | the map's spawn changes the spawn of new characters (`exports.rp_characters:setStart`) |
 
-| Komenda | Uprawnienie | Robi |
+| Command | Permission | Does |
 |---|---|---|
-| `/mapa` | `rp.map` | mówi, ile obiektów stoi, ile rzeczy gry usunięto, ile pominięto i czy w tym miejscu wolno budować |
-| `/mapa wczytaj` | `rp.map` | czyta plik jeszcze raz, na przykład po eksporcie z edytora |
+| `/mapa` | `rp.map` | says how many objects stand, how many game things were removed, how many skipped and whether building is allowed here |
+| `/mapa wczytaj` | `rp.map` | reads the file again, for example after an export from the editor |
 
-Grupa `admin` ma `rp.*`, więc ma też `rp.map`. Innej grupie nadaje je admin komendą `/uprawnienie <grupa> rp.map dodaj`
-([administracja](gamemode.md#administracja)).
+The `admin` group has `rp.*`, so it has `rp.map` too. The admin grants it to another group with
+`/uprawnienie <group> rp.map dodaj` ([administration](gamemode.md#administracja)).
 
-Plik innej mapy (pole `map` inne niż mapa serwera), zepsuty JSON albo obiekt z błędem nie stawiają niczego złego.
-W logu serwera pojawia się wtedy linia `map valley: object 7 (building) left out: ...` albo `the map file ... cannot be
-read`, a `/mapa` mówi „Mapa niewczytana: …”. Po wczytaniu log mówi, co stoi:
+Another map's file (the `map` field differs from the server's map), broken JSON or an object with an error place nothing
+wrong. The server's log then shows `map valley: object 7 (building) left out: ...` or `the map file ... cannot be read`,
+and `/mapa` says „Mapa niewczytana: …” (Map not loaded). After loading, the log says what stands:
 
 ```
 the map valley: building 2, furniture 1, clear 1, remove 1, spawn 1, place 1, protect 1, marker 1; 4 of the game's things cleared, 2 left out
 ```
 
-`exports.rp_mapa:getStart()` daje start mapy `{ x, y, z, yaw }` albo `nil`.
-`exports.rp_building:reserve(właściciel, obszary)` (z tego korzysta `rp_mapa`) zastępuje obszary tego właściciela, na
-których gracze nie mogą budować. Obszar to `{ x, y, radius }` albo `{ x, y, hx, hy, yaw }`; najwyżej 4000. Pusta lista
-zwalnia obszary.
+`exports.rp_mapa:getStart()` gives the map's spawn `{ x, y, z, yaw }` or `nil`.
+`exports.rp_building:reserve(owner, areas)` (used by `rp_mapa`) replaces that owner's areas where players cannot build. An
+area is `{ x, y, radius }` or `{ x, y, hx, hy, yaw }`; at most 4000. An empty list frees the areas.
 
-### Format `data/rp_mapa/<mapa>.json`
+### The format of `data/rp_mapa/<map>.json`
 
 ```json
 {
@@ -253,35 +260,35 @@ zwalnia obszary.
 }
 ```
 
-Jednostki: `x`, `y`, `z` i rozmiary w centymetrach, `yaw` w stopniach od osi +X w stronę +Y. Bez `z` wysokość
-bierze się z terenu mapy (`getGroundZ`). Obiekty warstw z `"server": false` serwer pomija. Plik może mieć najwyżej
-4000 obiektów.
+Units: `x`, `y`, `z` and sizes in centimetres, `yaw` in degrees from the +X axis towards +Y. Without `z` the height comes
+from the map's terrain (`getGroundZ`). Objects of layers with `"server": false` are skipped by the server. The file can
+have at most 4000 objects.
 
-| `type` | Pola | Robi |
+| `type` | Fields | Does |
 |---|---|---|
-| `building` | `row` (wiersz `DT_ListOfBuildings`), `yaw`, `built` (`all`, `frame`, `none` albo maska części), `hx`, `hy` (połowy wymiarów, 300), `clear` (`true`) | budynek gry; ziemię pod nim (z metrem zapasu) czyści z rzeczy gry i chroni przed budową |
-| `furniture` | `row` (wiersz `DT_ListOfFurniture`), `yaw` | mebel gry; chroni koło o promieniu 1 m |
-| `clear` | `hx`, `hy` (1–5000), `yaw` | usuwa rzeczy gry z prostokąta |
-| `remove` | `radius` (60, najwyżej 500) | usuwa rzeczy gry z małego koła, na przykład jedno drzewo |
-| `spawn` | `yaw` | start nowych postaci, 110 cm nad gruntem; liczy się pierwszy |
-| `place` | `name` (do 64 bajtów), `radius` | nazwane miejsce: „Okolica: …” na HUD, gdy postać jest w kole |
-| `protect` | `radius` albo `hx`, `hy`, `yaw` | zakaz budowy dla graczy |
-| `marker` | `label`, `prompt` (do 64 bajtów), `text` (do 300), `range` (250), `show` (3000) | znacznik 1 m nad ziemią; z `prompt` można go użyć `E` i wtedy `text` pokazuje się na czacie |
-| `model` | `file`, `yaw`, `pitch`, `roll`, `scale`, `collision` | własny model; **jeszcze pomijany** (wymaga nowego klienta) |
+| `building` | `row` (a `DT_ListOfBuildings` row), `yaw`, `built` (`all`, `frame`, `none` or a mask of parts), `hx`, `hy` (half sizes, 300), `clear` (`true`) | a game building; the ground under it (with a metre of margin) is cleared of the game's things and protected from building |
+| `furniture` | `row` (a `DT_ListOfFurniture` row), `yaw` | game furniture; protects a circle of 1 m radius |
+| `clear` | `hx`, `hy` (1–5000), `yaw` | removes the game's things from a rectangle |
+| `remove` | `radius` (60, at most 500) | removes the game's things from a small circle, for example one tree |
+| `spawn` | `yaw` | the spawn of new characters, 110 cm above the ground; the first counts |
+| `place` | `name` (up to 64 bytes), `radius` | a named place: „Okolica: …” on the HUD when the character is in the circle |
+| `protect` | `radius` or `hx`, `hy`, `yaw` | a building ban for players |
+| `marker` | `label`, `prompt` (up to 64 bytes), `text` (up to 300), `range` (250), `show` (3000) | a marker 1 m above the ground; with a `prompt` it can be used with `E`, and then `text` shows in the chat |
+| `model` | `file`, `yaw`, `pitch`, `roll`, `scale`, `collision` | your own model; **still skipped** (needs a new client) |
 
-Mapa własna ma też pole `terrain`: `{ "resource": "mapa_<nazwa>", "hideGameWorld": true, "manifest": {...} }`.
-`manifest` to treść `terrain.json` z zasobu terenu: kawałki, granice, woda. Pliku z tym polem obecny `rp_mapa` nie
-stawia, bo jego obiekty stoją na terenie, którego klient jeszcze nie pokazuje. W logu jest wtedy `the map file ... is of a
-map with a terrain of its own`.
+An own map also has the field `terrain`: `{ "resource": "mapa_<name>", "hideGameWorld": true, "manifest": {...} }`.
+`manifest` is the contents of `terrain.json` of the terrain resource: pieces, bounds, water. A file with this field is not
+placed by the current `rp_mapa`, because its objects stand on a terrain the client does not show yet. The log then says
+`the map file ... is of a map with a terrain of its own`.
 
 ### Test
 
-[`tests/test_map.cpp`](../tests/test_map.cpp) sprawdza, czy działa:
+[`tests/test_map.cpp`](../tests/test_map.cpp) checks that these work:
 
-- wczytanie pliku i to, co widzi gracz (budynki, mebel, wycięte rzeczy, start, miejsce, znacznik z `E`);
-- `/mapa` z uprawnieniem i bez, a także obszary chronione;
-- `/mapa wczytaj` po zmianie pliku;
-- odrzucenie pliku innej mapy, zepsutego JSON-a i mapy z własnym terenem, którego zasobu nie ma;
-- sprzątanie po zatrzymaniu zasobu.
+- loading the file and what the player sees (buildings, furniture, cleared things, spawn, place, marker with `E`);
+- `/mapa` with and without permission, and the protected areas;
+- `/mapa wczytaj` after changing the file;
+- rejecting another map's file, broken JSON and a map with its own terrain whose resource is missing;
+- cleaning up after stopping the resource.
 
-`ctest -R map` uruchamia go razem z testem edytora (`--selftest`).
+`ctest -R map` runs it together with the editor's test (`--selftest`).
