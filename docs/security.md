@@ -73,9 +73,9 @@ proof there are no bugs. The FreeType font reader and the Windows picture decode
   files are not.
 - It is visible who connects to whom, how much and when they send.
 - Encryption **does not stop a player's cheating**: a modified client speaks over the same link. That is what the server's
-  authority is for. Movement has [limits](protocol.md#sprawdzanie-ruchu) (without knowing walls and terrain), and
-  [stats, death](lua.md#statystyki-i-śmierć), [items](lua.md#przedmioty-i-pojemniki) and the
-  [world](lua.md#świat-obiekty-strefy-wymiary-i-czas) are on the server's side: the server decides about using a place, not
+  authority is for. Movement has [limits](protocol.md#movement-checking) (without knowing walls and terrain), and
+  [stats, death](lua.md#stats-and-death), [items](lua.md#items-and-containers) and the
+  [world](lua.md#world-objects-zones-dimensions-and-time) are on the server's side: the server decides about using a place, not
   what the game sees. A client, however, sees everything the server tells it about (e.g. objects within showing range). The
   server does not know the game's own world (trees, buildings).
 - **Appearance and nicks:** the server tells about an appearance only to someone it shows the player to (`view_distance`,
@@ -93,17 +93,17 @@ This concerns the game and the `mdmp_ui_preview` preview.
 - A modal window takes over the game's mouse and keyboard. The player can always hide it with **F10**; the server has no say
   in that. A hostile server's window can still **pretend to be anything**, e.g. the login window of another service. Do not
   type passwords from elsewhere on any server.
-- A server can [listen to the keys](lua.md#klawisze) it asks for, including all letters at once: it then learns what you
+- A server can [listen to the keys](lua.md#keys) it asks for, including all letters at once: it then learns what you
   press **in the game window** while no server window takes typing (when one does, it hears only `F1`–`F12`). The client
   does not see keys from other programs and never sends them.
 - A window gets the Windows clipboard only when the player pastes or copies text in a field. What you paste the server can
   get.
 - To draw in the game, the client replaces entries in the method tables of DXGI and Direct3D
-  ([how](ui.md#dla-autorów-klienta)).
+  ([how](ui.md#for-client-authors)).
 
 - A window reads only files from the server's list. It will not open a file from the player's disk or an internet address and
   runs no scripts. Data from the server is shown as text, not as window code (the exception to avoid:
-  [`data-rml`](ui.md#dane)).
+  [`data-rml`](ui.md#data)).
 - A server can, however, send **any file** of an allowed type. FreeType reads fonts, the Windows decoders pictures, and RmlUi
   windows. A hostile server could use a bug in one of these libraries against a player, so **connect to servers you trust**,
   and keep the libraries up to date. Windows in RmlUi were [fuzzed](#fuzzing) (an hour after the fix without findings), but
@@ -133,7 +133,7 @@ This concerns the game and the `mdmp_ui_preview` preview.
 
 - On [MariaDB](database.md) instead of files there are two databases and two users. The server does not start when the
   scripts' user can see the account database. The connection by default requires TLS with a verified certificate. Scripts'
-  SQL is [checked and put together anew](database.md#piaskownica-sql-na-serwerze); this is the platform's own check, without
+  SQL is [checked and put together anew](database.md#sql-sandbox-on-the-server); this is the platform's own check, without
   an independent review, so **give the database user rights to its own database only**. The database passwords are in plain
   text in the settings file.
 

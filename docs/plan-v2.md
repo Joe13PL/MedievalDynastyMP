@@ -1,5 +1,7 @@
 # Plan v2: jak w singlu, a o wszystkim decyduje serwer
 
+> This planning document is kept in Polish.
+
 **Zatwierdzony** (2026-11-28), w N3 wariant **B**: nasz kreator w stylu `kit`. Plan [M0–M15](roadmap.md) jest zrobiony. Cel nowego etapu: wejście jak
 w grze, kreator postaci z podglądem na żywo, okna w Twoim stylu (`kit`) i mechaniki z singla przeniesione do
 skryptów serwera, tak samo albo lepiej.
@@ -251,7 +253,7 @@ i gdzie postawił budynek, a administracja będzie mogła go usunąć.
 
 ### Budowanie w grze: gotowe
 
-**Zrobione** ([jak działa](gamemode.md#budowanie), [protokół](protocol.md#budynki-i-meble), [Lua](lua.md#budynki)):
+**Zrobione** ([jak działa](gamemode.md#building), [protokół](protocol.md#buildings-and-furniture), [Lua](lua.md#buildings)):
 budynki są obiektami serwera (protokół 13), klient stawia je u wszystkich klasami gry i pokazuje tylko to, co
 zbudowane; miejsce wybiera się duchem gry; `rp_building` pilnuje technologii, limitów, odstępów, chronionych miejsc
 i materiałów, a każda część to jedna transakcja. Katalog 29 budynków (poziom 1) robi `tools\make_items.py`.
@@ -337,7 +339,7 @@ z drewna i kamienia, budynki warsztatowe, wioski), inne przedmioty fizyki obok, 
 
 ## Ekwipunek, praca i ścinanie jak w grze (0.17.0)
 
-Protokół 16. [Opis dla graczy](players.md), [zasady](gamemode.md#praca).
+Protokół 16. [Opis dla graczy](players.md), [zasady](gamemode.md#work).
 
 - **Ekwipunek:** miejsca na ubranie jak na postaci i **8 szybkich slotów** (klawisze 1–8, pasek u dołu, zapis w bazie).
   Narzędzie i broń własna postać **wyjmuje grą** (przez pierwszy szybki slot gry), a klawisze slotów i chowania
@@ -370,7 +372,7 @@ ma płynny ruch, ubranie z kreatora, imię nad głową, przedmiot w ręce i kło
   powtórzyć, także w innej wielkości liter, więc nikt się pod postać nie podszyje). Nie ma jej w `Players()`, nie
   dostaje zdarzeń. Idzie **po prostej** do punktu z podaną prędkością, na końcu zgłasza `onNpcArrive`. Znika z zasobem.
 - **Lua:** `createNpc`, `destroyNpc`, `walkNpc`, `setNpcPosition`, `stopNpc`, `isNpc`, `getNpcs`, zdarzenie `onNpcArrive`
-  ([lua.md](lua.md#postacie-serwera-npc)); `exports.rp_characters:dress(postać, wygląd)` ubiera dowolną postać.
+  ([lua.md](lua.md#server-characters-npcs)); `exports.rp_characters:dress(postać, wygląd)` ubiera dowolną postać.
 - **Gamemode `rp_npc`:** trzech mieszkańców Rozstajów (staruszek, młoda wieśniaczka, młody pastuch) chodzi po krótkich
   trasach z przerwami. **Sprawdzone w grze:** widać ich z nickami i w ubraniu z kreatora, poruszają się po trasach.
 - **Nie ma jeszcze:** terenu (postać idzie przez podane wysokości, więc trasy to punkty zebrane przez gracza),
@@ -587,8 +589,8 @@ dodatek do Blendera z przyciskiem eksportu.
 
 **Wbudowane (protokół 18):** serwer uzbraja gracza (`setPlayerWeapon`, `Armed`), klient na lewy przycisk gra cios z gry
 i wysyła samo `Swing`, serwer szuka trafionych z przyjętych położeń, cofając się o opóźnienie atakującego
-([protokół](protocol.md#walka)), i podaje ich zasobowi (`onPlayerSwing`). `rp_combat` liczy obrażenia liczbami z gry,
-pancerz, blok, zużycie broni i śmierć ([gamemode](gamemode.md#walka)). Testy: `test_join` (zasięg, łuk, blok, cofanie
+([protokół](protocol.md#combat)), i podaje ich zasobowi (`onPlayerSwing`). `rp_combat` liczy obrażenia liczbami z gry,
+pancerz, blok, zużycie broni i śmierć ([gamemode](gamemode.md#combat)). Testy: `test_join` (zasięg, łuk, blok, cofanie
 w czasie i jego granica, liczba celów, martwi, zamrożeni, odstęp), `test_rp` (miecz, kirys, blok, śmierć, ustawienia),
 `test_client_game` (przyciski myszy), fuzzery.
 
@@ -716,7 +718,7 @@ to cała postać, więc siedzenie się gubi), strzały zatrute.
 
 ## Meble: gotowe (0.15.0)
 
-Meble działają jako część gamemode'u ([opis](gamemode.md#meble)): `rp_furniture`, katalog z gry
+Meble działają jako część gamemode'u ([opis](gamemode.md#furniture)): `rp_furniture`, katalog z gry
 (`make_items.py`), protokół 14 (mebel wśród budynków, flagi stawiania), `createFurniture`, miejsca „w ostateczności”
 (`createWorldObject { fallback }`: bez tego w domu `E` otwierał dom zamiast skrzyni).
 
@@ -833,7 +835,7 @@ chowanie drzew i kamieni pod polem, powrót pola po ponownym wejściu do świata
 ### Rolnictwo: gotowe, sprawdzone w grze
 
 Pola, praca na nich i wzrost są w platformie (protokół 15) i w gamemode `rp` (zasób `rp_farming`,
-[opis](gamemode.md#rolnictwo)). W grze (Valley, 2.7.0.5, jeden gracz, 2026-12-05) sprawdzone na polu 4 × 4 m:
+[opis](gamemode.md#farming)). W grze (Valley, 2.7.0.5, jeden gracz, 2026-12-05) sprawdzone na polu 4 × 4 m:
 wytyczenie duchem gry od **B** do słupka, odrzucenie pola za blisko budynku i na przeszkodzie, orka, siew pszenicy
 jarej i ozimej, podgląd tego, co rośnie, dojrzała (złota) pszenica po zmianie pory, także na żywo, zbiór do
 ekwipunku ze zużyciem narzędzi, okno pola, usunięcie pola pustego i z roślinami, powrót pola po ponownym wejściu.

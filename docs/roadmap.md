@@ -1,5 +1,7 @@
 # Plan: od działającej próby do tworzenia serwerów
 
+> This planning document is kept in Polish.
+
 Stan wyjściowy: commit `b97c994` (serwer, launcher, ENet, Lua na serwerze, pobieranie plików UI, widoczni gracze
 z płynnym ruchem).
 
@@ -311,7 +313,7 @@ osoby blokowało logowanie właścicielowi.
 wyświetlany przez `libxess_fg.dll` (nakładkę XeFG, także przy wyłączonym generowaniu klatek) na kolejce, której ten
 wątek używa do pracy. Karta: AMD Radeon RX 9070.
 
-**Jak:** [opis](ui.md#dla-autorów-klienta). Najpierw prostokąt (sama zmiana koloru fragmentu bufora), potem RmlUi,
+**Jak:** [opis](ui.md#for-client-authors). Najpierw prostokąt (sama zmiana koloru fragmentu bufora), potem RmlUi,
 na końcu mysz i klawiatura. Zapasów z planu (XeFG wyłączone na siłę, MinHook, osobne okno) nie trzeba było używać.
 
 **Sprawdzone w grze** (kopia zapisów przed próbami, po nich wszystkie 11 plików bez zmian; mysz i klawiaturę
@@ -453,7 +455,7 @@ tymczasowy i nic nie rzutowała. Taki zapis już się nie skompiluje.
 
 ### M4: przebieg wejścia, protokół 4 (2026-11-26)
 
-O wejściu decyduje gamemode ([protokół](protocol.md), [Lua](lua.md#wejście-do-świata-i-zasady-klienta)):
+O wejściu decyduje gamemode ([protokół](protocol.md), [Lua](lua.md#entering-the-world-and-client-rules)):
 
 - **Bez gamemode'u nikt nie wchodzi**; `onPlayerConnect` może odmówić, zanim serwer cokolwiek o graczu zapamięta.
   Zatrzymanie gamemode'u wyrzuca graczy, restart nie.
@@ -478,7 +480,7 @@ sprawdzono** (na wierzchu było inne okno). Niesprawdzone w grze: okno logowania
 
 ### M5: katalog funkcji, kolejki klienta, wejście do świata (2026-11-26)
 
-- **Katalog funkcji** ([`features.h`](../client/game/features.h), [opis](lua.md#funkcje-gry)): `hud`, `sprint`,
+- **Katalog funkcji** ([`features.h`](../client/game/features.h), [opis](lua.md#game-features)): `hud`, `sprint`,
   `inventory`, `interaction`, `building`, `combat`, `pause`, `npcs`, `animals`. Każda domyślnie zablokowana funkcją
   gry (blokady warunkowe) albo pilnowana przez klienta (ekwipunek, pauza). Wszystkie blokady muszą być na miejscu,
   zanim klient wejdzie do świata (40 z 40 już w menu głównym). Brakującą funkcję klient zgłasza, nie wchodzi i zostaje
@@ -517,12 +519,12 @@ miejscem `x y z`.
 
 ### M6: okna w grze, klawisze i błędy (2026-11-26)
 
-- **Protokół 5:** `Keys` i `Key` ([opis](protocol.md#klawisze)). Lua ma [`bindKey` i `unbindKey`](lua.md#klawisze)
+- **Protokół 5:** `Keys` i `Key` ([opis](protocol.md#keys)). Lua ma [`bindKey` i `unbindKey`](lua.md#keys)
   w stylu MTA. Klient tylko słucha komunikatów okna gry ([`keys.h`](../client/game/keys.h)).
-- **Enter:** `data-submit` w oknie ([opis](ui.md#kliknięcia-i-formularze)).
+- **Enter:** `data-submit` w oknie ([opis](ui.md#clicks-and-forms)).
 - **Blokada:** przy oknie modalnym klient włącza w grze `SetIgnoreMoveInput` i `SetIgnoreLookInput` (liczniki silnika),
   a potem je oddaje ([`player_control.cpp`](../client/game/player_control.cpp)).
-- **Błędy okien:** funkcja `uierrors` pokazuje [listę](ui.md#błędy-okien).
+- **Błędy okien:** funkcja `uierrors` pokazuje [listę](ui.md#window-errors).
 - Przykładowy gamemode: `F2` chowa i pokazuje okno, Enter w polu wita, ustawienie `uiErrors`.
 
 **Sprawdzone bez gry:** klawisze z komunikatów okna ([`test_client_game`](../tests/test_client_game.cpp)), cała droga
@@ -586,7 +588,7 @@ M8 można ją sfałszować.
 
 ### M8: ruch kontrolowany przez serwer (2026-11-27)
 
-- **Sprawdzanie ruchu** ([`movement.h`](../server/core/movement.h), [opis](protocol.md#sprawdzanie-ruchu)): limity na
+- **Sprawdzanie ruchu** ([`movement.h`](../server/core/movement.h), [opis](protocol.md#movement-checking)): limity na
   zegarze serwera z odłożonym zapasem na lagi, korekta `Correct` (protokół 6), inni widzą tylko przyjęty ruch,
   czas nadawcy nie wyprzedza serwera. W `server.cfg` `movement_check enforce|log|off`.
 - **Lua:** `setPlayerMovementLimits`, `getPlayerMovementLimits`, `onPlayerMoveViolation`. `rp` daje 800 cm/s z biegiem,
@@ -624,8 +626,8 @@ Okno po wyrzuceniu nie mówi graczowi, dlaczego go usunięto.
 ### M9: potrzeby, śmierć, odrodzenie (2026-11-27)
 
 - **Serwer** trzyma statystyki gracza i to, czy postać żyje (protokół 7, `Life`); martwej nie słucha i nie pokazuje.
-  [Lua](lua.md#statystyki-i-śmierć): `setPlayerStat`, `getPlayerStat`, `killPlayer`, `isPlayerDead`, `onPlayerWasted`.
-- **`rp_needs`** ([opis](gamemode.md#potrzeby-i-śmierć)): zdrowie, sytość, nawodnienie, śmierć, odrodzenie, zapis
+  [Lua](lua.md#stats-and-death): `setPlayerStat`, `getPlayerStat`, `killPlayer`, `isPlayerDead`, `onPlayerWasted`.
+- **`rp_needs`** ([opis](gamemode.md#needs-and-death)): zdrowie, sytość, nawodnienie, śmierć, odrodzenie, zapis
   z postacią. Okno śmierci i paski to RmlUi.
 - **Klient** kładzie martwą postać funkcją gry `Ragdoll`, ignoruje jej chodzenie i stawia ją `Un_Ragdoll Event`.
 
@@ -652,9 +654,9 @@ jedzenia i wody (ekwipunek: M10).
 ### M10: przedmioty, transakcje, ekwipunek (2026-11-27)
 
 - **Rdzeń** ([`items.cpp`](../server/core/items.cpp)): stosy z numerami w pojemnikach, tabele `mdmp_*` w bazie
-  skryptów, transakcje razem z instrukcjami SQL skryptu. [Lua](lua.md#przedmioty-i-pojemniki): `defineItem`,
+  skryptów, transakcje razem z instrukcjami SQL skryptu. [Lua](lua.md#items-and-containers): `defineItem`,
   `createContainer`, `getContainerItems`, `inventoryTransaction`. Protokół bez zmian: okno używa zdarzeń z okien.
-- **`rp_inventory`** ([opis](gamemode.md#ekwipunek)): okno RmlUi, jedzenie i woda, przekazywanie osobie obok, zestaw
+- **`rp_inventory`** ([opis](gamemode.md#inventory)): okno RmlUi, jedzenie i woda, przekazywanie osobie obok, zestaw
   startowy raz na postać. Posiłek zapisuje się w tej samej transakcji, która zabiera jedzenie.
 
 **Sprawdzone bez gry** ([`test_items`](../tests/test_items.cpp), [`test_rp`](../tests/test_rp.cpp),
@@ -694,10 +696,10 @@ przedmiotów), mapy Oxbow i Backwood, duża liczba przedmiotów i graczy. Rzeczy
 
 - **Serwer** ([`world.h`](../server/core/world.h)): obiekty pokazywane graczom w pobliżu i w ich wymiarze, strefy,
   wymiary i czas doby. Prośbę o użycie sprawdza sam, zanim usłyszy o niej skrypt (protokół 8).
-  [Lua](lua.md#świat-obiekty-strefy-wymiary-i-czas); transakcje przedmiotów dostały operację `destroy`.
+  [Lua](lua.md#world-objects-zones-dimensions-and-time); transakcje przedmiotów dostały operację `destroy`.
 - **Klient** rysuje znaczniki nad miejscami (RmlUi pod oknami serwera), słucha `E`, gdy jest czego użyć, i ustawia
   zegar gry na czas serwera.
-- **`rp_world`** ([opis](gamemode.md#świat)): czas, studnia, „Rozstaje”. `rp_inventory`: rzeczy na ziemi.
+- **`rp_world`** ([opis](gamemode.md#world)): czas, studnia, „Rozstaje”. `rp_inventory`: rzeczy na ziemi.
 
 **Sprawdzone bez gry** ([`test_world`](../tests/test_world.cpp), [`test_rp`](../tests/test_rp.cpp),
 [`test_ui`](../tests/test_ui.cpp), [`test_client_game`](../tests/test_client_game.cpp)):
@@ -734,9 +736,9 @@ opóźnieniem; pora roku i pogoda (zostają z gry każdego gracza); mapy Oxbow i
 
 ### M12: frakcje, prace, bank, sklepy, handel, administracja (2026-11-28)
 
-- **Platforma:** jedna nowa funkcja, [`countItems`](lua.md#przedmioty-i-pojemniki) (ile przedmiotu jest we
+- **Platforma:** jedna nowa funkcja, [`countItems`](lua.md#items-and-containers) (ile przedmiotu jest we
   wszystkich pojemnikach). Reszta to Lua.
-- **[`rp`](gamemode.md#pieniądze):** nowe zasoby `rp_economy` (bank, kupiec, [handel](gamemode.md#handel)),
+- **[`rp`](gamemode.md#money):** nowe zasoby `rp_economy` (bank, kupiec, [handel](gamemode.md#trade)),
   `rp_factions`, `rp_jobs` i `rp_admin` (panel `F4`, kary, teleport, punkt startu, dziennik).
 - **Księga pieniędzy:** każde stworzenie i zniszczenie monety jest zapisywane w tej samej transakcji, a gotówka
   i bank muszą się z nią zgadzać (`/salda`).
@@ -784,16 +786,16 @@ jest w czymś także 3 m wyżej (np. w drzewie albo w budynku), gra nadal odmów
 
 ### M13: wygląd innych graczy, nicki, przedmiot w ręce (2026-11-28)
 
-- **Platforma (protokół 9):** [`setPlayerAppearance`, `setPlayerNametag`, `setPlayerHeldItem`](lua.md#wygląd-nick-i-przedmiot-w-ręce).
-  Serwer wysyła wygląd ([`PlayerLook`](protocol.md#wygląd-innych-graczy)) tylko temu, kto gracza widzi. Nie podaje
+- **Platforma (protokół 9):** [`setPlayerAppearance`, `setPlayerNametag`, `setPlayerHeldItem`](lua.md#appearance-name-tag-and-the-item-in-hand).
+  Serwer wysyła wygląd ([`PlayerLook`](protocol.md#other-players-appearance)) tylko temu, kto gracza widzi. Nie podaje
   nazw plików ani funkcji gry: części ciała to numery z tabeli mieszkańców gry (`DT_NPCMeshesGen`), a przedmiot to
   nazwa wiersza z tabeli przedmiotów (`DT_ListOfItems`).
 - **Klient** ([`game_data.cpp`](../client/game/game_data.cpp), [`avatars.cpp`](../client/game/avatars.cpp)): składa
   mężczyznę albo kobietę z modułów, z animacjami dla danego ciała; przedmiot wkłada w rękę tak, jak gra trzyma
   to narzędzie (punkt zaczepienia i ustawienie z jego klasy); przedmiot bez takich danych trafia w prawą rękę bez
   poprawek. Nicki rysuje okno znaczników, w zasięgu z serwera, gdy kamera widzi to miejsce (promień gry).
-- **[`rp`](gamemode.md#wygląd-i-nick):** okno wyglądu po stworzeniu postaci i pod `/wyglad`, nick nad głową w kolorze
-  frakcji, „Weź do ręki” w [ekwipunku](gamemode.md#ekwipunek), siekiera przy drwalni i pochodnia na warcie, kupiec
+- **[`rp`](gamemode.md#appearance-and-name-tag):** okno wyglądu po stworzeniu postaci i pod `/wyglad`, nick nad głową w kolorze
+  frakcji, „Weź do ręki” w [ekwipunku](gamemode.md#inventory), siekiera przy drwalni i pochodnia na warcie, kupiec
   sprzedaje pochodnie i siekiery.
 
 **Sprawdzone bez gry:** wszystkie 15 zestawów, razem 142 295 sprawdzeń; `test_rp`, `test_lua` i `test_economy`
@@ -875,7 +877,7 @@ Nie ma przenoszenia danych z SQLite. Do paczki dla innych brakuje tekstu licencj
   w konsoli serwera; [liczby i granice](capacity.md).
 - **Wersja gry:** [launcher i `rp_policy.gameBuilds`](game-versions.md); w logu serwera suma gry przy wejściu.
 - **Dla twórców:** [przewodnik](creators.md), [definicje LuaLS](../sdk/README.md) (te same 91 funkcji i 19 zdarzeń,
-  co serwer; pilnuje tego `test_coverage`), opcje podglądu okien w [`ui.md`](ui.md#podgląd-bez-gry),
+  co serwer; pilnuje tego `test_coverage`), opcje podglądu okien w [`ui.md`](ui.md#preview-without-the-game),
   [instrukcja dla gracza](players.md).
 - **Paczki:** [`tools\package.bat`](../tools/package.bat) (testy, świeża instalacja, kontrola zawartości
   i odnośników, ZIP-y z SHA-256). Do paczki klienta i serwera trafiają licencje, w tym Lua i tekst LGPL 2.1 dla

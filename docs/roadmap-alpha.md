@@ -1,5 +1,7 @@
 # Roadmapa po wydaniu alpha
 
+> This planning document is kept in Polish.
+
 Co dalej i w jakiej kolejności, a na końcu wszystko, co trzeba wiedzieć, żeby rozwijać platformę dalej. Priorytet
 wynika z tego, co najbardziej przeszkodzi ludziom grającym w alphę. Terminów nie ma; rzeczy z „najpierw próba” mogą
 się okazać niemożliwe albo droższe, niż wyglądają. Stan na **2026-12-09**. Historia: [plan-v2.md](plan-v2.md)
@@ -31,9 +33,9 @@ i siadania na meblach, własnego terenu map w zwykłym kliencie.
 
 **Po 0.20.0, jeszcze niewydane (protokół 19, wymaga nowego klienta):** czynności widziane przez innych (etap C):
 praca rękami, zamach narzędziem, animacje warsztatów, `/siad`, `/gest`, `/czynnosc` dla administracji
-([opis](gamemode.md#czynności-widziane-przez-innych)). Zwierzyna (pierwsza część H): sarny, jelenie, dziki
+([opis](gamemode.md#activities-seen-by-others)). Zwierzyna (pierwsza część H): sarny, jelenie, dziki
 i zające prowadzone przez serwer po terenie mapy, ucieczka, szarża dzika, polowanie bronią, oprawianie nożem
-([opis](gamemode.md#zwierzyna-i-polowanie)).
+([opis](gamemode.md#animals-and-hunting)).
 
 ## Zrobione z poprzedniej wersji tej roadmapy
 
@@ -41,7 +43,7 @@ i zające prowadzone przez serwer po terenie mapy, ucieczka, szarża dzika, polo
 |---|---|---|
 | P0-2 | zgłaszanie błędów | przycisk „Zbierz logi” w launcherze; **kanału na zgłoszenia nadal brak** (etap B) |
 | P0-3 | kopie bazy | codziennie na VPS (`mdmp-backup.timer`); **kopii poza VPS brak** (etap B) |
-| P0-5 | stabilność serwera | restart w usłudze, raport awarii, próba obciążenia na VPS (200 graczy w tłumie to granica tego VPS); długie przebiegi pętli to przestoje maszyny wirtualnej VPS, nie kod ([pomiar](capacity.md#pomiar-na-vps-2026-12-08)); płynniej będzie tylko na dedykowanych rdzeniach |
+| P0-5 | stabilność serwera | restart w usłudze, raport awarii, próba obciążenia na VPS (200 graczy w tłumie to granica tego VPS); długie przebiegi pętli to przestoje maszyny wirtualnej VPS, nie kod ([pomiar](capacity.md#measurement-on-a-vps-2026-12-08)); płynniej będzie tylko na dedykowanych rdzeniach |
 | P0-6 | drzwi u wszystkich | 0.17.0 |
 | P0-7 | nowe wersje gry | procedura w [game-versions.md](game-versions.md) |
 | P1-9 | warsztaty z budynków | po 0.15.1 |
@@ -158,7 +160,7 @@ Dokumenty: dla graczy [players.md](players.md); dla twórców serwerów [creator
 | budowa, testy, paczki | `tools\build.bat`, potem `tools\package.bat` (paczki w `release\`) |
 | wszystkie testy (ok. 10 min) | `cd build`, `ctest` |
 | część gamemode'u | `build\test_rp.exe furniture` (nazwa części jako argument) |
-| testy na MariaDB | `tools\test_mariadb.bat` ([opis](database.md#testy-na-mariadb)) |
+| testy na MariaDB | `tools\test_mariadb.bat` ([opis](database.md#tests-on-mariadb)) |
 | serwer dla Linuksa | `tools\build_linux.bat` (Zig; testy Linux: tylko `test_database`) |
 | obciążenie | `python tools\load_run.py --players 50 100 --seconds 60` ([capacity.md](capacity.md)) |
 | fuzzing | `tools\fuzz.bat` |

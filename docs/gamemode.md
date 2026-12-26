@@ -3,8 +3,8 @@
 An example of a whole game mode, the default in `server.cfg` (`gamemode rp`). All its rules are in Lua
 ([`server/resources/`](../server/resources)); the C++ server knows nothing about them. There is now login, characters,
 returning to the same place, a HUD, chat, needs and death, an inventory, things on the ground, a well, named places,
-shared time, [crafting](#rzemiosło), [gathering](#zbieranie), [building](#budowanie), factions, [money](#pieniądze)
-(bank, merchant, [trade](#handel) between players), [jobs](#prace) and [administration](#administracja)
+shared time, [crafting](#crafting), [gathering](#gathering), [building](#building), factions, [money](#money)
+(bank, merchant, [trade](#trade) between players), [jobs](#jobs) and [administration](#administration)
 ([plan](roadmap.md)). Its windows and messages are in Polish; this document gives their labels with the meaning.
 
 **It requires accounts** (`accounts` in `server.cfg` must not be `off`). Characters are in the scripts' database
@@ -19,12 +19,12 @@ shared time, [crafting](#rzemiosło), [gathering](#zbieranie), [building](#budow
    name of 3–24 characters without Polish letters, a password of at least `password_min_length`).
 2. After logging in they pick one of their characters (at most 3, the most recently played on top) or create a new one:
    first and last name of 2–16 letters each, Polish ones included. Capitalisation is corrected, and last names differing
-   only in it are the same last name. After creating, the [appearance](#wygląd-i-nick) window opens.
+   only in it are the same last name. After creating, the [appearance](#appearance-and-name-tag) window opens.
 3. The character leaves the lobby where it last was, and a new one (or one last seen on a different map than the
    server's) at the map's spawn (`startValley`, `startOxbow`, `startBackwood`; for Valley it is the new-game start, for
    the others empty, so the game decides).
 4. In the world you see the HUD (character, number of players, time, surroundings), the chat, the
-   [need bars](#potrzeby-i-śmierć) and the markers of [places](#świat).
+   [need bars](#needs-and-death) and the markers of [places](#world).
 
 The position is saved every `saveSeconds` seconds, when the player leaves (also through "Main menu" in the game) and
 when the server stops. After a server crash at most the last dozen or so seconds of the way are lost. Only what the
@@ -45,16 +45,16 @@ character from before this creator) goes through it when picking the character, 
 are in [`looks.lua`](../server/resources/rp_characters/looks.lua) and only those can be picked; the face ranges were
 measured in the game. **Ubranie** (Clothes) is the outfit the character starts in, as in single player: the game's
 clothes (a shirt or tunic, trousers, shoes; for a woman also a dress). A new character gets them once, as items in the
-[inventory](#ekwipunek), already worn. Later they are changed in the inventory like any clothes. Others see the face,
-hairstyle and facial hair from the creator ([what they do not see](lua.md#kreator-postaci)).
+[inventory](#inventory), already worn. Later they are changed in the inventory like any clothes. Others see the face,
+hairstyle and facial hair from the creator ([what they do not see](lua.md#character-creator)).
 
 The character's first and last name stand above its head, visible from `nametagRange` (15 m; 0 switches it off). A
-member of a [faction](#frakcje) has it in the faction's colour: Straż (Guard) blue, Gildia Kupiecka (Merchants' Guild)
+member of a [faction](#factions) has it in the faction's colour: Straż (Guard) blue, Gildia Kupiecka (Merchants' Guild)
 gold, Bractwo Drwali (Woodcutters' Brotherhood) green.
 
 ## Movement
 
-`rp_policy` sets the [movement limits](lua.md#sprawdzanie-ruchu): with the `sprint` feature 800 cm/s, without it 500,
+`rp_policy` sets the [movement limits](lua.md#movement-checking): with the `sprint` feature 800 cm/s, without it 500,
 upwards 1000, downwards 6000. The server pulls back a character that is too fast, and whoever collects `kickAfter` (30)
 corrections within a minute is kicked. `setting rp_policy.movement log` only logs (e.g. while picking limits after
 switching mounts on).
@@ -69,8 +69,8 @@ back. At zero the character **dies**: it falls where it stood, and a window give
 A character that died and left the server is still dead on return.
 
 A dead character does not speak and cannot use `/me`, `/do`, `/k`, `/sz`; out of character (`/b`, `/o`) one can still
-write. Food and water come back with food and drink from the [inventory](#ekwipunek). Food and water are given by the
-starter set, other players, the [merchant](#pieniądze) and (water) the [well](#świat). The times are changed with
+write. Food and water come back with food and drink from the [inventory](#inventory). Food and water are given by the
+starter set, other players, the [merchant](#money) and (water) the [well](#world). The times are changed with
 `setting rp_needs.hungerMinutes 240` and so on; 0 switches them off.
 
 ## Combat
@@ -81,7 +81,7 @@ moves to (right: a blow from the right, left: from the left, up: from above, dow
 **right** button raises the weapon to block on the side the mouse moved to: the opponent's swing is visible, so the block
 has to be set against their blow (against a blow from their right, a block on your left). The right button during your
 own swing is a feint. Who a blow hits is decided by the server, at the spot where the attacker saw the others
-([combat in Lua](lua.md#walka)). How much it takes is computed by `rp_combat` with the game's numbers:
+([combat in Lua](lua.md#combat)). How much it takes is computed by `rp_combat` with the game's numbers:
 
 - the weapon's damage (`DT_WeaponDamage`, 0 to 1; an iron sword 0.8) × `damage` (40): a sword takes 32 of 100 health;
 - further targets hit by one blow get a part of the previous one (the game's weapon `next`, usually 0.5); at most
@@ -93,9 +93,9 @@ own swing is a feint. Who a blow hits is decided by the server, at the spot wher
 - a block on the right side, facing the blow, takes away as much as the game says about the hit player's weapon
   (`BlockDamageReduction`, sword 0.95); a blow received without a block interrupts the hit player's swing and blow;
 - a hit wears the weapon (`weaponWear`, 1); at health 0 the character dies („zabity przez: …”, killed by).
-- it hits [animals](#zwierzyna-i-polowanie) the same way (without armour and block).
+- it hits [animals](#animals-and-hunting) the same way (without armour and block).
 
-Without the [catalog from the game](#wszystkie-przedmioty-z-gry) the only weapons are this gamemode's axe and sword, and
+Without the [catalog from the game](#all-the-items-from-the-game) the only weapons are this gamemode's axe and sword, and
 only the cuirass protects. A catalog made before this version has no weapons or armour: make it again (step 4).
 
 **This is this gamemode's rule.** The numbers are from the game, but how single player adds them up we do not know.
@@ -107,7 +107,7 @@ only the cuirass protects. A catalog made before this version has no weapons or 
 A bow from the game (`Bow`; the catalog adds the short, long and recurve ones) in hand arms the character for shooting:
 **the held left button draws the bow**, releasing it looses an arrow in the direction the camera looks (also up and
 down). It takes the arrow from the inventory (stone and iron are in the gamemode's catalog, bronze and copper in the
-[catalog from the game](#wszystkie-przedmioty-z-gry); poisoned ones are not counted yet, because the game's poison has
+[catalog from the game](#all-the-items-from-the-game); poisoned ones are not counted yet, because the game's poison has
 not been worked out; `/daj` gives them, no merchant sells them); without arrows you cannot shoot: „Nie masz strzał.”
 (You have no arrows.). The arrow flies in an arc (gravity 980 cm/s²), its path is computed by the **server**, and others
 see it as the game's arrow model, which sticks into what it hit and disappears after 10 seconds. The right button does
@@ -118,7 +118,7 @@ nothing with a bow (you cannot block with a bow).
 - Damage: the game's bow damage (`DT_WeaponDamage`: 0.2 / 0.4 / 0.3) × `arrowDamage` (150) × strength × the arrow's
   multiplier (stone 1, iron 1.4, bronze 1.25, copper 1.15); armour protects as against a piercing blow, an arrow taken
   on a block (a weapon in block, facing the shooter) takes only `arrowBlock` (0.5) of what it would take.
-- The gap between shots is `shotMs` (1200). An arrow hits players, [animals](#zwierzyna-i-polowanie) and horses.
+- The gap between shots is `shotMs` (1200). An arrow hits players, [animals](#animals-and-hunting) and horses.
 
 ### Horse
 
@@ -126,7 +126,7 @@ The `rp_riding` resource: `/kon` calls the player's horse (it stands where it wa
 `callRange` it appears beside them) and **mounts** it when it stands within 4 m; `/kon` or `/zsiadz` dismounts. The
 rider **sits on the horse in other players' games** (the game's rider animations, as fast as the horse: standing, walk,
 trot, gallop), and the horse goes where the rider does (`mountPlayer`, `getPlayerMount`,
-[Lua](lua.md#konie-i-strzały)).
+[Lua](lua.md#horses-and-arrows)).
 
 - **The game's horse under your own rider:** the rider's client makes a horse of the game (`SpawnHusbandryAnimal` at the
   world's nearest building), mounts it through the native path of the riding plugin (the controller's
@@ -166,14 +166,14 @@ been checked in the game.
 
 Above the bars you see the **air temperature** and, when needed, a warning. The temperature is the game's: a curve for
 the season and the kind of day, by the world's time (in summer about 22–35°C, in spring 13–23°C, in autumn 10–20°C, in
-winter −5 to 0°C). The [seasons from the game](#wszystkie-przedmioty-z-gry) (`seasons.json`) are needed; without them
+winter −5 to 0°C). The [seasons from the game](#all-the-items-from-the-game) (`seasons.json`) are needed; without them
 the weather does nothing.
 
-**Clothes** are put on in the [inventory](#ekwipunek) („Załóż” (Put on), „Zdejmij” (Take off)). There are six places:
+**Clothes** are put on in the [inventory](#inventory) („Załóż” (Put on), „Zdejmij” (Take off)). There are six places:
 head, hood with a collar, torso, gloves, legs and shoes; a new thing replaces the old one in the same place. The body
 shows the game's clothes as in single player, for yourself (in first person too) and for others; where there is nothing,
 the body is bare (a taken-off shirt uncovers the torso). The character starts in the clothes chosen in the
-[creator](#wygląd-i-nick) (`starterClothes`: when the creator chose nothing; empty switches starting clothes off). The
+[creator](#appearance-and-name-tag) (`starterClothes`: when the creator chose nothing; empty switches starting clothes off). The
 item's details show how it protects **against cold and against heat** (the game's numbers times 100). What is worn stays
 in the inventory (takes a slot and weighs), and what is given away, dropped or sold stops being worn. The server
 remembers the outfit after leaving and after a restart. A **cuirass** (`cuirass`, the gamemode's own item, e.g.
@@ -222,12 +222,12 @@ in the game: select a thing (food, clothing, a tool and anything that can be hel
 nothing selected empties it. A slot remembers the kind of thing (saved in the database, one slot per kind) and is always
 visible on the bar at the bottom of the screen, with the count; greyed out when the character has none. The keys **1–8**
 use a slot: food and drink are consumed, clothing is put on or taken off, a tool is taken out or put away. During
-[work](#praca) the slot keys do nothing.
+[work](#work) the slot keys do nothing.
 
 With a thing selected:
 
 - **Użyj** (Use; food and water): one piece disappears, and food or water goes up. Without the
-  [catalog from the game](#wszystkie-przedmioty-z-gry): bread +25 food, apple +8 food and +7 water, a portion of water
+  [catalog from the game](#all-the-items-from-the-game): bread +25 food, apple +8 food and +7 water, a portion of water
   +35 water.
 - **Daj** (Give): to someone standing within 3 m, a chosen number of pieces. Both get a chat message. The receiver must
   have room and be able to carry them.
@@ -258,14 +258,14 @@ Doing it yourself (e.g. after a game update or for another map):
 1. Start the game and load any world (names will be in the game's language).
 2. `python -I tools\export_data.py gamedata` reads the tables and temperature curves (`_curves.json`) from the running
    game's memory (read only).
-3. For [gathering](#zbieranie): in the game, enter the world of the map the server has, and run
+3. For [gathering](#gathering): in the game, enter the world of the map the server has, and run
    `python -I tools\export_world.py gamedata valley` (or `oxbow`, `backwood`).
 4. `python -I tools\make_items.py gamedata server` writes `server\data\rp_inventory\items.json` (items),
-   `server\data\rp_crafting\recipes.json` ([recipes](#rzemiosło)), `server\data\rp_gathering\<map>\` (the world to
-   [gather](#zbieranie) from), `server\data\rp_building\buildings.json` ([buildings](#budowanie)),
-   `server\data\rp_furniture\furniture.json` ([furniture](#meble)), `server\data\rp_farming\crops.json`
-   ([crops](#rolnictwo)) and `server\data\rp_world\seasons.json` ([seasons and weather](#świat)). It also writes
-   `server\data\rp_skills\skills.json` ([skills](#umiejętności-i-technologie)). After updating MDMP from a version
+   `server\data\rp_crafting\recipes.json` ([recipes](#crafting)), `server\data\rp_gathering\<map>\` (the world to
+   [gather](#gathering) from), `server\data\rp_building\buildings.json` ([buildings](#building)),
+   `server\data\rp_furniture\furniture.json` ([furniture](#furniture)), `server\data\rp_farming\crops.json`
+   ([crops](#farming)) and `server\data\rp_world\seasons.json` ([seasons and weather](#world)). It also writes
+   `server\data\rp_skills\skills.json` ([skills](#skills-and-technologies)). After updating MDMP from a version
    without experience and weather, redo steps 2–4: old catalogs teach nothing and lock nothing, and their clothes
    protect against nothing.
 5. Start the server (or `restart rp_inventory`, `restart rp_skills`, `restart rp_crafting`, `restart rp_gathering`,
@@ -297,10 +297,10 @@ With the catalog every item has the game's weight, name, description and price, 
 - When the game has an item with a name taken by the gamemode (its `torch` beside our `torch`, which is its simple
   torch), it is called `game.torch` here.
 
-[Clothes](#temperatura-i-ubrania) are worn. Not there yet: effects of potions and alcohol, poison, durability of the
+[Clothes](#temperature-and-clothes) are worn. Not there yet: effects of potions and alcohol, poison, durability of the
 waterskin and bucket themselves (portions count).
 
-The server decides everything ([items](lua.md#przedmioty-i-pojemniki)): the window only asks. A meal is saved in the
+The server decides everything ([items](lua.md#items-and-containers)): the window only asks. A meal is saved in the
 same transaction that takes the food, so killing the server at a bad moment does not eat bread without the food value.
 A pile is a separate container saved in the same transaction that takes the things from the character.
 
@@ -311,7 +311,7 @@ A pile is a separate container saved in the same transaction that takes the thin
 everything), ingredients (how much you have and need), the tool and the time. You give the number of pieces (up to
 `maxBatch`, 20).
 
-**The recipes are the game's** (with the [catalog](#wszystkie-przedmioty-z-gry); without it there is nothing to make):
+**The recipes are the game's** (with the [catalog](#all-the-items-from-the-game); without it there is nothing to make):
 ingredients, result, time per piece, the kind of tool and how much of its durability a piece takes. Which categories a
 workshop has is also the game's (read from the settings of its workshops, version 2.7.0.5; `workshops` in
 `recipes.lua`).
@@ -338,7 +338,7 @@ bread oven and a tailoring table. Kinds: `smithy` (workbench), `anvil`, `forge`,
 `woodworking`, `pottery`, `hunting`, `fishing`, `herbalist`, `brewing`, `juice`, `wine`, `well`.
 
 **Locked recipes** are those the game locks behind technology (e.g. most clothes). They are on the list marked
-„(schemat)” (blueprint). To make them you need as many [technology points](#umiejętności-i-technologie) as the game
+„(schemat)” (blueprint). To make them you need as many [technology points](#skills-and-technologies) as the game
 says, and **buy the blueprint** for its price in coins („Kup schemat”, Buy blueprint). The coins disappear and go into
 the ledger in the same transaction that saves the blueprint. A bought one stays with the character. The setting `locks`
 = `false` switches the locks off.
@@ -352,7 +352,7 @@ are no work animations.
 Przetrwanie (Survival), Produkcja (Production)) with level and experience, and **technology points** of four kinds
 (Budownictwo (Building), Przetrwanie (Survival), Rolnictwo (Farming), Produkcja (Production)).
 
-- **For what:** for every piece made in [crafting](#rzemiosło) and for [gathering](#zbieranie), as much as the game
+- **For what:** for every piece made in [crafting](#crafting) and for [gathering](#gathering), as much as the game
   gives for the recipe and world layer. Gathering by hand teaches Survival (2), mining and felling Extraction (deposit
   2, tree 6–10 for the whole: felling, limbing and cutting at once).
 - The reward is saved **in the same transaction** as what the work gives: without the item there is no experience.
@@ -362,7 +362,7 @@ Przetrwanie (Survival), Produkcja (Production)) with level and experience, and *
 - The setting `rate` multiplies experience and points (e.g. 5 for a server where it should go faster).
 - **Levels give nothing yet:** single player's skill trees are not there yet. Hunting, Farming and Diplomacy grow only
   from a few recipes, because hunting and talking are not there yet; Farming grows from
-  [field work](#rolnictwo). The gamemode's jobs (courier, woodcutter, guard) teach nothing.
+  [field work](#farming). The gamemode's jobs (courier, woodcutter, guard) teach nothing.
 
 ## Work
 
@@ -374,18 +374,18 @@ the time and rules on their side (the server); `rp_ui` provides only the bar and
 `exports.rp_ui:startWork(player, kind, caption, seconds [, swings [, with_load [, activity]]])` (`false` while work of
 another kind goes on or the character has something on the shoulder and `with_load` is not `true`; building passes
 `true`), `endWork(player, kind)`, and Backspace is the event `rp:workCancelled` (`source` the player, argument kind).
-`activity` is what [others see](#czynności-widziane-przez-innych): without it a swing of the tool when `swings`,
+`activity` is what [others see](#activities-seen-by-others): without it a swing of the tool when `swings`,
 otherwise work with the hands; `false` nothing. Stopping `rp_ui` releases everyone.
 
 ## Activities seen by others
 
 Others see what a character does with an animation from the game itself (third person). The server sends only the
-activity's name ([`setPlayerActivity`](lua-reference.md#wygląd-nick-przedmiot-w-ręce-kreator)); which animations those
+activity's name ([`setPlayerActivity`](lua-reference.md#appearance-name-tag-item-in-hand-creator)); which animations those
 are the client knows ([`shared/activities.h`](../shared/activities.h)).
 
 - **Work:** gathering by hand is work with the hands (`craft`), felling and mining is a swing of the tool from the hand
   (`swing`). When building, a character with a hammer in hand swings it, without one works with the hands. In
-  [crafting](#rzemiosło) each workshop has its own animation: anvil, forge with bellows, cauldron, fire, oven, loom,
+  [crafting](#crafting) each workshop has its own animation: anvil, forge with bellows, cauldron, fire, oven, loom,
   spinning wheel, tailoring table, quern, threshing, carpentry, wicker, pottery, herbalist, brewery, well (the rest: work
   with the hands).
 - **`/siad`** sits the character on the ground; Backspace or `/siad` again stands it up. One cannot sit down dead, while
@@ -415,10 +415,10 @@ ground), `sit` (on a stool), `sleep`, `hurt`, and the gestures `emote_thanks`, `
 
 When a player looks closely at a stick, stone, mushroom, herb, berry bush, sapling, tree or rock (within `reach`, 3 m),
 they see „[E] Zbierz: *name*” (Gather), „[E] Zetnij: *tree*” (Fell) or „[E] Wydobywaj: Skała” (Mine: Rock). With the
-[world catalog from the game](#wszystkie-przedmioty-z-gry); without it there is nothing to gather.
+[world catalog from the game](#all-the-items-from-the-game); without it there is nothing to gather.
 
 - **By hand** (sticks, stones, mushrooms, herbs, berries, saplings): `pickSeconds` (2 s). What and how much it gives, as
-  the game says, for the [world's season](#świat); what is not there this season cannot be gathered. The setting
+  the game says, for the [world's season](#world); what is not there this season cannot be gathered. The setting
   `season` (`auto`) lets you pin it to one season (`spring`, `summer`, `autumn`, `winter`).
 - **Tree:** an **axe** is needed (the one in hand first), `fellSeconds` (12 s); it wears it by `fellWear` (10). The
   character takes it in hand and chops, and the felled tree **falls over** (everyone nearby sees it) and soon
@@ -426,7 +426,7 @@ they see „[E] Zbierz: *name*” (Gather), „[E] Zetnij: *tree*” (Fell) or �
   separately (they are heavy), to be picked up with `E`.
 - **Rock (deposit):** with a **pickaxe**, `mineSeconds` (6 s), stone and limestone; the deposit does not run out, the
   pickaxe wears (`mineWear`).
-- For the whole work the character [stands](#praca); **Backspace**, death and (if the player's game let them walk off)
+- For the whole work the character [stands](#work); **Backspace**, death and (if the player's game let them walk off)
   moving farther than `moveAway` (1.5 m) interrupt it. The result, the tool wear and the "gathered" record are **one
   transaction**; when two reach for the same, one gets it.
 - **What was gathered disappears for everyone** (also after rejoining and a server restart) and **grows back** after as
@@ -444,9 +444,9 @@ no animation, and other players do not see the swinging.
 ## Animals and hunting
 
 In the woods around Rozstaje live **roe deer, red deer, boars and hares** (`rp_hunting`). They are the game's animals,
-but not its own AI: each is a server character ([`createNpc`](lua.md#postacie-serwera-npc)) that everyone sees as the
-game's animal ([`setNpcCreature`](lua-reference.md#setnpccreature)). What it does is decided by a script twice a second,
-and it walks over the [map's terrain](lua.md#teren-mapy) (`walkNpcTo`):
+but not its own AI: each is a server character ([`createNpc`](lua.md#server-characters-npcs)) that everyone sees as the
+game's animal ([`setNpcCreature`](lua-reference.md#characters-driven-by-the-server-npcs)). What it does is decided by a script twice a second,
+and it walks over the [map's terrain](lua.md#map-terrain) (`walkNpcTo`):
 
 - **grazes** (5–20 s) and **walks** around its spot (up to 18 m from it);
 - **roe deer, red deer and hare run** 40–60 m from anyone who comes closer than the game says (`FirstReactionDistance`:
@@ -456,17 +456,17 @@ and it walks over the [map's terrain](lua.md#teren-mapy) (`walkNpcTo`):
   dead or 20 s have passed;
 - **wolves** hunt people from 15 m (0.25 × 40); by default there are none (`wolves` 0).
 
-**Hunting.** A [weapon](#walka) in hand hits an animal like a person, according to its size (without armour and block).
+**Hunting.** A [weapon](#combat) in hand hits an animal like a person, according to its size (without armour and block).
 Health is the game's number × `healthScale` (50): roe deer 65, red deer 80, boar 70, hare 1, so a sword (32) kills a roe
 deer in three blows. A dead animal **lies on its side** where it fell; whoever killed it learns hunting (12, as in the
 game).
 
 **Butchering.** `E` at a dead one („[E] Oprawić”, Butcher) with a **knife** in the inventory (the one in hand first):
-`skinSeconds` (6 s) of [work](#praca), the knife wears by `skinWear` (2). It gives what the game says
+`skinSeconds` (6 s) of [work](#work), the knife wears by `skinWear` (2). It gives what the game says
 (`DT_ListOfAnimals`): roe deer 10 meat, 4 skins and a deer skull, red deer 12, 6 and a skull, boar 21 meat and 5 skins,
 hare 2 meat and 2 furs, wolf 10 meat and 4 furs; plus hunting (3). The result, knife wear and learning are **one
 transaction**; one person butchers at a time. Meat, skin, fur and a stone knife are in the gamemode even without the
-[catalog from the game](#wszystkie-przedmioty-z-gry) (the skull only with it); the merchant sells the knife and buys
+[catalog from the game](#all-the-items-from-the-game) (the skull only with it); the merchant sells the knife and buys
 what hunting gives.
 
 **How many there are and where.** Each has its spot in a ring `near`–`far` (60–250 m) around `centre` (empty: for the
@@ -477,26 +477,26 @@ herds anew.
 
 **Without the map's terrain there are no animals**: they would not know where one can walk (the server says so in the
 log). The terrain is the file `data/terrain/<map>.bin`, made like the
-[catalog from the game](#wszystkie-przedmioty-z-gry) from the owner's copy of the game (`tools/make_items.py`); the
+[catalog from the game](#all-the-items-from-the-game) from the owner's copy of the game (`tools/make_items.py`); the
 valley's server package has it.
 
 **Unlike single player:** animals have no death or attack animation (a boar bites while running), do not avoid each
 other, do not move in herds behind a leader and neither hear nor smell: they see people at a distance. An arrow hits an
-animal like a person ([bow](#łuk)), and a body cannot be carried.
+animal like a person ([bow](#bow)), and a body cannot be carried.
 
 ## Building
 
 **B** opens a list of the game's buildings in groups (houses, workshops, survival, storage, farming and animals), with
 what is needed: the game's technology (points only, no blueprint), the materials in total and how much room it takes.
-With the [game's building catalog](#wszystkie-przedmioty-z-gry); without it there is nothing to build.
+With the [game's building catalog](#all-the-items-from-the-game); without it there is nothing to build.
 
 - **The spot** is chosen with **the game's own building ghost**: it shows in green or red whether the ground allows it
   (with the reason: an obstacle, too uneven ground, water ...). **R** turns, **Enter** places, **Backspace** cancels
   (also **B** again). Placing costs nothing: a **construction site** appears (the foundation only).
 - **The server checks** what it knows: technology, the limit of a character's buildings (`maxPerPlayer`, 5) and of the
-  server's, the distance from other buildings (`spacing`, 1 m) and [protected places](#zasoby) (`protectValley`: spawn,
+  server's, the distance from other buildings (`spacing`, 1 m) and [protected places](#resources) (`protectValley`: spawn,
   bank, merchant, well, workshops). **The terrain and world obstacles are judged by the player's game**, because the
-  server has no map ([why](protocol.md#budynki-i-meble)).
+  server has no map ([why](protocol.md#buildings-and-furniture)).
 - **Trees, stones and plants** under a building disappear for everyone and cannot be gathered while the building stands.
 - **Building** piece by piece: **E** at the site opens a window with the parts. First the **foundation and frame**, then
   walls, doors, windows, gables and the roof, each part with the game's materials, a **hammer** and time (`partSeconds`,
@@ -510,7 +510,7 @@ With the [game's building catalog](#wszystkie-przedmioty-z-gry); without it ther
   trees (wood), and from wood and sticks a **wooden hammer** (`C`). **Boards** are made with the axe at the workbench.
   **Linen cloth** (a stall) is sold by the merchant: without farming it cannot be made.
 - **Technology:** as in the game, more expensive buildings require points (building from building and gathering,
-  production from crafting, survival from gathering, farming from [field work](#rolnictwo)). `farmingTechnology` says
+  production from crafting, survival from gathering, farming from [field work](#farming)). `farmingTechnology` says
   which points **farm buildings** ask for (farming by default; without fields, e.g. without their catalog, building).
   `technology false` opens everything at once.
 - **Anyone can build** (also help others), only the owner or the administration can **demolish** (a button in the window,
@@ -549,12 +549,12 @@ With the [game's building catalog](#wszystkie-przedmioty-z-gry); without it ther
 
 **Unlike single player:** there is no animation of hammering or carrying logs; there are no upgrades (higher levels),
 wall changes, repairs or destruction yet (buildings do not wear), and ownership means the owner and members,not the game's residents. The anvil, oven or loom are not seen inside until you
-place them as [furniture](#meble).
+place them as [furniture](#furniture).
 
 ## Furniture
 
 **B**, then the **Meble** (Furniture) button: beds, chests, fires and hearths, workshops, tables and seats, light,
-decorations. With the [game's furniture catalog](#wszystkie-przedmioty-z-gry); the menu has only furniture whose
+decorations. With the [game's furniture catalog](#all-the-items-from-the-game); the menu has only furniture whose
 materials can be obtained (gathering, merchant and recipes). Skin and linen thread, like the cloth, are sold by the
 merchant: without hunting and farming they cannot be obtained. Workshops that in the game come with a building (anvil,
 oven, loom ...) have the gamemode's cost (`rp_furniture/costs.lua`).
@@ -562,11 +562,11 @@ oven, loom ...) have the gamemode's cost (`rp_furniture/costs.lua`).
 - **The spot** is chosen by **the game's own furniture ghost**: it follows your gaze over the ground and floor, in green
   or red. **R** turns, **Enter** places, **Backspace** cancels.
 - "Floor" furniture (bed, chest, most workshops) stands only **in your finished building**; fires, tables and benches
-  also outdoors; what in the game stands only on the ground, only outdoors (not in [protected places](#zasoby)).
+  also outdoors; what in the game stands only on the ground, only outdoors (not in [protected places](#resources)).
 - **The server checks** materials, technology, the limit (`maxPerPlayer`, 60), reach (`reach`, 7 m), whose building it
   is and whether it is finished. Placing takes the materials in one transaction.
 - **Chest** (**E**): a window with your things and the contents; you put in and take out as many pieces as you want. It
-  is opened by the owner, in a building also its [members](#budowanie), and the server's staff. `chestCapacity` (150 kg)
+  is opened by the owner, in a building also its [members](#building), and the server's staff. `chestCapacity` (150 kg)
   and slots from the catalog.
 - **Bed** (**E**, „Tu się odradzam”, Respawn here): after death you return to where you stood then, instead of the map's
   spawn.
@@ -584,7 +584,7 @@ open, and the menu has no decorations from things that cannot be obtained on the
 ## Farming
 
 On the game's own fields: 2 × 2 m squares, ploughing, fertiliser, sowing, plants growing with the seasons and harvest.
-With the [game's crop catalog](#wszystkie-przedmioty-z-gry) (`rp_farming/crops.json`); without it there is no farming.
+With the [game's crop catalog](#all-the-items-from-the-game) (`rp_farming/crops.json`); without it there is no farming.
 
 - **Marking out:** **B**, then the **Pole** (Field) button. The game's field ghost: **Enter** marks the first corner,
   then the second, **Backspace** cancels. The game lets you point at the second corner a few metres from the character;
@@ -611,7 +611,7 @@ With the [game's crop catalog](#wszystkie-przedmioty-z-gry) (`rp_farming/crops.j
 - **The field's window** (**E** at the sign in the field's corner): the farmer, the size, what is in how many squares,
   your seeds with their sowing and harvest seasons and **Usuń pole** (Remove field; the owner or administration, with
   confirmation; what grows is lost).
-- **Growing:** by one stage with every season of the [world](#świat), by the game's plan. Ripe crops must be harvested
+- **Growing:** by one stage with every season of the [world](#world), by the game's plan. Ripe crops must be harvested
   in that season: a season later they wither and the square goes back to unploughed. Harvest: the game's amounts, with
   fertiliser `fertilizerBonus` (50%) more.
 
@@ -643,19 +643,19 @@ mouse, only with the **E** key.
   8:00. The time is shown on the HUD, and the game's sky matches it. The server saves the time every minute and on
   stopping.
 - **Well** (in Valley a few steps from the spawn): „[E] Nabierz wody” (Draw water) fills a waterskin or bucket (with the
-  [catalog from the game](#wszystkie-przedmioty-z-gry)), and without them gives a portion of water, every `wellSeconds`
+  [catalog from the game](#all-the-items-from-the-game)), and without them gives a portion of water, every `wellSeconds`
   seconds.
 - **Days:** the server counts world days while it runs; food freshness, regrowth and the calendar depend on them.
 - **Seasons:** spring, summer, autumn and winter, each `daysPerSeason` days (an `rp_inventory` setting, 3 by default),
   then the next year. Every player's game shows the world's season (snow, autumn leaves, mushrooms), and the HUD e.g.
   „Jesień, dzień 2 · rok 1 · deszcz” (Autumn, day 2 · year 1 · rain). The season also changes what
-  [gathering](#zbieranie) gives. The administration moves it with `/pora` (to the first day of the nearest such season).
+  [gathering](#gathering) gives. The administration moves it with `/pora` (to the first day of the nearest such season).
 - **Weather:** every day the server draws a kind of day from those the game has for this season (10 per season), with
   its probabilities and from the year the game allows them. The result is saved, so a restart does not change it, and it
-  is the same for everyone. Without `seasons.json` (the [catalog from the game](#wszystkie-przedmioty-z-gry)) seasons
+  is the same for everyone. Without `seasons.json` (the [catalog from the game](#all-the-items-from-the-game)) seasons
   change, but every day is the first one, without rain.
 - **Temperature:** depends on the season, kind of day and hour; it acts on characters
-  ([clothes](#temperatura-i-ubrania)).
+  ([clothes](#temperature-and-clothes)).
 - **Named places:** the HUD shows „Okolica: …” (Surroundings; in Valley „Rozstaje” around the spawn).
 - Places are in the `rp_world` settings for each map separately; Oxbow and Backwood have none yet.
 
@@ -712,7 +712,7 @@ character belongs to at most one; the highest rank leads. The first leader is se
 | `/awansuj number`, `/zdegraduj number` | leader | promote, demote only those below, at most up to the rank under their own |
 | `/wydal number` | leader | removal from the faction |
 
-A member's name tag above the head has the [faction's colour](#wygląd-i-nick). Membership stays after a restart. Only
+A member's name tag above the head has the [faction's colour](#appearance-and-name-tag). Membership stays after a restart. Only
 characters in the world can be managed.
 
 ## Jobs
@@ -733,7 +733,7 @@ by the server. When the pay for a parcel does not fit, the task waits to be hand
 ## Administration
 
 The administration is accounts in the groups **`moderator`** and **`admin`**. The first admin is given in the server's
-console: `group Account add admin`. The groups get their [permissions](lua.md#konta-uprawnienia-bany) at the first start
+console: `group Account add admin`. The groups get their [permissions](lua.md#accounts-permissions-bans) at the first start
 (later the console or `/uprawnienie` changes them):
 
 - **moderator:** panel, kicking, muting, bans up to `modBanMinutes` (a week), teleport, healing, announcements, journal
@@ -775,7 +775,7 @@ check permissions at every use. Every action goes into `rp_admin_log` and into t
 | `/b text` | `sayRange` | `(( Jan Kowalski: … ))` (out of character) |
 | `/o text` | everyone | `(( OOC Jan Kowalski: … ))` |
 | `/gracze` | the asker only | characters in the world and their numbers |
-| `/wyglad` | the asker only | [barber](#wygląd-i-nick) |
+| `/wyglad` | the asker only | [barber](#appearance-and-name-tag) |
 | `/pomoc` | the asker only | list of commands |
 
 The faction, trade, job and administration commands are described in their sections; `/pomoc` shows them too. The chat is
@@ -783,30 +783,30 @@ only for players with a character in the world. A message has at most 200 charac
 more than `floodMessages` (5) in 5 seconds.
 
 **Your own commands:** any resource calls `addCommandHandler("name", function)`. The chat passes everything that starts
-with `/` to [`executeCommand`](lua.md#wejście-do-świata-i-zasady-klienta), so a new command works at once.
+with `/` to [`executeCommand`](lua.md#entering-the-world-and-client-rules), so a new command works at once.
 
 ## Resources
 
 | Resource | Does | Settings (`meta.xml`) |
 |---|---|---|
 | `rp` | the gamemode: switches on the others through `<include>` | |
-| `rp_policy` | players' [game features](lua.md#funkcje-gry) and [movement](#ruch) | `features` (by default `sprint`), `movement`, `walkSpeed`, `sprintSpeed`, `riseSpeed`, `fallSpeed`, `kickAfter` |
+| `rp_policy` | players' [game features](lua.md#game-features) and [movement](#movement) | `features` (by default `sprint`), `movement`, `walkSpeed`, `sprintSpeed`, `riseSpeed`, `fallSpeed`, `kickAfter` |
 | `rp_auth` | login and registration window; the script never sees passwords | |
 | `rp_characters` | characters, their appearance and name tag, entering the world, saving the position | `maxCharacters` (1–3), `saveSeconds` (5–600), `nametagRange` (cm), `startValley`, `startOxbow`, `startBackwood`; appearance in `looks.lua` |
-| `rp_ui` | HUD and the [work bar](#praca) | `title` |
-| `rp_needs` | health, food, water, [weather](#temperatura-i-ubrania), death and respawn | `hungerMinutes`, `thirstMinutes`, `starveMinutes`, `regenMinutes`, `respawnSeconds`, `saveSeconds`, `temperature`, `comfortLow`, `comfortHigh`, `coldPerProtection`, `heatPerProtection`, `severeDegrees`, `exposureMinutes` |
-| `rp_inventory` | inventory: places on the body, quick slots, eating, drinking, portions, spoilage, tools, handing over, things on the ground and in hand; [catalog from the game](#wszystkie-przedmioty-z-gry) | `slots`, `capacity` (kg), `giveRange` (cm), `maxPiles`, `daysPerSeason`, `spoilSeconds`, `starterKit` (`item:amount ...`), `starterClothes` (`item ...`) |
-| `rp_combat` | [combat](#walka): four directions, [bow](#łuk), weapon in hand, armour, block, death | `enabled`, `damage`, `swingMs`, `windupMs`, `strikeMs`, `overhead`, `thrust`, `targets`, `weaponWear`, `rideBonus`, `arrowSpeed`, `drawMs`, `drawMinMs`, `shotMs`, `arrowDamage`, `arrowBlock` |
-| `rp_skills` | [skills and technologies](#umiejętności-i-technologie), the `K` window, bought blueprints | `rate` |
-| `rp_crafting` | [crafting](#rzemiosło): the game's recipes, by hand and in workshops | `workshopsValley` (`kind x y z; ...`, likewise for `Oxbow`, `Backwood`), `workshopRange`, `handRange` (cm), `maxBatch`, `locks` |
-| `rp_gathering` | [gathering](#zbieranie) what grows and lies in the game's world | `season`, `pickSeconds`, `fellSeconds`, `mineSeconds`, `fellWear`, `mineWear`, `reach`, `moveAway` (cm) |
-| `rp_hunting` | [animals and hunting](#zwierzyna-i-polowanie): roe deer, red deer, boars, hares, butchering with a knife | `enabled`, `centre` (`x y`), `near`, `far` (cm), `does`, `bucks`, `boars`, `hares`, `wolves`, `healthScale`, `bite`, `biteMs`, `fear` (%), `respawnMinutes`, `carcassMinutes`, `skinSeconds`, `skinWear`, `reach`, `moveAway` (cm) |
-| `rp_riding` | [horse](#koń): `/kon`, `/zsiadz`, a rider on a horse, a horse dies from a blow and an arrow | `enabled`, `callRange` (cm), `healthScale`, `carcassMinutes`, `ridingSpeed` (cm/s) |
-| `rp_building` | [building](#budowanie): the game's buildings, the `B` window, construction sites; names and groups in `names.lua` | `technology`, `farmingTechnology`, `maxPerPlayer`, `maxPerServer`, `partSeconds`, `hammerWear`, `techPerPart`, `spacing` (cm), `buildReach` (cm, 500), `inviteReach` (cm, 1000), `maxMembers` (8), `protectValley` (`x y radius; ...`, likewise for `Oxbow`, `Backwood`) |
-| `rp_furniture` | the game's [furniture](#meble): placing, chests, beds, workshops; costs in `costs.lua` | `technology`, `farmingTechnology`, `maxPerPlayer`, `maxPerServer`, `reach`, `spacing` (cm), `refund`, `chestCapacity` (kg) |
-| `rp_farming` | [farming](#rolnictwo): the game's fields, ploughing, sowing, growth, harvest | `maxSide`, `maxSquares`, `maxPerPlayer`, `maxPerServer`, `anyoneWorks`, `ploughSeconds`, `fertilizeSeconds`, `sowSeconds`, `harvestSeconds`, `workWear`, `seedsPerSquare`, `fertilizerPerSquare`, `fertilizerBonus`, `skillPerWork`, `techPerWork`, `workReach` (cm) |
+| `rp_ui` | HUD and the [work bar](#work) | `title` |
+| `rp_needs` | health, food, water, [weather](#temperature-and-clothes), death and respawn | `hungerMinutes`, `thirstMinutes`, `starveMinutes`, `regenMinutes`, `respawnSeconds`, `saveSeconds`, `temperature`, `comfortLow`, `comfortHigh`, `coldPerProtection`, `heatPerProtection`, `severeDegrees`, `exposureMinutes` |
+| `rp_inventory` | inventory: places on the body, quick slots, eating, drinking, portions, spoilage, tools, handing over, things on the ground and in hand; [catalog from the game](#all-the-items-from-the-game) | `slots`, `capacity` (kg), `giveRange` (cm), `maxPiles`, `daysPerSeason`, `spoilSeconds`, `starterKit` (`item:amount ...`), `starterClothes` (`item ...`) |
+| `rp_combat` | [combat](#combat): four directions, [bow](#bow), weapon in hand, armour, block, death | `enabled`, `damage`, `swingMs`, `windupMs`, `strikeMs`, `overhead`, `thrust`, `targets`, `weaponWear`, `rideBonus`, `arrowSpeed`, `drawMs`, `drawMinMs`, `shotMs`, `arrowDamage`, `arrowBlock` |
+| `rp_skills` | [skills and technologies](#skills-and-technologies), the `K` window, bought blueprints | `rate` |
+| `rp_crafting` | [crafting](#crafting): the game's recipes, by hand and in workshops | `workshopsValley` (`kind x y z; ...`, likewise for `Oxbow`, `Backwood`), `workshopRange`, `handRange` (cm), `maxBatch`, `locks` |
+| `rp_gathering` | [gathering](#gathering) what grows and lies in the game's world | `season`, `pickSeconds`, `fellSeconds`, `mineSeconds`, `fellWear`, `mineWear`, `reach`, `moveAway` (cm) |
+| `rp_hunting` | [animals and hunting](#animals-and-hunting): roe deer, red deer, boars, hares, butchering with a knife | `enabled`, `centre` (`x y`), `near`, `far` (cm), `does`, `bucks`, `boars`, `hares`, `wolves`, `healthScale`, `bite`, `biteMs`, `fear` (%), `respawnMinutes`, `carcassMinutes`, `skinSeconds`, `skinWear`, `reach`, `moveAway` (cm) |
+| `rp_riding` | [horse](#horse): `/kon`, `/zsiadz`, a rider on a horse, a horse dies from a blow and an arrow | `enabled`, `callRange` (cm), `healthScale`, `carcassMinutes`, `ridingSpeed` (cm/s) |
+| `rp_building` | [building](#building): the game's buildings, the `B` window, construction sites; names and groups in `names.lua` | `technology`, `farmingTechnology`, `maxPerPlayer`, `maxPerServer`, `partSeconds`, `hammerWear`, `techPerPart`, `spacing` (cm), `buildReach` (cm, 500), `inviteReach` (cm, 1000), `maxMembers` (8), `protectValley` (`x y radius; ...`, likewise for `Oxbow`, `Backwood`) |
+| `rp_furniture` | the game's [furniture](#furniture): placing, chests, beds, workshops; costs in `costs.lua` | `technology`, `farmingTechnology`, `maxPerPlayer`, `maxPerServer`, `reach`, `spacing` (cm), `refund`, `chestCapacity` (kg) |
+| `rp_farming` | [farming](#farming): the game's fields, ploughing, sowing, growth, harvest | `maxSide`, `maxSquares`, `maxPerPlayer`, `maxPerServer`, `anyoneWorks`, `ploughSeconds`, `fertilizeSeconds`, `sowSeconds`, `harvestSeconds`, `workWear`, `seedsPerSquare`, `fertilizerPerSquare`, `fertilizerBonus`, `skillPerWork`, `techPerWork`, `workReach` (cm) |
 | `rp_mapa` | the [server's map](mapy.md) from the map editor: the game's buildings and furniture, clearing, spawn, places, building bans, markers; `/mapa` | `file`, `setStart` |
-| `rp_world` | time, [seasons and weather](#świat), named places, well | `dayMinutes`, `startHour`, `wellSeconds`, `wellValley` (`x y z`), `placeValley` (`x y z radius name`) and likewise for `Oxbow`, `Backwood` |
+| `rp_world` | time, [seasons and weather](#world), named places, well | `dayMinutes`, `startHour`, `wellSeconds`, `wellValley` (`x y z`), `placeValley` (`x y z radius name`) and likewise for `Oxbow`, `Backwood` |
 | `rp_factions` | factions and ranks | `inviteSeconds`; factions in `factions.lua` |
 | `rp_economy` | bank, merchant, trade, ledger | `bankValley`, `shopValley` (`x y z`, likewise for `Oxbow`, `Backwood`), `tradeRange` (cm), `tradeSeconds`, `auditMinutes`; prices in `shop.lua` |
 | `rp_jobs` | jobs (they wear tools: `woodWear`, `watchWear`) | `boardValley`, `heraldValley`, `woodyardValley`, `watchValley` (`x y z`), `stopsValley` (`x y z name; ...`), `courierPay`, `courierSeconds`, `messengerPay`, `messengerSeconds`, `woodSeconds`, `woodYield`, `watchSeconds`, `watchPay`, `watchFaction`, `cooldownSeconds` |
@@ -827,7 +827,7 @@ or `false` (`getCharacterId` its number in the database, `findPlayer(number)` a 
 `exports.rp_chat:mayTalk(player, kind, text)` asks before your own chat whether it is allowed. The event
 `rp:chatMessage` (`source` the player; kind, text) can be vetoed with `cancelEvent(reason)`, which is how muting works,
 and in `rp:help` a resource adds its commands to `/pomoc`. `exports.rp_ui:setPlace(player, name)` sets „Okolica: …” on
-the HUD, `setTask(player, text)` the task under it, `startWork`/`endWork` the [work bar](#praca).
+the HUD, `setTask(player, text)` the task under it, `startWork`/`endWork` the [work bar](#work).
 `exports.rp_factions:getFaction(player)` gives `{ key, name, rank, rankName, leader }` or `false`.
 `exports.rp_economy:audit(player)` checks the money, `exports.rp_economy:grant(player, amount, who, description)` adds
 coins (with a ledger entry). `exports.rp_inventory`: `describeItems()`, `ledgerStatement(...)`, `changed(player)`

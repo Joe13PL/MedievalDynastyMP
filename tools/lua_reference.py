@@ -30,7 +30,7 @@ SECTIONS = {
     "waiting": "Waiting (async)",
     "JSON and files (data/<resource>/)": "JSON and files (`data/<resource>/`)",
     "the database of the scripts: SQLite, or MariaDB (docs/database.md); values only through ?":
-        "Scripts' database (SQLite or MariaDB, [database.md](database.md)); values only through `?`",
+        "Scripts' database (SQLite or MariaDB, [database.md](database.md)); values through `?` only",
     "items and containers: kept by the server, changed only by transactions": "Items and containers",
     "accounts, permissions and bans: scripts never see a password":
         "Accounts, permissions, bans (scripts never see a password)",
@@ -108,7 +108,7 @@ FUNCTIONS = {
     "setPlayerCarry": "A game item on the character's shoulder (one piece, e.g. a log): others see the model on the shoulder and the pose with a hand on the load (the picture only).",
     "getPlayerCarry": "The item on the shoulder and how many.",
     "setPlayerActivity": "What the character does in front of others: an animation of the game by a key from the [list of activities]"
-                         "(gamemode.md#czynności-widziane-przez-innych) (`\"craft\"`, `\"sit_ground\"`, `\"emote_hello\"`, ...). "
+                         "(gamemode.md#activities-seen-by-others) (`\"craft\"`, `\"sit_ground\"`, `\"emote_hello\"`, ...). "
                          "A looped one lasts until changed or `false`; a one-shot plays once when set (to repeat, set "
                          "`false` and then the key again). The picture only.",
     "getPlayerActivity": "The current activity.",

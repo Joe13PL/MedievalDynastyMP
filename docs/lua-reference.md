@@ -25,7 +25,7 @@ argument, `player` is a player.
 - [Resources and settings](#resources-and-settings)
 - [Waiting (async)](#waiting-async)
 - [JSON and files (`data/<resource>/`)](#json-and-files-dataresource)
-- [Scripts' database (SQLite or MariaDB, database.md); values only through `?`](#scripts-database-sqlite-or-mariadb-databasemd-values-only-through)
+- [Scripts' database (SQLite or MariaDB, database.md); values through `?` only](#scripts-database-sqlite-or-mariadb-databasemd-values-through--only)
 - [Items and containers](#items-and-containers)
 - [Accounts, permissions, bans (scripts never see a password)](#accounts-permissions-bans-scripts-never-see-a-password)
 - [Gamemode `rp`: what to call from your own resource](#gamemode-rp-what-to-call-from-your-own-resource)
@@ -172,7 +172,7 @@ Table fields:
 | `getPlayerHeldItem(player)` | string\|false | The item in hand. |
 | `setPlayerCarry(player, gameItem, [count])` | boolean | A game item on the character's shoulder (one piece, e.g. a log): others see the model on the shoulder and the pose with a hand on the load (the picture only). |
 | `getPlayerCarry(player)` | string\|false, integer? | The item on the shoulder and how many. |
-| `setPlayerActivity(player, key)` | boolean | What the character does in front of others: an animation of the game by a key from the [list of activities](gamemode.md#czynności-widziane-przez-innych) (`"craft"`, `"sit_ground"`, `"emote_hello"`, ...). A looped one lasts until changed or `false`; a one-shot plays once when set (to repeat, set `false` and then the key again). The picture only. |
+| `setPlayerActivity(player, key)` | boolean | What the character does in front of others: an animation of the game by a key from the [list of activities](gamemode.md#activities-seen-by-others) (`"craft"`, `"sit_ground"`, `"emote_hello"`, ...). A looped one lasts until changed or `false`; a one-shot plays once when set (to repeat, set `false` and then the key again). The picture only. |
 | `getPlayerActivity(player)` | mdmp.Activity\|false | The current activity. |
 | `setPlayerClothing(player, files)` | boolean | The server's own models on the character's body (clothes, armour): up to 4 `.glb` files of this resource (`<file>`), made in Blender on the skeleton template ([clothes.md](clothes.md)); the player and everyone who sees them see them. `false` or `{}`: nothing. They come off when the resource stops (the picture only). |
 | `getPlayerClothing(player)` | string[]\|false | The model files on the character's body, as `resource/file` paths. |
@@ -277,7 +277,7 @@ Table fields:
 | `fileWrite(path, content)` | boolean, string? | Writes a file (replaced in one step; up to 4 MB, 64 MB in total per resource). |
 | `fileDelete(path)` | boolean | Deletes a file. |
 
-## Scripts' database (SQLite or MariaDB, [database.md](database.md)); values only through `?`
+## Scripts' database (SQLite or MariaDB, [database.md](database.md)); values through `?` only
 
 | Function | Returns | Description |
 |---|---|---|

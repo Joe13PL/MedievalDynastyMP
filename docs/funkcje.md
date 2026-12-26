@@ -18,7 +18,7 @@ The packages are on the repository's **Releases** page. When downloading, compar
 | `…-tools-windows.zip` | creator | map editor, a bot without a game, window preview |
 
 The server packages from GitHub **contain no game content** (catalogs of items, recipes, buildings, the world to gather
-from). You make them from your own copy of the game: [gamemode.md](gamemode.md#wszystkie-przedmioty-z-gry). Without
+from). You make them from your own copy of the game: [gamemode.md](gamemode.md#all-the-items-from-the-game). Without
 them the server works, but knows only the few items written into the gamemode (bread, apple, water, wood, torch, axe,
 coins), with no recipes, buildings or world to gather from the game.
 
@@ -70,17 +70,17 @@ loaded into the game. The full guide, keys and bug reports: [players.md](players
 
 | Area | Features | Description |
 |---|---|---|
-| Characters | accounts, up to 3 characters, appearance creator, clothes, saved position | [the player's path](gamemode.md#droga-gracza) |
-| Life | health, hunger, thirst, temperature, death and respawn | [needs](gamemode.md#potrzeby-i-śmierć) |
-| Combat | melee in four directions, block, armour, bow, mounted combat | [combat](gamemode.md#walka) |
-| Horses | calling, the game's riding, sword and bow from the saddle | [horse](gamemode.md#koń) |
-| Items | inventory, carrying capacity, backpack, quick slots, trade with confirmation | [inventory](gamemode.md#ekwipunek) |
-| Economy | cash, bank, merchant, factions with a treasury, jobs | [money](gamemode.md#pieniądze) |
-| Work | gathering, felling, crafting, skills, farming, hunting | [gathering](gamemode.md#zbieranie) |
-| Building | the game's houses and workshops, furniture, household members | [building](gamemode.md#budowanie) |
-| World | shared time and seasons, zones, dimensions, server characters (NPCs) | [world](gamemode.md#świat) |
+| Characters | accounts, up to 3 characters, appearance creator, clothes, saved position | [the player's path](gamemode.md#the-players-path) |
+| Life | health, hunger, thirst, temperature, death and respawn | [needs](gamemode.md#needs-and-death) |
+| Combat | melee in four directions, block, armour, bow, mounted combat | [combat](gamemode.md#combat) |
+| Horses | calling, the game's riding, sword and bow from the saddle | [horse](gamemode.md#horse) |
+| Items | inventory, carrying capacity, backpack, quick slots, trade with confirmation | [inventory](gamemode.md#inventory) |
+| Economy | cash, bank, merchant, factions with a treasury, jobs | [money](gamemode.md#money) |
+| Work | gathering, felling, crafting, skills, farming, hunting | [gathering](gamemode.md#gathering) |
+| Building | the game's houses and workshops, furniture, household members | [building](gamemode.md#building) |
+| World | shared time and seasons, zones, dimensions, server characters (NPCs) | [world](gamemode.md#world) |
 | Maps | objects on the game's map, or your own terrain from the editor | [maps](mapy.md) |
-| Administration | groups, permissions, bans, mutes, teleport, journal | [administration](gamemode.md#administracja) |
+| Administration | groups, permissions, bans, mutes, teleport, journal | [administration](gamemode.md#administration) |
 
 ## Server owner
 
@@ -134,7 +134,7 @@ Description: [mapy.md](mapy.md) and [mapy-duze.md](mapy-duze.md).
 
 - **Lua 5.5 scripts run only on the server.** The client runs no scripts.
 - Windows are [RmlUi](ui.md) (`.rml`, `.rcss`); the player downloads them from the server.
-- You start with four files in `resources/my_mode/`: [guide](creators.md#3-własny-gamemode).
+- You start with four files in `resources/my_mode/`: [guide](creators.md#3-your-own-gamemode).
 - All functions and events: [list of Lua functions](lua-reference.md), and how they work: [lua.md](lua.md).
 - Editor completion: [LuaLS definitions](../sdk/README.md).
 - A bot without a game (`mdmp_bot.exe`) and the window preview (`mdmp_ui_preview.exe`) let you test without starting

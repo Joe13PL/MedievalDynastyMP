@@ -421,7 +421,7 @@ function setPlayerCarry(player, gameItem, count) end
 function getPlayerCarry(player) end
 
 ---Only a picture: what the others see the character doing, one of the game's own animations by a key of the platform's
----list (docs/gamemode.md, "Czynności widziane przez innych"). A looping one lasts until it is changed or false; one that
+---list (docs/gamemode.md, "Activities seen by others"). A looping one lasts until it is changed or false; one that
 ---plays once plays when it is set.
 ---@param player mdmp.Player
 ---@param key mdmp.Activity|false

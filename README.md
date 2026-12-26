@@ -63,7 +63,7 @@ example in a MariaDB installation), the server can also use [MariaDB](docs/datab
 - `dist\client\`: `mdmp_launcher_gui.exe` (a window with the server list, in the `kit` style), `mdmp_launcher.exe` (in
   the console; the window starts it too), `mdmp_client.dll`, `launcher_ui\`, `servers.txt`
 - `dist\tools\`: `mdmp_ui_preview.exe`, a preview of a server's windows without the game
-  ([how](docs/ui.md#podgląd-bez-gry)), and `mdmp_bot.exe`, a player without a game
+  ([how](docs/ui.md#preview-without-the-game)), and `mdmp_bot.exe`, a player without a game
 
 **Packages to hand out** are made by [`tools\package.bat`](tools/package.bat): it builds, tests, installs into an empty
 folder, also builds the [Linux server](docs/linux.md) (Zig, [`tools\build_linux.bat`](tools/build_linux.bat)) and packs

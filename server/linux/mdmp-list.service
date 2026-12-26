@@ -1,4 +1,4 @@
-# The public server list (mdmp_list, docs/releasing.md#lista-serwerów): UDP 7782. Its key stays in /var/lib/mdmp-list.
+# The public server list (mdmp_list, docs/releasing.md#server-list): UDP 7782. Its key stays in /var/lib/mdmp-list.
 #   cp /opt/mdmp-server/linux/mdmp-list.service /etc/systemd/system/
 #   systemctl daemon-reload && systemctl enable --now mdmp-list
 [Unit]

@@ -31,7 +31,7 @@ resources/name/             a-z 0-9 _ -
 - Changing the gamemode (`gamemode <name>`) also stops the resources the old one included with `<include>` that have
   `autostart="false"` and nobody else needs. An example of a whole mode: [`rp`](gamemode.md).
 - A resource without a `<script>` can have client files only: that is what a map terrain from the editor looks like
-  ([own map terrain](#własny-teren-mapy)).
+  ([own map terrain](#own-map-terrain)).
 - Paths: relative, lower case, without `..`.
 - Types of client files: `rml rcss png jpg jpeg webp tga ttf otf` and `glb` (clothing models, [description](clothes.md));
   up to 16 MB per file, 1 GB and 4096 files in total (the 0.20.0-alpha client accepts at most 256 MB).
@@ -87,11 +87,11 @@ variable `source` is the player. `removeEventHandler(name [, function])` removes
 | `onPlayerSpawn` | map | the player is in the world where the last `spawnPlayer` said |
 | `onPlayerQuit` | reason | the player still exists |
 | `onPlayerUIEvent` | file, action, values | only the resource that showed the document |
-| `onPlayerWasted` | reason | the character died ([stats and death](#statystyki-i-śmierć)) |
-| `onPlayerMoveViolation` | kind, how much, how much allowed, whether there will be a correction | [movement checking](#sprawdzanie-ruchu); `cancelEvent()` lets the move through |
-| `onPlayerInteract` | object number | the player used your world object and **was allowed to** ([world](#świat-obiekty-strefy-wymiary-i-czas)) |
-| `onPlayerUseResource` | layer, x, y, z | the player asks for a tree, plant or rock of your list, standing by it ([game world resources](#zasoby-świata-gry)) |
-| `onPlayerPlace` | name, x, y, z, yaw [, width, length] | the player placed with the game's ghost what you asked for ([buildings](#budynki), [fields](#pola)) |
+| `onPlayerWasted` | reason | the character died ([stats and death](#stats-and-death)) |
+| `onPlayerMoveViolation` | kind, how much, how much allowed, whether there will be a correction | [movement checking](#movement-checking); `cancelEvent()` lets the move through |
+| `onPlayerInteract` | object number | the player used your world object and **was allowed to** ([world](#world-objects-zones-dimensions-and-time)) |
+| `onPlayerUseResource` | layer, x, y, z | the player asks for a tree, plant or rock of your list, standing by it ([game world resources](#game-world-resources)) |
+| `onPlayerPlace` | name, x, y, z, yaw [, width, length] | the player placed with the game's ghost what you asked for ([buildings](#buildings), [fields](#fields)) |
 | `onPlayerPlaceCancel` | name | ... or gave up (also when they died) |
 | `onPlayerEnterZone`, `onPlayerLeaveZone` | zone number | entering and leaving your zone |
 
@@ -138,7 +138,7 @@ end)
 | `spawnPlayer(p [, { x=, y=, z=, yaw=, map= }])` | tells the client to be at this place (when something stands there, e.g. the ground is higher, the game tries up to 3 m higher); `x y z` together or not at all, `map` by default from `server.cfg`. `onPlayerSpawn` when they are there |
 | `isPlayerSpawned(p)` | whether they are in the world |
 | `getServerMap()` | the map from `server.cfg` |
-| `setPlayerFeature(p, name, true\|false)` | switches a [game feature](#funkcje-gry) on for a player or takes it back. By default **everything is off**. The feature works while any resource holds it |
+| `setPlayerFeature(p, name, true\|false)` | switches a [game feature](#game-features) on for a player or takes it back. By default **everything is off**. The feature works while any resource holds it |
 | `getPlayerFeatures(p)` | the names switched on |
 | `executeCommand(p, text)` | runs a command as if the player typed it (`"/kick 2 because"`, the slash optional, at most 256 words); `false` when there is no such command |
 
@@ -155,7 +155,7 @@ end)
 | `pause` | the game's pause (the menu under `Esc`, the book) | without it the pause is taken off |
 | `npcs` | the game's residents, bandits and merchants | takes effect **from the next world load** (set it before `spawnPlayer`, or on a map change) |
 | `animals` | wild and farm animals | farm ones from the next world load |
-| `uierrors` | not a game feature, but the [list of window errors](ui.md#błędy-okien) on the player's screen | for window authors |
+| `uierrors` | not a game feature, but the [list of window errors](ui.md#window-errors) on the player's screen | for window authors |
 
 All of this happens in the player's game, so **it does not stop a cheater**: the server is to decide about inventory, NPCs
 and the world (M9–M11). Always blocked, without a name on the list: saving and loading, videos and intro, quests and
@@ -184,7 +184,7 @@ unbindKey(player, "f2")                        -- or with "down" and the functio
   `end`, `pgup`, `pgdn`, `arrow_l`, `arrow_u`, `arrow_r`, `arrow_d`, `num_0`–`num_9`. `Esc` (the game menu) and `F10`
   (the emergency exit from windows) belong to the player. There is no mouse or gamepad here.
 - **The game gets the key too**: `bindKey` only listens. Whether the game does something with it is decided by the
-  [game features](#funkcje-gry).
+  [game features](#game-features).
 - When a modal window takes typing, only `f1`–`f12` are heard: other keys are typed into the window. So a window can be
   closed with the same `F` key that opened it, and a chat opened with `t` does not open from a letter in a field.
 - The client only reports keys some resource bound. Holding is one press.
@@ -210,7 +210,7 @@ if health <= 0 then killPlayer(player, "fall") end  -- onPlayerWasted("fall")
 
 The numbers are held by the **server**: a change in the game's memory changes nothing here. They mean as much as a script
 gives them, and stay while the player is on the server, across resource restarts too. A script saves them permanently
-(e.g. in the database, like [`rp_needs`](gamemode.md#potrzeby-i-śmierć)). A dead character lies, does not move and others
+(e.g. in the database, like [`rp_needs`](gamemode.md#needs-and-death)). A dead character lies, does not move and others
 do not see it; `spawnPlayer` brings it back.
 
 ## Holding in place
@@ -265,8 +265,8 @@ defender sees it) stops a blow **from the right** of the attacker, on the right 
 head – a blow from above, lowered – a thrust. A block on the wrong side or with the back to the attacker does not count
 (`blocked = false`). Raising a block during a swing is a feint: the swing is lost without a blow. Who a blow reaches is
 decided by the server from positions it accepted itself, also at where the attacker saw the others a moment before
-([protocol](protocol.md#walka)); from the client only the direction and the moment of releasing the button come. How much
-a blow takes, armour, block, weapon wear and death are the script's business (e.g. [`rp_combat`](gamemode.md#walka)). The
+([protocol](protocol.md#combat)); from the client only the direction and the moment of releasing the button come. How much
+a blow takes, armour, block, weapon wear and death are the script's business (e.g. [`rp_combat`](gamemode.md#combat)). The
 weapon disappears when the resource stops; a dead player does not swing and is not hit.
 
 ## Horses and arrows
@@ -300,7 +300,7 @@ dismountPlayer(player)
 `onPlayerShoot(draw)`: **this** resource's bow was released; `cancelEvent()` takes the arrow away. Then the flying arrow
 comes to `onPlayerSwing` with `hits`, and the one it hit is `blocked` if they held a block while facing the shooter. An
 animal and a horse are NPCs, so in `hits` they are its `player`: whether it takes health is decided by the script (an
-example: [`rp_combat`](gamemode.md#łuk) and [`rp_riding`](gamemode.md#koń)). A rider dismounts on death, on entering the
+example: [`rp_combat`](gamemode.md#bow) and [`rp_riding`](gamemode.md#horse)). A rider dismounts on death, on entering the
 world again, on leaving and when the horse disappears. That a horse is faster than a person is decided by the movement
 limits (`setPlayerMovementLimits`).
 
@@ -319,7 +319,7 @@ setPlayerOutfit(player, { "Shirt_A", "Pants", "SimpleShoes" })  -- the game's cl
 
 | Function | Result |
 |---|---|
-| `setPlayerAppearance(p, appearance \| false)` | `body` is `"male"` (default) or `"female"`; `head`, `torso`, `legs`, `feet`, `hat`, `neck`, `hair` are module numbers 0–63 or `false` (nothing). `creator`: the face from the [game's creator](#kreator-postaci), instead of `head` and `hair` (those stay for a game that cannot show it). `false` instead of a table: the client shows its usual look (a copy of the local character) |
+| `setPlayerAppearance(p, appearance \| false)` | `body` is `"male"` (default) or `"female"`; `head`, `torso`, `legs`, `feet`, `hat`, `neck`, `hair` are module numbers 0–63 or `false` (nothing). `creator`: the face from the [game's creator](#character-creator), instead of `head` and `hair` (those stay for a game that cannot show it). `false` instead of a table: the client shows its usual look (a copy of the local character) |
 | `getPlayerAppearance(p)` | such a table (without empty parts) or `false` |
 | `setPlayerNametag(p, text \| false [, { color, range }])` | the text above the head, up to 64 bytes; `color` `"#rrggbb"`, `range` 0–10000 cm (1500 by default) |
 | `getPlayerNametag(p)` | `text, "#rrggbb", range` or `false` |
@@ -340,7 +340,7 @@ done with it. **Your own character** gets it the way it is taken out in the game
 game's empty inventory, pins it to the first quick slot and takes it out with the game's animation, and on a change puts
 it away and takes it back. The left button (hitting) and the game's slot keys are blocked. With the `inventory` feature on,
 the client does not touch your own hand. The appearance stays while the player is on the server, across resource restarts
-too; a script saves it permanently. Example: [`rp_characters`](gamemode.md#wygląd-i-nick).
+too; a script saves it permanently. Example: [`rp_characters`](gamemode.md#appearance-and-name-tag).
 
 ## Character creator
 
@@ -447,13 +447,13 @@ addEventHandler("onNpcArrive", function() print(getPlayerName(source) .. " arriv
 - They are not in `getPlayers()`, get no player events and hear nothing; at most 200. They disappear with the resource
   that made them.
 - `onNpcArrive` (source: the character) is heard only by the resource that made it.
-- **Terrain:** without [map terrain](#teren-mapy) a character walks **in a straight line through the given heights** (cut a
+- **Terrain:** without [map terrain](#map-terrain) a character walks **in a straight line through the given heights** (cut a
   long way into short sections). With terrain: `walkNpcTo` finds the path by itself, and `walkNpc` knows only x and y; it
   always stands on the ground.
 - A model: the `rp_npc` resource of the `rp` gamemode (three residents of Rozstaje walking routes with breaks).
 - **An animal:** `setNpcCreature(character, "doe")` (`"buck"`, `"boar"`, `"hare"`, `"wolf"`) shows the character to
   everyone as the game's animal: it walks, trots or runs depending on how fast you drive it; with a third argument `true`
-  it lies dead on its side. Weapon blows ([combat](#walka)) hit a living animal according to its size: the hits go to the
+  it lies dead on its side. Weapon blows ([combat](#combat)) hit a living animal according to its size: the hits go to the
   resource that armed the player, with the character in `player` (`isNpc`). The client takes the model and animations from
   its own copy of the game; it does not make the game's creature itself (its AI). A model: `rp_hunting`.
 
@@ -509,7 +509,7 @@ things, and the game's characters and animals do not appear (a new map). Without
 
 The trees, bushes, stones and mushrooms the game has in the world are **layers** (the game's classes, e.g.
 `BP_ResourceFoliage_Pine_c_C`); an object is a layer and X, Y in centimetres. The server does not know their positions:
-that is the script's knowledge (the `rp` gamemode has a [catalog from the game's world](gamemode.md#zbieranie)).
+that is the script's knowledge (the `rp` gamemode has a [catalog from the game's world](gamemode.md#gathering)).
 
 ```lua
 setResourceKinds({ BP_ResourceFoliage_Pine_c_C = { prompt = "Fell: Spruce", reach = 300 } })
@@ -534,7 +534,7 @@ no more than 7 m higher or lower, not too often. The list and taken objects belo
 
 Buildings are **the game's own buildings**: the name is a row of its building table (`House1`, `Smithy1`, `Well` ...). The
 server shows them to all players with what has been built of them; what costs how much and who may place it is the script's
-business (the `rp` gamemode has [building](gamemode.md#budowanie)).
+business (the `rp` gamemode has [building](gamemode.md#building)).
 
 ```lua
 local number = createBuilding("House1", x, y, z, yaw)     -- the foundation only; sixth argument: what already stands
@@ -554,17 +554,17 @@ end)
 | `destroyBuilding(number)` | removes your building |
 | `createFurniture(name, x, y, z, yaw)` | **the game's furniture** (a row of the furniture table, e.g. `SimpleChest`) for everyone, or `false`; buildings and furniture together up to 4000 |
 | `destroyFurniture(number)` | removes your furniture |
-| `setPlayerPlacing(player, name\|false [, options])` | a building ghost for the player (with `{ furniture = true }` a furniture ghost, with `{ field = true }` and the name `"Field"` marking out a [field](#pola)): **R** turns, **Enter** places (when the ghost is green), **Backspace** cancels; `false` ends it. `terrainOnly`: furniture on the ground only. The answer comes once, only to the resource that asked |
+| `setPlayerPlacing(player, name\|false [, options])` | a building ghost for the player (with `{ furniture = true }` a furniture ghost, with `{ field = true }` and the name `"Field"` marking out a [field](#fields)): **R** turns, **Enter** places (when the ghost is green), **Backspace** cancels; `false` ends it. `terrainOnly`: furniture on the ground only. The answer comes once, only to the resource that asked |
 
 `onPlayerPlace` comes only for your request and only from a spot close to the character
-([what the server checks](protocol.md#budynki)). The ground and obstacles were judged by the client, so do not treat it as
+([what the server checks](protocol.md#buildings-and-furniture)). The ground and obstacles were judged by the client, so do not treat it as
 proof: check protected places and other buildings yourself.
 
 ## Fields
 
 Fields are **the game's own fields**: 2 × 2 m squares along the world's axes. The server holds what is in each of them and
 shows it to everyone; who may work on them, with what, and what comes out of them is the script's business (the `rp`
-gamemode has [farming](gamemode.md#rolnictwo)).
+gamemode has [farming](gamemode.md#farming)).
 
 ```lua
 setPlayerPlacing(player, "Field", { field = true })           -- the player marks out a field with the game's ghost: Enter, Enter
@@ -585,12 +585,12 @@ addEventHandler("onPlayerUseField", function(field, square) end)
 | `setFieldPrompts({ state = text } \| false)` | the text of the `E` key on a square in the given state (up to 64 bytes); one set for all fields (the last one to set it) |
 
 `onPlayerUseField(field, square)` comes only to the field's owner, once the server has checked that the character is alive,
-in the world at that square and the state has a text ([what the server checks](protocol.md#pola)). The marked out spot was
+in the world at that square and the state has a text ([what the server checks](protocol.md#fields)). The marked out spot was
 judged by the client (ground, obstacles), as with buildings: check protected places, other fields and buildings yourself.
 
 ## Movement checking
 
-The server moves back a character that goes faster than the player's limits allow ([how](protocol.md#sprawdzanie-ruchu)).
+The server moves back a character that goes faster than the player's limits allow ([how](protocol.md#movement-checking)).
 The limits and what happens next belong to scripts:
 
 ```lua
@@ -660,7 +660,7 @@ end)
 
 One database for scripts (SQLite in `data/game.db`, `database` in `server.cfg`, or [MariaDB](database.md)), shared by all
 resources, so that one transaction can cover e.g. the bank and cash. For a script to work in both, keep to the
-[common SQL](database.md#wspólny-sql). Queries go on a separate thread **one after another**; the server does not wait for
+[common SQL](database.md#common-sql). Queries go on a separate thread **one after another**; the server does not wait for
 them.
 
 ```lua
@@ -692,7 +692,7 @@ end)
 - A query without a callback that failed goes to the log as a script error.
 - A stopped resource gets no more replies, but the writes it ordered (also from `onResourceStop`) are carried out.
 - **SQL sandbox:** `ATTACH`, `VACUUM INTO`, `PRAGMA`, `BEGIN`/`COMMIT`, the `mdmp_*` tables and virtual tables do not work
-  (on MariaDB [like this](database.md#piaskownica-sql-na-serwerze)). A query longer than 5 s is interrupted; a result can
+  (on MariaDB [like this](database.md#sql-sandbox-on-the-server)). A query longer than 5 s is interrupted; a result can
   have up to 100 000 rows and 16 MB.
 - Resources see each other's tables. There are no accounts in this database.
 
@@ -728,7 +728,7 @@ inventoryTransaction(
 | `setItemStamp(number)` / `getItemStamp()` | the stamp that new pieces of `stamped` types get from now on (e.g. the day of the world); it stays until the next change |
 | `createContainer(key, { slots, capacity } [, fn(ok, error)])` | a new container or new limits for an existing one: `slots` 1–1000 stacks, `capacity` in grams (0 = no limit). Key: 1–96 ASCII characters without spaces; the contents stay |
 | `getContainerItems(key, fn(ok, stacks\|error, info))` | the stacks in the order of their numbers |
-| `countItems(item, fn(ok, count\|error))` | how many pieces are in **all** containers together. Questions to the database go one after another, so `countItems` and a `dbQuery` right after it see the same state (that is how [`rp`](gamemode.md#pieniądze) checks its money) |
+| `countItems(item, fn(ok, count\|error))` | how many pieces are in **all** containers together. Questions to the database go one after another, so `countItems` and a `dbQuery` right after it see the same state (that is how [`rp`](gamemode.md#money) checks its money) |
 | `inventoryTransaction(operations [, statements] [, fn(ok, done\|error)])` | 1–64 operations and up to 32 SQL statements (as in `dbBatch`) |
 
 | Operation | Meaning |
@@ -816,11 +816,11 @@ Every running resource can ban and change groups. Install only resources you tru
 | `isPlayerReady(p)` | whether they have the current files |
 | `kickPlayer(p [, reason])` | |
 | `showUI(p, file [, {modal=, data=}])` | `modal` is `true` by default |
-| `bindKey`, `unbindKey` | [keys](#klawisze) |
-| `setPlayerMovementLimits`, `getPlayerMovementLimits` | [movement checking](#sprawdzanie-ruchu) |
-| `setPlayerStat`, `getPlayerStat`, `killPlayer`, `isPlayerDead` | [stats and death](#statystyki-i-śmierć) |
-| `defineItem`, `setItemStamp`, `getItemStamp`, `createContainer`, `getContainerItems`, `countItems`, `inventoryTransaction` | [items](#przedmioty-i-pojemniki) |
-| `createWorldObject`, `destroyWorldObject`, `createZone`, `destroyZone`, `isPlayerInZone`, `setPlayerDimension`, `getPlayerDimension`, `setWorldTime`, `getWorldTime`, `setWorldSeason`, `getWorldSeason` | [world](#świat-obiekty-strefy-wymiary-i-czas) |
+| `bindKey`, `unbindKey` | [keys](#keys) |
+| `setPlayerMovementLimits`, `getPlayerMovementLimits` | [movement checking](#movement-checking) |
+| `setPlayerStat`, `getPlayerStat`, `killPlayer`, `isPlayerDead` | [stats and death](#stats-and-death) |
+| `defineItem`, `setItemStamp`, `getItemStamp`, `createContainer`, `getContainerItems`, `countItems`, `inventoryTransaction` | [items](#items-and-containers) |
+| `createWorldObject`, `destroyWorldObject`, `createZone`, `destroyZone`, `isPlayerInZone`, `setPlayerDimension`, `getPlayerDimension`, `setWorldTime`, `getWorldTime`, `setWorldSeason`, `getWorldSeason` | [world](#world-objects-zones-dimensions-and-time) |
 | `hideUI(p, file)` | |
 | `setUIData(p, file, table)` | only for a shown document |
 | `getResourceName()` | |

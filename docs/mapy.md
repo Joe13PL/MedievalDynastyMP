@@ -63,7 +63,7 @@ Without a window:
 |---|---|
 | `python tools\map_editor.py --render map.mdmap picture.png` | a picture of the map from above, with objects |
 | `python tools\map_editor.py --export map.mdmap SERVER_FOLDER` | the same as „Eksportuj na serwer” (Export to server) in the window |
-| `python tools\map_editor.py --new map.mdmap --size 2048x2048 --hills 60` | a new map with its own terrain (options in [mapy-duze.md](mapy-duze.md#wszystkie-polecenia-bez-okna)) |
+| `python tools\map_editor.py --new map.mdmap --size 2048x2048 --hills 60` | a new map with its own terrain (options in [mapy-duze.md](mapy-duze.md#all-commands-without-a-window)) |
 | `python tools\map_editor.py --info map.mdmap` | size, heights, export size and remarks |
 | `python tools\map_editor.py --selftest` | checks the editor's files without a window (`ctest` runs it too) |
 
@@ -231,7 +231,7 @@ When the resource stops, everything it placed disappears and the game's things c
 | `/mapa wczytaj` | `rp.map` | reads the file again, for example after an export from the editor |
 
 The `admin` group has `rp.*`, so it has `rp.map` too. The admin grants it to another group with
-`/uprawnienie <group> rp.map dodaj` ([administration](gamemode.md#administracja)).
+`/uprawnienie <group> rp.map dodaj` ([administration](gamemode.md#administration)).
 
 Another map's file (the `map` field differs from the server's map), broken JSON or an object with an error place nothing
 wrong. The server's log then shows `map valley: object 7 (building) left out: ...` or `the map file ... cannot be read`,

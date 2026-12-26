@@ -6,7 +6,7 @@ It needs nothing beyond the system's basic libraries.
 
 > **Status:** run on Ubuntu 26.04 (a VPS, 2026-11-29): it started with the whole gamemode, a bot connected over the
 > internet, downloaded the files and got the login window. The automated tests run on Windows (on Linux only
-> `test_database`, [with MariaDB](database.md#testy-na-mariadb)), and gameplay of real players on a Linux server has
+> `test_database`, [with MariaDB](database.md#tests-on-mariadb)), and gameplay of real players on a Linux server has
 > not been tested yet.
 
 **Databases:** SQLite by default, as on Windows. [MariaDB](database.md) works here too: the server then uses the
@@ -53,7 +53,7 @@ Then `sudo systemctl enable --now mdmp`, and the log: `journalctl -u mdmp -f`.
 
 **A `-z-danymi-gry` ("with game data") package already has them in `data/`**: nothing to do. Without them (the public
 package): the catalogs (items, recipes, world, skills, buildings and seasons) are made from data read from a **running
-game**, so the first step is on Windows ([how](gamemode.md#wszystkie-przedmioty-z-gry)). Then either copy the folders
+game**, so the first step is on Windows ([how](gamemode.md#all-the-items-from-the-game)). Then either copy the folders
 `data/rp_inventory/`, `data/rp_crafting/`, `data/rp_gathering/`, `data/rp_skills/`, `data/rp_building/` and the file
 `data/rp_world/seasons.json` to the server, or copy `gamedata/` and run on Linux:
 

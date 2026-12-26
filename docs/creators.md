@@ -55,7 +55,7 @@ console, then `group <account> add admin`.
 
 ## 2. Join
 
-A player (the `client-windows` package, [player's guide](#instrukcja-dla-gracza)) types the address in the
+A player (the `client-windows` package, [player's guide](#players-guide)) types the address in the
 **Po adresie** (By address) tab of `mdmp_launcher_gui.exe`, or in the console:
 
 ```
@@ -159,8 +159,8 @@ sends this Polish "hello from the bot").
 
 - After changing a file: `restart my_mode` in the console. Online players download only the changed files.
 - Script errors appear in the server's console as `[lua] ERROR resource (...)`.
-- **Windows without the game:** `mdmp_ui_preview.exe` from the `tools` package ([how](ui.md#podgląd-bez-gry)).
-- Window errors on screen: give the player the `uierrors` feature ([window errors](ui.md#błędy-okien)).
+- **Windows without the game:** `mdmp_ui_preview.exe` from the `tools` package ([how](ui.md#preview-without-the-game)).
+- Window errors on screen: give the player the `uierrors` feature ([window errors](ui.md#window-errors)).
 - Editor completion: [`sdk\`](../sdk/README.md).
 
 ## 5. Security rules for scripts
@@ -171,8 +171,8 @@ it, and any key press.
 
 - Check every value from `onPlayerUIEvent`: whether it is a number, in what range, whether the player has the right.
 - Point at a player's item by the stack number **and** a container that belongs to them according to your script
-  ([items](lua.md#przedmioty-i-pojemniki)). Never take a container's name from a window.
-- Into the database only through `?` parameters ([database](lua.md#baza-danych)).
+  ([items](lua.md#items-and-containers)). Never take a container's name from a window.
+- Into the database only through `?` parameters ([database](lua.md#database)).
 - Change money and items in one transaction (`inventoryTransaction`, `dbBatch`).
 - Text from a player must not be a pattern in `string.find`, `match` or `gsub`, nor go into `data-rml`.
 - Install only resources you trust: they can ban, kick and change groups.
@@ -201,7 +201,7 @@ It is in the client package as `CZYTAJ.md`.
 | the player sees no window | whether the file is in `meta.xml` as a `<file>`; `[lua] ERROR` errors in the console |
 | "This build of the game was not tested" | [game versions](game-versions.md) |
 | "this is not the server this client knows" | the server has a new key (a different `identity\`); the player removes the line from `known_servers.txt` |
-| the character is pulled back | movement limits: `rp_policy` (`walkSpeed`, `sprintSpeed`), [movement checking](lua.md#sprawdzanie-ruchu) |
+| the character is pulled back | movement limits: `rp_policy` (`walkSpeed`, `sprintSpeed`), [movement checking](lua.md#movement-checking) |
 | the server shut down by itself | a crash report in `crashes\` beside the databases (the server's working folder): `crash-<time>.txt`, on Windows also `.dmp` |
 
 **Server crashes.** When the server crashes, it writes a report into the `crashes` folder in its working folder: where

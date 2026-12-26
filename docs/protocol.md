@@ -27,7 +27,7 @@ nobody in, and when the gamemode is stopped (a restart is not a stop), it kicks 
 
 The client hands `EnterWorld` and UI commands to the program only once it has the files. A map is only a name from the list
 (`valley`, `oxbow`, `backwood`); the number the game knows it by is the client's. `Policy` lists features from the list in
-[`shared/protocol.h`](../shared/protocol.h) ([description](lua.md#funkcje-gry)); everything not there is blocked in the
+[`shared/protocol.h`](../shared/protocol.h) ([description](lua.md#game-features)); everything not there is blocked in the
 game for good. A client that cannot switch a feature that is on does not enter the world itself, and after its `PolicyAck`
 the server kicks it. The client's acknowledgement **is not proof** (a cheater's client writes what it likes).
 
@@ -63,7 +63,7 @@ last accepted place the character could have gone as far as the limit allows in 
   one. A correction **forgives nothing**: counting goes on from the same place.
 - A client that does not apply a correction for 10 s is reported to the gamemode (`ignored`), and the correction is sent
   again.
-- What happens next is decided by Lua ([`onPlayerMoveViolation`](lua.md#sprawdzanie-ruchu)): it can let the movement
+- What happens next is decided by Lua ([`onPlayerMoveViolation`](lua.md#movement-checking)): it can let the movement
   through or remove the player. `movement_check log` in `server.cfg` only writes it down, `off` does not check.
 - In `Snapshot` the speed given by a client is cut to the limits.
 
@@ -156,11 +156,11 @@ gave the weapon (`onPlayerSwing`); how much a blow takes is decided by the scrip
 |---|---|---|
 | server: `ObjectAdd` | number, position, use range, whether "as a last resort", label, prompt | when an object comes into the showing range; an empty prompt = not usable |
 | server: `ObjectRemove` | number | went out of range, disappeared, the dimension changed, the character died or is not in the world |
-| client: `Interact` | number | a request to use it; the server checks it [like this](lua.md#świat-obiekty-strefy-wymiary-i-czas) and only then tells the script |
+| client: `Interact` | number | a request to use it; the server checks it [like this](lua.md#world-objects-zones-dimensions-and-time) and only then tells the script |
 | server: `Clock` | whether time belongs to the server, second of the day, game seconds per second; season (`u8`: 0–3 from spring, 255 = the game's calendar), kind of day (`u8`, 0–15), day of the season (`u16`) and year (`u16`) | after a change and every 30 s |
 | server: `ResourceKinds` | the layers of the game world's resources: name, prompt, range | on entry and after a change; always the whole list |
 | server: `Resources` | `0` from scratch, `1` take, `2` give back, `3` take felled; up to 400 times (layer, x, y) | the whole list of taken ones on entry (always `0`), then changes |
-| client: `UseResource` | layer, x, y, z | a request for an object of the game's world; the server checks it [like this](lua.md#zasoby-świata-gry) |
+| client: `UseResource` | layer, x, y, z | a request for an object of the game's world; the server checks it [like this](lua.md#game-world-resources) |
 
 The server looks at objects and zones every 200 ms. A player gets at most 64 objects at once (the nearest); once shown, one
 disappears only 10% past the range, so that it does not blink at the border.
@@ -248,7 +248,7 @@ sees that spot (a ray of the game, asked every 150 ms). When a server window tak
 
 The choices are numbers with fixed bounds (age 18–100, strengths in tenths 0–10, flip 0–1, voice up to 15, the rest up to
 63), checked by both sides. The client shows them with the game's own creator
-([description](lua.md#kreator-postaci)). **This is only the picture** on that player's screen; the client sends nothing of it
+([description](lua.md#character-creator)). **This is only the picture** on that player's screen; the client sends nothing of it
 back.
 
 ## Keys
@@ -281,5 +281,5 @@ There is: encryption and recognising a server by its key, connection limits ([de
 every field, a limit on the size of a message from a client (64 KB), rate limits (messages, UI events; whoever constantly
 exceeds the message limit is disconnected), 10 s for `Hello`, unique nicks.
 
-Movement is checked by limits ([above](#sprawdzanie-ruchu)), not by the world's geometry. Other things from a client (e.g.
+Movement is checked by limits ([above](#movement-checking)), not by the world's geometry. Other things from a client (e.g.
 what it can switch) are not proof.

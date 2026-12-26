@@ -26,7 +26,7 @@ CSS). There are no scripts in them: what is seen and when is decided by Lua on t
 - Ctrl+C, Ctrl+X and Ctrl+V in fields use the Windows clipboard.
 - **Gamepad:** windows cannot be used with it. With a modal window movement and camera are blocked, but the game may still
   get **gamepad buttons** (e.g. jump or the game menu). **Not checked** with a gamepad.
-- Scripts can [listen to keys](lua.md#klawisze) (`bindKey`), e.g. to open a window.
+- Scripts can [listen to keys](lua.md#keys) (`bindKey`), e.g. to open a window.
 
 ## Files
 
@@ -80,7 +80,7 @@ server. `values` are the `input`, `select` and `textarea` fields **of this windo
 - checkboxes and radio buttons only when checked (`value` or `on`), `disabled` fields not at all;
 - an element with `disabled` does nothing;
 - limits: 64 fields, name 64 bytes, value 2048 bytes (a longer one is cut), action name 64 bytes;
-- a script never gets fields whose name starts with `password` ([login window](lua.md#konta-uprawnienia-bany)).
+- a script never gets fields whose name starts with `password` ([login window](lua.md#accounts-permissions-bans)).
 
 **Enter** in a single-line field (`text`, `password`) sends the action of the nearest `data-submit`: from the field itself
 or from the element it lies in (e.g. `<div data-submit="sign_in">`). In a `textarea` Enter is a new line. Without
