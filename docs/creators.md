@@ -1,94 +1,97 @@
-# Przewodnik twórcy serwera
+# Server creator's guide
 
-Od rozpakowanej paczki do własnego gamemode'u. **Wszystkie funkcje i zdarzenia:** [spis funkcji](lua-reference.md)
-(z tym, co dają zasoby gamemode'u `rp`). Jak to działa: [dokumentacja Lua](lua.md), o oknach: [RmlUi](ui.md).
+From an unpacked package to your own gamemode. **All functions and events:** [list of functions](lua-reference.md)
+(with what the `rp` gamemode's resources provide). How it works: [Lua documentation](lua.md), about windows:
+[RmlUi](ui.md).
 
-## Czego potrzeba
+## What you need
 
-- Windows 10 albo 11, 64-bitowy, albo Linux x86-64 ([paczka `server-linux`](linux.md), uruchomiona na Ubuntu 26.04).
-  Serwer nie potrzebuje gry ani karty graficznej.
-- Do grania i oglądania w grze: Medieval Dynasty ze Steama w [sprawdzonej wersji](game-versions.md).
-- Do pisania skryptów: dowolny edytor. Z [definicjami LuaLS](../sdk/README.md) podpowiada funkcje serwera.
+- Windows 10 or 11, 64-bit, or Linux x86-64 ([the `server-linux` package](linux.md), run on Ubuntu 26.04).
+  The server needs neither the game nor a graphics card.
+- To play and watch in the game: Medieval Dynasty from Steam in a [tested version](game-versions.md).
+- To write scripts: any editor. With the [LuaLS definitions](../sdk/README.md) it completes the server's functions.
 
-Paczki: `server-windows` i `server-linux` (ten przewodnik), `client-windows` (dla graczy, z launcherem) i
-`tools-windows` (bot i podgląd okien). Zanim rozdasz paczkę klienta, możesz wpisać swój serwer do jej `servers.txt`.
+Packages: `server-windows` and `server-linux` (this guide), `client-windows` (for players, with the launcher) and
+`tools-windows` (the bot and the window preview). Before handing out the client package you can write your server into
+its `servers.txt`.
 
-## 1. Uruchom serwer
+## 1. Start the server
 
-W folderze paczki serwera:
+In the server package's folder:
 
 ```
 mdmp_server.exe
 ```
 
-(albo `start_server.bat`; pod Linuksem `./start.sh`, [szczegóły](linux.md))
+(or `start_server.bat`; on Linux `./start.sh`, [details](linux.md))
 
-Pierwszy start tworzy `identity\` (klucz serwera) i `data\` (konta i dane gry). **Przy aktualizacji zachowaj oba
-foldery, a `server.key` trzymaj tylko u siebie:** po nim gracze rozpoznają Twój serwer. Konsola przyjmuje `help`,
-a `status` pokazuje, czy serwer nadąża.
+The first start creates `identity\` (the server's key) and `data\` (accounts and game data). **Keep both folders across
+updates, and keep `server.key` to yourself only:** players recognise your server by it. The console accepts `help`,
+and `status` shows whether the server keeps up.
 
-Domyślnie działa gamemode [`rp`](gamemode.md) (Roleplay). Ustawienia są w `server.cfg`, najważniejsze:
+By default the [`rp`](gamemode.md) (Roleplay) gamemode runs. The settings are in `server.cfg`, the most important:
 
-| Linia | Znaczenie |
+| Line | Meaning |
 |---|---|
-| `name Mój serwer` | nazwa widoczna dla graczy |
-| `port 7777` | port **UDP**; żeby grać przez internet, otwórz go w zaporze i na routerze (**przez internet niesprawdzone**) |
-| `map valley` | `valley`, `oxbow` albo `backwood` |
-| `max_players 100` | zanim podniesiesz, zobacz [ile serwer udźwignie](capacity.md) |
-| `gamemode rp` | który gamemode działa; **bez gamemode'u nikt nie wchodzi** |
-| `accounts data/core.db` | konta, hasła (tylko skróty), bany; `off` wyłącza |
-| `setting zasób.nazwa wartość` | ustawienie zasobu zamiast tego z jego `meta.xml` |
-| `public 1` | serwer widać na publicznej liście w launcherach (niżej); tak jest domyślnie, `public 0` go ukrywa |
+| `name My server` | the name players see |
+| `port 7777` | **UDP** port; to play over the internet, open it in the firewall and on the router (**not tested over the internet**) |
+| `map valley` | `valley`, `oxbow` or `backwood` |
+| `max_players 100` | before raising it, see [how much the server can take](capacity.md) |
+| `gamemode rp` | which gamemode runs; **without a gamemode nobody gets in** |
+| `accounts data/core.db` | accounts, passwords (only hashes), bans; `off` disables them |
+| `setting resource.name value` | a resource's setting instead of the one from its `meta.xml` |
+| `public 1` | the server is shown on the public list in launchers (below); this is the default, `public 0` hides it |
 
-**Publiczna lista serwerów.** Oryginalny projekt nie jest już rozwijany i listy nie prowadzi. Lista działa tylko wtedy,
-gdy ktoś postawi własne `mdmp_list` i wpisze jego adres w linii `list adres:port` (serwer i launcher):
-[jak postawić własną](https://github.com/Joe13PL/MedievalDynastyMP/blob/main/docs/releasing.md). Z `public 1` i linią `list` widać Twój publiczny adres IP, port, nazwę i liczbę graczy;
-`public 0` albo brak linii `list` i serwer znają tylko ci, którym podasz adres.
+**Public server list.** The original project is no longer developed and runs no list. A list works only when someone
+sets up their own `mdmp_list` and puts its address in a `list address:port` line (server and launcher):
+[how to set up your own](https://github.com/Joe13PL/MedievalDynastyMP/blob/main/docs/releasing.md). With `public 1` and
+a `list` line, your public IP address, port, name and number of players are visible; with `public 0` or without a
+`list` line, only those you give the address to know the server.
 
-Pierwszy administrator w `rp`: po zarejestrowaniu konta w grze wpisz w konsoli serwera `grant admin admin.*`, a potem
-`group <konto> add admin`.
+The first administrator in `rp`: after registering an account in the game, type `grant admin admin.*` in the server's
+console, then `group <account> add admin`.
 
-Zamiast SQLite można użyć [MariaDB](database.md).
+[MariaDB](database.md) can be used instead of SQLite.
 
-## 2. Dołącz
+## 2. Join
 
-Gracz (paczka `client-windows`, [instrukcja dla gracza](#instrukcja-dla-gracza)) w `mdmp_launcher_gui.exe`
-wpisuje adres w zakładce „Po adresie”, albo w konsoli:
+A player (the `client-windows` package, [player's guide](#instrukcja-dla-gracza)) types the address in the
+**Po adresie** (By address) tab of `mdmp_launcher_gui.exe`, or in the console:
 
 ```
-mdmp_launcher.exe --server 127.0.0.1:7777 --name Ania
+mdmp_launcher.exe --server 127.0.0.1:7777 --name Anna
 ```
 
-Bez gry możesz dołączyć **botem** z paczki `tools`: bierze pliki okien, wypisuje wszystko, co serwer mu pokazuje,
-i potrafi klikać.
+Without the game you can join with the **bot** from the `tools` package: it takes the window files, prints everything
+the server shows it and can click.
 
 ```
 mdmp_bot.exe --server 127.0.0.1:7777 --name Bot --seconds 30
 ```
 
-## 3. Własny gamemode
+## 3. Your own gamemode
 
-Zrób folder `resources\moj_tryb\` z czterema plikami. (Nazwa zasobu: `a-z 0-9 _ -`.)
+Make a folder `resources\my_mode\` with four files. (A resource's name: `a-z 0-9 _ -`.)
 
-`resources\moj_tryb\meta.xml`:
+`resources\my_mode\meta.xml`:
 
 ```xml
 <meta type="gamemode" autostart="false">
     <script src="main.lua" />
-    <file src="ui/powitanie.rml" />
-    <file src="ui/powitanie.rcss" />
+    <file src="ui/greeting.rml" />
+    <file src="ui/greeting.rcss" />
 </meta>
 ```
 
-`resources\moj_tryb\main.lua`:
+`resources\my_mode\main.lua`:
 
 ```lua
-local WINDOW = "ui/powitanie.rml"
+local WINDOW = "ui/greeting.rml"
 local greetings = 0
 
--- gracz ma pliki okien: wpuszczamy go do świata
+-- the player has the window files: let them into the world
 addEventHandler("onPlayerReady", function()
-    setPlayerFeature(source, "sprint", true)      -- wszystko z gry jest wyłączone, dopóki tego nie włączysz
+    setPlayerFeature(source, "sprint", true)      -- everything in the game is off until you switch it on
     if not isPlayerSpawned(source) then spawnPlayer(source) end
 end)
 
@@ -96,13 +99,13 @@ addEventHandler("onPlayerSpawn", function()
     showUI(source, WINDOW, { data = { name = getPlayerName(source), greetings = greetings } })
 end)
 
--- to, co przyjdzie z okna, jest zawsze niezaufane: sprawdzaj każdą wartość
+-- what comes from a window is always untrusted: check every value
 addEventHandler("onPlayerUIEvent", function(file, action, values)
     if file ~= WINDOW then return end
     if action == "hello" then
         greetings = greetings + 1
         local message = tostring(values.message or ""):sub(1, 100)
-        outputServerLog(getPlayerName(source) .. " wita: " .. message)
+        outputServerLog(getPlayerName(source) .. " says: " .. message)
         setUIData(source, WINDOW, { greetings = greetings })
     elseif action == "close" then
         hideUI(source, WINDOW)
@@ -110,98 +113,100 @@ addEventHandler("onPlayerUIEvent", function(file, action, values)
 end)
 ```
 
-`resources\moj_tryb\ui\powitanie.rml`:
+`resources\my_mode\ui\greeting.rml`:
 
 ```html
 <rml>
 <head>
-    <title>Powitanie</title>
-    <link type="text/rcss" href="powitanie.rcss" />
+    <title>Greeting</title>
+    <link type="text/rcss" href="greeting.rcss" />
 </head>
 <body data-model="server">
-    <div class="okno">
-        <h1>Witaj, {{ name }}!</h1>
-        <p>Pozdrowień na serwerze: {{ greetings }}</p>
+    <div class="window">
+        <h1>Welcome, {{ name }}!</h1>
+        <p>Greetings on the server: {{ greetings }}</p>
         <input type="text" name="message" data-submit="hello" />
-        <button data-action="hello">Przywitaj się</button>
-        <button data-action="close">Zamknij</button>
+        <button data-action="hello">Say hello</button>
+        <button data-action="close">Close</button>
     </div>
 </body>
 </rml>
 ```
 
-`resources\moj_tryb\ui\powitanie.rcss`:
+`resources\my_mode\ui\greeting.rcss`:
 
 ```css
 body { font-size: 18dp; color: #e8dcc0; }
 div, h1, p { display: block; }
-.okno { width: 420dp; margin: 120dp auto; padding: 20dp; background-color: #1e1812ee; border: 2dp #8a6d3b; }
+.window { width: 420dp; margin: 120dp auto; padding: 20dp; background-color: #1e1812ee; border: 2dp #8a6d3b; }
 h1 { font-size: 26dp; margin-bottom: 12dp; }
 input.text { display: block; width: 100%; padding: 6dp; margin-bottom: 10dp; background-color: #0f0c09; }
 button { display: inline-block; padding: 8dp 16dp; margin-right: 8dp; background-color: #6b4f24; }
 button:hover { background-color: #8a6d3b; }
 ```
 
-W `server.cfg` zmień `gamemode rp` na `gamemode moj_tryb` i uruchom serwer ponownie (albo w konsoli: `refresh`,
-a potem `gamemode moj_tryb`). Sprawdź botem, który „kliknie” `hello` w oknie:
+In `server.cfg` change `gamemode rp` to `gamemode my_mode` and restart the server (or in the console: `refresh`, then
+`gamemode my_mode`). Check it with a bot that "clicks" `hello` in the window:
 
 ```
 mdmp_bot.exe --server 127.0.0.1:7777 --name Bot --press hello --seconds 10
 ```
 
-Bot wypisze `UI show moj_tryb:ui/powitanie.rml`, a w konsoli serwera zobaczysz `Bot wita: hej z bota`.
+The bot prints `UI show my_mode:ui/greeting.rml`, and in the server's console you see `Bot says: hej z bota` (the bot
+sends this Polish "hello from the bot").
 
-## 4. Praca nad zasobem
+## 4. Working on a resource
 
-- Po zmianie pliku: `restart moj_tryb` w konsoli. Gracze online pobiorą tylko zmienione pliki.
-- Błędy skryptów są w konsoli serwera jako `[lua] ERROR zasób (...)`.
-- **Okna bez gry:** `mdmp_ui_preview.exe` z paczki `tools` ([jak](ui.md#podgląd-bez-gry)).
-- Błędy okien na ekranie: włącz graczowi funkcję `uierrors` ([błędy okien](ui.md#błędy-okien)).
-- Podpowiedzi w edytorze: [`sdk\`](../sdk/README.md).
+- After changing a file: `restart my_mode` in the console. Online players download only the changed files.
+- Script errors appear in the server's console as `[lua] ERROR resource (...)`.
+- **Windows without the game:** `mdmp_ui_preview.exe` from the `tools` package ([how](ui.md#podgląd-bez-gry)).
+- Window errors on screen: give the player the `uierrors` feature ([window errors](ui.md#błędy-okien)).
+- Editor completion: [`sdk\`](../sdk/README.md).
 
-## 5. Zasady bezpieczeństwa dla skryptów
+## 5. Security rules for scripts
 
-Serwer sprawdza to, co techniczne: szyfrowanie, hasła, limity, ruch. **Czy graczowi wolno, sprawdza Twój skrypt.**
-Zmieniony klient może przysłać dowolną akcję z dowolnymi wartościami z okna, które mu pokazałeś, i dowolne naciśnięcie
-klawisza.
+The server checks the technical side: encryption, passwords, limits, movement. **Whether a player is allowed to do
+something is checked by your script.** A modified client can send any action with any values from a window you showed
+it, and any key press.
 
-- Każdą wartość z `onPlayerUIEvent` sprawdź: czy to liczba, w jakim zakresie, czy gracz ma do tego prawo.
-- Przedmiot gracza wskazuj przez numer stosu **i** pojemnik, który należy do niego według Twojego skryptu
-  ([przedmioty](lua.md#przedmioty-i-pojemniki)). Nigdy nie bierz nazwy pojemnika z okna.
-- Do bazy tylko przez parametry `?` ([baza danych](lua.md#baza-danych)).
-- Pieniądze i przedmioty zmieniaj jedną transakcją (`inventoryTransaction`, `dbBatch`).
-- Tekst od gracza nie może być wzorcem w `string.find`, `match` ani `gsub`, ani trafić do `data-rml`.
-- Instaluj tylko zasoby, którym ufasz: mogą banować, wyrzucać i zmieniać grupy.
+- Check every value from `onPlayerUIEvent`: whether it is a number, in what range, whether the player has the right.
+- Point at a player's item by the stack number **and** a container that belongs to them according to your script
+  ([items](lua.md#przedmioty-i-pojemniki)). Never take a container's name from a window.
+- Into the database only through `?` parameters ([database](lua.md#baza-danych)).
+- Change money and items in one transaction (`inventoryTransaction`, `dbBatch`).
+- Text from a player must not be a pattern in `string.find`, `match` or `gsub`, nor go into `data-rml`.
+- Install only resources you trust: they can ban, kick and change groups.
 
-Przykład, jak to wygląda w całym trybie: [`resources\rp_*`](../server/resources/rp_economy/main.lua). Więcej:
-[bezpieczeństwo](security.md).
+An example of how this looks in a whole mode: [`resources\rp_*`](../server/resources/rp_economy/main.lua). More:
+[security](security.md).
 
-## 6. Kopie i aktualizacje
+## 6. Backups and updates
 
-- Kopiuj `data\` i `identity\` przy **zatrzymanym** serwerze (albo bazę MariaDB jej narzędziami).
-- Przy aktualizacji podmień `mdmp_server.exe` i pozostałe pliki paczki, zostaw `server.cfg`, `data\`, `identity\`
-  i własne zasoby. Zmiany w tabelach zasobów robi `dbMigrate` (nowe kroki dopisuj na końcu).
-- Klient i serwer muszą mówić tą samą wersją protokołu: inaczej gracz dostaje „this server uses protocol N”.
+- Copy `data\` and `identity\` while the server is **stopped** (or the MariaDB database with its own tools).
+- On an update replace `mdmp_server.exe` and the package's other files, keep `server.cfg`, `data\`, `identity\` and
+  your own resources. Changes to resources' tables are made by `dbMigrate` (add new steps at the end).
+- The client and the server must speak the same protocol version: otherwise the player gets "this server uses protocol
+  N".
 
-## Instrukcja dla gracza
+## Player's guide
 
-Jest w paczce klienta jako `CZYTAJ.md`.
+It is in the client package as `CZYTAJ.md`.
 
-## Gdy coś nie działa
+## When something does not work
 
-| Objaw | Sprawdź |
+| Symptom | Check |
 |---|---|
-| „No answer from ...” w launcherze | czy serwer działa, adres, port UDP w zaporze i na routerze |
-| „this server has no gamemode running” | linia `gamemode` w `server.cfg` i błędy przy starcie w konsoli |
-| gracz nie widzi okna | czy plik jest w `meta.xml` jako `<file>`; błędy `[lua] ERROR` w konsoli |
-| „This build of the game was not tested” | [wersje gry](game-versions.md) |
-| „this is not the server this client knows” | serwer ma nowy klucz (inny `identity\`); gracz usuwa linię z `known_servers.txt` |
-| postać jest cofana | limity ruchu: `rp_policy` (`walkSpeed`, `sprintSpeed`), [sprawdzanie ruchu](lua.md#sprawdzanie-ruchu) |
-| serwer się wyłączył sam | raport awarii w `crashes\` obok baz (folder roboczy serwera): `crash-<czas>.txt`, na Windows też `.dmp` |
+| "No answer from ..." in the launcher | whether the server runs, the address, the UDP port in the firewall and on the router |
+| "this server has no gamemode running" | the `gamemode` line in `server.cfg` and errors at start in the console |
+| the player sees no window | whether the file is in `meta.xml` as a `<file>`; `[lua] ERROR` errors in the console |
+| "This build of the game was not tested" | [game versions](game-versions.md) |
+| "this is not the server this client knows" | the server has a new key (a different `identity\`); the player removes the line from `known_servers.txt` |
+| the character is pulled back | movement limits: `rp_policy` (`walkSpeed`, `sprintSpeed`), [movement checking](lua.md#sprawdzanie-ruchu) |
+| the server shut down by itself | a crash report in `crashes\` beside the databases (the server's working folder): `crash-<time>.txt`, on Windows also `.dmp` |
 
-**Awarie serwera.** Gdy serwer się wysypie, zapisuje raport w folderze `crashes` w swoim folderze roboczym: tam, gdzie
-`data\` (na Linuksie jako usługa: `/var/lib/mdmp/crashes`). Na Windows to `crash-<czas>.txt` (wyjątek i moduł) oraz
-`crash-<czas>.dmp` (zrzut pamięci samego serwera, do otwarcia w Visual Studio z `mdmp_server.pdb` z tej samej
-wersji). Na Linuksie to `crash-<czas>.txt` ze stosem wywołań; ten sam stos trafia do dziennika (`journalctl -u
-mdmp-server`). Po ponownym starcie serwer mówi w konsoli, ile raportów leży w folderze. W zrzucie jest pamięć serwera,
-w tym dane graczy, więc wysyłaj go tylko komuś zaufanemu.
+**Server crashes.** When the server crashes, it writes a report into the `crashes` folder in its working folder: where
+`data\` is (on Linux as a service: `/var/lib/mdmp/crashes`). On Windows these are `crash-<time>.txt` (the exception and
+module) and `crash-<time>.dmp` (a memory dump of the server itself, to open in Visual Studio with `mdmp_server.pdb`
+from the same version). On Linux it is `crash-<time>.txt` with the call stack; the same stack goes into the journal
+(`journalctl -u mdmp-server`). After a restart the server says in the console how many reports are in the folder. A
+dump holds the server's memory, including players' data, so send it only to someone you trust.

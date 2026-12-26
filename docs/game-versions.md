@@ -1,36 +1,38 @@
-# Wersje gry
+# Game versions
 
-Klient sięga do gry po nazwach jej klas i funkcji, więc aktualizacja gry może go zepsuć. Dlatego pilnuje wersji
-w dwóch miejscach.
+The client reaches into the game by the names of its classes and functions, so a game update can break it. That is why
+it guards the version in two places.
 
-| Sprawdzona wersja | SHA-256 `Medieval_Dynasty-Win64-Shipping.exe` |
+| Tested version | SHA-256 of `Medieval_Dynasty-Win64-Shipping.exe` |
 |---|---|
 | 2.7.0.5 (Steam) | `a69d5bd1ebede84e06e905463531593473dcf8461c75ec10ebed80ae07335d60` |
 
-Lista jest w [`shared/game_builds.h`](../shared/game_builds.h).
+The list is in [`shared/game_builds.h`](../shared/game_builds.h).
 
 ## Launcher
 
-Przed załadowaniem klienta liczy sumę pliku działającej gry. Gdy nie ma go na liście, **nie ładuje klienta** i mówi
-dlaczego. `--any-game` (albo `anygame=1` w `launcher.cfg`) ładuje mimo to. Blokady zapisu działają także wtedy: gdy
-nie dadzą się nałożyć, klient nie wchodzi na serwer.
+Before loading the client it computes the sum of the running game's file. When it is not on the list, it **does not
+load the client** and says why. `--any-game` (or `anygame=1` in `launcher.cfg`) loads it anyway. The save blocks work
+then too: when they cannot be applied, the client does not enter a server.
 
-## Serwer
+## Server
 
-W `rp` ustawienie `rp_policy.gameBuilds` to lista sum, które mogą wejść (oddzielone spacją, puste = każda):
+In `rp` the setting `rp_policy.gameBuilds` is the list of sums that may join (separated by spaces, empty = any):
 
 ```
 setting rp_policy.gameBuilds a69d5bd1ebede84e06e905463531593473dcf8461c75ec10ebed80ae07335d60
 ```
 
-Sumę gracza pokazuje log serwera przy wejściu (`[join] ... game <suma>`). Bot i podgląd okien nie mają gry (`none`),
-więc przy niepustej liście są odrzucane. W swoim gamemodzie to samo robi `onPlayerConnect` (jego czwarty argument).
+The server's log shows a player's sum on entry (`[join] ... game <sum>`). The bot and the window preview have no game
+(`none`), so with a non-empty list they are rejected. In your own gamemode `onPlayerConnect` does the same (its fourth
+argument).
 
-**To tylko słowo klienta.** Chroni przed grą po aktualizacji i starym klientem, a nie przed kimś, kto zmienił klienta.
+**It is only the client's word.** It protects against a game after an update and an old client, not against someone who
+changed the client.
 
-## Po aktualizacji gry
+## After a game update
 
-1. Zbuduj klienta i uruchom testy (`tools\build.bat`).
-2. Z kopią zapisów sprawdź w grze: wejście na serwer, blokadę zapisu i wczytywania (menu `Esc`), okna, ruch,
-   innych graczy (bot) i rozłączenie.
-3. Dopiero potem dopisz nową sumę i numer wersji (z menu głównego) do `shared/game_builds.h`.
+1. Build the client and run the tests (`tools\build.bat`).
+2. With a copy of your saves, check in the game: joining a server, the save and load block (the `Esc` menu), windows,
+   movement, other players (a bot) and disconnecting.
+3. Only then add the new sum and version number (from the main menu) to `shared/game_builds.h`.

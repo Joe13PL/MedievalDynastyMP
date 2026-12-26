@@ -1,90 +1,93 @@
-# MDMP: funkcje i jak z nich korzystać
+# MDMP: features and how to use them
 
-**Projekt nie jest już rozwijany; kod jest otwarty** ([NOTICE](../NOTICE), [własne wydanie](releasing.md)).
+**The project is no longer developed; the code is open** ([NOTICE](../NOTICE), [your own release](releasing.md)).
 
-Przegląd całości: od instalacji po pisanie własnych gamemode'ów. Szczegóły są w dokumentach, do których prowadzą linki.
+An overview of the whole: from installing to writing your own gamemodes. The details are in the linked documents.
+The launcher, the Roleplay gamemode's windows and the map editor are in Polish.
 
-## Co pobrać
+## What to download
 
-Paczki są na stronie **Releases** repozytorium. Przy pobieraniu porównaj sumę SHA-256 z plikiem `SHA256SUMS.txt`.
+The packages are on the repository's **Releases** page. When downloading, compare the SHA-256 sum with
+`SHA256SUMS.txt`.
 
-| Paczka | Dla kogo | Co w środku |
+| Package | For | What is inside |
 |---|---|---|
-| `…-client-windows.zip` | gracz | launcher z oknem i konsolowy, klient (`mdmp_client.dll`) |
-| `…-server-windows.zip` | właściciel serwera | serwer, gamemode Roleplay, program listy serwerów, dokumentacja |
-| `…-server-linux.tar.gz` | właściciel serwera | to samo dla Linuksa x86-64 (glibc 2.29 lub nowszy) |
-| `…-tools-windows.zip` | twórca | edytor map, bot bez gry, podgląd okien |
+| `…-client-windows.zip` | player | launcher with a window and in the console, client (`mdmp_client.dll`) |
+| `…-server-windows.zip` | server owner | server, Roleplay gamemode, server list program, documentation |
+| `…-server-linux.tar.gz` | server owner | the same for Linux x86-64 (glibc 2.29 or newer) |
+| `…-tools-windows.zip` | creator | map editor, a bot without a game, window preview |
 
-Paczki serwera z GitHuba **nie zawierają treści gry** (katalogów przedmiotów, receptur, budynków, świata do
-zbierania). Robi się je z własnej kopii gry: [gamemode.md](gamemode.md#wszystkie-przedmioty-z-gry). Bez nich serwer
-działa, ale zna tylko kilka przedmiotów wpisanych w gamemode (chleb, jabłko, woda, drewno, pochodnia, siekiera,
-monety), bez receptur, budynków i świata do zbierania z gry.
+The server packages from GitHub **contain no game content** (catalogs of items, recipes, buildings, the world to gather
+from). You make them from your own copy of the game: [gamemode.md](gamemode.md#wszystkie-przedmioty-z-gry). Without
+them the server works, but knows only the few items written into the gamemode (bread, apple, water, wood, torch, axe,
+coins), with no recipes, buildings or world to gather from the game.
 
-## Gracz
+## Player
 
-Potrzebna jest własna kopia **Medieval Dynasty na Steamie** w [sprawdzonej wersji](game-versions.md), Windows 10/11.
+You need your own copy of **Medieval Dynasty on Steam** in a [tested version](game-versions.md), Windows 10/11.
 
-1. Zrób kopię zapisów (`%LOCALAPPDATA%\Medieval_Dynasty\Saved\SaveGames`).
-2. Rozpakuj `client-windows` do zwykłego folderu (nie `Program Files`).
-3. Zamknij grę i uruchom `mdmp_launcher_gui.exe`.
-4. Wybierz serwer z listy albo wpisz adres w zakładce **Po adresie**, podaj nick, naciśnij **Graj**.
-5. Załóż konto i postać w oknach serwera. Komendy pokazuje `/pomoc` na czacie.
+1. Back up your saves (`%LOCALAPPDATA%\Medieval_Dynasty\Saved\SaveGames`).
+2. Unpack `client-windows` into an ordinary folder (not `Program Files`).
+3. Close the game and start `mdmp_launcher_gui.exe`.
+4. Choose a server from the list or type an address in the **Po adresie** (By address) tab, enter a nick, press
+   **Graj** (Play).
+5. Create an account and a character in the server's windows. `/pomoc` in the chat shows the commands.
 
-Launcher nie zmienia plików gry. Windows może ostrzec przed niepodpisanym programem, a antywirus przed ładowaniem
-DLL do gry. Pełna instrukcja, klawisze i zgłaszanie błędów: [players.md](players.md).
+The launcher changes no game files. Windows may warn about an unsigned program, and an antivirus about a DLL being
+loaded into the game. The full guide, keys and bug reports: [players.md](players.md).
 
-### Klawisze w gamemode'ie Roleplay
+### Keys in the Roleplay gamemode
 
-| Klawisz | Co robi |
+| Key | What it does |
 |---|---|
-| **T** | czat |
-| **E** | użycie: zbieranie, warsztaty, skrzynie, łóżka, kupiec, bank, studnia |
-| **I** | ekwipunek |
-| **1–8** | szybkie sloty |
-| **C** | rzemiosło pod ręką |
-| **K** | umiejętności i technologie |
-| **B** | budowanie, meble, pole |
-| **Backspace** | przerwanie pracy |
-| **LPM / PPM** | cios / blok (z łukiem: LPM napina) |
-| **P** | pierwsza i trzecia osoba na koniu |
-| **F4** | panel administracji (moderator i admin) |
-| **F10** | awaryjne schowanie okien serwera |
+| **T** | chat |
+| **E** | use: gathering, workshops, chests, beds, merchant, bank, well |
+| **I** | inventory |
+| **1–8** | quick slots |
+| **C** | crafting by hand |
+| **K** | skills and technologies |
+| **B** | building, furniture, field |
+| **Backspace** | stop working |
+| **LMB / RMB** | strike / block (with a bow: LMB draws it) |
+| **P** | first and third person on horseback |
+| **F4** | administration panel (moderator and admin) |
+| **F10** | emergency hiding of the server's windows |
 
-### Komendy czatu
+### Chat commands
 
-| Komenda | Co robi |
+| Command | What it does |
 |---|---|
-| `/me`, `/do` | czynność i opis otoczenia |
-| `/k`, `/sz` | krzyk i szept |
-| `/b`, `/o` | poza postacią: w pobliżu i do wszystkich |
-| `/gracze` | kto jest w świecie, z numerami |
-| `/wyglad` | zmiana wyglądu |
-| `/siad`, `/gest nazwa` | siadanie i gesty |
-| `/kon`, `/zsiadz` | przywołanie i dosiadanie konia, zsiadanie |
-| `/pomoc` | wszystkie komendy, także frakcji, handlu i prac |
+| `/me`, `/do` | an action and a description of the surroundings |
+| `/k`, `/sz` | shout and whisper |
+| `/b`, `/o` | out of character: nearby and to everyone |
+| `/gracze` | who is in the world, with numbers |
+| `/wyglad` | change your appearance |
+| `/siad`, `/gest name` | sitting and gestures |
+| `/kon`, `/zsiadz` | call and mount a horse, dismount |
+| `/pomoc` | all commands, also for factions, trade and jobs |
 
-## Co jest w gamemode'ie Roleplay
+## What is in the Roleplay gamemode
 
-| Obszar | Funkcje | Opis |
+| Area | Features | Description |
 |---|---|---|
-| Postacie | konta, do 3 postaci, kreator wyglądu, ubrania, zapis miejsca | [droga gracza](gamemode.md#droga-gracza) |
-| Życie | zdrowie, głód, pragnienie, temperatura, śmierć i odrodzenie | [potrzeby](gamemode.md#potrzeby-i-śmierć) |
-| Walka | broń biała w czterech kierunkach, blok, pancerz, łuk, walka z konia | [walka](gamemode.md#walka) |
-| Konie | przywołanie, jazda z gry, miecz i łuk z siodła | [koń](gamemode.md#koń) |
-| Przedmioty | ekwipunek, udźwig, plecak, szybkie sloty, handel z potwierdzeniem | [ekwipunek](gamemode.md#ekwipunek) |
-| Gospodarka | gotówka, bank, kupiec, frakcje ze skarbcem, prace | [pieniądze](gamemode.md#pieniądze) |
-| Praca | zbieranie, ścinanie, rzemiosło, umiejętności, rolnictwo, polowanie | [zbieranie](gamemode.md#zbieranie) |
-| Budowanie | domy i warsztaty z gry, meble, domownicy | [budowanie](gamemode.md#budowanie) |
-| Świat | wspólny czas i pory roku, strefy, wymiary, postacie serwera (NPC) | [świat](gamemode.md#świat) |
-| Mapy | obiekty na mapie gry albo własny teren z edytora | [mapy](mapy.md) |
-| Administracja | grupy, uprawnienia, bany, wyciszenia, teleport, dziennik | [administracja](gamemode.md#administracja) |
+| Characters | accounts, up to 3 characters, appearance creator, clothes, saved position | [the player's path](gamemode.md#droga-gracza) |
+| Life | health, hunger, thirst, temperature, death and respawn | [needs](gamemode.md#potrzeby-i-śmierć) |
+| Combat | melee in four directions, block, armour, bow, mounted combat | [combat](gamemode.md#walka) |
+| Horses | calling, the game's riding, sword and bow from the saddle | [horse](gamemode.md#koń) |
+| Items | inventory, carrying capacity, backpack, quick slots, trade with confirmation | [inventory](gamemode.md#ekwipunek) |
+| Economy | cash, bank, merchant, factions with a treasury, jobs | [money](gamemode.md#pieniądze) |
+| Work | gathering, felling, crafting, skills, farming, hunting | [gathering](gamemode.md#zbieranie) |
+| Building | the game's houses and workshops, furniture, household members | [building](gamemode.md#budowanie) |
+| World | shared time and seasons, zones, dimensions, server characters (NPCs) | [world](gamemode.md#świat) |
+| Maps | objects on the game's map, or your own terrain from the editor | [maps](mapy.md) |
+| Administration | groups, permissions, bans, mutes, teleport, journal | [administration](gamemode.md#administracja) |
 
-## Właściciel serwera
+## Server owner
 
 ### Windows
 
-Rozpakuj `server-windows` i uruchom `mdmp_server.exe` (albo `start_server.bat`). Gra ani karta graficzna nie są
-potrzebne.
+Unpack `server-windows` and start `mdmp_server.exe` (or `start_server.bat`). Neither the game nor a graphics card is
+needed.
 
 ### Linux
 
@@ -94,50 +97,52 @@ cd MDMP-server-linux
 ./start.sh
 ```
 
-Usługa systemd i szczegóły: [linux.md](linux.md).
+The systemd service and details: [linux.md](linux.md).
 
-### Pierwsze ustawienia
+### First settings
 
-- Pierwszy start tworzy `identity/` (klucz serwera) i `data/` (konta i świat). Zachowaj je przy aktualizacji.
-- Ustawienia są w `server.cfg`: nazwa, port (**UDP**, domyślnie 7777), mapa, gamemode, liczba graczy.
-- Publicznej listy serwerów oryginalny projekt nie prowadzi; własną stawia się według [releasing.md](releasing.md).
-  Gracze mogą zawsze wpisać adres w launcherze.
-- Pierwszy administrator: po rejestracji konta w grze wpisz w konsoli serwera `grant admin admin.*`, a potem
-  `group <konto> add admin`.
+- The first start creates `identity/` (the server's key) and `data/` (accounts and the world). Keep them across
+  updates.
+- The settings are in `server.cfg`: name, port (**UDP**, 7777 by default), map, gamemode, number of players.
+- The original project runs no public server list; your own is set up as in [releasing.md](releasing.md). Players can
+  always type the address into the launcher.
+- The first administrator: after registering an account in the game, type `grant admin admin.*` in the server's console,
+  then `group <account> add admin`.
 
-### Konsola serwera
+### Server console
 
-`help`, `status`, `players`, `resources`, `start` / `stop` / `restart <zasób>`, `refresh`, `gamemode <nazwa>`,
-`set <zasób.nazwa> <wartość>`, `kick`, `ban`, `unban`, `bans`, `group`, `grant`, `revoke`, `quit`.
+`help`, `status`, `players`, `resources`, `start` / `stop` / `restart <resource>`, `refresh`, `gamemode <name>`,
+`set <resource.name> <value>`, `kick`, `ban`, `unban`, `bans`, `group`, `grant`, `revoke`, `quit`.
 
-Więcej: [przewodnik twórcy serwera](creators.md), [bazy danych](database.md), [obciążenie](capacity.md),
-[bezpieczeństwo](security.md).
+More: [server creator's guide](creators.md), [databases](database.md), [load](capacity.md), [security](security.md).
 
-## Mapy
+## Maps
 
-Edytor map jest w paczce `tools-windows` (`edytor_map.bat`, potrzebny Python 3.9+ z `tkinter`).
+The map editor is in the `tools-windows` package (`edytor_map.bat`, needs Python 3.9+ with `tkinter`).
 
-- **Mapa gry:** obiekty, start, nazwane miejsca i zakazy budowy na Valley, Oxbow albo Backwood.
-- **Mapa własna:** nowy teren z pędzlami, malowanym podłożem i wodą; widok 3D pod **F3**.
-- **F5** eksportuje na serwer, a `/mapa wczytaj` w grze czyta eksport od nowa (nowy teren najlepiej włączyć
-  restartem serwera).
-- **W grze:** administrator kształtuje własny teren komendą `/teren` (strzałki: podnieś, obniż, wyrównaj, cofnij;
-  PgUp/PgDn: promień; Home/End: siła). Malowanie gruntami gry (Insert, Delete) jest nowe i **niesprawdzone w grze**.
+- **The game's map:** objects, spawn, named places and building bans on Valley, Oxbow or Backwood.
+- **Your own map:** a new terrain with brushes, painted ground and water; a 3D view under **F3**.
+- **F5** exports to the server, and `/mapa wczytaj` in the game reads the export again (a new terrain is best switched
+  on by restarting the server).
+- **In the game:** an administrator shapes your own terrain with the command `/teren` (arrows: raise, lower, level,
+  undo; PgUp/PgDn: radius; Home/End: strength). Painting with the game's ground textures (Insert, Delete) is new and
+  **not tested in the game**.
 
-Opis: [mapy.md](mapy.md) i [mapy-duze.md](mapy-duze.md).
+Description: [mapy.md](mapy.md) and [mapy-duze.md](mapy-duze.md).
 
-## Twórca gamemode'ów
+## Gamemode creator
 
-- Skrypty **Lua 5.5 działają tylko na serwerze**. Klient nie wykonuje żadnych skryptów.
-- Okna to [RmlUi](ui.md) (`.rml`, `.rcss`); gracz pobiera je z serwera.
-- Zaczynasz od czterech plików w `resources/moj_tryb/`: [przewodnik](creators.md#3-własny-gamemode).
-- Wszystkie funkcje i zdarzenia: [spis funkcji Lua](lua-reference.md), a jak działają: [lua.md](lua.md).
-- Podpowiadanie w edytorze: [definicje LuaLS](../sdk/README.md).
-- Bot bez gry (`mdmp_bot.exe`) i podgląd okien (`mdmp_ui_preview.exe`) pozwalają testować bez uruchamiania gry.
+- **Lua 5.5 scripts run only on the server.** The client runs no scripts.
+- Windows are [RmlUi](ui.md) (`.rml`, `.rcss`); the player downloads them from the server.
+- You start with four files in `resources/my_mode/`: [guide](creators.md#3-własny-gamemode).
+- All functions and events: [list of Lua functions](lua-reference.md), and how they work: [lua.md](lua.md).
+- Editor completion: [LuaLS definitions](../sdk/README.md).
+- A bot without a game (`mdmp_bot.exe`) and the window preview (`mdmp_ui_preview.exe`) let you test without starting
+  the game.
 
-## Czego jeszcze nie ma
+## What is not there yet
 
-- gry przez internet z prawdziwymi graczami nie sprawdzono; dwóch prawdziwych gier naraz też nie;
-- walki pięściami, wilków, łosi, żubrów i niedźwiedzi, rozmów z NPC, zadań, sadów i mebli na ścianach;
-- pływania w wodzie własnej mapy;
-- pełna lista braków: [todo.md](todo.md).
+- playing over the internet with real players has not been tested; neither have two real games at once;
+- fist fighting, wolves, elk, wisent and bears, talking to NPCs, quests, orchards and wall-mounted furniture;
+- swimming in the water of your own map;
+- the full list of gaps: [todo.md](todo.md).

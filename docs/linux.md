@@ -1,19 +1,20 @@
-# Serwer pod Linuksem
+# The server on Linux
 
-Paczka `server-linux` to ten sam serwer i te same skrypty co na Windows, zbudowane na Windows kompilatorem Zig
-(`tools\build_linux.bat`) dla **x86-64** i **glibc 2.29 lub nowszej** (np. Ubuntu 20.04, Debian 11 i nowsze). Poza
-podstawowymi bibliotekami systemu niczego nie potrzebuje.
+The `server-linux` package is the same server and the same scripts as on Windows, built on Windows with the Zig
+compiler (`tools\build_linux.bat`) for **x86-64** and **glibc 2.29 or newer** (e.g. Ubuntu 20.04, Debian 11 and newer).
+It needs nothing beyond the system's basic libraries.
 
-> **Stan:** uruchomiony na Ubuntu 26.04 (VPS, 2026-11-29): wystartował z całym gamemode'em, bot połączył się przez
-> internet, pobrał pliki i dostał okno logowania. Testy automatyczne działają na Windows (na Linuksie tylko `test_database`, [z MariaDB](database.md#testy-na-mariadb)), a rozgrywki prawdziwych
-> graczy na serwerze linuksowym jeszcze nie sprawdzono.
+> **Status:** run on Ubuntu 26.04 (a VPS, 2026-11-29): it started with the whole gamemode, a bot connected over the
+> internet, downloaded the files and got the login window. The automated tests run on Windows (on Linux only
+> `test_database`, [with MariaDB](database.md#testy-na-mariadb)), and gameplay of real players on a Linux server has
+> not been tested yet.
 
-**Bazy:** domyślnie SQLite, jak na Windows. [MariaDB](database.md) działa także tutaj: serwer używa wtedy systemowej
-biblioteki `libmariadb.so.3` (Debian, Ubuntu: `sudo apt install libmariadb3`; jest razem z pakietem `mariadb-server`).
-Paczka jej nie zawiera, a bez niej serwer startuje normalnie z SQLite; dopiero `database_server` jej wymaga i bez niej
-serwer nie wystartuje, mówiąc, co doinstalować.
+**Databases:** SQLite by default, as on Windows. [MariaDB](database.md) works here too: the server then uses the
+system's `libmariadb.so.3` library (Debian, Ubuntu: `sudo apt install libmariadb3`; it comes with the `mariadb-server`
+package). The package does not include it, and without it the server starts normally with SQLite; only
+`database_server` requires it, and without it the server does not start and says what to install.
 
-## Uruchomienie
+## Running
 
 ```
 tar xzf MDMP-*-server-linux.tar.gz
@@ -21,14 +22,15 @@ cd MDMP-server-linux
 ./start.sh
 ```
 
-Pierwszy start tworzy `identity/` (klucz serwera) i `data/` (konta i dane gry): zachowaj je przy aktualizacji,
-a `identity/server.key` trzymaj tylko u siebie. Ustawienia są w `server.cfg` ([przewodnik](creators.md)). Gracze
-łączą się po **UDP** na port z `server.cfg` (domyślnie 7777), więc otwórz go w zaporze, np. `sudo ufw allow 7777/udp`.
+The first start creates `identity/` (the server's key) and `data/` (accounts and game data): keep them across updates,
+and keep `identity/server.key` to yourself only. The settings are in `server.cfg` ([guide](creators.md)). Players
+connect over **UDP** to the port in `server.cfg` (7777 by default), so open it in the firewall, e.g.
+`sudo ufw allow 7777/udp`.
 
-## Jako usługa (systemd)
+## As a service (systemd)
 
-Bez konsoli serwer uruchamia się z `--no-console`. Przykład `/etc/systemd/system/mdmp.service` (użytkownik `mdmp`,
-folder `/opt/mdmp`):
+Without a console the server is started with `--no-console`. An example `/etc/systemd/system/mdmp.service` (user
+`mdmp`, folder `/opt/mdmp`):
 
 ```
 [Unit]
@@ -45,15 +47,15 @@ Restart=on-failure
 WantedBy=multi-user.target
 ```
 
-Potem `sudo systemctl enable --now mdmp`, a log: `journalctl -u mdmp -f`.
+Then `sudo systemctl enable --now mdmp`, and the log: `journalctl -u mdmp -f`.
 
-## Przedmioty i receptury z gry
+## Items and recipes from the game
 
-**Paczka `-z-danymi-gry` ma je już w `data/`**: nic nie trzeba robić. Bez nich (paczka publiczna): katalogi
-(przedmioty, receptury, świat, umiejętności, budynki i pory roku) robi się z danych czytanych z **działającej gry**,
-więc pierwszy krok jest na Windows ([jak](gamemode.md#wszystkie-przedmioty-z-gry)). Potem albo skopiuj na serwer
-foldery `data/rp_inventory/`, `data/rp_crafting/`, `data/rp_gathering/`, `data/rp_skills/`, `data/rp_building/` i plik
-`data/rp_world/seasons.json`, albo skopiuj `gamedata/` i uruchom na Linuksie:
+**A `-z-danymi-gry` ("with game data") package already has them in `data/`**: nothing to do. Without them (the public
+package): the catalogs (items, recipes, world, skills, buildings and seasons) are made from data read from a **running
+game**, so the first step is on Windows ([how](gamemode.md#wszystkie-przedmioty-z-gry)). Then either copy the folders
+`data/rp_inventory/`, `data/rp_crafting/`, `data/rp_gathering/`, `data/rp_skills/`, `data/rp_building/` and the file
+`data/rp_world/seasons.json` to the server, or copy `gamedata/` and run on Linux:
 
 ```
 python3 -I tools/make_items.py gamedata .

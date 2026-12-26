@@ -1,14 +1,14 @@
-# Definicje dla edytora (LuaLS)
+# Editor definitions (LuaLS)
 
-[`library\mdmp.lua`](library/mdmp.lua) opisuje wszystkie funkcje i zdarzenia serwera dla
-[Lua Language Server](https://luals.github.io/) (w VS Code: rozszerzenie „Lua” od sumneko). Edytor podpowiada wtedy
-nazwy, argumenty i wyniki. Ten plik się nie uruchamia.
+[`library\mdmp.lua`](library/mdmp.lua) describes all the server's functions and events for the
+[Lua Language Server](https://luals.github.io/) (in VS Code: the "Lua" extension by sumneko). The editor then completes
+names, arguments and results. The file is not run.
 
-1. Zainstaluj rozszerzenie „Lua” (samo, MDMP go nie dostarcza).
-2. Skopiuj [`.luarc.json`](.luarc.json) do folderu, który otwierasz w edytorze (np. folderu serwera), i popraw w nim
-   `workspace.library` na ścieżkę do `sdk/library`, np. `["sdk/library"]`.
+1. Install the "Lua" extension (on your own; MDMP does not ship it).
+2. Copy [`.luarc.json`](.luarc.json) into the folder you open in the editor (e.g. the server's folder), and set
+   `workspace.library` in it to the path of `sdk/library`, e.g. `["sdk/library"]`.
 
-`.luarc.json` wyłącza też to, czego w piaskownicy serwera nie ma (`io`, `package`, `debug`).
+`.luarc.json` also switches off what the server's sandbox does not have (`io`, `package`, `debug`).
 
-Zgodność z serwerem (te same funkcje i zdarzenia, nic więcej) sprawdza test `test_coverage`. Typów argumentów test
-nie sprawdza, a w samym LuaLS definicje **nie były jeszcze wypróbowane**.
+That it matches the server (the same functions and events, nothing more) is checked by the `test_coverage` test. The
+test does not check argument types, and the definitions **have not yet been tried** in LuaLS itself.
