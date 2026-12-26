@@ -1,6 +1,6 @@
 """Writes docs/lua-reference.md, the list of every function and event a server gives its scripts, from the signatures in
-sdk/library/mdmp.lua and the Polish descriptions here. A function or event without a description (or a description of
-one that is not there) is an error, so the list stays whole; test_coverage checks mdmp.lua against the server.
+sdk/library/mdmp.lua and the descriptions here. A function or event without a description (or a description of one
+that is not there) is an error, so the list stays whole; test_coverage checks mdmp.lua against the server.
 
     python tools/lua_reference.py          writes the document
     python tools/lua_reference.py --check  fails when the document is not what would be written
@@ -14,269 +14,271 @@ SOURCE = ROOT / "sdk" / "library" / "mdmp.lua"
 TARGET = ROOT / "docs" / "lua-reference.md"
 
 SECTIONS = {
-    "events and commands": "Zdarzenia i komendy",
-    "timers and output": "Timery i log",
-    "the way into the world and the game's features": "Wejście do świata i funkcje gry",
-    "players": "Gracze",
-    "the interface (RmlUi windows, docs/ui.md)": "Okna (RmlUi, [ui.md](ui.md)) i klawisze",
-    "movement": "Ruch",
-    "fighting": "Walka",
-    "stats and life: the server keeps them until the player leaves": "Statystyki i życie",
-    "how the others see a player": "Wygląd, nick, przedmiot w ręce, kreator",
-    "figures the server moves (NPCs): seen as players, with no game behind them": "Postacie prowadzone przez serwer (NPC)",
+    "events and commands": "Events and commands",
+    "timers and output": "Timers and log",
+    "the way into the world and the game's features": "Entering the world and game features",
+    "players": "Players",
+    "the interface (RmlUi windows, docs/ui.md)": "Windows (RmlUi, [ui.md](ui.md)) and keys",
+    "movement": "Movement",
+    "fighting": "Combat",
+    "stats and life: the server keeps them until the player leaves": "Stats and life",
+    "how the others see a player": "Appearance, name tag, item in hand, creator",
+    "figures the server moves (NPCs): seen as players, with no game behind them": "Characters driven by the server (NPCs)",
     "the world: places, zones, dimensions and time; what a resource put there goes with it":
-        "Świat: obiekty, strefy, budynki, zasoby świata, wymiary, czas",
-    "resources and settings": "Zasoby i ustawienia",
-    "waiting": "Czekanie (async)",
-    "JSON and files (data/<resource>/)": "JSON i pliki (`data/<zasób>/`)",
+        "World: objects, zones, buildings, world resources, dimensions, time",
+    "resources and settings": "Resources and settings",
+    "waiting": "Waiting (async)",
+    "JSON and files (data/<resource>/)": "JSON and files (`data/<resource>/`)",
     "the database of the scripts: SQLite, or MariaDB (docs/database.md); values only through ?":
-        "Baza danych skryptów (SQLite albo MariaDB, [database.md](database.md)); wartości tylko przez `?`",
-    "items and containers: kept by the server, changed only by transactions": "Przedmioty i pojemniki",
-    "accounts, permissions and bans: scripts never see a password": "Konta, uprawnienia, bany (skrypt nie widzi haseł)",
+        "Scripts' database (SQLite or MariaDB, [database.md](database.md)); values only through `?`",
+    "items and containers: kept by the server, changed only by transactions": "Items and containers",
+    "accounts, permissions and bans: scripts never see a password":
+        "Accounts, permissions, bans (scripts never see a password)",
 }
 
-# name -> what it does, in Polish
+# name -> what it does
 FUNCTIONS = {
-    "addEventHandler": "Dodaje słuchacza zdarzenia. Własne zdarzenia trzeba najpierw zgłosić (`addEvent`). W zdarzeniach graczy `source` to gracz.",
-    "removeEventHandler": "Usuwa słuchaczy tego zasobu (wszystkich danej nazwy albo jednego).",
-    "addEvent": "Zgłasza własne zdarzenie; potem każdy zasób może go słuchać i wywołać.",
-    "triggerEvent": "Wywołuje własne zdarzenie. `false, powód`, gdy któryś słuchacz je zawetował.",
-    "cancelEvent": "Wetuje obsługiwane zdarzenie, tam gdzie to coś znaczy (wejście, logowanie, własne zdarzenia, naruszenie ruchu).",
-    "wasEventCancelled": "Czy któryś wcześniejszy słuchacz zawetował.",
-    "getCancelReason": "Powód weta.",
-    "addCommandHandler": "Komenda (np. `/praca`): czat gamemode'u przekazuje tu wiersze zaczynające się od `/`.",
-    "removeCommandHandler": "Usuwa komendę.",
-    "executeCommand": "Wykonuje komendę tak, jakby wpisał ją gracz. `false`: nie ma takiej.",
-    "setTimer": "Wywołuje funkcję po czasie (10 ms – 24 h), raz albo wiele razy (`times` 0 = bez końca).",
-    "killTimer": "Zatrzymuje timer.",
-    "outputServerLog": "Wpis w logu serwera.",
-    "print": "Wpis w logu serwera (wartości oddzielone tabulatorem).",
-    "spawnPlayer": "Stawia postać w świecie (bez miejsca: start nowej gry). `onPlayerSpawn`, gdy gra potwierdzi.",
-    "isPlayerSpawned": "Czy postać jest w świecie.",
-    "getServerMap": "Mapa z `server.cfg`.",
-    "setPlayerFeature": "Włącza funkcję gry (HUD, bieg, ekwipunek ...) albo to cofa. Domyślnie wszystko wyłączone. Dzieje się w grze gracza, więc nie zatrzyma oszusta.",
-    "getPlayerFeatures": "Włączone funkcje gracza.",
-    "getPlayers": "Wszyscy gracze na serwerze.",
-    "isElement": "Czy to gracz, który nadal jest na serwerze.",
-    "getPlayerName": "Nick.",
-    "getPlayerID": "Krótki numer gracza (ten, który widzą inni).",
-    "getPlayerPosition": "Ostatnie miejsce przyjęte przez serwer.",
-    "getPlayerVelocity": "Prędkość (cm/s: vx, vy, vz), z jaką serwer ostatnio przyjął ruch; `false`, gdy gracza nigdzie nie ma.",
-    "getPlayerRotation": "Obrót w stopniach.",
-    "isPlayerReady": "Czy ma już pliki zasobów.",
-    "kickPlayer": "Wyrzuca gracza.",
-    "showUI": "Pokazuje okno tego zasobu (`<file>` z meta.xml). `modal` domyślnie `true`; `auth = true`: akcje `login`/`register` idą do kont, a pola `password…` nigdy nie trafiają do skryptu.",
-    "hideUI": "Chowa okno.",
-    "setUIData": "Podmienia podane pola danych okna (do 256 KB jako JSON).",
-    "bindKey": "Klawisz gracza woła funkcję. Gdy okno przyjmuje pisanie, słychać tylko F1–F12.",
-    "unbindKey": "Usuwa przypisanie.",
-    "setPlayerMovementLimits": "Limity ruchu (cm/s) i tryb kontroli (`enforce`, `log`, `off`).",
-    "getPlayerMovementLimits": "Obecne limity ruchu.",
-    "setPlayerStat": "Statystyka gracza (np. zdrowie, głód), od 0 do `max`. Trzyma ją serwer.",
-    "getPlayerStat": "Wartość i maksimum statystyki.",
-    "killPlayer": "Postać umiera (`onPlayerWasted`); wraca przez `spawnPlayer`.",
-    "isPlayerDead": "Czy postać nie żyje.",
-    "setPlayerFrozen": "Trzyma postać w miejscu (rozgląda się, ale nie chodzi i nie skacze), dopóki któryś zasób tak chce. "
-                       "Z `swing` macha przy tym narzędziem w ręce, jak w grze. "
-                       "To zachowanie gry gracza: co zależy od stania w miejscu, skrypt sprawdza sam.",
-    "isPlayerFrozen": "Czy któryś zasób trzyma postać w miejscu.",
-    "setPlayerWeapon": "Uzbraja gracza (`false` rozbraja) do walki w czterech kierunkach: trzymany lewy przycisk myszy "
-                       "bierze zamach w stronę, w którą idzie mysz (prawo, lewo, góra: z góry, dół: pchnięcie), puszczony "
-                       "zadaje cios (nie wcześniej niż po `windup` ms zamachu i nie częściej niż `cooldown`; ląduje `strike` ms "
-                       "później); prawy podnosi broń do bloku po stronie, w którą poszła mysz. Łuk (`ranged` = prędkość strzały przy pełnym naciągu, cm/s; "
-                       "wtedy też `draw` i `cooldown`): trzymany przycisk naciąga, puszczony wypuszcza strzałę, jeśli naciąg trwał "
-                       "co najmniej `windup` ms (pełny po `draw` ms); strzałę leci i trafia serwer (opada jak prawdziwa, "
-                       "zachowuje ruch jeźdźca), zasób dostaje `onPlayerShoot` przed wystrzałem (`cancelEvent()` = brak strzały) "
-                       "i `onPlayerSwing` z trafieniem. Łuk nie blokuje. Kogo cios sięga, ustala serwer: "
-                       "przed atakującym, w łuku `angle` i zasięgu `reach`, tam gdzie atakujący go widział; ten zasób dostaje "
-                       "`onPlayerSwing`. Ile cios zabiera, decyduje skrypt. Znika z zasobem.",
-    "getPlayerWeapon": "Broń gracza (`reach`, `angle`, `cooldown`, `targets`, `windup`, `strike`; łuk: też `ranged`, `draw`) albo `false`.",
-    "isPlayerGuarding": "Czy gracz trzyma teraz broń podniesioną do bloku, i po której stronie (`\"right\"`, `\"left\"`, "
+    "addEventHandler": "Adds an event listener. Your own events have to be declared first (`addEvent`). In player events `source` is the player.",
+    "removeEventHandler": "Removes this resource's listeners (all of the given name or one).",
+    "addEvent": "Declares your own event; then any resource can listen to it and trigger it.",
+    "triggerEvent": "Triggers your own event. `false, reason` when a listener vetoed it.",
+    "cancelEvent": "Vetoes the event being handled, where that means something (entering, logging in, your own events, a movement violation).",
+    "wasEventCancelled": "Whether an earlier listener vetoed.",
+    "getCancelReason": "The reason of the veto.",
+    "addCommandHandler": "A command (e.g. `/work`): the gamemode's chat passes lines starting with `/` here.",
+    "removeCommandHandler": "Removes a command.",
+    "executeCommand": "Runs a command as if the player typed it. `false`: there is no such command.",
+    "setTimer": "Calls a function after a time (10 ms – 24 h), once or many times (`times` 0 = endless).",
+    "killTimer": "Stops a timer.",
+    "outputServerLog": "An entry in the server's log.",
+    "print": "An entry in the server's log (values separated by tabs).",
+    "spawnPlayer": "Places the character in the world (without a place: the new game start). `onPlayerSpawn` when the game confirms.",
+    "isPlayerSpawned": "Whether the character is in the world.",
+    "getServerMap": "The map from `server.cfg`.",
+    "setPlayerFeature": "Switches a game feature on (HUD, running, inventory ...) or takes it back. Everything is off by default. It happens in the player's game, so it does not stop a cheater.",
+    "getPlayerFeatures": "The player's features that are on.",
+    "getPlayers": "All players on the server.",
+    "isElement": "Whether it is a player still on the server.",
+    "getPlayerName": "The nick.",
+    "getPlayerID": "The player's short number (the one others see).",
+    "getPlayerPosition": "The last place the server accepted.",
+    "getPlayerVelocity": "The speed (cm/s: vx, vy, vz) with which the server last accepted movement; `false` when the player is nowhere.",
+    "getPlayerRotation": "The rotation in degrees.",
+    "isPlayerReady": "Whether they already have the resources' files.",
+    "kickPlayer": "Kicks a player.",
+    "showUI": "Shows a window of this resource (a `<file>` of meta.xml). `modal` is `true` by default; `auth = true`: the `login`/`register` actions go to accounts, and `password…` fields never reach the script.",
+    "hideUI": "Hides a window.",
+    "setUIData": "Replaces the given data fields of a window (up to 256 KB as JSON).",
+    "bindKey": "A player's key calls a function. When a window takes typing, only F1–F12 are heard.",
+    "unbindKey": "Removes a binding.",
+    "setPlayerMovementLimits": "Movement limits (cm/s) and the checking mode (`enforce`, `log`, `off`).",
+    "getPlayerMovementLimits": "The current movement limits.",
+    "setPlayerStat": "A player's stat (e.g. health, hunger), from 0 to `max`. The server holds it.",
+    "getPlayerStat": "A stat's value and maximum.",
+    "killPlayer": "The character dies (`onPlayerWasted`); it comes back through `spawnPlayer`.",
+    "isPlayerDead": "Whether the character is dead.",
+    "setPlayerFrozen": "Holds the character in place (looks around, but does not walk or jump) while any resource wants it. "
+                       "With `swing` it also swings the tool in hand, as in the game. "
+                       "This is the player's game's behaviour: what depends on standing still the script checks itself.",
+    "isPlayerFrozen": "Whether any resource holds the character in place.",
+    "setPlayerWeapon": "Arms a player (`false` disarms) for combat in four directions: the held left mouse button takes a "
+                       "swing to the side the mouse moves to (right, left, up: from above, down: thrust), releasing it "
+                       "strikes (no sooner than after `windup` ms of swinging and no more often than `cooldown`; it lands "
+                       "`strike` ms later); the right button raises the weapon to block on the side the mouse moved to. A bow "
+                       "(`ranged` = the arrow's speed at full draw, cm/s; then also `draw` and `cooldown`): the held button "
+                       "draws, releasing looses an arrow if the draw lasted at least `windup` ms (full after `draw` ms); the "
+                       "server flies the arrow and decides the hit (it drops like a real one and keeps the rider's movement), "
+                       "the resource gets `onPlayerShoot` before the shot (`cancelEvent()` = no arrow) and `onPlayerSwing` "
+                       "with the hit. A bow does not block. Who a blow reaches is decided by the server: in front of the "
+                       "attacker, within the arc `angle` and the reach `reach`, where the attacker saw them; this resource "
+                       "gets `onPlayerSwing`. How much a blow takes is decided by the script. Disappears with the resource.",
+    "getPlayerWeapon": "The player's weapon (`reach`, `angle`, `cooldown`, `targets`, `windup`, `strike`; a bow: also `ranged`, `draw`) or `false`.",
+    "isPlayerGuarding": "Whether the player is holding the weapon raised to block, and on which side (`\"right\"`, `\"left\"`, "
                         "`\"overhead\"`, `\"thrust\"`).",
-    "stopPlayerSwing": "Zamach albo puszczony cios, który jeszcze nie doszedł, kończy się bez trafienia (np. przerwany "
-                       "przyjętym ciosem); wszyscy obok widzą, jak broń opada. `false`: gracz nie robił ani jednego, ani drugiego.",
-    "showPlayerHurt": "Postać gracza pokazuje trafienie: drgnięcie z gry albo (zablokowany) cios przyjęty na broń. Tylko obraz.",
-    "setPlayerAppearance": "Jak inni widzą postać (części mieszkańców gry albo twarz z kreatora).",
-    "setPlayerCreator": "Pokazuje graczowi podgląd kreatora postaci z gry za oknami serwera; `false` chowa.",
-    "getPlayerAppearance": "Ustawiony wygląd.",
-    "setPlayerNametag": "Napis nad głową: tekst, kolor, zasięg widoczności.",
-    "getPlayerNametag": "Napis, kolor i zasięg.",
-    "setPlayerHeldItem": "Przedmiot z gry w ręce postaci: inni widzą model, własna postać wyciąga go jak w grze (tylko obraz).",
-    "getPlayerHeldItem": "Przedmiot w ręce.",
-    "setPlayerCarry": "Przedmiot z gry na barku postaci (jedna sztuka, np. kłoda): inni widzą model na ramieniu i pozę z ręką na ładunku (tylko obraz).",
-    "getPlayerCarry": "Przedmiot na barku i ile.",
-    "setPlayerActivity": "Co postać robi na oczach innych: animacja z gry po kluczu z [listy czynności]"
+    "stopPlayerSwing": "A swing, or a released blow that has not arrived yet, ends without a hit (e.g. interrupted by a blow "
+                       "taken); everyone nearby sees the weapon drop. `false`: the player was doing neither.",
+    "showPlayerHurt": "The player's character shows a hit: a flinch from the game, or (blocked) a blow taken on the weapon. The picture only.",
+    "setPlayerAppearance": "How others see the character (parts of the game's residents, or a face from the creator).",
+    "setPlayerCreator": "Shows the player the preview of the game's character creator behind the server's windows; `false` hides it.",
+    "getPlayerAppearance": "The appearance that was set.",
+    "setPlayerNametag": "The text above the head: text, colour, range of visibility.",
+    "getPlayerNametag": "The text, colour and range.",
+    "setPlayerHeldItem": "A game item in the character's hand: others see the model, your own character takes it out as in the game (the picture only).",
+    "getPlayerHeldItem": "The item in hand.",
+    "setPlayerCarry": "A game item on the character's shoulder (one piece, e.g. a log): others see the model on the shoulder and the pose with a hand on the load (the picture only).",
+    "getPlayerCarry": "The item on the shoulder and how many.",
+    "setPlayerActivity": "What the character does in front of others: an animation of the game by a key from the [list of activities]"
                          "(gamemode.md#czynności-widziane-przez-innych) (`\"craft\"`, `\"sit_ground\"`, `\"emote_hello\"`, ...). "
-                         "Zapętlona trwa do zmiany albo `false`; jednorazowa gra raz przy ustawieniu (żeby powtórzyć, ustaw "
-                         "`false` i znowu klucz). Tylko obraz.",
-    "getPlayerActivity": "Bieżąca czynność.",
-    "setPlayerClothing": "Własne modele serwera na ciele postaci (ubrania, zbroje): do 4 plików `.glb` tego zasobu (`<file>`), zrobionych w Blenderze na szablonie szkieletu ([clothes.md](clothes.md)); widzi je gracz i wszyscy, którzy go widzą. `false` albo `{}`: nic. Schodzą, gdy zasób się zatrzyma (tylko obraz).",
-    "getPlayerClothing": "Pliki modeli na ciele postaci, jako ścieżki `zasób/plik`.",
-    "setPlayerOutfit": "Ubranie z gry na postaci, tak jak gra ubiera swoją postać: do 6 nazw przedmiotów gry (`\"Shirt_A\"`), każdy na swoim miejscu ciała (stopy, nogi, tułów, dłonie, kaptur, głowa), gołe ciało tam, gdzie nic nie ma. Zastępuje ubranie z `setPlayerAppearance` (głowa zostaje). `{}`: nagie ciało, `false`: znów ubranie z wyglądu. Widzi to gracz i wszyscy, którzy go widzą (tylko obraz).",
-    "getPlayerOutfit": "Ubranie z gry na postaci (pusta tabela: nagie ciało); `false`, gdy postać nie jest tak ubrana.",
-    "createNpc": "Postać stojąca w świecie, którą gracze widzą jak gracza (imię nad głową, wygląd). Działają na niej `setPlayerAppearance`, `setPlayerNametag`, `setPlayerHeldItem`, `setPlayerCarry`, `setPlayerClothing`, `setPlayerOutfit`, `getPlayerPosition`; nie ma jej w `getPlayers()` i niczego nie słyszy. Znika z zasobem; najwyżej 200.",
-    "destroyNpc": "Usuwa postać.",
-    "isNpc": "Czy to postać serwera, a nie gracz.",
-    "getNpcs": "Wszystkie postacie serwera (każdego zasobu).",
-    "walkNpc": "Postać idzie prosto do punktu (140 – chód, 400 – bieg) i staje; `onNpcArrive` słyszy zasób, który ją zrobił. Z terenem mapy (`getGroundZ`) liczą się tylko x i y, a postać stoi na gruncie; bez niego wysokość jest podana, więc długą drogę tnij na krótkie.",
-    "walkNpcTo": "Postać sama szuka drogi po terenie mapy (`findPath`) i idzie nią, stojąc cały czas na gruncie; `onNpcArrive` po dojściu. Wymaga terenu mapy.",
-    "getGroundZ": "Wysokość gruntu w tym miejscu albo `false` (serwer nie ma terenu tej mapy lub miejsce jest poza mapą). Stojąca postać jest 110 wyżej.",
-    "setMapTerrain": "Własny teren mapy zamiast doliny gry: zasób z plikami `.glb` z edytora map, lista kawałków `{file, solid}` i czy schować świat gry. Gracze go pobierają i stawiają przed wejściem; serwer bierze swój grunt z `data/terrain/<zasób>.bin`. `setMapTerrain(false)` wraca do doliny. Zwraca `true` albo `false` i powód.",
-    "editTerrain": "Jedno pociągnięcie pędzla po własnym terenie mapy, u wszystkich graczy i w gruncie serwera: `raise` podnosi (ujemne `amount` obniża), `flatten` wyrównuje do wysokości `amount`, `paint` maluje koło gruntem gry `ground`, `cover` pokrywa nim cały teren (`BirchGrass`, `BirchForest`, `MapleGrass`, `MapleForest`, `PineGrass`, `PineForest`, `Mud`, `Soil`, `PlowedSand`, `Sand`, `Snow_A`, `Snow_B`); promień 1–50 m. Zwraca `true` albo `false` i powód.",
-    "setTerrainEdits": "Zastępuje wszystkie pociągnięcia podaną listą (cofanie, wczytanie z pliku); `{}` zostawia teren jak z kawałków.",
-    "isWalkable": "Czy da się tam stanąć: jest grunt, nie za stromo, nic nie stoi ani nie rośnie. `false` także bez terenu mapy.",
-    "findPath": "Droga z miejsca do miejsca po terenie mapy: lista `{x, y, z}` (cel ostatni), drogi są preferowane; miejsce, na którym nie da się stanąć, zostaje przesunięte do najbliższego dobrego (do 15 m). `false` i powód, gdy drogi nie ma.",
-    "setNpcPosition": "Postać od razu w tym miejscu, stoi.",
-    "stopNpc": "Postać staje tam, gdzie jest.",
-    "setNpcCreature": "Wszyscy widzą postać jako zwierzę z gry (`\"doe\"` – sarna, `\"buck\"` – jeleń, `\"boar\"` – dzik, `\"hare\"` – zając, `\"wolf\"` – wilk, `\"horse\"` – koń): idzie, kłusuje albo biegnie zależnie od prędkości, martwe leży na boku. Zamachy bronią (`onPlayerSwing`) trafiają je, póki żyje, w miarę jego wielkości. `false`: znów zwykła postać. Tylko obraz: co zwierzę robi, decyduje skrypt.",
-    "getNpcCreature": "Jakim zwierzęciem jest postać i czy martwym; `false`, gdy nie jest zwierzęciem.",
-    "mountPlayer": "Gracz siada na postaci, która jest zwierzęciem do jazdy (`\"horse\"`), żywym i bez jeźdźca; wszyscy widzą go "
-                   "w siodle. Zwierzę idzie tam, gdzie jeździec, z jego prędkością; jeździec porusza się jak dotąd (o tym, "
-                   "że koń jest szybszy od człowieka, decydują limity ruchu: `setPlayerMovementLimits`). Zsiada przez "
-                   "`dismountPlayer`, przy śmierci, przy ponownym wejściu do świata, przy wyjściu i gdy zwierzę znika. "
-                   "Tylko obraz: kto może jeździć na czym, decyduje skrypt.",
-    "dismountPlayer": "Zdejmuje gracza z siodła; `false`, gdy na niczym nie siedział.",
-    "getPlayerMount": "Postać, na której gracz siedzi, albo `false`.",
-    "getNpcRider": "Gracz, który siedzi na postaci, albo `false`.",
-    "createWorldObject": "Miejsce w świecie ze znacznikiem i podpowiedzią `[E]` (`onPlayerInteract`).",
-    "destroyWorldObject": "Usuwa miejsce.",
-    "createZone": "Strefa: `onPlayerEnterZone` i `onPlayerLeaveZone`.",
-    "destroyZone": "Usuwa strefę.",
-    "setWorldSeason": "Pora roku i pogoda dla wszystkich (kalendarz świata).",
-    "getWorldSeason": "Pora roku, pogoda, dzień i rok.",
-    "setResourceKinds": "Które warstwy drzew, roślin i kamieni świata gracze mogą zbierać (`onPlayerUseResource`).",
-    "setResourceTaken": "Zabiera drzewo, roślinę lub kamień ze świata wszystkich graczy albo przywraca. Z `fell` drzewo "
-                        "zabierane teraz przewraca się przed tymi, którzy są obok.",
-    "createBuilding": "Budynek z gry (wiersz `DT_ListOfBuildings`) u wszystkich, z tym, co już zbudowane (maska).",
-    "setBuildingBuilt": "Co z budynku jest zbudowane (bit 0 szkielet, bit 1 + s moduł w gnieździe s).",
-    "destroyBuilding": "Usuwa budynek.",
-    "createFurniture": "Mebel z gry (wiersz `DT_ListOfFurniture`) u wszystkich, taki jak zbudowany.",
-    "destroyFurniture": "Usuwa mebel.",
-    "createField": "Pole z gry u wszystkich: kwadraty 2 × 2 m wzdłuż osi świata, na początku niezaorane.",
-    "setFieldSquare": "Co jest teraz w kwadracie pola: stan, nasiono, etap rośliny.",
-    "destroyField": "Usuwa pole.",
-    "setFieldPrompts": "Co mówi klawisz `E` na kwadracie w każdym stanie; bez napisu nie da się o niego poprosić.",
-    "setPlayerPlacing": "Gracz stawia budynek, mebel albo wytycza pole duchem z gry: odpowiedź `onPlayerPlace` albo `onPlayerPlaceCancel`.",
-    "isPlayerInZone": "Czy gracz jest w strefie.",
-    "setPlayerDimension": "Wymiar gracza: widzi tylko swój.",
-    "getPlayerDimension": "Wymiar gracza.",
-    "setWorldTime": "Czas doby dla wszystkich; `minutesPerDay` 0 zatrzymuje czas.",
-    "getWorldTime": "Godzina, minuta i długość doby.",
-    "getResourceName": "Nazwa tego zasobu.",
-    "call": "Wywołuje funkcję eksportowaną przez inny zasób (argumenty i wyniki są kopiowane).",
-    "get": "Ustawienie zasobu (`meta.xml`, `server.cfg` albo konsola).",
-    "set": "Zmienia ustawienie tego zasobu do zatrzymania serwera.",
-    "async": "Uruchamia funkcję, która może czekać (`sleep`, `await`, `dbAwait`) bez zatrzymywania serwera.",
-    "createPromise": "Obietnica i funkcje, które ją spełniają albo odrzucają.",
-    "await": "Czeka na obietnicę (tylko w `async`).",
-    "sleep": "Czeka podaną liczbę milisekund (tylko w `async`).",
-    "toJSON": "Wartość jako JSON.",
-    "fromJSON": "JSON jako wartość.",
-    "fileExists": "Czy plik jest w `data/<zasób>/`.",
-    "fileRead": "Czyta plik.",
-    "fileWrite": "Zapisuje plik (podmiana w jednym kroku; do 4 MB, razem 64 MB na zasób).",
-    "fileDelete": "Usuwa plik.",
-    "dbQuery": "Jedno zapytanie SQL z parametrami; wynik w callbacku.",
-    "dbBatch": "Kilka zapytań w jednej transakcji (wszystko albo nic).",
-    "dbMigrate": "Tabele zasobu: krok n wykonuje się raz w życiu bazy. Nowe kroki dopisuj na końcu.",
-    "dbAwait": "`dbQuery` w `async`: zwraca wiersze, błąd jako błąd Lua.",
-    "dbBatchAwait": "`dbBatch` w `async`.",
-    "dbMigrateAwait": "`dbMigrate` w `async`.",
-    "defineItem": "Typ przedmiotu: stos, waga w gramach, zużycie (`uses`), czy dostaje datę (`stamped`).",
-    "setItemStamp": "Data dla nowych przedmiotów z datą (np. dzień świata, do psucia się).",
-    "getItemStamp": "Obecna data przedmiotów.",
-    "createContainer": "Pojemnik (miejsca, udźwig) albo nowe limity istniejącego.",
-    "getContainerItems": "Stosy w pojemniku i jego limity.",
-    "countItems": "Ile sztuk przedmiotu jest we wszystkich pojemnikach.",
-    "inventoryTransaction": "Operacje na przedmiotach (`add`, `remove`, `take`, `move`, `destroy`, `spend`) i zapytania SQL w jednej transakcji: wszystko albo nic.",
-    "getPlayerAccount": "Konto gracza.",
-    "getAccountPlayer": "Gracz zalogowany na konto.",
-    "logoutPlayer": "Wylogowuje.",
-    "hasPermission": "Uprawnienie z grup konta i `everyone` (gość nie ma żadnych).",
-    "getPlayerGroups": "Grupy konta gracza.",
-    "addAccountGroup": "Dodaje konto do grupy.",
-    "removeAccountGroup": "Usuwa konto z grupy.",
-    "setGroupPermission": "Ustawia uprawnienie grupy (`admin.kick`, `admin.*`, `*`).",
-    "getGroupPermissions": "Uprawnienia grupy.",
-    "banPlayer": "Ban konta (i opcjonalnie adresu IP); 0 minut = na zawsze.",
-    "banAccount": "Ban konta, także nieobecnego.",
-    "unban": "Zdejmuje ban.",
-    "getBans": "Lista banów.",
+                         "A looped one lasts until changed or `false`; a one-shot plays once when set (to repeat, set "
+                         "`false` and then the key again). The picture only.",
+    "getPlayerActivity": "The current activity.",
+    "setPlayerClothing": "The server's own models on the character's body (clothes, armour): up to 4 `.glb` files of this resource (`<file>`), made in Blender on the skeleton template ([clothes.md](clothes.md)); the player and everyone who sees them see them. `false` or `{}`: nothing. They come off when the resource stops (the picture only).",
+    "getPlayerClothing": "The model files on the character's body, as `resource/file` paths.",
+    "setPlayerOutfit": "The game's clothes on the character, as the game dresses its own: up to 6 game item names (`\"Shirt_A\"`), each on its place of the body (feet, legs, torso, hands, hood, head), bare where there is nothing. Replaces the clothes of `setPlayerAppearance` (the head stays). `{}`: a naked body, `false`: the clothes of the appearance again. The player and everyone who sees them see it (the picture only).",
+    "getPlayerOutfit": "The game's clothes on the character (an empty table: a naked body); `false` when the character is not dressed this way.",
+    "createNpc": "A character standing in the world that players see like a player (name above the head, appearance). `setPlayerAppearance`, `setPlayerNametag`, `setPlayerHeldItem`, `setPlayerCarry`, `setPlayerClothing`, `setPlayerOutfit`, `getPlayerPosition` work on it; it is not in `getPlayers()` and hears nothing. Disappears with the resource; at most 200.",
+    "destroyNpc": "Removes a character.",
+    "isNpc": "Whether it is a server character and not a player.",
+    "getNpcs": "All server characters (of every resource).",
+    "walkNpc": "The character walks straight to a point (140 – walk, 400 – run) and stops; `onNpcArrive` is heard by the resource that made it. With map terrain (`getGroundZ`) only x and y count and the character stands on the ground; without it the height is as given, so cut a long way into short ones.",
+    "walkNpcTo": "The character finds the path over the map terrain itself (`findPath`) and walks it, standing on the ground all the time; `onNpcArrive` on arrival. Needs map terrain.",
+    "getGroundZ": "The ground's height at this spot, or `false` (the server does not have this map's terrain, or the spot is outside the map). A standing character is 110 higher.",
+    "setMapTerrain": "Your own map terrain instead of the game's valley: a resource with `.glb` files from the map editor, a list of pieces `{file, solid}` and whether to hide the game's world. Players download it and place it before entering; the server takes its ground from `data/terrain/<resource>.bin`. `setMapTerrain(false)` goes back to the valley. Returns `true`, or `false` and a reason.",
+    "editTerrain": "One brush stroke on your own map terrain, for all players and in the server's ground: `raise` lifts (a negative `amount` lowers), `flatten` levels to the height `amount`, `paint` paints a circle with the game ground `ground`, `cover` covers the whole terrain with it (`BirchGrass`, `BirchForest`, `MapleGrass`, `MapleForest`, `PineGrass`, `PineForest`, `Mud`, `Soil`, `PlowedSand`, `Sand`, `Snow_A`, `Snow_B`); radius 1–50 m. Returns `true`, or `false` and a reason.",
+    "setTerrainEdits": "Replaces all strokes with the given list (undo, loading from a file); `{}` leaves the terrain as the pieces have it.",
+    "isWalkable": "Whether one can stand there: there is ground, not too steep, nothing stands or grows there. `false` also without map terrain.",
+    "findPath": "A path from place to place over the map terrain: a list of `{x, y, z}` (the goal last), roads are preferred; a spot where one cannot stand is moved to the nearest good one (up to 15 m). `false` and a reason when there is no path.",
+    "setNpcPosition": "The character is at once at this place, standing.",
+    "stopNpc": "The character stops where it is.",
+    "setNpcCreature": "Everyone sees the character as an animal of the game (`\"doe\"`, `\"buck\"`, `\"boar\"`, `\"hare\"`, `\"wolf\"`, `\"horse\"`): it walks, trots or runs depending on its speed, a dead one lies on its side. Weapon swings (`onPlayerSwing`) hit it while it lives, according to its size. `false`: an ordinary character again. The picture only: what the animal does is decided by the script.",
+    "getNpcCreature": "Which animal the character is and whether it is dead; `false` when it is not an animal.",
+    "mountPlayer": "The player sits on a character that is a riding animal (`\"horse\"`), alive and without a rider; everyone sees "
+                   "them in the saddle. The animal goes where the rider does, at their speed; the rider moves as before (that "
+                   "a horse is faster than a person is decided by the movement limits: `setPlayerMovementLimits`). They "
+                   "dismount through `dismountPlayer`, on death, on entering the world again, on leaving and when the animal "
+                   "disappears. The picture only: who may ride what is decided by the script.",
+    "dismountPlayer": "Takes the player out of the saddle; `false` when they were not sitting on anything.",
+    "getPlayerMount": "The character the player sits on, or `false`.",
+    "getNpcRider": "The player sitting on the character, or `false`.",
+    "createWorldObject": "A place in the world with a marker and an `[E]` hint (`onPlayerInteract`).",
+    "destroyWorldObject": "Removes a place.",
+    "createZone": "A zone: `onPlayerEnterZone` and `onPlayerLeaveZone`.",
+    "destroyZone": "Removes a zone.",
+    "setWorldSeason": "Season and weather for everyone (the world's calendar).",
+    "getWorldSeason": "Season, weather, day and year.",
+    "setResourceKinds": "Which layers of the world's trees, plants and stones players can gather (`onPlayerUseResource`).",
+    "setResourceTaken": "Takes a tree, plant or stone out of every player's world, or gives it back. With `fell` a tree being "
+                        "taken now falls over in front of those nearby.",
+    "createBuilding": "A game building (a row of `DT_ListOfBuildings`) for everyone, with what is already built (a mask).",
+    "setBuildingBuilt": "What of a building is built (bit 0 the frame, bit 1 + s the module in slot s).",
+    "destroyBuilding": "Removes a building.",
+    "createFurniture": "Game furniture (a row of `DT_ListOfFurniture`) for everyone, as if built.",
+    "destroyFurniture": "Removes furniture.",
+    "createField": "A game field for everyone: 2 × 2 m squares along the world's axes, unploughed at first.",
+    "setFieldSquare": "What is in a field's square now: state, seed, plant stage.",
+    "destroyField": "Removes a field.",
+    "setFieldPrompts": "What the `E` key says on a square in each state; without a text it cannot be asked about.",
+    "setPlayerPlacing": "The player places a building or furniture, or marks out a field, with the game's ghost: the answer is `onPlayerPlace` or `onPlayerPlaceCancel`.",
+    "isPlayerInZone": "Whether the player is in a zone.",
+    "setPlayerDimension": "The player's dimension: they see only their own.",
+    "getPlayerDimension": "The player's dimension.",
+    "setWorldTime": "The time of day for everyone; `minutesPerDay` 0 stops time.",
+    "getWorldTime": "Hour, minute and length of a day.",
+    "getResourceName": "The name of this resource.",
+    "call": "Calls a function exported by another resource (arguments and results are copied).",
+    "get": "A resource setting (`meta.xml`, `server.cfg` or the console).",
+    "set": "Changes a setting of this resource until the server stops.",
+    "async": "Runs a function that can wait (`sleep`, `await`, `dbAwait`) without stopping the server.",
+    "createPromise": "A promise and the functions that resolve or reject it.",
+    "await": "Waits for a promise (only in `async`).",
+    "sleep": "Waits the given number of milliseconds (only in `async`).",
+    "toJSON": "A value as JSON.",
+    "fromJSON": "JSON as a value.",
+    "fileExists": "Whether a file is in `data/<resource>/`.",
+    "fileRead": "Reads a file.",
+    "fileWrite": "Writes a file (replaced in one step; up to 4 MB, 64 MB in total per resource).",
+    "fileDelete": "Deletes a file.",
+    "dbQuery": "One SQL query with parameters; the result in a callback.",
+    "dbBatch": "Several queries in one transaction (all or nothing).",
+    "dbMigrate": "The resource's tables: step n runs once in the database's life. Add new steps at the end.",
+    "dbAwait": "`dbQuery` in `async`: returns the rows, an error as a Lua error.",
+    "dbBatchAwait": "`dbBatch` in `async`.",
+    "dbMigrateAwait": "`dbMigrate` in `async`.",
+    "defineItem": "An item type: stack, weight in grams, wear (`uses`), whether it gets a date (`stamped`).",
+    "setItemStamp": "The date for new dated items (e.g. the day of the world, for spoiling).",
+    "getItemStamp": "The current date of items.",
+    "createContainer": "A container (slots, capacity) or new limits for an existing one.",
+    "getContainerItems": "The stacks in a container and its limits.",
+    "countItems": "How many pieces of an item are in all containers.",
+    "inventoryTransaction": "Operations on items (`add`, `remove`, `take`, `move`, `destroy`, `spend`) and SQL queries in one transaction: all or nothing.",
+    "getPlayerAccount": "The player's account.",
+    "getAccountPlayer": "The player logged in to an account.",
+    "logoutPlayer": "Logs out.",
+    "hasPermission": "A permission from the account's groups and `everyone` (a guest has none).",
+    "getPlayerGroups": "The groups of the player's account.",
+    "addAccountGroup": "Adds an account to a group.",
+    "removeAccountGroup": "Removes an account from a group.",
+    "setGroupPermission": "Sets a group's permission (`admin.kick`, `admin.*`, `*`).",
+    "getGroupPermissions": "A group's permissions.",
+    "banPlayer": "Bans the account (and optionally the IP address); 0 minutes = forever.",
+    "banAccount": "Bans an account, also an absent one.",
+    "unban": "Lifts a ban.",
+    "getBans": "The list of bans.",
 }
 
 EVENTS = {
-    "onResourceStart": ("nazwa", "start zasobu (tylko własnego)"),
-    "onResourceStop": ("nazwa", "zatrzymanie zasobu (tylko własnego)"),
-    "onSettingChange": ("nazwa, stara, nowa", "zmiana ustawienia (tylko własnego zasobu)"),
-    "onPlayerConnect": ("nick, adres, wersja klienta, skrót gry", "zanim gracz wejdzie; `cancelEvent(powód)` go nie wpuszcza"),
-    "onPlayerJoin": ("", "gracz dołączył (pliki mogą się jeszcze pobierać)"),
-    "onPlayerReady": ("", "w każdym zasobie, gdy gracz ma jego pliki (po restarcie zasobu także dla obecnych)"),
-    "onPlayerSpawn": ("mapa", "postać jest w świecie tam, gdzie kazał `spawnPlayer`"),
-    "onPlayerQuit": ("powód", "gracz wychodzi (jeszcze istnieje)"),
-    "onPlayerUIEvent": ("plik, akcja, wartości", "kliknięcie lub formularz w oknie (tylko zasób, który je pokazał)"),
-    "onPlayerWasted": ("powód", "postać umarła"),
-    "onPlayerMoveViolation": ("rodzaj, ile, ile wolno, czy korekta", "ruch poza limitem; `cancelEvent()` go przepuszcza"),
-    "onPlayerInteract": ("numer obiektu", "użył miejsca tego zasobu i wolno mu było"),
-    "onPlayerUseResource": ("warstwa, x, y, z", "prosi o drzewo, roślinę lub kamień z Twojej listy, stojąc przy nim"),
-    "onPlayerEnterZone": ("strefa", "wszedł do strefy"),
-    "onPlayerLeaveZone": ("strefa", "wyszedł ze strefy"),
-    "onPlayerPlace": ("nazwa, x, y, z, obrót [, wszerz, wzdłuż]", "postawił duchem to, o co prosiłeś (pole: róg i rozmiar w kwadratach)"),
-    "onPlayerSwing": ("trafieni, kierunek, zamachMs, strzała, naciąg, prędkość", "cios bronią, którą dał mu ten zasób, doszedł; `{ { player, distance, "
-                      "blocked } }`, najbliżsi najpierw (pusta, gdy nikogo nie sięgnął); kierunek: `\"right\"`, `\"left\"`, "
-                      "`\"overhead\"` albo `\"thrust\"`; zamachMs: jak długo trwał zamach; trafienie strzałą: `strzała` = `true`, "
-                      "`distance` to droga, którą przeleciała, naciąg 0..1, prędkość strzały w cm/s"),
-    "onPlayerShoot": ("naciąg", "łuk tego zasobu puszczony: `cancelEvent()` zabiera strzałę (gracz nie ma żadnej); naciąg 0..1"),
-    "onPlayerUseField": ("pole, kwadrat", "prosi o pracę na kwadracie (od 1) pola tego zasobu, blisko niego"),
-    "onPlayerPlaceCancel": ("nazwa", "zrezygnował ze stawiania (także gdy zginął)"),
-    "onNpcArrive": ("", "`source`: postać serwera doszła do punktu, do którego ją posłano; słyszy tylko zasób, który ją zrobił"),
-    "onPlayerAuthRequest": ("`login`/`register`, konto", "próba logowania lub rejestracji; `cancelEvent(powód)` odmawia"),
-    "onPlayerRegister": ("konto", "zarejestrował konto"),
-    "onPlayerLogin": ("konto", "zalogował się"),
-    "onPlayerAuthFailed": ("akcja, kod, konto, powód", "logowanie lub rejestracja się nie udały"),
-    "onPlayerLogout": ("konto", "wylogował się"),
+    "onResourceStart": ("name", "a resource starts (your own only)"),
+    "onResourceStop": ("name", "a resource stops (your own only)"),
+    "onSettingChange": ("name, old, new", "a setting changes (of your own resource only)"),
+    "onPlayerConnect": ("nick, address, client version, game hash", "before the player enters; `cancelEvent(reason)` keeps them out"),
+    "onPlayerJoin": ("", "a player joined (files may still be downloading)"),
+    "onPlayerReady": ("", "in every resource, when the player has its files (after a resource restart also for those present)"),
+    "onPlayerSpawn": ("map", "the character is in the world where `spawnPlayer` said"),
+    "onPlayerQuit": ("reason", "the player leaves (still exists)"),
+    "onPlayerUIEvent": ("file, action, values", "a click or a form in a window (only the resource that showed it)"),
+    "onPlayerWasted": ("reason", "the character died"),
+    "onPlayerMoveViolation": ("kind, how much, how much allowed, whether corrected", "a move past the limit; `cancelEvent()` lets it through"),
+    "onPlayerInteract": ("object number", "used a place of this resource and was allowed to"),
+    "onPlayerUseResource": ("layer, x, y, z", "asks for a tree, plant or stone of your list, standing by it"),
+    "onPlayerEnterZone": ("zone", "entered a zone"),
+    "onPlayerLeaveZone": ("zone", "left a zone"),
+    "onPlayerPlace": ("name, x, y, z, yaw [, width, length]", "placed with the ghost what you asked for (a field: the corner and the size in squares)"),
+    "onPlayerSwing": ("hits, direction, windupMs, shot, draw, speed", "a blow with a weapon this resource gave them arrived; `{ { player, distance, "
+                      "blocked } }`, nearest first (empty when it reached nobody); direction: `\"right\"`, `\"left\"`, "
+                      "`\"overhead\"` or `\"thrust\"`; windupMs: how long the swing lasted; an arrow hit: `shot` = `true`, "
+                      "`distance` is the way it flew, draw 0..1, the arrow's speed in cm/s"),
+    "onPlayerShoot": ("draw", "this resource's bow released: `cancelEvent()` takes the arrow away (the player has none); draw 0..1"),
+    "onPlayerUseField": ("field, square", "asks to work on a square (from 1) of a field of this resource, close to it"),
+    "onPlayerPlaceCancel": ("name", "gave up placing (also when they died)"),
+    "onNpcArrive": ("", "`source`: the server character reached the point it was sent to; heard only by the resource that made it"),
+    "onPlayerAuthRequest": ("`login`/`register`, account", "an attempt to log in or register; `cancelEvent(reason)` refuses"),
+    "onPlayerRegister": ("account", "registered an account"),
+    "onPlayerLogin": ("account", "logged in"),
+    "onPlayerAuthFailed": ("action, code, account, reason", "logging in or registering failed"),
+    "onPlayerLogout": ("account", "logged out"),
 }
 
 # what the Roleplay gamemode's resources give each other, for resources built on top of it
-RP_EXPORTS = """## Gamemode `rp`: co wywołać z własnego zasobu
+RP_EXPORTS = """## Gamemode `rp`: what to call from your own resource
 
-Własny zasób dopisz do `<include resource="..." />` w `resources/rp/meta.xml`, a w jego `meta.xml` dodaj `<include>`
-na zasoby, z których korzysta. Wywołania: `exports.rp_chat:notice(gracz, "tekst")`.
+Add your resource to `<include resource="..." />` in `resources/rp/meta.xml`, and in its `meta.xml` add `<include>` for
+the resources it uses. Calls: `exports.rp_chat:notice(player, "text")`.
 
-| Zasób | Funkcje | Co dają |
+| Resource | Functions | What they give |
 |---|---|---|
-| `rp_characters` | `getCharacterName(g)`, `getCharacterId(g)`, `findPlayer(numer)`, `keyOfName(nazwisko)` | postać w świecie albo `false`; gracz po numerze z `/gracze` |
-| | `respawn(g)`, `setStart(mapa, miejsce)`, `setNametagColor(g, "#rrggbb"\\|nil)` | start postaci, kolor nicku |
-| `rp_chat` | `notice(g, tekst [, "system"\\|"faction"\\|"admin"])`, `mayTalk(g, rodzaj, tekst)` | linia na czacie; czy wolno mówić (wyciszenia) |
-| `rp_ui` | `setPlace(g, nazwa)`, `setTask(g, tekst)`, `setCalendar(tekst)` | napisy na HUD |
-| `rp_inventory` | `describeItems()` | nazwy, wagi, narzędzia i odpowiedniki z gry wszystkich przedmiotów |
-| | `stackWorth(stos)`, `stackState(stos)`, `heldItem(g)`, `showInHand(g, model\\|false)` | stan stosów i przedmiot w ręce |
-| | `wornItems(g)`, `wearHeld(g, ile)` | co postać ma na sobie (miejsce → przedmiot); zużycie przedmiotu w ręce |
-| | `wearTool(g, rodzaj, ile)`, `drawWater(g)`, `changed(g)`, `ledgerStatement(...)` | zużycie narzędzi, woda, odświeżenie ekwipunku, wpis do księgi |
-| | `newPile(x, y, z, wymiar, przedmiot, ile)`, `pileDone(numer, ok)` | rzeczy na ziemi we własnej transakcji |
-| `rp_needs` | `heal(g)`, `revive(g)`, `mealStatement(g, posiłek)`, `ate(g, id, posiłek)` | zdrowie i posiłki |
-| | `setAirTemperature(°C)`, `setProtection(g, zimno, ciepło)` | pogoda i ubrania |
-| `rp_skills` | `reward(id, co)`, `rewarded(g, id, części)` | doświadczenie i technologia w Twojej transakcji |
-| | `technology(g, rodzaj)`, `technologyName(rodzaj)`, `hasScheme(g, receptura)`, `schemeStatement(id, receptura)`, `schemeBought(g, id, receptura)` | punkty i schematy |
-| `rp_world` | `setTime(godzina, minuta)`, `getCalendar()`, `setSeason(pora)`, `getTemperature()` | czas, kalendarz, temperatura |
-| `rp_factions` | `getFaction(g)`, `setFaction(g, klucz, ranga)`, `factionList()` | frakcje |
-| `rp_economy` | `audit(g)`, `grant(g, ile, kto, opis)` | księga i nowe monety |
-| `rp_gathering` | `cover(nazwa, x, y, połX, połY, obrót)`, `uncover(nazwa)` | chowanie rzeczy świata pod czymś |
-| `rp_building` | `demolishNear(g)` | rozbiera najbliższy budynek (20 m) |
+| `rp_characters` | `getCharacterName(p)`, `getCharacterId(p)`, `findPlayer(number)`, `keyOfName(surname)` | the character in the world or `false`; a player by the number from `/gracze` |
+| | `respawn(p)`, `setStart(map, place)`, `setNametagColor(p, "#rrggbb"\\|nil)` | the character's start, the nick's colour |
+| `rp_chat` | `notice(p, text [, "system"\\|"faction"\\|"admin"])`, `mayTalk(p, kind, text)` | a chat line; whether they may speak (mutes) |
+| `rp_ui` | `setPlace(p, name)`, `setTask(p, text)`, `setCalendar(text)` | texts on the HUD |
+| `rp_inventory` | `describeItems()` | names, weights, tools and game counterparts of all items |
+| | `stackWorth(stack)`, `stackState(stack)`, `heldItem(p)`, `showInHand(p, model\\|false)` | the state of stacks and the item in hand |
+| | `wornItems(p)`, `wearHeld(p, amount)` | what the character wears (place → item); wear of the item in hand |
+| | `wearTool(p, kind, amount)`, `drawWater(p)`, `changed(p)`, `ledgerStatement(...)` | wear of tools, water, refreshing the inventory, a ledger entry |
+| | `newPile(x, y, z, dimension, item, count)`, `pileDone(number, ok)` | things on the ground in your own transaction |
+| `rp_needs` | `heal(p)`, `revive(p)`, `mealStatement(p, meal)`, `ate(p, id, meal)` | health and meals |
+| | `setAirTemperature(°C)`, `setProtection(p, cold, warm)` | weather and clothes |
+| `rp_skills` | `reward(id, what)`, `rewarded(p, id, parts)` | experience and technology in your transaction |
+| | `technology(p, kind)`, `technologyName(kind)`, `hasScheme(p, recipe)`, `schemeStatement(id, recipe)`, `schemeBought(p, id, recipe)` | points and schemes |
+| `rp_world` | `setTime(hour, minute)`, `getCalendar()`, `setSeason(season)`, `getTemperature()` | time, calendar, temperature |
+| `rp_factions` | `getFaction(p)`, `setFaction(p, key, rank)`, `factionList()` | factions |
+| `rp_economy` | `audit(p)`, `grant(p, amount, who, description)` | the ledger and new coins |
+| `rp_gathering` | `cover(name, x, y, halfX, halfY, yaw)`, `uncover(name)` | hiding the world's things under something |
+| `rp_building` | `demolishNear(p)` | demolishes the nearest building (20 m) |
 
-Ekwipunek postaci to pojemnik `rp:character:<getCharacterId>`: dawaj i zabieraj przez `inventoryTransaction`.
-Zdarzenia gamemode'u: `rp:characterEntered` (`source` gracz; nazwisko), `rp:chatMessage` (`source`; rodzaj, tekst;
-można zawetować) i `rp:help` (`source`; dopisz swoje komendy do `/pomoc` przez `exports.rp_chat:notice`).
+A character's inventory is the container `rp:character:<getCharacterId>`: give and take through `inventoryTransaction`.
+The gamemode's events: `rp:characterEntered` (`source` the player; surname), `rp:chatMessage` (`source`; kind, text; can
+be vetoed) and `rp:help` (`source`; add your commands to `/pomoc` through `exports.rp_chat:notice`).
 
-### Przykład: własny zasób nagradzający
+### Example: your own rewarding resource
 
 ```lua
--- resources/rp_prezent/main.lua   (meta.xml: include rp_characters, rp_chat, rp_inventory)
-addCommandHandler("prezent", function(gracz)
-    local id = exports.rp_characters:getCharacterId(gracz)
+-- resources/rp_gift/main.lua   (meta.xml: include rp_characters, rp_chat, rp_inventory)
+addCommandHandler("gift", function(player)
+    local id = exports.rp_characters:getCharacterId(player)
     if not id then return end
     inventoryTransaction({ { "add", "rp:character:" .. id, "bread", 2 } }, {}, function(ok)
-        exports.rp_inventory:changed(gracz)
-        exports.rp_chat:notice(gracz, ok and "Dostajesz chleb." or "Nie masz miejsca.")
+        exports.rp_inventory:changed(player)
+        exports.rp_chat:notice(player, ok and "You get bread." or "You have no room.")
     end)
 end)
 ```
@@ -347,31 +349,31 @@ def build():
     if problems:
         sys.exit("\n".join(problems))
     out = [
-        "# Funkcje serwera Lua: pełny spis",
+        "# Server Lua functions: the full list",
         "",
-        "Wszystko, co serwer MDMP daje skryptom. Plik tworzy `python tools/lua_reference.py` z",
-        "[`sdk/library/mdmp.lua`](../sdk/library/mdmp.lua) (te definicje podpowiadają funkcje w edytorze,",
-        "[sdk](../sdk/README.md)). Jak to działa i przykłady: [lua.md](lua.md); od czego zacząć:",
+        "Everything an MDMP server gives its scripts. The file is made by `python tools/lua_reference.py` from",
+        "[`sdk/library/mdmp.lua`](../sdk/library/mdmp.lua) (those definitions give completion in an editor,",
+        "[sdk](../sdk/README.md)). How it works, with examples: [lua.md](lua.md); where to start:",
         "[creators.md](creators.md).",
         "",
-        f"{len(names)} funkcji i {len(events)} zdarzeń. Skrypty działają **tylko na serwerze**; `[x]` to argument",
-        "opcjonalny, `g` / `player` to gracz.",
+        f"{len(names)} functions and {len(events)} events. Scripts run **on the server only**; `[x]` is an optional",
+        "argument, `player` is a player.",
         "",
-        "## Spis",
+        "## Contents",
         "",
     ]
-    titles = ["Zdarzenia serwera"] + [SECTIONS[s] for s, f in sections if f] + ["Gamemode `rp`: co wywołać z własnego zasobu"]
+    titles = ["Server events"] + [SECTIONS[s] for s, f in sections if f] + ["Gamemode `rp`: what to call from your own resource"]
     for title in titles:
         plain = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", title)
         out.append(f"- [{plain}](#{anchor(plain)})")
-    out += ["", "## Zdarzenia serwera", "", "| Zdarzenie | Argumenty | Kiedy |", "|---|---|---|"]
+    out += ["", "## Server events", "", "| Event | Arguments | When |", "|---|---|---|"]
     for name in events:
         arguments, when = EVENTS[name]
         out.append(f"| `{name}` | {cell(arguments)} | {cell(when)} |")
     for section, functions in sections:
         if not functions:
             continue
-        out += ["", f"## {SECTIONS[section]}", "", "| Funkcja | Zwraca | Opis |", "|---|---|---|"]
+        out += ["", f"## {SECTIONS[section]}", "", "| Function | Returns | Description |", "|---|---|---|"]
         options = []
         for name, params, optional, returns, types in functions:
             shown = ", ".join(f"[{p}]" if p in optional else p for p in params)
@@ -381,7 +383,7 @@ def build():
                 if p in types and type_of(types[p]).startswith("{"):
                     options.append(f"- `{name}`, `{p}`: `{type_of(types[p])}`")
         if options:
-            out += ["", "Pola tabel:", "", *options]
+            out += ["", "Table fields:", "", *options]
     out += ["", RP_EXPORTS]
     return "\n".join(out).rstrip() + "\n"
 
